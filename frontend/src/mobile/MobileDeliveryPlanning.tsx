@@ -102,6 +102,7 @@ type BoardRow = {
   po_locked?: boolean | null;
   days_left: number | null;
   address: string | null;
+  city?: string | null;
   postcode: string | null;
   building_type: string | null;
   house_type: string | null;
@@ -1259,7 +1260,7 @@ function StopDetail({
   const eff = dm(effDateOf(order));
   const timeWindow = (order.time_range && order.time_range.trim()) || "";
   const phoneTel = telOf(order.phone);
-  const nav = navLinks(order.address, order.postcode);
+  const nav = navLinks({ address: order.address, postcode: order.postcode, city: order.city ?? null, state: order.customer_state });
   const startAt = hhmm(order.departure_at || order.arrival_at);
   const arriveAt = hhmm(order.arrival_at);
   const doneAt = hhmm(order.customer_delivered_date);

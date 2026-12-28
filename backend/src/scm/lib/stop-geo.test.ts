@@ -110,7 +110,7 @@ describe('parseGeocode — a country- or state-only answer is no pin', () => {
   });
 });
 
-function fakeSb(cache: Partial<Record<string, { lat: number; lng: number }>>) {
+function fakeSb(cache: Partial<Record<string, { lat: number; lng: number; formatted_address?: string; location_type?: string }>>) {
   const reads: string[][] = [];
   const gteCalls: Array<{ col: string; cutoff: string }> = [];
   const sb = {
@@ -162,6 +162,19 @@ describe('locateStops — cache-first, first hit wins, area fallback approximate
     expect((await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, cands)).get('ASSR/1#delivery')).toMatchObject({ ok: true, approximate: true, address: area });
     await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, cands);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cached pin in another town than the postcode is the postcode area, approximate', async () => {
+    const typed = '1 JLN SU 26, SERING UKANG, 68000, Selangor';
+    const { sb } = fakeSb({
+      [normalizeAddress(typed)]: { lat: 3.2326, lng: 101.6437, formatted_address: '1, Jalan SU 26, 68100 Batu Caves, Selangor, Malaysia', location_type: 'ROOFTOP' },
+      '68000 malaysia': { lat: 3.15, lng: 101.76, formatted_address: '68000 Ampang, Selangor, Malaysia', location_type: 'APPROXIMATE' },
+    });
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    const cands = new Map([['HC-SO-1', [{ address: typed, approximate: false }]]]);
+    expect((await locateStops(sb, { GOOGLE_MAPS_API_KEY: 'k' }, cands)).get('HC-SO-1')).toEqual({ ok: true, lat: 3.15, lng: 101.76, approximate: true, address: typed });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('two stops at one address cost one Google call, and the hit is cached', async () => {

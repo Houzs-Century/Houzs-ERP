@@ -24,6 +24,7 @@
 // delivery_state_override goes to null except SO-AMEND-NEAR (confirmed date). States and counts did not move.
 // 2026-12-22: every row gains so_note (null here; the SO's own note, office only). Nothing else moved.
 // 2026-12-22: SO-DEL-LATE has two delivery orders, so it is two rows and two in every Delivered count. Nothing else moved.
+// 2026-12-28: every row gains city (the DP job's own; null on the rest here), for the driver's navigation buttons. Nothing else moved.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import before from './__fixtures__/dp-board-before.json';
@@ -68,6 +69,18 @@ describe('no band = the whole board, as before', () => {
   it('driver board (own jobs picked before the per-order reads) is byte-identical', async () => {
     expect(await board('?region=ALL&state=ALL', 'driver')).toEqual(old.driver_all);
     expect(await board('?state=OPEN', 'driver')).toEqual(old.driver_open);
+  });
+});
+
+describe('city = the town the navigation buttons send with the street', () => {
+  it('an SO row carries its own city, on the driver board too', async () => {
+    const t = fixtureTables();
+    for (const r of t.mfg_sales_orders!) r.city = 'Ampang';
+    for (const caller of ['office', 'driver'] as const) {
+      const { orders } = (await runBoard(deliveryPlanningBoardHandler, caller, '', null, t)).body as Body;
+      const cities = orders.filter((o) => o.row_type === 'so').map((o) => o.city);
+      expect(new Set(cities)).toEqual(new Set(['Ampang']));
+    }
   });
 });
 
