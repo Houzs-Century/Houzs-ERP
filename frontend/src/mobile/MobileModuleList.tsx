@@ -32,6 +32,7 @@ import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
 import { FullPageButton } from "./FullPageButton";
+import { MobileTransferCardFooter } from "./MobileTransferCardFooter";
 import "./mobile.css";
 
 
@@ -95,6 +96,7 @@ export type ModuleConfig = {
   price?: (row: any) => string;
   priceMoney?: boolean;
   uom?: (row: any) => string;
+  cardActions?: (row: any) => ReactNode;
 
   form?: FormSchema;
 };
@@ -606,6 +608,7 @@ function ListCard({ config, row, onOpen }: { config: ModuleConfig; row: any; onO
               {frText && <span className="money-row">{frText}</span>}
             </div>
           )}
+          {config.cardActions && <div onClick={(e) => e.stopPropagation()} style={{ cursor: "default" }}>{config.cardActions(row)}</div>}
         </div>
       </div>
     );
@@ -1557,6 +1560,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
     variant: "doc",
     subline: (r) => join(pick(r, "transferNo", "transfer_no"), dm(pick(r, "transferDate", "transfer_date"))),
     footL: (r) => { const n = pick(r, "lineCount", "line_count"); return ["", n == null ? "" : `${n} lines`]; },
+    cardActions: (r) => <MobileTransferCardFooter transfer={r} />,
     chips: [
       { key: "all", label: "All", match: () => true },
       { key: "awaiting", label: "To acknowledge", match: (r) => eq(pick(r, "status"), "posted") && pick(r, "ackRequired", "ack_required") === true && !pick(r, "acknowledgedAt", "acknowledged_at") },
