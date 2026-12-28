@@ -49,13 +49,13 @@ describe('cancelling', () => {
   const press = (result: ReturnType<typeof hook>['result']) => act(() => { result.current.cancel({ parcel: { doId: 'a', doNumber: 'HC-DO-A' }, reason: '  Wrong address ' }); });
   beforeEach(() => { h.post.mockReset(); h.notify.mockReset(); onAnswered.mockReset(); });
 
-  it('sends the trimmed reason, tells the answer, closes the form and loads the lists again', async () => {
+  it('sends the trimmed reason, tells the answer, closes the form and loads the lists, the DO, its SO and the stock again', async () => {
     h.post.mockResolvedValue(answer({}));
     press(hook().result);
     await waitFor(() => expect(onAnswered).toHaveBeenCalledOnce());
     expect(h.post).toHaveBeenCalledExactlyOnceWith('/parcels/cancel', { doId: 'a', reason: 'Wrong address' }, { idempotencyKey: null });
     expect(h.notify).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: 'SPX order cancelled' }));
-    expect(invalidated).toHaveBeenCalledWith({ queryKey: ['courier-parcels'] });
+    for (const queryKey of [['courier-parcels'], ['mfg-delivery-orders'], ['mfg-delivery-order-detail', 'a'], ['mfg-sales-order-detail'], ['inventory']]) expect(invalidated).toHaveBeenCalledWith({ queryKey });
   });
 
   it.each([
