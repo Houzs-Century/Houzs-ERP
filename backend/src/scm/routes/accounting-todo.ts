@@ -482,25 +482,22 @@ export const financeTodoHandler = async (c: any): Promise<Response> => {
   return c.json(buildFinanceTodo(facts, viewer));
 };
 
-async function readCountFacts(c: any, companyId: number): Promise<TodoFacts> {
-  const today = todayMyt();
-  const key = configCacheKeyUrl(new URL(c.req.url).origin, 'financetodo', `co=${companyId}&day=${today}`, 1)!;
-  if (c.req.query('shared') === '1') {
-    const hit = await configCacheMatch(key);
-    if (hit) return (await hit.json()) as TodoFacts;
-  }
-  const facts = await readFinanceTodoFacts(c.get('supabase'), companyId, today, 'count');
-  if (facts.problems.length === 0) await configCachePut(key, JSON.stringify(facts), CONFIG_CACHE_TTL_SECONDS.financetodo);
-  return facts;
-}
-
 /** GET /accounting/todo/count — how many jobs wait on the viewer (the sidebar badge).
-    `?shared=1`, the minute poll, takes the company's facts up to a minute old;
-    without it, after a save, the read is live and replaces that copy. */
+    `?shared=1` accepts the company's facts up to a minute old; without it the read is live. */
 export const financeTodoCountHandler = async (c: any): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json({ count: 0 });
-  const facts = await readCountFacts(c, co.companyId);
+  const today = todayMyt();
+  const key = configCacheKeyUrl(new URL(c.req.url).origin, 'financetodo', `co=${co.companyId}&day=${today}`, 1)!;
+  const shared = c.req.query('shared') === '1';
+  const hit = shared ? await configCacheMatch(key) : null;
+  const facts = hit
+    ? (await hit.json()) as TodoFacts
+    : await readFinanceTodoFacts(c.get('supabase'), co.companyId, today, 'count');
+  const newerCopy = shared && (hit ?? await configCacheMatch(key));
+  if (!newerCopy && facts.problems.length === 0) {
+    await configCachePut(key, JSON.stringify(facts), CONFIG_CACHE_TTL_SECONDS.financetodo);
+  }
   const viewer = await readViewer(c, co.companyId, facts.problems);
   return c.json({ count: raiseJobs(facts, viewer).mine.length });
 };

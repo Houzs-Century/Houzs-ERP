@@ -181,6 +181,27 @@ describe('GET /accounting/todo/count', () => {
     expect(await ask(metered(tables).sb, '?shared=1', { id: 7 })).toBe(9);
   });
 
+  it('a slow poll that began before a save does not bring the old number back', async () => {
+    const after = books();
+    after.acc_payment_requests = after.acc_payment_requests!.filter((r) => r.id !== 'r1');
+    let release = (): void => undefined;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const { sb } = metered(books());
+    const from = sb.from;
+    sb.from = (t: string) => {
+      const q = from(t);
+      if (t !== 'acc_payment_requests') return q;
+      const then = q.then.bind(q);
+      q.then = (ok: never, no: never) => gate.then(() => then(ok, no));
+      return q;
+    };
+    const slow = ask(sb, '?shared=1', { id: 8 });
+    expect(await ask(metered(after).sb, '', { id: 7 })).toBe(9);
+    release();
+    expect(await slow).toBe(10);
+    expect(await ask(metered(after).sb, '?shared=1', { id: 7 })).toBe(9);
+  });
+
   it('never gives one company another company\'s jobs', async () => {
     expect(await ask(metered(books()).sb, '?shared=1', { id: 7 })).toBe(10);
     expect(await ask(metered({}).sb, '?shared=1', { id: 7, companyId: 9 })).toBe(0);
