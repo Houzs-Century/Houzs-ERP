@@ -3,7 +3,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
 import { CrewPinForm } from "./CrewPinForm";
 import { useAuth } from "./AuthContext";
-import { signInErrorMessage } from "./loginErrors";
+import { resetLinkErrorMessage, signInErrorMessage, signInStepMessage } from "./loginErrors";
+import { SignInError } from "./SignInError";
+import { useSignInStep, useTryOpenAgain } from "./useSignInStep";
 import { Button } from "../components/Button";
 import { cn } from "../lib/utils";
 import { api } from "../api/client";
@@ -193,7 +195,7 @@ function PasswordInput(
 }
 
 export function LoginScreen() {
-  const { login, verifyTotpLogin } = useAuth();
+  const { login, verifyTotpLogin, openFailed, signInAsSomeoneElse } = useAuth();
   // Remember the account: pre-fill the last email that signed in on THIS device
   // (owner: "remember me remember 不到我的户口"). Only the email is stored, never
   // the password — so the operator doesn't retype their account every time.
@@ -202,8 +204,7 @@ export function LoginScreen() {
   });
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const { busy, err, accepted, run, startOver, edited } = useSignInStep();
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [crew, setCrew] = useState(false);
@@ -216,30 +217,21 @@ export function LoginScreen() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setCrewRemember(null);
-    setErr(null);
-    setBusy(true);
-    try {
+    await run(async () => {
       const res = await login(email, password, remember);
       if (res.kind === "totp") setChallenge(res.challenge);
-    } catch (e: any) {
-      setErr(signInErrorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    }, signInErrorMessage);
   }
 
   async function submitCode(e: React.FormEvent) {
     e.preventDefault();
-    setErr(null);
-    setBusy(true);
-    try {
-      await verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember);
-    } catch (e: any) {
-      setErr(e?.message || "That code didn't work — try the current code or a backup code.");
-    } finally {
-      setBusy(false);
-    }
+    await run(
+      () => verifyTotpLogin(challenge!, code.trim(), crewRemember ?? remember),
+      (e) => signInStepMessage(e, "That code didn't work — try the current code or a backup code."),
+    );
   }
+
+  if (openFailed) return <CantReachScreen onOtherAccount={signInAsSomeoneElse} />;
 
   if (challenge) {
     return (
@@ -255,15 +247,18 @@ export function LoginScreen() {
               inputMode="text"
               autoComplete="one-time-code"
               value={code}
-              onChange={(e) => setCode(e.target.value)}
+              onChange={(e) => {
+                setCode(e.target.value);
+                edited();
+              }}
               placeholder="123456"
               required
               autoFocus
             />
           </div>
-          {err && <div className="text-[11px] text-err">{err}</div>}
+          {err && <SignInError>{err}</SignInError>}
           <Button variant="brass" className="w-full" disabled={busy}>
-            {busy ? "Verifying…" : "Verify"}
+            {busy ? "Verifying…" : accepted ? "Try again" : "Verify"}
           </Button>
           <div className="text-center">
             <button
@@ -271,7 +266,7 @@ export function LoginScreen() {
               onClick={() => {
                 setChallenge(null);
                 setCode("");
-                setErr(null);
+                startOver();
               }}
               className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
             >
@@ -309,7 +304,10 @@ export function LoginScreen() {
             name="email"
             autoComplete="username"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              edited();
+            }}
             placeholder="you@houzscentury.com"
             required
             autoFocus={!email}
@@ -321,7 +319,10 @@ export function LoginScreen() {
             name="password"
             autoComplete="current-password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              edited();
+            }}
             placeholder="••••••••"
             required
             autoFocus={!!email}
@@ -344,15 +345,15 @@ export function LoginScreen() {
             </a>
           </div>
         </div>
-        {err && <div className="text-[11px] text-err">{err}</div>}
+        {err && <SignInError>{err}</SignInError>}
         <Button variant="brass" className="w-full" disabled={busy}>
-          {busy ? "Signing in…" : "Sign In"}
+          {busy ? "Signing in…" : accepted ? "Try again" : "Sign In"}
         </Button>
         <div className="text-center">
           <button
             type="button"
             onClick={() => {
-              setErr(null);
+              startOver();
               setCrew(true);
             }}
             className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
@@ -370,28 +371,52 @@ export function LoginScreen() {
   );
 }
 
+function CantReachScreen({ onOtherAccount }: { onOtherAccount: () => void }) {
+  const { busy, tryAgain } = useTryOpenAgain();
+  return (
+    <AuthShell
+      eyebrow="No connection"
+      title="Can't reach the ERP"
+      subtitle="You are still signed in. Check your internet, then try again."
+    >
+      <Button type="button" variant="brass" className="w-full" disabled={busy} onClick={() => void tryAgain()}>
+        {busy ? "Trying…" : "Try again"}
+      </Button>
+      <div className="mt-3 text-center">
+        <button
+          type="button"
+          onClick={onOtherAccount}
+          className="px-2 py-1 text-[12.5px] text-ink-secondary underline underline-offset-2 hover:text-accent"
+        >
+          Sign in with another account
+        </button>
+      </div>
+      <p className="mt-3 text-center text-[12px] text-ink-secondary">If this keeps happening, let IT know.</p>
+    </AuthShell>
+  );
+}
+
 export function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [mailOut, setMailOut] = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    setErr(null);
     setBusy(true);
     try {
       const res = await api.post<{ notice?: string }>("/api/auth/forgot-password", {
         email: email.toLowerCase().trim(),
       });
       setMailOut(res.notice ?? null);
-    } catch {
-      // silent-write-ok: anti-enumeration. The endpoint always answers ok and
-      // the confirmation below is conditional ("If an account exists for …"),
-      // so telling this apart from success would leak whether the address is
-      // registered.
+      setSent(true);
+    } catch (e) {
+      setErr(resetLinkErrorMessage(e));
     } finally {
       setBusy(false);
-      setSent(true);
     }
   }
 
@@ -431,6 +456,7 @@ export function ForgotPasswordScreen() {
             autoFocus
           />
         </div>
+        {err && <SignInError>{err}</SignInError>}
         <Button variant="brass" className="w-full" disabled={busy}>
           {busy ? "Sending…" : "Send reset link"}
         </Button>
