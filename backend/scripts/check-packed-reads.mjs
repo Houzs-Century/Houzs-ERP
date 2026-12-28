@@ -1,4 +1,5 @@
 import postgres from "postgres";
+import "../src/routes/assr.ts";
 import { packedSql, unseal } from "../src/db/packed.ts";
 import { BOARD_DATA_SQL, BOARD_HEAD_SQL } from "../src/scm/lib/delivery-board-sql.ts";
 
