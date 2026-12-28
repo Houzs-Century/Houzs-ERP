@@ -101,8 +101,8 @@ test("a row names the kind of record it was read from", () => {
 
 describe("two spellings of one person (owner 2026-12-26)", () => {
   const who = nameIndex([
-    { id: 3, empNo: "ZZ3", name: "Zed Md Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null },
-    { id: 4, empNo: "ZZ4", name: "Other Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null },
+    { id: 3, empNo: "ZZ3", name: "Zed Md Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null, fleetNames: [] },
+    { id: 4, empNo: "ZZ4", name: "Other Tester", tripNames: null, userId: null, joinDate: null, resignedOn: null, fleetNames: [] },
   ]);
   const typed = { helper_1_name: "Zed Md Tester", helper_1_employee_id: null };
 

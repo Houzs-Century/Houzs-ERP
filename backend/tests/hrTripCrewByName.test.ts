@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { Hono } from 'hono';
 
 type Row = Record<string, any>;
-const s = vi.hoisted(() => ({ tables: new Map<unknown, Row[]>(), runs: [] as Row[], updated: [] as Row[] }));
+const s = vi.hoisted(() => ({ tables: new Map<unknown, Row[]>(), runs: [] as Row[], fleet: [] as Row[], updated: [] as Row[] }));
 
 const db = {
   select: (cols?: Row) => {
@@ -19,7 +19,7 @@ const db = {
     };
     return o;
   },
-  execute: async () => s.runs,
+  execute: async (q: unknown) => (JSON.stringify(q).includes('full_name') ? s.fleet : s.runs),
   update: () => ({ set: (v: Row) => { s.updated.push(v); return { where: async () => {} }; } }),
 } as any;
 
@@ -44,6 +44,7 @@ const trip = (over: Row = {}): Row => ({
 
 beforeEach(() => {
   s.runs = [];
+  s.fleet = [];
   s.updated = [];
   s.tables = new Map<unknown, Row[]>([
     [hr_employees, [person(1, 'Zz Driver One'), person(2, 'Zz Helper Two', 'ZZ TWO'), person(3, 'Zz Same', 'ZZ SHARED'), person(4, 'Zz Other', 'ZZ SHARED')]],
@@ -61,6 +62,17 @@ describe('the delivery-day shift', () => {
     expect(await startOf({ [`${seat}_name`]: 'zz  two' }, 2)).toBe(510);
     expect(await startOf({ [`${seat}_name`]: 'zz  two' }, 1)).toBe(540);
     expect(await startOf({ [`${seat}_name`]: 'zz  two' }, 2, '2026-12-14')).toBe(540);
+  });
+  test('the short name on an own Fleet row is a delivery day; one two logins share is nobody', async () => {
+    s.tables.set(hr_employees, [{ ...person(1, 'Zz Driver One'), user_id: 51 }, { ...person(2, 'Zz Helper Two'), user_id: 52 }]);
+    s.fleet = [
+      { name: 'Zed', full_name: 'Zz Helper Two', user_id: 52 },
+      { name: 'Yan', full_name: null, user_id: 51 },
+      { name: 'Yan', full_name: null, user_id: 52 },
+    ];
+    expect(await startOf({ helper_1_name: 'zed' }, 2)).toBe(510);
+    expect(await startOf({ helper_1_name: 'zed' }, 1)).toBe(540);
+    expect(await startOf({ helper_1_name: 'Yan' }, 2)).toBe(540);
   });
   test('a name two people share is nobody', async () => {
     expect(await startOf({ helper_1_name: 'ZZ SHARED' }, 3)).toBe(540);
