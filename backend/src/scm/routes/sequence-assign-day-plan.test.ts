@@ -119,6 +119,20 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips[0]).toMatchObject({ lorryId: 'L1', driverName: null, driverNote: 'Driver One is on leave' });
   });
 
+  it('gives a driver two lorries share to the one that can go out', async () => {
+    const lorries = [lorry('L1', { usual_driver_id: 'D1', road_tax_expiry: '2026-01-01' }), lorry('L2', { usual_driver_id: 'D1' })];
+    const r = await (await plan({ lorries }, {})).json() as Reply;
+    expect(r.trips.map((t) => [t.lorryId, t.driverName])).toEqual([['L2', 'Driver One']]);
+  });
+
+  it('never puts a driver or helper two lorries share on both runs', async () => {
+    const lorries = ['L1', 'L2'].map((id) => lorry(id, { max_sets: 1, usual_driver_id: 'D1', usual_helper_id: 'H1' }));
+    const r = await (await plan({ lorries }, {})).json() as Reply;
+    expect(r.trips.map((t) => [t.driverName, t.driverNote, t.helperName])).toEqual([
+      ['Driver One', null, 'Helper One'], [null, 'the usual driver is already on another lorry', null],
+    ]);
+  });
+
   it('leaves over what the lorries cannot carry that day instead of moving it to the next day', async () => {
     const r = await (await plan({ lorries: [lorry('L1', { max_sets: 1 })] }, {})).json() as Reply;
     expect(r.trips.map((t) => t.date)).toEqual([DATE]);

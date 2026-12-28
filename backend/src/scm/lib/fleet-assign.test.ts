@@ -34,6 +34,7 @@ function lorry(id: string, over: Partial<AssignLorry> = {}): AssignLorry {
     layer: 'SETS',
     driverId: null,
     driverName: null,
+    usualHelper: null,
     ...over,
   };
 }

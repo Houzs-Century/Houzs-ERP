@@ -522,7 +522,7 @@ deliveryZones.post('/sequence-assign', async (c) => {
   const fleetLorries = dayFleet?.lorries ?? (await loadAvailableLorries(sb, { depotWarehouseId: depotWarehouseId ?? null, today })).map((l) => ({
     id: l.id, plate: l.plate, dispatchable: l.dispatchable, status: l.statusLabel,
     maxSets: l.maxSets, maxRevenueSen: l.maxRevenueSen, layer: l.layer,
-    driverId: l.driverId, driverName: l.driverName,
+    driverId: l.driverId, driverName: l.driverName, usualHelper: null,
   }));
   const { data: driverRows } = await sb.from('drivers').select('id, name, vehicle').eq('active', true);
   const { data: helperRows } = await sb.from('helpers').select('id, name').eq('active', true);
@@ -628,9 +628,9 @@ deliveryZones.post('/sequence-assign', async (c) => {
       plate: a.plate,
       driverId: a.driverId,
       driverName: a.driverName,
-      driverNote: dayFleet?.noDriver.get(a.lorryId) ?? null,
-      helperId: dayFleet?.helperOf.get(a.lorryId)?.id ?? a.helperId,
-      helperName: dayFleet?.helperOf.get(a.lorryId)?.name ?? a.helperName,
+      driverNote: dayFleet && !a.driverId ? dayFleet.noDriver.get(a.lorryId) ?? 'the usual driver is already on another lorry' : null,
+      helperId: a.helperId,
+      helperName: a.helperName,
       sets: a.sets,
       revenueSen: a.revenueSen,
       ceilingSets: a.ceilingSets,

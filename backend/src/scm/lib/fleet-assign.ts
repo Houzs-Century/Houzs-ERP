@@ -24,6 +24,7 @@ export interface AssignLorry {
   layer: CapacityLayer;
   driverId: string | null;
   driverName: string | null;
+  usualHelper: AssignHelper | null;
 }
 
 export interface AssignDriver {
@@ -214,7 +215,8 @@ export function assignFleet(input: {
 
     let helperId: string | null = null;
     let helperName: string | null = null;
-    const freeHelper = input.helpers.find((h) => !helpersUsedToday.has(h.id) && !isHelperOnLeave(helperLeave, h.id, g.date));
+    const usual = chosen.usualHelper ? [chosen.usualHelper] : [];
+    const freeHelper = [...usual, ...input.helpers].find((h) => !helpersUsedToday.has(h.id) && !isHelperOnLeave(helperLeave, h.id, g.date));
     if (freeHelper) { helperId = freeHelper.id; helperName = freeHelper.name; helpersUsedToday.add(helperId); }
 
     assignments.push({
