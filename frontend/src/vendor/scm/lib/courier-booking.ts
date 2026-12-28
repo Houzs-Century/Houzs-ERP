@@ -94,7 +94,7 @@ export function useSlotChoice(needed: boolean) {
 }
 export type SlotChoice = ReturnType<typeof useSlotChoice>;
 
-function useRefreshLists() {
+export function useRefreshLists() {
   const qc = useQueryClient();
   return () => {
     void qc.invalidateQueries({ queryKey: COURIER_PARCELS_KEY });
@@ -111,7 +111,7 @@ function useStillOpen() {
   return () => open.current;
 }
 
-const mayHaveGoneThrough = (e: unknown): boolean => (e as { transient?: unknown } | null)?.transient === true;
+export const mayHaveGoneThrough = (e: unknown): boolean => (e as { transient?: unknown } | null)?.transient === true;
 const erpRefusedTheDrafts = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === 'parcels_refused';
 
 /**
