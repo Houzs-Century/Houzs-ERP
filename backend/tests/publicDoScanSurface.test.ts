@@ -232,7 +232,7 @@ describe('data minimisation', () => {
   test('the resolve reads a named column list, never a wildcard', () => {
     expect(TOKEN_LIB).not.toMatch(/\.select\(\s*['"`]\*/);
     expect(TOKEN_LIB).toContain(
-      "'id, company_id, do_number, debtor_name, city, state, status, on_hold, qr_revoked_at'",
+      "'id, company_id, do_number, debtor_name, city, state, status, on_hold, delivery_type, qr_revoked_at'",
     );
   });
 });

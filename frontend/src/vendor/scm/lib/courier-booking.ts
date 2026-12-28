@@ -268,3 +268,7 @@ export type ReadyRow = ReturnType<typeof readyRows>[number];
 export const NOT_CONFIRMED_BY_CUSTOMER = 'Not confirmed by customer';
 export const BOOKING_TOO_LONG = 'This takes too long. The system goes on by itself. You can press Retry on the parcels, a DO never gets two SPX orders.';
 export const draftResult = (p: Pick<Parcel, 'lastError'>, busy: boolean): string => p.lastError?.message ?? (busy ? 'Booking...' : 'Not booked yet.');
+
+/** Where to correct a parcel SPX refused for its details. The SO's address is locked once it has a DO, so it is the DO. Null when there is nothing to correct. */
+export const correctOnDo = (p: Pick<Parcel, 'status' | 'lastError'>): string | null =>
+  p.status === null && p.lastError?.kind === 'DATA' ? 'If the address or phone is wrong, correct it on the DO, then press Retry.' : null;

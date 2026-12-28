@@ -13,10 +13,9 @@ export type SoUndeliverOutcome =
   | 'conflict'
   | 'read_failed';
 
-/** `parcel`: the DO taken back is a postage DO. Its goods are on the way again, so the SO is not Delivered whatever its other DOs say. */
 export async function stepSoBackFromDelivered(
   sb: Db,
-  p: { soDocNo: string | null; companyId: number; actorId: string | null; doNumber: string; parcel: boolean },
+  p: { soDocNo: string | null; companyId: number; actorId: string | null; doNumber: string },
 ): Promise<SoUndeliverOutcome> {
   if (!p.soDocNo) return 'not_delivered';
   const { data: so, error: soErr } = await sb.from('mfg_sales_orders')
@@ -24,14 +23,12 @@ export async function stepSoBackFromDelivered(
   if (soErr) return 'read_failed';
   if ((so as { status?: string | null } | null)?.status !== 'DELIVERED') return 'not_delivered';
 
-  if (!p.parcel) {
-    const { data: dos, error: doErr } = await sb.from('delivery_orders')
-      .select('status, customer_delivered_date, delivery_type')
-      .eq('so_doc_no', p.soDocNo).eq('company_id', p.companyId)
-      .not('status', 'in', DO_NOT_DELIVERED_IN_LIST);
-    if (doErr) return 'read_failed';
-    if (goodsArrived((dos ?? []) as GoodsCarrier[], [])) return 'still_delivered';
-  }
+  const { data: dos, error: doErr } = await sb.from('delivery_orders')
+    .select('status, customer_delivered_date, delivery_type')
+    .eq('so_doc_no', p.soDocNo).eq('company_id', p.companyId)
+    .not('status', 'in', DO_NOT_DELIVERED_IN_LIST);
+  if (doErr) return 'read_failed';
+  if (goodsArrived((dos ?? []) as GoodsCarrier[], [])) return 'still_delivered';
 
   const gen = await advanceSoGeneration(sb, p.soDocNo, { status: 'SHIPPED' }, { status: 'DELIVERED' });
   if (!gen.applied) return 'conflict';

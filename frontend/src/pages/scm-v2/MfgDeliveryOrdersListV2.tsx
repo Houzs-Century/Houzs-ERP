@@ -63,6 +63,7 @@ import { useVisibleRows } from "../../hooks/useVisibleRows";
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { NextStepNote } from "../../components/NextStepNote";
+import { postageStatusReason } from "../../vendor/shared/do-header-lock";
 import {
   doAdvanceBlockReason,
   doAdvanceStep,
@@ -101,6 +102,7 @@ import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 type DoRow = HoldFields & {
   id: string;
   do_number: string;
+  delivery_type?: string | null;
   so_doc_no: string | null;
   do_date: string;
   expected_delivery_at: string | null;
@@ -382,7 +384,8 @@ function DetailDrawer({
   const st = row ? statusFor(row.status) : null;
 
   const advanceStep = doAdvanceStep(row?.status);
-  const advanceReason = doAdvanceBlockReason(row?.status);
+  const byCourier = postageStatusReason(row);
+  const advanceReason = byCourier ?? doAdvanceBlockReason(row?.status);
   const siReason = siTransferBlockReason(row?.status);
   const canConvertToSi = siReason === null;
 
@@ -578,6 +581,9 @@ function DetailDrawer({
                   variant="secondary"
                   icon={<CheckCircle2 size={14} />}
                   onClick={onAdvance}
+                  disabled={byCourier !== null}
+                  title={byCourier ?? undefined}
+                  aria-describedby={byCourier ? "do-drawer-advance-reason" : undefined}
                 >
                   {advanceStep.label}
                 </Button>

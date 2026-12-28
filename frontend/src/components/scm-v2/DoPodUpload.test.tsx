@@ -40,6 +40,7 @@ vi.mock("../../lib/fieldPhotos", () => ({
 }));
 vi.mock("../FieldPhotos", () => ({ FieldPhotos: () => null }));
 
+import { DO_STATUSES, doHasArrived } from "../../vendor/shared/do-shipped-states";
 import { DoPodUpload } from "./DoPodUpload";
 
 const renderIt = (status: string, extra: Record<string, unknown> = {}) =>
@@ -145,6 +146,12 @@ describe("DoPodUpload", () => {
     state.issues = [{ holds_invoice: true, resolution: "rescheduled" }];
     renderIt("DISPATCHED");
     expect(screen.getByRole("button", { name: "Mark delivered with these photos" })).toBeTruthy();
+  });
+
+  it.each(DO_STATUSES.filter((s) => s !== "CANCELLED" && !doHasArrived(s)))("a %s postage DO offers no button and says the courier moves it", (status) => {
+    renderIt(status, { delivery_type: "POSTAGE" });
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.getByText(/This is a postage Delivery Order/)).toBeTruthy();
   });
 
   it("a draft is confirmed first, and a cancelled DO takes no POD", () => {

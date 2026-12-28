@@ -1,5 +1,5 @@
 import { VARIANT_SPEC_FIELDS, canonicalizeVariants, computeVariantKey, isServiceLine, normaliseTypographicQuotes, type VariantAttrs } from '../shared';
-import { courierLockedHeaderChanges } from '../shared/do-header-lock';
+import { courierLockedHeaderChanges, postageStatusReason } from '../shared/do-header-lock';
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
 import { STOCK_TX_ROLLED_BACK, stockTxFor, type StockTxFailure } from './stock-post-tx';
@@ -31,8 +31,16 @@ const hasLeft = (d: PostageDo): boolean => !['DRAFT', 'LOADED'].includes((d.stat
 
 type Change = 'edit' | 'cancel';
 
+const isRefused = (d: PostageDo, change: Change): boolean =>
+  isLocked(d) || (change === 'cancel' && !isCancelled(d) && ((d.status ?? '').toUpperCase() !== 'DRAFT' || Boolean(d.courier_order_ref || d.courier_tracking_no)));
+
 function lockMessage(d: PostageDo, change: Change): string {
   const name = d.do_number ?? 'This delivery order';
+  if (!isLocked(d) && !hasLeft(d)) {
+    return d.courier_status === 'CANCELLED'
+      ? `The courier order of ${name} is cancelled, so ${name} is cancelled by itself soon. Nothing to do here.`
+      : `${name} goes by courier, so it cannot be cancelled here. Cancel the parcel on Courier Shipment.`;
+  }
   if (hasLeft(d)) {
     return change === 'cancel'
       ? `${name} has left with the courier, so it can no longer be cancelled.`
@@ -98,7 +106,7 @@ export async function courierGuard(sb: Db, companyId: number, doId: string, chan
   if (!d) return free;
   return {
     postage: true,
-    refusal: isLocked(d) ? refuse(d, change) : null,
+    refusal: isRefused(d, change) ? refuse(d, change) : null,
     whileUnlocked: (q) => {
       if (isCancelled(d)) return q.eq('status', 'CANCELLED');
       return d.courier_status === 'CANCELLED' ? q.eq('courier_status', 'CANCELLED') : q.is('courier_order_ref', null).is('courier_tracking_no', null);
@@ -112,8 +120,17 @@ export async function courierLockRefusal(sb: Db, companyId: number, doIds: reado
   if (doIds.length === 0) return null;
   const read = await readPostageDos(sb, companyId, doIds);
   if (!read.ok) return NOT_READ;
-  const locked = read.dos.find(isLocked);
+  const locked = read.dos.find((d) => isRefused(d, change));
   return locked ? refuse(locked, change) : null;
+}
+
+/**
+ * The refusal for a status change by staff other than a cancel: only the courier moves a postage DO (D17).
+ * `delivery_type` never changes after the DO is made, so no second check is needed in the write.
+ */
+export function courierMovesStatus(d: { delivery_type?: string | null; status?: string | null }): CourierLockRefusal | null {
+  const message = postageStatusReason(d);
+  return message ? { status: 409, body: { error: 'postage_waits_for_courier', message, reason: message } } : null;
 }
 
 /** The sentence the DO screens show; null when the DO can be edited. An unreadable state shows nothing: the server still refuses the save. */
