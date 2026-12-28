@@ -36,7 +36,8 @@ import { FlowDocFilesCard } from "../vendor/scm/components/FlowDocFilesCard"; im
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { usePrompt } from "../vendor/scm/components/PromptDialog";
 import { actionDoneNotice, askActionReason, DO_CANCEL_PROMPT, PO_CANCEL_PROMPT, type ActVariant, type DocAction } from "./doc-actions";
-import { doCourierLockReason } from "../vendor/shared/do-header-lock";
+import { postageCancelReason, postageStatusReason } from "../vendor/shared/do-header-lock";
+import { doHasArrived } from "../vendor/shared/do-shipped-states";
 import { POSTAGE_HELD_TOLD } from "../vendor/scm/lib/postage-held";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { MemberAccountActions } from "./MemberAccountActions";
@@ -927,6 +928,9 @@ function useMayAckTransfer(): boolean {
   return canAcknowledgeTransfers(useAuth().user);
 }
 
+const courierStatusNote = (moduleKey: string, header: Parameters<typeof postageStatusReason>[0], mayOperate: boolean): string | null =>
+  moduleKey === "delivery-orders-mfg" && mayOperate ? postageCancelReason(header) ?? postageStatusReason(header) : null;
+
 function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate: boolean, mayPostGrn: boolean, mayAckTransfer: boolean): DocAction[] {
   if (!mayOperate) return [];
   const st = s(header?.status).toUpperCase();
@@ -964,8 +968,8 @@ function statusActionsFor(moduleKey: string, id: string, header: any, mayOperate
         DISPATCHED: ["IN_TRANSIT", "Mark In Transit"],
       };
       const step = next[st];
-      if (step) out.push({ key: "next", label: step[1], variant: "solid", request: { path, method: "PATCH", body: { status: step[0] } } });
-      if (doCourierLockReason(header) === null) out.push({ key: "cancel", label: "Cancel", variant: "danger", request: { path, method: "PATCH", body: { status: "CANCELLED" } }, reasonPrompt: DO_CANCEL_PROMPT });
+      if (step && postageStatusReason(header) === null) out.push({ key: "next", label: step[1], variant: "solid", request: { path, method: "PATCH", body: { status: step[0] } } });
+      if (postageCancelReason(header) === null) out.push({ key: "cancel", label: "Cancel", variant: "danger", request: { path, method: "PATCH", body: { status: "CANCELLED" } }, reasonPrompt: DO_CANCEL_PROMPT });
       return out;
     }
 
@@ -1173,7 +1177,8 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
   const mayAckTransfer = useMayAckTransfer();
-  const podEnabled = !!onPOD && mayOperate;
+  const courierNote = courierStatusNote(moduleKey, header, mayOperate);
+  const podEnabled = !!onPOD && mayOperate && (courierNote === null || doHasArrived(header?.status));
   const statusActions = useMemo(() => statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer), [moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer]);
   const canPay = offersRecordPayment(moduleKey, header);
 
@@ -1244,11 +1249,10 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
     moduleKey === "delivery-orders-mfg" && mayOperate && s(header?.status)
       ? (siTransferBlockReason(header?.status) ?? SI_TRANSFER_MOBILE_ROUTE_HINT)
       : null;
-  const courierNote = moduleKey === "delivery-orders-mfg" && statusActions.length > 0 ? doCourierLockReason(header) : null;
-  const footNote = courierNote ?? doNextStepNote ?? piPaymentHint(moduleKey, header);
+  const footNotes = [courierNote, doNextStepNote ?? piPaymentHint(moduleKey, header)].filter((n) => n !== null);
 
   const hasRow = statusActions.length > 0 || canPay;
-  if (!hasRow && !podEnabled && !footNote) return null;
+  if (!hasRow && !podEnabled && footNotes.length === 0) return null;
   const busy = mutation.isPending;
 
   return (
@@ -1257,11 +1261,11 @@ function DocActionFooter({ moduleKey, id, header, invalidate, onPOD, onDeleted }
         <div style={{ position: "absolute", left: 0, right: 0, bottom: hasRow && podEnabled ? 130 : 76, padding: "0 16px", textAlign: "center", fontSize: 11.5, color: "var(--hz-c-err)", zIndex: 1, maxWidth: "calc(100% - 32px)" }}>{error}</div>
       )}
       <footer className="actbar" style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-        {footNote && (
-          <p style={{ margin: "0 0 8px", fontSize: 11.5, lineHeight: 1.35, color: "#6b7280" }}>
-            {footNote}
+        {footNotes.map((note) => (
+          <p key={note} style={{ margin: "0 0 8px", fontSize: 11.5, lineHeight: 1.35, color: "#6b7280" }}>
+            {note}
           </p>
-        )}
+        ))}
         {podEnabled && (
           <button className="btn" onClick={onPOD} style={{ marginBottom: hasRow ? 9 : 0 }}>Proof of Delivery</button>
         )}
@@ -1363,8 +1367,9 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
   const mayOperate = useMayOperateDoc(moduleKey);
   const mayPostGrn = useMayPostGrn();
   const mayAckTransfer = useMayAckTransfer();
-  const podEnabled = !!onPOD && mayOperate;
-  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null);
+  const courierNote = courierStatusNote(moduleKey, header, mayOperate);
+  const podEnabled = !!onPOD && mayOperate && (courierNote === null || doHasArrived(header?.status));
+  const hasStatusActions = !!id && (statusActionsFor(moduleKey, id, header, mayOperate, mayPostGrn, mayAckTransfer).length > 0 || offersRecordPayment(moduleKey, header) || piPaymentHint(moduleKey, header) !== null || courierNote !== null);
   const hasFooter = hasStatusActions || podEnabled;
   const invalidate = () => { void qc.invalidateQueries({ queryKey: ["mobile-module-detail", map.path, id] }); };
 

@@ -170,6 +170,25 @@ export function doCourierLockReason(deliveryOrder: { courier_lock?: unknown } | 
   return typeof reason === 'string' && reason ? reason : null;
 }
 
+type CourierDo = { delivery_type?: string | null; status?: string | null; courier_lock?: unknown };
+
+const statusOf = (d: CourierDo): string => (d.status ?? '').trim().toUpperCase();
+
+/** Why staff cannot move this DO to another status: a postage DO's status follows the courier (Houzs-TMS decision D17). Null on a lorry DO and on a cancelled one. */
+export function postageStatusReason(deliveryOrder: CourierDo | null | undefined): string | null {
+  if (deliveryOrder?.delivery_type !== 'POSTAGE' || statusOf(deliveryOrder) === 'CANCELLED') return null;
+  return statusOf(deliveryOrder) === 'DRAFT'
+    ? 'This is a postage Delivery Order. It is confirmed by itself once the courier has the order and gives a tracking number.'
+    : 'This is a postage Delivery Order. Its status follows the courier, so it cannot be changed by hand.';
+}
+
+/** Why staff cannot cancel this DO. Only a postage draft that was never sent to the courier is theirs to cancel. */
+export function postageCancelReason(deliveryOrder: CourierDo | null | undefined): string | null {
+  const locked = doCourierLockReason(deliveryOrder);
+  if (locked || !deliveryOrder || statusOf(deliveryOrder) === 'DRAFT') return locked;
+  return postageStatusReason(deliveryOrder);
+}
+
 /** The recipient columns this patch genuinely CHANGES. */
 export function courierLockedHeaderChanges(updates: Record<string, unknown>, before: Record<string, unknown>): string[] {
   return doLockedHeaderChanges(updates, before).filter((col) => DO_COURIER_LOCK_COLS.has(col));

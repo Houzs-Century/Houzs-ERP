@@ -122,6 +122,7 @@ import {
   doScanLadderOrder,
   type DoScanStep,
 } from '../scm/shared/do-scan-ladder';
+import { postageStatusReason } from '../scm/shared/do-header-lock';
 import { patchDeliveryOrderStatusHandler } from '../scm/routes/delivery-orders-mfg';
 import {
   LORRY_LOAD_DONE,
@@ -185,7 +186,8 @@ async function countDoLines(sb: any, id: string, companyId: number): Promise<num
 }
 
 async function buildSummary(sb: any, r: ResolvedDoScan): Promise<PublicDoSummary> {
-  const step = doScanStep(r.status, r.onHold);
+  const byCourier = postageStatusReason({ delivery_type: r.deliveryType, status: r.status });
+  const step = byCourier ? null : doScanStep(r.status, r.onHold);
   return {
     doNumber: r.doNumber,
     customerName: r.customerName ?? '',
@@ -193,7 +195,7 @@ async function buildSummary(sb: any, r: ResolvedDoScan): Promise<PublicDoSummary
     itemCount: await countDoLines(sb, r.id, r.companyId),
     status: String(r.status ?? ''),
     step: step ? { status: step.status, label: step.label, note: step.note } : null,
-    blockReason: doScanBlockReason(r.status, r.onHold),
+    blockReason: byCourier ?? doScanBlockReason(r.status, r.onHold),
   };
 }
 
@@ -420,6 +422,9 @@ async function advanceOneDocument(
       message: doScanConfirmation(wanted as DoScanStep['status']),
     };
   }
+
+  const byCourier = postageStatusReason({ delivery_type: resolved.deliveryType, status: resolved.status });
+  if (byCourier) return { outcome: 'BLOCKED', from, message: byCourier };
 
   const step = doScanStep(resolved.status, resolved.onHold);
   if (!step) {
@@ -781,10 +786,12 @@ export function scanAuditName(c: { req: { param(k: string): string | undefined }
   return `QR scan, no login (${paper}${ip ? `, IP ${ip}` : ''})`;
 }
 
+type WriteTarget = Pick<ResolvedDoScan, 'id' | 'companyId'>;
+
 async function advanceThroughOfficeWriter(
   c: Context<{ Bindings: Env }>,
   sb: unknown,
-  resolved: ResolvedDoScan,
+  resolved: WriteTarget,
   to: string,
   expectFrom: string | null,
 ): Promise<{ ok: true } | { ok: false; status: number; code: string }> {
@@ -912,15 +919,9 @@ async function loadWholeLorry(
   };
 }
 
-function memberAsDo(m: TripScanMember): ResolvedDoScan {
+function memberAsDo(m: TripScanMember): WriteTarget {
   return {
     id: m.doId,
     companyId: 0,
-    doNumber: m.doNumber ?? '',
-    customerName: null,
-    city: null,
-    state: null,
-    status: m.status,
-    onHold: m.onHold,
   };
 }

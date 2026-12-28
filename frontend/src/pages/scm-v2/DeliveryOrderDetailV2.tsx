@@ -22,7 +22,7 @@ import {
 import { Badge } from "../../components/Badge";
 import { Button } from "../../components/Button";
 import { DoCrewAssign, type DoCrewSnapshot } from "./DoCrewAssign";
-import { doCourierLockReason } from "../../vendor/shared/do-header-lock";
+import { doCourierLockReason, postageCancelReason, postageStatusReason } from "../../vendor/shared/do-header-lock";
 import { NextStepNote } from "../../components/NextStepNote";
 import {
   doAdvanceBlockReason,
@@ -94,6 +94,7 @@ type DoLifecycle = "shipped" | "invoiced" | "returned";
 
 type DoHeader = HoldFields & {
   courier_lock?: string | null;
+  delivery_type?: string | null;
   id: string;
   do_number: string;
   so_doc_no: string | null;
@@ -714,6 +715,8 @@ export function DeliveryOrderDetailV2() {
   };
   const doStatusUpper = (deliveryOrder?.status || "").toUpperCase();
   const courierLock = doCourierLockReason(deliveryOrder);
+  const byCourier = postageStatusReason(deliveryOrder);
+  const cancelBlocked = postageCancelReason(deliveryOrder);
   const revertPlan: { to: "DISPATCHED" | "LOADED" | "DRAFT"; label: string; body: string } | null =
     doHasArrived(doStatusUpper)
       ? { to: "DISPATCHED", label: "Undo delivered", body: "Moves the delivery order back to Loaded (on the lorry). No stock moves. The proof-of-delivery photos and signature stay on the order. A Problem the driver pressed that was counted as delivered goes back to Operation to decide. Refused while an invoice or a delivery return is on it, or while an issue reported after delivery is not handled." }
@@ -987,7 +990,7 @@ export function DeliveryOrderDetailV2() {
 
   const rawStatus = (deliveryOrder.status || "").toLowerCase();
   const advanceStep = doAdvanceStep(deliveryOrder.status);
-  const advanceReason = doAdvanceBlockReason(deliveryOrder.status);
+  const advanceReason = byCourier ?? doAdvanceBlockReason(deliveryOrder.status);
   const siReason = siTransferBlockReason(deliveryOrder.status);
   const canConvertToSi = siReason === null;
   const isCancelled = rawStatus === "cancelled";
@@ -1107,9 +1110,9 @@ export function DeliveryOrderDetailV2() {
                 variant="danger"
                 icon={<XCircle size={14} />}
                 onClick={doCancel}
-                disabled={cancelPending || courierLock !== null}
-                title={courierLock ?? undefined}
-                aria-describedby={courierLock ? "do-courier-reason" : undefined}
+                disabled={cancelPending || cancelBlocked !== null}
+                title={cancelBlocked ?? undefined}
+                aria-describedby={courierLock ? "do-courier-reason" : cancelBlocked ? "do-advance-reason" : undefined}
               >
                 Cancel DO
               </Button>
@@ -1119,7 +1122,9 @@ export function DeliveryOrderDetailV2() {
                 variant="secondary"
                 icon={<Undo2 size={14} />}
                 onClick={doRevert}
-                disabled={revert.isPending}
+                disabled={revert.isPending || byCourier !== null}
+                title={byCourier ?? undefined}
+                aria-describedby={byCourier ? "do-advance-reason" : undefined}
               >
                 {revertPlan.label}
               </Button>
@@ -1148,6 +1153,9 @@ export function DeliveryOrderDetailV2() {
                 variant="secondary"
                 icon={<CheckCircle2 size={14} />}
                 onClick={doAdvance}
+                disabled={byCourier !== null}
+                title={byCourier ?? undefined}
+                aria-describedby={byCourier ? "do-advance-reason" : undefined}
               >
                 {advanceStep.label}
               </Button>
@@ -1177,7 +1185,7 @@ export function DeliveryOrderDetailV2() {
               </Button>
             )}
           </div>
-          {canWriteDo && (
+          {(canWriteDo || (byCourier && canRevertDelivery(user))) && (
             <div className="flex max-w-[420px] flex-col items-end gap-0.5 text-right">
               <NextStepNote id="do-advance-reason" reason={advanceReason} />
               <NextStepNote id="do-si-reason" reason={siReason} />
@@ -1555,7 +1563,9 @@ export function DeliveryOrderDetailV2() {
             <button
               type="button"
               onClick={doAdvance}
-              className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface text-[13.5px] font-bold text-ink hover:bg-surface-dim"
+              disabled={byCourier !== null}
+              aria-describedby={byCourier ? "do-advance-reason-phone" : undefined}
+              className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface text-[13.5px] font-bold text-ink hover:bg-surface-dim disabled:opacity-40"
             >
               <CheckCircle2 size={16} /> {advanceStep.label}
             </button>

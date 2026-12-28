@@ -48,6 +48,7 @@ import {
 import { transferToLabel, type TransferDoc } from "../../lib/convertScope";
 import { soOffersTransferToDo, CONVERT_TO_DO_DRAFT_LABEL } from "../../lib/so-transfer-to-do";
 export { CONVERT_TO_DO_DRAFT_LABEL };
+import { postageCancelReason, postageStatusReason } from "../../vendor/shared/do-header-lock";
 import { DO_STOCK_OUT_STATES, doHasArrived } from "../../vendor/shared/do-shipped-states";
 import { rowIsHeld, type HoldFields } from "../../vendor/scm/components/HoldChip";
 
@@ -359,7 +360,7 @@ export function salesOrderRowMenu<R extends StatusRow & SoChainRow & MigratedRow
    above answer "where has this delivery got to"; the marker answers "did
    somebody stop it". They are ANDed, never folded together — and every entry
    here that #2661 gated on `!rowIsHeld` stays gated, these three included. */
-export function deliveryOrderRowMenu<R extends StatusRow & DoChainRow>(h: {
+export function deliveryOrderRowMenu<R extends StatusRow & DoChainRow & { delivery_type?: string | null }>(h: {
   open: (r: R) => void;
   edit: (r: R) => void;
   print: (t: PrintTarget) => void;
@@ -381,7 +382,8 @@ export function deliveryOrderRowMenu<R extends StatusRow & DoChainRow>(h: {
 }): (r: R) => RowMenuItem[] {
   return (r) => {
     const s = norm(r.status);
-    const canMark = h.canSetStatus(r) && (DO_STOCK_OUT_STATES as readonly string[]).includes(s) && !doHasArrived(s);
+    const byStaff = postageStatusReason(r) === null;
+    const canMark = byStaff && h.canSetStatus(r) && (DO_STOCK_OUT_STATES as readonly string[]).includes(s) && !doHasArrived(s);
     return buildRowMenu(
       [
         { label: "Open", onClick: () => h.open(r) },
@@ -393,13 +395,13 @@ export function deliveryOrderRowMenu<R extends StatusRow & DoChainRow>(h: {
         h.canReturn(r) && { label: transferToLabel("dr"), onClick: () => h.transferToDr(r) },
       ],
       [
-        h.canConfirm(r) && { label: "Confirm", onClick: () => h.confirm(r) },
+        byStaff && h.canConfirm(r) && { label: "Confirm", onClick: () => h.confirm(r) },
         canMark && s !== "DISPATCHED" && { label: "Mark Loaded", onClick: () => h.setStatus(r, "DISPATCHED") },
         canMark && s !== "IN_TRANSIT" && { label: "Mark In Transit", onClick: () => h.setStatus(r, "IN_TRANSIT") },
         canMark && s !== "DELIVERED" && { label: "Mark Delivered", onClick: () => h.setStatus(r, "DELIVERED") },
         ...holdEntries(r, h.setHold),
       ],
-      [h.canCancel(r) && dangerItem("Cancel Delivery Order", () => h.cancel(r))],
+      [h.canCancel(r) && postageCancelReason(r) === null && dangerItem("Cancel Delivery Order", () => h.cancel(r))],
     );
   };
 }

@@ -55,6 +55,7 @@ import {
 } from '../../vendor/scm/lib/delivery-order-queries';
 import { PageHeader } from '../../components/Layout';
 import { classifyLoadFailure } from '../../lib/loadFailure';
+import { postageStatusReason } from '../../vendor/shared/do-header-lock';
 import {
   doScanStep,
   doScanBlockReason,
@@ -72,14 +73,15 @@ export const DoLoadScan = () => {
   const doRow = detailQ.data?.deliveryOrder as
     | {
         id: string; do_number: string; debtor_name: string | null; status: string | null;
-        city: string | null; state: string | null; on_hold?: boolean | null;
+        city: string | null; state: string | null; on_hold?: boolean | null; delivery_type?: string | null;
       }
     | undefined;
   const lineCount = detailQ.data?.items.length ?? 0;
 
   const onHold = doRow?.on_hold ?? null;
-  const step = doRow ? doScanStep(doRow.status, onHold) : null;
-  const blockReason = doRow ? doScanBlockReason(doRow.status, onHold) : null;
+  const byCourier = postageStatusReason(doRow);
+  const step = doRow && !byCourier ? doScanStep(doRow.status, onHold) : null;
+  const blockReason = byCourier ?? (doRow ? doScanBlockReason(doRow.status, onHold) : null);
 
   const verdict = useMemo(() => {
     if (!id) return { tone: 'warn' as const, title: 'No delivery order in this link', body: 'The QR did not carry a delivery order. Re-print the DO and scan the code on the new copy.' };

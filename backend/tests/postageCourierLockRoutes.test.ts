@@ -36,7 +36,7 @@ vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
   },
 }));
 
-const { deliveryOrdersMfg } = await import('../src/scm/routes/delivery-orders-mfg');
+const { deliveryOrdersMfg, DO_LIST_HEADER } = await import('../src/scm/routes/delivery-orders-mfg');
 
 async function call(method: string, path: string, body?: Row) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -249,5 +249,44 @@ describe('cancelling such a DO from the office', () => {
     const r = await cancel();
     expect(r).toMatchObject({ status: 409, json: { error: 'courier_order_exists' } });
     expect(head().status).toBe('DRAFT');
+  });
+
+  test.each([
+    ['LOADED', { courier_status: 'CANCELLED' }, 'cancelled by itself soon'],
+    ['DRAFT', { courier_status: 'CANCELLED' }, 'cancelled by itself soon'],
+    ['LOADED', { courier_order_ref: null, courier_tracking_no: null, courier_status: null }, 'Cancel the parcel on Courier Shipment'],
+    ['IN_TRANSIT', { courier_status: 'CANCELLED' }, 'has left with the courier'],
+    ['DELIVERED', { courier_order_ref: null, courier_tracking_no: null, courier_status: null }, 'has left with the courier'],
+  ])('is left to the TMS on a %s DO with %o', async (status, courier, says) => {
+    Object.assign(head(), { status, ...courier });
+    const r = await cancel();
+    expect(r).toMatchObject({ status: 409, json: { error: 'courier_order_exists', message: expect.stringContaining(says) } });
+    expect(head().status).toBe(status);
+  });
+});
+
+describe('moving a postage DO by hand (Houzs-TMS D17)', () => {
+  const MOVES = ['DRAFT', 'LOADED', 'DISPATCHED', 'IN_TRANSIT', 'DELIVERED'].flatMap((from) =>
+    ['DRAFT', 'LOADED', 'DISPATCHED', 'IN_TRANSIT', 'SIGNED', 'DELIVERED', 'INVOICED'].filter((to) => to !== from).map((to) => [from, to] as const));
+
+  test.each(MOVES)('refuses %s to %s and writes nothing', async (from, to) => {
+    for (const courier of [{}, { courier_order_ref: null, courier_tracking_no: null, courier_status: null }, { courier_status: 'CANCELLED' }]) {
+      Object.assign(head(), { status: from, ...courier });
+      const before = structuredClone(tables.delivery_orders);
+      const r = await call('PATCH', '/do-1/status', { status: to, podKey: 'x.jpg' });
+      expect(r.status).toBe(409);
+      expect(['postage_waits_for_courier', 'already_completed']).toContain(r.json.error);
+      expect(tables.delivery_orders).toEqual(before);
+    }
+  });
+
+  test('a lorry DO still moves', async () => {
+    Object.assign(head(), { status: 'LOADED', delivery_type: null });
+    expect((await call('PATCH', '/do-1/status', { status: 'DISPATCHED' })).status).toBe(200);
+    expect(head().status).toBe('DISPATCHED');
+  });
+
+  test('the screens can tell a postage DO', () => {
+    expect(DO_LIST_HEADER.split(', ')).toContain('delivery_type');
   });
 });

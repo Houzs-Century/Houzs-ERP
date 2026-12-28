@@ -6,6 +6,7 @@ import { fieldPhotoContext, uploadFieldPhoto } from "../../vendor/scm/lib/slip";
 import { serverFieldPhotoRestore, useFieldPhotos } from "../../lib/fieldPhotos";
 import { useUpdateMfgDeliveryOrderStatus } from "../../vendor/scm/lib/delivery-order-queries";
 import { DO_SHIPPED_STATES, doHasArrived } from "../../vendor/shared/do-shipped-states";
+import { postageStatusReason } from "../../vendor/shared/do-header-lock";
 import { DELIVERY_ISSUE_NOTE_MAX } from "../../vendor/scm/lib/delivery-issue-kinds";
 import {
   deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues,
@@ -46,6 +47,9 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
   const failReasons = flowQ.data?.reasons.length ? flowQ.data.reasons : DEFAULT_PROBLEM_REASONS;
   const issuesQ = useDoDeliveryIssues(flow ? h.id : null);
   const awaitingOperation = flow !== null && (issuesQ.data ?? []).some(issueAwaitsOperation);
+
+  const byCourier = delivered ? null : postageStatusReason(h);
+  if (byCourier) return <div className="mt-3 text-[12.5px] text-ink-muted">{byCourier}</div>;
 
   if (!delivered && !onRoad) {
     return (
