@@ -329,7 +329,7 @@ export function scanSource(file, rawText, opts = { strictBind: false }) {
 
   // ---- shape 2: .unsafe(sqlText, [ ...params ]) with a stringified param, or
   // packedRows<T>(sql, sqlText, [ ...params ], packed), which ends in one.
-  const unsafeRe = /(?:\.unsafe|\b(packedRows)\s*(?:<[^()]*>)?)\s*\(/g;
+  const unsafeRe = /(?:\.unsafe|\b(packedRows))\s*(?:<[^()]*>)?\s*\(/g;
   while ((m = unsafeRe.exec(text)) !== null) {
     const open = m.index + m[0].length - 1;
     const close = matchBracket(text, open);
