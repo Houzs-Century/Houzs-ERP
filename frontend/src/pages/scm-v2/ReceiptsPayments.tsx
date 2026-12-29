@@ -352,7 +352,7 @@ export const ReceiptsPaymentsTab = () => {
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />

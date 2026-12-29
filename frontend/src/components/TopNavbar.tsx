@@ -135,12 +135,14 @@ function CompanySwitcher() {
   async function pick(id: number) {
     setOpen(false);
     if (id === activeId) return;
-    const ok = await dialog.confirm({
-      title: "Switch company?",
-      message:
-        "Switching company reloads the page — any unsaved changes will be lost. Continue?",
-      confirmLabel: "Switch company",
-    });
+    const ok = leaveGuardActive()
+      ? await confirmLeaving()
+      : await dialog.confirm({
+          title: "Switch company?",
+          message:
+            "Switching company reloads the page — any unsaved changes will be lost. Continue?",
+          confirmLabel: "Switch company",
+        });
     if (!ok) return;
     clearAllScmHandoffs();
     setActiveCompanyId(id);

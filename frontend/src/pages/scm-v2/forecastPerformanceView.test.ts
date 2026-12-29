@@ -93,6 +93,9 @@ test("the lines that are no account's, for the layout to place: what is averaged
 
 describe('a box', () => {
   const at = (amountSen: number, typed: ShownFigure['typed'] = null, bp: number | null = null): ShownFigure => ({ amountSen, typed, bp, systemSen: 0 });
+  const PLAIN = { income: false, turned: false };
+  const INCOME = { income: true, turned: false };
+  const TURNED = { income: false, turned: true };
 
   test('at rest: the amount, or its % of the sales to one decimal, a typed % as typed; empty with no figure, zero where zero was typed', () => {
     expect([boxText('amount', at(1_234_500), 10_000_000), boxText('percent', at(1_234_500), 10_000_000)]).toEqual(['12,345.00', '12.3%']);
@@ -103,41 +106,49 @@ describe('a box', () => {
   });
 
   test('left: the amount or the % typed', () => {
-    const rm = (text: string) => typedCell('amount', text, '1,980.00', at(198_000), false);
+    const rm = (text: string) => typedCell('amount', text, '1,980.00', at(198_000), PLAIN);
     expect(['2080', '2,080.50', ' 2 080.5 ', '0', '-0', '-50', '(1,234.00)'].map(rm)).toEqual([
       { amtSen: 208_000 }, { amtSen: 208_050 }, { amtSen: 208_050 }, { amtSen: 0 }, { amtSen: 0 }, { amtSen: -5_000 }, { amtSen: -123_400 },
     ]);
-    const pct = (text: string) => typedCell('percent', text, '12.3%', at(198_000), false);
+    const pct = (text: string) => typedCell('percent', text, '12.3%', at(198_000), PLAIN);
     expect(['45', '45%', '12.34', '0', '-1.5 %'].map(pct)).toEqual([{ bp: 4500 }, { bp: 4500 }, { bp: 1234 }, { bp: 0 }, { bp: -150 }]);
   });
 
   test('a % typed in the RM box is a %, never that many ringgit; the sales take no %', () => {
-    expect(typedCell('amount', '45%', '1,980.00', at(198_000), false)).toEqual({ bp: 4500 });
-    expect(typedCell('amount', '(1.5 %)', '1,980.00', at(198_000), false)).toEqual({ bp: -150 });
-    expect(typedCell('amount', '45%', '1,980.00', at(198_000, 'percent', 4500), false)).toBeUndefined();
-    expect(typedCell('amount', '45%', '1,980.00', at(198_000), true)).toBe('bad');
-    expect(typedCell('amount', '5%5', '1,980.00', at(198_000), false)).toBe('bad');
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000), PLAIN)).toEqual({ bp: 4500 });
+    expect(typedCell('amount', '(1.5 %)', '1,980.00', at(198_000), PLAIN)).toEqual({ bp: -150 });
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000, 'percent', 4500), PLAIN)).toBeUndefined();
+    expect(typedCell('amount', '45%', '1,980.00', at(198_000), INCOME)).toBe('bad');
+    expect(typedCell('amount', '5%5', '1,980.00', at(198_000), PLAIN)).toBe('bad');
   });
 
   test('left as it was, or the same figure typed again: nothing; the same number on a figure nobody typed is typed', () => {
-    expect(typedCell('amount', '1,980.00', '1,980.00', at(198_000), false)).toBeUndefined();
-    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'amount', 10), false)).toBeUndefined();
-    expect(typedCell('percent', '45', '45.0%', at(198_000, 'percent', 4500), false)).toBeUndefined();
-    expect(typedCell('amount', '1980', '1,980.00', at(198_000), false)).toEqual({ amtSen: 198_000 });
-    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'percent', 4500), false)).toEqual({ amtSen: 198_000 });
+    expect(typedCell('amount', '1,980.00', '1,980.00', at(198_000), PLAIN)).toBeUndefined();
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'amount', 10), PLAIN)).toBeUndefined();
+    expect(typedCell('percent', '45', '45.0%', at(198_000, 'percent', 4500), PLAIN)).toBeUndefined();
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000), PLAIN)).toEqual({ amtSen: 198_000 });
+    expect(typedCell('amount', '1980', '1,980.00', at(198_000, 'percent', 4500), PLAIN)).toEqual({ amtSen: 198_000 });
   });
 
   test('emptied: the typed figure off, nothing where none was typed', () => {
-    expect(typedCell('amount', ' ', '1,980.00', at(198_000, 'percent', 4500), false)).toBeNull();
-    expect(typedCell('percent', '%', '45.0%', at(198_000, 'amount', 4500), false)).toBeNull();
-    expect(typedCell('amount', '', '1,980.00', at(198_000), false)).toBeUndefined();
+    expect(typedCell('amount', ' ', '1,980.00', at(198_000, 'percent', 4500), PLAIN)).toBeNull();
+    expect(typedCell('percent', '%', '45.0%', at(198_000, 'amount', 4500), PLAIN)).toBeNull();
+    expect(typedCell('amount', '', '1,980.00', at(198_000), PLAIN)).toBeUndefined();
   });
 
   test('no number: bad, and below zero on an income line too', () => {
-    for (const text of ['abc', '1.2.3', '12.345', '1e5', '--5', '5-', '12345678901', '=5']) expect(typedCell('amount', text, '', at(0), false), text).toBe('bad');
-    for (const text of ['abc', '12.345', '12345']) expect(typedCell('percent', text, '', at(0), false), text).toBe('bad');
-    expect(typedCell('amount', '-5', '', at(0), true)).toBe('bad');
-    expect(typedCell('amount', '5', '', at(0), true)).toEqual({ amtSen: 500 });
+    for (const text of ['abc', '1.2.3', '12.345', '1e5', '--5', '5-', '12345678901', '=5']) expect(typedCell('amount', text, '', at(0), PLAIN), text).toBe('bad');
+    for (const text of ['abc', '12.345', '12345']) expect(typedCell('percent', text, '', at(0), PLAIN), text).toBe('bad');
+    expect(typedCell('amount', '-5', '', at(0), INCOME)).toBe('bad');
+    expect(typedCell('amount', '5', '', at(0), INCOME)).toEqual({ amtSen: 500 });
+  });
+
+  test('on a line that prints turned round, in another block, what is typed is its amount, in brackets or not; typed again it is the same', () => {
+    expect(['500', '(500.00)', '-500'].map((text) => typedCell('amount', text, '(300.00)', at(-30_000), TURNED))).toEqual([{ amtSen: 50_000 }, { amtSen: 50_000 }, { amtSen: 50_000 }]);
+    expect(['2%', '(2.0%)'].map((text) => typedCell('percent', text, '(1.0%)', at(-30_000), TURNED))).toEqual([{ bp: 200 }, { bp: 200 }]);
+    expect(typedCell('amount', '300', '(300.00)', at(-30_000, 'amount', -100), TURNED)).toBeUndefined();
+    expect(typedCell('percent', '1', '(1.0%)', at(-30_000, 'percent', -100), TURNED)).toBeUndefined();
+    expect(typedCell('amount', '', '(300.00)', at(-30_000, 'amount', -100), TURNED)).toBeNull();
   });
 
   test("the change: a department's own; on All departments every department's share, and any other typed figure of the line off", () => {

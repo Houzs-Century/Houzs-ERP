@@ -12,6 +12,7 @@ import { ForecastActual } from './ForecastActual';
 import { ForecastPerformance } from './ForecastPerformance';
 import { ForecastPlaces } from './ForecastPlaces';
 import { performanceOn, type PerformanceOn } from './forecastPerformanceView';
+import { profileOf } from './forecastPrinted';
 import { forecastBlocks, type ForecastBlock, type ForecastFigure } from './forecastRows';
 import { useForecastTools, useUnread } from './ForecastTools';
 import { useForecastGrid } from './useForecastGrid';
@@ -76,7 +77,7 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocksWith={blocksWith} arrange={arrange} tools={tools} unread={unread} say={toast.say} />
+        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} profile={profileOf(q.data)} blocksWith={blocksWith} arrange={arrange} tools={tools} unread={unread} say={toast.say} />
         : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} arrange={arrange} split={split} tools={tools} unread={unread} say={toast.say} />}
     </>
   );

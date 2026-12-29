@@ -17,9 +17,10 @@ import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import { NO_PURCHASES, standInCodes } from '../../vendor/shared/forecast-pnl';
 import { draftOf } from './forecastDraft';
 import { figureLines, performanceOn, type PerformanceOn } from './forecastPerformanceView';
+import { printingOf, profileOf } from './forecastPrinted';
 import { forecastBlocks } from './forecastRows';
 import { forecastSideOf, monthsIn, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
-import type { Later } from './reports/laidAgain';
+import { allDepartmentsOn, type Later } from './reports/laidAgain';
 
 /** `on`: what the Forecast's Performance view is made on, null for a company with no such view, undefined until that is
  *  read; `reads` each period's two sides, null until every read is in. */
@@ -65,7 +66,9 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
     const d = depts.data?.departments;
     if (!reads || !fc.data || !d) return [];
     const { layout } = later(fc.data.layout.asOf) ?? fc.data;
-    return perfVsForecastLines(reads, forecastBlocks(fc.data.accounts, figureLines(d), layout.blocks, companyId), standIns, d.places);
+    const blocks = forecastBlocks(fc.data.accounts, figureLines(d), layout.blocks, companyId);
+    const laid = reads.map((r) => ({ ...r, perf: allDepartmentsOn(r.perf, later(r.perf.layoutAsOf)) }));
+    return perfVsForecastLines(laid, blocks, standIns, d.places, printingOf(blocks, d.places ? null : { standIns, profile: profileOf(fc.data) }));
   }, [reads, fc.data, standIns, depts.data, companyId, later]);
 
   return { on, reads, lines, error: fc.error ?? fairs.error ?? depts.error ?? typed.error ?? all.error ?? null };

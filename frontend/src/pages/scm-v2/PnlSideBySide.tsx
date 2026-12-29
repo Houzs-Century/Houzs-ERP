@@ -53,7 +53,7 @@ import { monthName, monthsSpanned, type ColumnTint, type StatementColumn, type S
 import { ColumnLegend, type LegendItem } from './reports/ColumnLegend';
 import { viewsOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
-import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
+import { ACROSS_BLOCKS, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useReportRange } from './reports/useReportRange';
 
 type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']>; tint: ColumnTint | null };
@@ -178,7 +178,7 @@ const PERF_NOTE: Record<PerformanceOn, string> = {
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
 const DRAG = {
   parties: false, paused: false, shownBy: 'the Forecast P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on Actual alone.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on Actual alone.'),
 };
 
 export const PnlSideBySideTab = () => {

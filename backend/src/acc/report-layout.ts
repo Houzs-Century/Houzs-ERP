@@ -6,10 +6,13 @@
 // ONE tree per report, SHARED by every company (做公用然后选要不要，类似 chart of
 // account): a category carries the ids of the companies that UNTICKED it, and
 // an account a company's chart does not carry, or that booked nothing in the
-// period, simply never prints there. The tree is presentation only — the
-// chart's SECTION still decides which block an account's money belongs to
-// (accounting-reports.ts), so a layout can never move a ringgit between gross
-// profit and net; it can only group, order and name.
+// period, simply never prints there. The tree is presentation only: it groups,
+// orders and names, and no line's own figure depends on it. On the P&L it also
+// says which block a line stands in (owner 2026-12-28: 「P&L 也要能随便拖， total
+// sub total会自动算」): the blocks' totals, gross profit and profit before tax add
+// up what stands in them, the net profit never changes (layOutPnl). On the other
+// reports the chart's SECTION decides the block, and an account in another
+// block's tree is as good as not placed.
 //
 // The default tree is the chart's own: a header account (one with children)
 // becomes a category named after it, its sub-accounts beneath, the leaves as
@@ -40,12 +43,15 @@
 // ----------------------------------------------------------------------------
 
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../scm/lib/account-sections';
-import { SPLIT_MAX_PART, type CashSplit, type Flow, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem, type Side } from '../scm/shared/report-laying';
+import {
+  LAYOUT_MAX_DEPTH, SPLIT_MAX_PART, type CashSplit, type Flow, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem, type Side,
+} from '../scm/shared/report-laying';
 
 export {
-  SPLIT_MAX_PART, cashFlowLines, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutCashRows, layOutWithFigures, pctOf, splitOf,
-  type CashFlowLaid, type CashFlowRow, type CashSplit, type Flow, type LaidLine, type LaidNode, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem,
-  type LayoutSubtotal, type SettleDeposit, type Side, type SplitTo,
+  PNL_BLOCK_KEYS, SPLIT_MAX_PART, cashFlowLines, eachPnlBlock, laidDepth, laidLineNode, laidSum, layOutBlock, layOutCashFlow, layOutCashRows, layOutPnl, pctOf, pnlTotals,
+  senIn, splitOf, withCharges,
+  type CashFlowLaid, type CashFlowRow, type CashSplit, type Flow, type LaidLine, type LaidNode, type Layout, type LayoutAccount, type LayoutBlocks, type LayoutCategory,
+  type LayoutItem, type LayoutSubtotal, type PnlBlock, type PnlLaid, type PnlTotals, type SettleDeposit, type Side, type SplitTo,
 } from '../scm/shared/report-laying';
 
 export type ReportKey = 'pnl' | 'balance_sheet' | 'performance' | 'rp';
@@ -86,7 +92,6 @@ export const SIDES: readonly Side[] = ['in', 'out'];
 /** One chart definition, as the union across companies hands it over. */
 export type ChartAccount = { code: string; name: string; type: string; parentCode: string | null; section: string | null };
 
-export const LAYOUT_MAX_DEPTH = 8;
 export const LAYOUT_MAX_ITEMS = 5000;
 export const LAYOUT_MAX_LABEL = 80;
 
@@ -269,6 +274,21 @@ export const codesUnder = (items: LayoutItem[], id: string, inside = false): str
   }
   return out;
 };
+
+/** The P&L's layout once the Chart of Accounts has moved `codes` to `section`: a line the layout has in another block than that
+    section's comes off it, to wait under Unassigned in its new block. Null when none does, or the section is not on the P&L. */
+export function pnlLayoutOnChartMove(layout: Layout, codes: readonly string[], section: string): Layout | null {
+  const to = REPORT_BLOCKS.pnl.find((b) => b.sections.includes(section))?.key;
+  const inOthers = Object.entries(layout.blocks).filter(([key]) => key !== to).flatMap(([, items]) => codesUnder(items, '', true));
+  if (!to || !inOthers.some((code) => codes.includes(code))) return null;
+  const without = (items: readonly LayoutItem[]): LayoutItem[] => items.flatMap((it): LayoutItem[] => {
+    if (it.kind === 'subtotal') return [it];
+    if (it.kind === 'account') return codes.includes(it.code) ? [] : [it];
+    const { code, ...rest } = it;
+    return [{ ...rest, ...(code !== undefined && !codes.includes(code) ? { code } : {}), children: without(it.children) }];
+  });
+  return { version: 1, blocks: Object.fromEntries(Object.entries(layout.blocks).map(([key, items]) => [key, key === to ? items : without(items)])) };
+}
 
 /* ── The Cash Flow tree (owner 2026-09-18) ──────────────────────────────── */
 

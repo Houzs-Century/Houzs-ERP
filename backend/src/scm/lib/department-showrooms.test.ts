@@ -16,7 +16,7 @@ import { betweenRows } from './department-columns';
 import { deptLines, splitEstimates, splitPnlLines, viewMonths, type DeptLinesInput, type DeptMonthSplit, type DeptOrders, type Place } from './department-pnl';
 import { parsePlan, type DeptAccount } from './department-rows';
 import type { ShowroomProject } from './showroom-project';
-import type { LaidNode } from '../../acc/report-layout';
+import { layOutPnl, type LaidNode } from '../../acc/report-layout';
 
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 const FAIRS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
@@ -241,8 +241,19 @@ describe('the Showroom split into its showrooms', () => {
     ]);
   });
 
+  test("a line the P&L's layout has in another block counts there in every showroom's months; each net profit is the same (owner 2026-12-28: 「P&L 也要能随便拖」)", () => {
+    const at = (code: string) => ({ kind: 'account' as const, code });
+    const codes = view.tree.expenses.flatMap((n) => (n.children.length > 0 ? n.children : [n])).map((n) => n.code!);
+    const moved = buildShowroomsView({ units, lines, whole, months, bases, layout: { costOfSales: codes.map(at) }, companyId: 2 });
+    expect(moved.tree.expenses).toEqual([]);
+    for (const [i, m] of moved.perMonth.entries()) {
+      const was = view.perMonth[i]!;
+      expect(m).toEqual({ ...was, costOfSalesSen: was.costOfSalesSen + was.expensesSen, grossSen: was.grossSen - was.expensesSen, expensesSen: 0 });
+    }
+  });
+
   test('the showrooms add up to the Showroom, month by month', () => {
-    for (const m of viewMonths(whole, months, null)) {
+    for (const m of viewMonths({ tree: layOutPnl(whole.blocks, {}, 2, null), between: whole.between, cell: (x) => x }, months, null)) {
       const own = view.perMonth.filter((x) => x.month === m.month);
       expect(own.map((x) => x.unit)).toEqual(['10', '11', OTHERS]);
       for (const k of ['salesSen', 'costOfSalesSen', 'grossSen', 'otherIncomeSen', 'expensesSen', 'taxationSen', 'betweenSen', 'netSen'] as const) {

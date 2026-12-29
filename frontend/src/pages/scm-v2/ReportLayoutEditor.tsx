@@ -9,7 +9,9 @@
 // place (the report prints them under Unassigned) are their own table under
 // the tree (owner 2026-11-25) until placed, dragged in or picked up.
 // Nothing reaches the server until Save; Reset puts the chart's own tree back.
-// The block itself is never editable — the chart's section decides it.
+// The blocks and their order are the report's own. On the P&L a line, a group or
+// all a block holds may stand in another one (owner 2026-12-29: 「PNL 大组拖着大组分类
+// 可以做了」); on the other reports the chart's section decides the block.
 // The Cash Flow (owner 2026-09-18) adds a Direction column: a top category is
 // In or Out, a line is In / Out / Net so one account may sit on both sides, a
 // category names its own subtotal line, a subtotal row sums everything above
@@ -25,22 +27,25 @@
 // the report and its header buttons step aside), its head carries Fold all ·
 // Unfold all · Reset to chart · Save · Close with an "Unsaved changes" tag, a
 // category is renamed in place with its subtotal line beside it, and Close
-// asks before it drops unsaved changes.
+// asks before it drops unsaved changes, as leaving the page does. Rows dragged
+// on the report and not saved yet come along as unsaved changes of the layout.
 // ----------------------------------------------------------------------------
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronDown, ChevronRight, GripVertical, Hand, Layers, PenLine, Plus, X } from 'lucide-react';
+import { useSaveOnLeave } from '../../hooks/useLeaveGuard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import {
-  REPORT_TITLES, SPLIT_MAX_PART, addCategory, addSubtotal, categoryIds, itemKey, moveWithinSiblings, newCategoryId, newSubtotalId, placeItem, removeCategory, removeSubtotal, renameCategory,
-  setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord, unplaceAccount, unplacedAccounts,
-  useReportLayout, useResetReportLayout, useSaveReportLayout,
-  type CashSplit, type DropTarget, type Flow, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutCompany, type LayoutItem, type ReportKey, type Side,
-  type SplitChoice,
+  REPORT_TITLES, SPLIT_MAX_PART, addCategory, addSubtotal, categoryIds, crossesBlocks, itemKey, moveWithinSiblings, movesOn, newCategoryId, newSubtotalId, removeCategory, removeSubtotal,
+  renameCategory, setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord, unplaceAccount,
+  unplacedAccounts, useReportLayout, useResetReportLayout, useSaveReportLayout, withMove,
+  type CashSplit, type DropTarget, type Flow, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutCompany, type LayoutItem, type LayoutMove, type ReportKey,
+  type Side, type SplitChoice,
 } from '../../vendor/scm/lib/report-layout';
 import { isRebateKey } from '../../vendor/shared/forecast-rebates';
 import { scrollWhileDragging } from './dragScroll';
+import { REPORT_PLACE, dropHeldMoves, heldMovesOf } from './reports/heldMoves';
 import { InPlaceOfReport } from './reports/reportParts';
 import tokens from './finance/finance-ui.module.css';
 import s from './ReportLayoutEditor.module.css';
@@ -48,7 +53,7 @@ import s from './ReportLayoutEditor.module.css';
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const sideWord = (side: Side): string => (side === 'in' ? 'In' : 'Out');
 
-type Drag = { block: string; item: LayoutItem; key: string };
+type Drag = { block: string; item: LayoutMove['item']; key: string };
 type Rename = { id: string; label: string; total: string | null };
 
 type Props = { report: ReportKey; onClose: () => void };
@@ -59,8 +64,10 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   const reset = useResetReportLayout(report);
   const askConfirm = useConfirm();
 
+  const [brought] = useState(() => heldMovesOf(report));
+  useEffect(() => dropHeldMoves(report), [report]);
   const [draft, setDraft] = useState<Layout | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(brought.length > 0);
   const [error, setError] = useState<string | null>(null);
   const [rename, setRename] = useState<Rename | null>(null);
   const [folded, setFolded] = useState<Set<string>>(new Set());
@@ -88,7 +95,11 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   }, [drag]);
 
   const data = q.data;
-  useEffect(() => { if (data && !dirty) setDraft(data.layout); }, [data, dirty]);
+  useEffect(() => {
+    if (!data) return;
+    if (!dirty) setDraft(data.layout);
+    else setDraft((now) => now ?? movesOn(data, brought).layout);
+  }, [data, dirty, brought]);
 
   const names = useMemo(() => new Map((data?.accounts ?? []).map((a) => [a.code, a])), [data]);
   const companies: LayoutCompany[] = data?.companies ?? [];
@@ -119,15 +130,17 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     if (e.key === 'Escape') setRename(null);
   };
 
+  const takes = (from: Drag, block: string): boolean => from.block === block || crossesBlocks(report);
+  const place = (block: string, item: LayoutMove['item'], target: DropTarget) => { if (draft) apply(withMove(draft, { block, item, to: target }) ?? draft); };
   const drop = (target: DropTarget, block: string) => {
-    if (!draft || !drag || drag.block !== block) return;
-    apply(placeItem(draft, block, drag.item, target));
+    if (!drag || !takes(drag, block)) return;
+    place(block, drag.item, target);
     setDrag(null);
     setOver(null);
   };
   const dragProps = (block: string, target: DropTarget, key: string) => {
     const onOver = (e: React.DragEvent) => {
-      if (!drag || drag.block !== block) return;
+      if (!drag || !takes(drag, block)) return;
       e.preventDefault();
       if (over !== key) setOver(key);
     };
@@ -138,36 +151,39 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
       onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(target, block); },
     };
   };
-  const startDrag = (block: string, item: LayoutItem, key: string) => ({
+  const startDrag = (block: string, item: LayoutMove['item'], key: string) => ({
     draggable: true,
     onDragStart: () => setDrag({ block, item, key }),
     onDragEnd: () => { setDrag(null); setOver(null); },
   });
   const rowClass = (base: string, key: string): string =>
     [base, drag?.key === key || parked?.key === key ? s.dragging : '', over === key && drag?.key !== key ? s.dropOn : ''].filter(Boolean).join(' ');
-  const pickUp = (block: string, item: LayoutItem, key: string, label: string) => (
+  const pickUp = (block: string, item: LayoutMove['item'], key: string, label: string) => (
     <button type="button" className={s.iconBtn} aria-label={`Pick up ${label}`} title="Pick up: scroll to where it goes, then Place here"
       aria-pressed={parked?.key === key} onClick={() => setParked(parked?.key === key ? null : { block, item, key })}><Hand {...ICON} /></button>
   );
   const placeHere = (block: string, target: DropTarget, key: string, label: string) =>
-    parked && parked.block === block && parked.key !== key && (
+    parked && takes(parked, block) && parked.key !== key && (
       <button type="button" className={s.place} aria-label={`${target.kind === 'into' ? 'Place inside' : 'Place before'} ${label}`}
-        onClick={() => { if (draft) apply(placeItem(draft, block, parked.item, target)); setParked(null); }}>
+        onClick={() => { place(block, parked.item, target); setParked(null); }}>
         {target.kind === 'into' ? 'Place inside' : 'Place here'}
       </button>
     );
 
-  const onSave = async () => {
-    if (!draft) return;
+  const onSave = async (): Promise<boolean> => {
+    if (!draft) return false;
     setError(null);
     try {
       await save.mutateAsync(draft);
       setDirty(false);
       setAsking(false);
+      return true;
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The layout was not saved.');
+      return false;
     }
   };
+  useSaveOnLeave(dirty, REPORT_PLACE, { save: onSave, discard: () => setDirty(false) });
   const onReset = async () => {
     const ok = await askConfirm({
       title: 'Reset the layout to the chart?',
@@ -197,6 +213,10 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   const nameOf = (code: string): string => names.get(code)?.name ?? (isRebateKey(code) ? '(not estimated here)' : '(not on the chart)');
   const numberOf = (code: string): string => (isRebateKey(code) ? 'Estimate' : code);
   const calledOf = (code: string): string => (isRebateKey(code) ? nameOf(code) : code);
+  const homeOf = (code: string): LayoutBlockDef | undefined => {
+    const section = names.get(code)?.section;
+    return section ? data?.blocks.find((b) => b.sections.includes(section)) : undefined;
+  };
   const indentOf = (depth: number): React.CSSProperties => ({ paddingLeft: 16 * (depth - 1) });
 
   const order = (block: string, key: string, label: string) => (
@@ -281,6 +301,10 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   };
   const asAbove = (above: CashSplit | undefined): string => `As above (${splitWord(above)})`;
 
+  const away = (code: string, block: string): React.ReactNode => {
+    const home = homeOf(code);
+    return home && home.key !== block && <>{' '}<span className={s.subText}>{`of ${home.title}`}</span></>;
+  };
   const renderItems = (block: string, items: LayoutItem[], depth: number, above: CashSplit | undefined): React.ReactNode => items.map((it) => {
     const key = itemKey(it);
     if (it.kind === 'account') {
@@ -293,7 +317,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
               <span className={s.code}>{numberOf(it.code)}</span>
             </span>
           </td>
-          <td>{nameOf(it.code)}</td>
+          <td>{nameOf(it.code)}{away(it.code, block)}</td>
           {cashFlow && (
             <td>
               <select aria-label={`Direction of ${it.code}`} className={s.select} value={it.flow ?? 'in'}
@@ -312,7 +336,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
               {placeHere(block, { kind: 'before', key }, key, calledOf(it.code))}
               {pickUp(block, it, key, calledOf(it.code))}
               <button type="button" className={s.iconBtn} aria-label={`Unplace ${calledOf(it.code)}`} title="Back to Unassigned"
-                onClick={() => draft && apply(unplaceAccount(draft, block, it.code, it.flow))}><X {...ICON} /></button>
+                onClick={() => draft && apply(unplaceAccount(draft, it.code, it.flow))}><X {...ICON} /></button>
             </span>
           </td>
         </tr>
@@ -420,36 +444,39 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   const sparesOf = (block: LayoutBlockDef): Array<{ side: Side | null; rows: LayoutAccountRow[] }> => {
     if (!draft || !data) return [];
     return cashFlow
-      ? [{ side: 'in', rows: unplacedAccounts(draft, block, data.accounts, 'in') }, { side: 'out', rows: unplacedAccounts(draft, block, data.accounts, 'out') }]
-      : [{ side: null, rows: unplacedAccounts(draft, block, data.accounts) }];
+      ? [{ side: 'in', rows: unplacedAccounts(report, draft, block, data.accounts, 'in') }, { side: 'out', rows: unplacedAccounts(report, draft, block, data.accounts, 'out') }]
+      : [{ side: null, rows: unplacedAccounts(report, draft, block, data.accounts) }];
   };
   const sideCategory = (block: string, side: Side): LayoutCategory | null =>
     (draft?.blocks[block] ?? []).find((it): it is LayoutCategory => it.kind === 'category' && (it.flow ?? 'in') === side) ?? null;
   const placeSpare = (block: string, code: string, side: Side | null) => {
-    if (!draft) return;
-    if (side === null) { apply(placeItem(draft, block, { kind: 'account', code }, { kind: 'end' })); return; }
+    if (side === null) { place(block, { kind: 'account', code }, { kind: 'end' }); return; }
     const into = sideCategory(block, side);
-    if (into) apply(placeItem(draft, block, { kind: 'account', code, flow: side }, { kind: 'into', categoryId: into.id }));
+    if (into) place(block, { kind: 'account', code, flow: side }, { kind: 'into', categoryId: into.id });
   };
 
   const renderBlock = (block: LayoutBlockDef) => {
     if (!draft || !data) return null;
     const items = draft.blocks[block.key] ?? [];
-    const spareCount = sparesOf(block).reduce((n, sp) => n + sp.rows.length, 0);
-    const blockKey = `block:${block.key}`;
+    const spares = sparesOf(block).flatMap((sp) => sp.rows.map((a) => a.code));
+    const spareCount = spares.length;
+    const blockKey = `title:${block.key}`;
+    const whole = crossesBlocks(report) && items.length + spareCount > 0 ? { kind: 'block', key: block.key, label: block.title, loose: spares } as const : null;
     return (
       <Fragment key={block.key}>
-        <tr data-block={block.key} className={rowClass(s.block, blockKey)} {...dragProps(block.key, { kind: 'end' }, blockKey)}>
+        <tr data-block={block.key} className={rowClass(s.block, blockKey)} {...(whole && startDrag(block.key, whole, blockKey))} {...dragProps(block.key, { kind: 'end' }, blockKey)}>
           <td colSpan={2}>
             <span className={s.name}>
+              {whole && <span className={s.grip} title="Drag all of it into another block" aria-hidden><GripVertical {...ICON} /></span>}
               <span>{block.title}</span>
               <span className={s.blockTools}>
                 <button type="button" className={s.addLink} aria-label={`Add a category to ${block.title}`}
                   onClick={() => apply(addCategory(draft, block.key, null, 'New category', newCategoryId()))}>+ Add category</button>
-                {parked && parked.block === block.key && (
+                {parked && takes(parked, block.key) && parked.key !== blockKey && (
                   <button type="button" className={s.place} aria-label={`Place at the end of ${block.title}`}
-                    onClick={() => { apply(placeItem(draft, block.key, parked.item, { kind: 'end' })); setParked(null); }}>Place at the end</button>
+                    onClick={() => { place(block.key, parked.item, { kind: 'end' }); setParked(null); }}>Place at the end</button>
                 )}
+                {whole && pickUp(block.key, whole, blockKey, block.title)}
                 {cashFlow && (
                   <button type="button" className={s.addLink} aria-label={`Add a subtotal to ${block.title}`} title="A running subtotal of everything above it, In less Out"
                     onClick={() => apply(addSubtotal(draft, block.key, 'New subtotal', newSubtotalId()))}>+ Subtotal</button>
@@ -462,7 +489,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
         {renderItems(block.key, items, 1, undefined)}
         {items.length === 0 && (
           <tr className={s.empty}>
-            <td colSpan={span}>{spareCount > 0 ? 'Nothing placed yet — its accounts are under Unassigned accounts below.' : 'No accounts in this block.'}</td>
+            <td colSpan={span}>{spareCount > 0 ? 'Nothing placed yet — its accounts are under Unassigned accounts below.' : 'Nothing stands in this block.'}</td>
           </tr>
         )}
       </Fragment>
@@ -586,9 +613,11 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
           <>
             <div className={s.note}>
               Drag a row onto a category to put it inside, onto an account to put it above, or use ↑ ↓. A tick means that
-              company shows the category; unticked, its accounts print under Unassigned there. The block an account belongs
-              to follows its section on the chart of accounts. Accounts not in the layout yet are listed under Unassigned
-              accounts, below it.
+              company shows the category; unticked, its accounts print under Unassigned there.{' '}
+              {crossesBlocks(report)
+                ? 'A line, a group or a whole block may go to another block: its own figures stay as they are, the totals and the gross profit follow, the net profit stays.'
+                : 'The block an account belongs to follows its section on the chart of accounts.'}
+              {' '}Accounts not in the layout yet are listed under Unassigned accounts, below it.
               {data.accounts.some((a) => isRebateKey(a.code)) && ' An Estimate is a line of Performance that is no account’s, a supplier’s rebate: it is placed the same way.'}
               {cashFlow && (
                 <>

@@ -34,6 +34,11 @@ describe('what a statement row is', () => {
     expect(is(id, more, depth)).toEqual(want);
   });
 
+  test('one that stands in another block says which it is of', () => {
+    const [own, moved] = statementRows([line('acc:900-A001', 1, { code: '900-A001' }), line('acc:900-A002', 1, { code: '900-A002', home: 'otherIncome' })]);
+    expect([own!.line!.home, moved!.line!.home]).toEqual([null, 'otherIncome']);
+  });
+
   test('its name is read without the code printed before it', () => {
     expect(statementRows([line('acc:900-A001', 1, { code: '900-A001', label: '900-A001 · ADVERT' })])[0]!.label).toBe('ADVERT');
   });
@@ -45,9 +50,11 @@ describe('what a statement row is', () => {
 
 test("a grid's rows: each under its block, a group's id without the block's before it", () => {
   const rows = [{ id: 'expenses', label: 'Expenses', cells: {}, kids: [{ id: 'expenses:pay', label: 'Pay', cells: {}, kids: [{ id: 'expenses:acc:900-S001', label: 'SALARY', cells: {} }] }] }];
-  expect(gridRows(rows, (id) => (id === 'expenses:acc:900-S001' ? '900-S001' : null)).map((r) => [r.id, r.depth, r.node, r.line?.code ?? null])).toEqual([
-    ['expenses', 0, 'expenses', null], ['expenses:pay', 1, 'pay', null], ['expenses:acc:900-S001', 2, 'acc:900-S001', '900-S001'],
+  const of = (home: 'otherIncome' | null) => gridRows(rows, (id) => (id === 'expenses:acc:900-S001' ? { code: '900-S001', home } : null)).map((r) => [r.id, r.depth, r.node, r.line && [r.line.code, r.line.home]]);
+  expect(of(null)).toEqual([
+    ['expenses', 0, 'expenses', null], ['expenses:pay', 1, 'pay', null], ['expenses:acc:900-S001', 2, 'acc:900-S001', ['900-S001', null]],
   ]);
+  expect(of('otherIncome').at(-1)).toEqual(['expenses:acc:900-S001', 2, 'acc:900-S001', ['900-S001', 'otherIncome']]);
 });
 
 describe("lines in the layout's order", () => {

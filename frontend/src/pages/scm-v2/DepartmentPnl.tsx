@@ -41,7 +41,7 @@ import { isRebateKey } from '../../vendor/shared/forecast-rebates';
 import { monthlyDepth } from '../../vendor/scm/lib/report-monthly';
 import {
   useDepartmentPlan, useDepartmentView, useDepartmentsAll, useDepartmentsAllFor, useDepartmentsOperation, useSaveDepartmentRate,
-  type DepartmentPlan, type DepartmentView, type DepartmentsAll, type DepartmentsOperation, type DeptBasis, type DeptBlock, type DeptColumnKey, type DeptMonth, type DeptNode,
+  type DepartmentPlan, type DepartmentView, type DepartmentsAll, type DepartmentsOperation, type DeptBasis, type DeptColumnKey, type DeptMonth, type DeptNode,
   type DeptViewKind, type GaTeams, type OpLine, type OpRegion, type RateKey, type ShowroomUnit,
 } from '../../vendor/scm/lib/department-queries';
 import { useReportTree, type Level } from './ReportLayoutTree';
@@ -63,10 +63,10 @@ import { ESTIMATE_NOTE, boothCells, deptEstimateText, estimateCells, standInCell
 import { CodesSwitch, LevelTool, levelWord, useShowCodes } from './reports/statementTools';
 import { allDepartmentsOn, departmentOn } from './reports/laidAgain';
 import { laidRows } from './reports/layoutDrop';
-import { gridRows, withGrips } from './reports/tableRows';
-import { IN_ITS_BLOCK, dragHint, useReportDrag, type TableDrag } from './reports/useLayoutMoves';
-import { folderOpen, laidDepth, nameWithoutCode } from '../../vendor/scm/lib/report-layout';
-import { placedBy } from '../../vendor/shared/report-laying';
+import { gridRows, withGrips, type RowPlace } from './reports/tableRows';
+import { ACROSS_BLOCKS, dragHint, useReportDrag, type TableDrag } from './reports/useLayoutMoves';
+import { blockShows, folderOpen, laidDepth, nameWithoutCode } from '../../vendor/scm/lib/report-layout';
+import { ownLines, placedBy, type PnlBlock } from '../../vendor/shared/report-laying';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
@@ -97,7 +97,7 @@ const RATE_LABEL: Record<RateKey, string> = { ga: 'G&A share percent', operation
 const UPDATING = 'The report is being updated — reload the page in a minute.';
 const DRAG = {
   parties: false, paused: false, shownBy: 'the Forecast P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every department, every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on All departments in Actual.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every department, every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on All departments in Actual.'),
 };
 
 function useParam(): [URLSearchParams, (k: string, v: string | null) => void] {
@@ -166,10 +166,11 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const { later, ordered } = drag;
   const laid = useMemo(() => {
     if (!all.data || !isAllLaidOut(all.data)) return null;
-    const on = (p: DepartmentsAll) => allDepartmentsOn(p, later(p.layoutAsOf));
-    if (!months) return allLines(on(all.data));
-    const byMonth = allLinesBy([{ key: ALL_TOTAL, p: on(all.data) }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]);
-    return { ...byMonth, lines: ordered(byMonth.lines) };
+    const on = (read: DepartmentsAll) => allDepartmentsOn(read, later(read.layoutAsOf));
+    const p = on(all.data);
+    if (!months) return { p, ...allLines(p) };
+    const byMonth = allLinesBy([{ key: ALL_TOTAL, p }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]);
+    return { p, ...byMonth, lines: ordered(byMonth.lines) };
   }, [all.data, months, later, ordered]);
   const monthsPending = allMonths.length > 1 && !eachMonth.complete && eachMonth.error == null;
   const deptReady = dept.data != null && Array.isArray(dept.data.between) && (!units || dept.data.showrooms != null);
@@ -202,7 +203,7 @@ function DepartmentPages({ plan, current, basis, picker }: {
       {((kind === 'all' && all.data && !laid) || (page && dept.data && !deptReady)) && <ReportMessage>{UPDATING}</ReportMessage>}
       {kind === 'all' && laid && monthsPending && <ReportMessage>Reading the months one by one — their columns come in once every month is read.</ReportMessage>}
       {kind === 'all' && eachMonth.error != null && <ReportMessage tone="error">A month could not be read — {eachMonth.error instanceof Error ? eachMonth.error.message : String(eachMonth.error)}</ReportMessage>}
-      {kind === 'all' && all.data && laid && <AllView p={all.data} months={months} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />}
+      {kind === 'all' && laid && <AllView p={laid.p} months={months} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />}
       {ticked?.length === 0 && <ReportMessage>Tick at least one.</ReportMessage>}
       {page && deptOn && ticked?.length !== 0 && (
         <DeptView p={deptOn} ticked={ticked} apart={apart != null} mode={mode} split={split} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />
@@ -220,17 +221,21 @@ const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): strin
 
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
 type EstimateOf = (key: string) => GridRow['estimate'];
-function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf | null, showCodes: boolean, estimateOf: EstimateOf): GridRow[] {
+function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf, showCodes: boolean, estimateOf: EstimateOf): GridRow[] {
   return nodes.map((n) => (n.children.length > 0
-    ? { id: `${at}:${n.id}`, label: n.label, kids: nodeRows(at, n.children, cellsOf, detailOf, showCodes, estimateOf), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label) }
+    ? { id: `${at}:${n.id}`, label: n.label, kids: nodeRows(at, n.children, cellsOf, detailOf, showCodes, estimateOf), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf(leafKeys(n), n.label) }
     : {
-      id: `${at}:${n.id}`, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label),
+      id: `${at}:${n.id}`, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf(leafKeys(n), n.label),
       estimate: n.kind === 'account' ? estimateOf(n.key ?? n.code ?? n.id) : undefined,
     }));
 }
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
-const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, string | null]> =>
-  nodes.flatMap((n) => (n.kind === 'account' ? [[`${at}:${n.id}`, placedBy(n)] as [string, string | null]] : placesOf(at, n.children)));
+const hasNoLedgerLines = (key: string): boolean => key.startsWith('order:');
+const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, RowPlace]> => nodes.flatMap((n) => {
+  if (n.kind !== 'account') return placesOf(at, n.children);
+  const code = placedBy(n);
+  return code === null ? [] : [[`${at}:${n.id}`, { code, home: n.home ?? null }] as [string, RowPlace]];
+});
 const withPct = (rows: GridRow[], base: Record<string, number>): GridRow[] =>
   rows.map((r) => ({ ...r, pct: pctOf(r.cells, base), ...(r.kids ? { kids: withPct(r.kids, base) } : {}) }));
 
@@ -263,7 +268,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost — ${at.orders.counted.toLocaleString('en-US')} orders, ${at.orders.notDelivered.toLocaleString('en-US')} not yet delivered.`);
     const other = notAsBooked(p);
     words.push(`Expenses: what the ${p.label} department booked, by journal date${other ? `, ${other}` : ''}.`);
-    if (p.tree.otherIncome.flatMap(leafKeys).some(isRebateKey)) {
+    if (Object.values(p.tree).flat().flatMap(leafKeys).some(isRebateKey)) {
       words.push("Other income adds each supplier rebate estimated from the month's bills from that supplier, and the display discount on the month's POs from it; the supplier's own credit notes are booked in Actual, not here.");
     }
   } else {
@@ -288,7 +293,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   const words = BASIS_WORDS[p.basis];
   const rooms = ticked ? p.showrooms : null;
   const f = useMemo(() => pageFigures(p, rooms, ticked ?? []), [p, rooms, ticked]);
-  const hasSales = rooms != null || f.tree.tradingIncome.length > 0 || f.tree.costOfSales.length > 0;
+  const hasSales = rooms != null || ownLines(f.tree, 'tradingIncome').length > 0 || ownLines(f.tree, 'costOfSales').length > 0;
   const paidByOthers = p.dept !== p.selling;
   const { columns, scopes } = useMemo(() => pageColumns({ months: p.months, mode, split, showPct, ticked: rooms ? ticked : null }), [p.months, mode, split, showPct, rooms, ticked]);
   const rows = useMemo<GridRow[]>(() => {
@@ -297,34 +302,32 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
     const totals = (cells: Readonly<Record<string, number>>): Record<string, number> => Object.fromEntries(keys.map((k) => [k, sumIn(cells, scope(k))]));
     const by = (figure: (m: DeptMonth) => number): Record<string, number> => totals(f.of(figure));
     const cellsOf = (n: DeptNode): Record<string, number> => totals(n.cells ?? {});
-    const sales = by((m) => m.salesSen);
-    const base = hasSales ? sales : by((m) => m.baseSen ?? 0);
+    const base = hasSales ? totals(f.sales) : by((m) => m.baseSen ?? 0);
     const nameOf = (key: string) => ticked?.find((u) => u.key === key)?.label ?? key;
     const sub = (colKey: string) => {
       const { months, units } = scope(colKey);
       const whose = units ? units.map(nameOf).join(' + ') : colKey === 'T' ? 'Total' : null;
       return whose ? `${whose} · ${spanText(months)}` : spanText(months);
     };
-    const detailIn = (b: DeptBlock): DetailOf => (accounts, title) => (colKey, close) => (
+    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 || accounts.some(hasNoLedgerLines) ? undefined : (colKey, close) => (
       <DeptLinesPanel title={title} sub={sub(colKey)} onClose={close}
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey).months), keys: accounts, showrooms: scope(colKey).units }} />
-    );
-    const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
+    ));
     const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
     const estimateOf: EstimateOf = (key) => {
       const partOf = (colKey: string) => monthsIn(f.estimated[key] ?? {}, scope(colKey));
       if (p.boothSetup?.code === key) return boothCells(keys, partOf);
       return p.commissionStandIn?.code === key ? standInCells(keys, partOf) : estimateCells(keys, partOf, standInOf(key));
     };
-    const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
-      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(b, f.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
-      ...(opens(b) ? { detail: detailIn(b)(f.tree[b].flatMap(leafKeys), totalLabel) } : {}),
-    });
+    const group = (b: PnlBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow | null => (blockShows(f.tree, b) ? {
+      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(b, f.tree[b], cellsOf, detailIn(b), showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
+      detail: detailIn(b)(f.tree[b].flatMap(leafKeys), totalLabel),
+    } : null);
     const baseCells = f.of((m) => m.baseSen ?? 0);
     const between = by((m) => m.betweenSen);
     const gross = by((m) => m.grossSen);
     const net = by((m) => m.netSen);
-    const charges: GridRow = {
+    const charges: GridRow | null = f.between.length === 0 ? null : {
       id: 'between', ...CHARGES_WORDS, kind: 'block', cells: between, pct: pctOf(between, base),
       kids: f.between.map((n): GridRow => {
         const cells = cellsOf(n);
@@ -339,9 +342,10 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
     };
     const block = departmentBlockWords(f.name);
     return departmentRows({
-      tradingIncome: group('tradingIncome', fromOrders ? 'SALES (SALES ORDERS BY SO DATE)' : block.tradingIncome.label, block.tradingIncome.totalLabel, sales),
+      tradingIncome: group('tradingIncome', fromOrders ? 'SALES (SALES ORDERS BY SO DATE)' : block.tradingIncome.label, block.tradingIncome.totalLabel, by((m) => m.salesSen)),
       costOfSales: group('costOfSales', fromOrders ? "COST OF SALES (THE ORDERS' OWN)" : block.costOfSales.label, block.costOfSales.totalLabel, by((m) => m.costOfSalesSen)),
-      gross: hasSales ? { id: 'gross', label: 'GROSS PROFIT', kind: 'strong', cells: gross, pct: pctOf(gross, base) } : null,
+      gross: hasSales || blockShows(f.tree, 'tradingIncome') || blockShows(f.tree, 'costOfSales')
+        ? { id: 'gross', label: 'GROSS PROFIT', kind: 'strong', cells: gross, pct: pctOf(gross, base) } : null,
       between: charges,
       otherIncome: group('otherIncome', block.otherIncome.label, block.otherIncome.totalLabel, by((m) => m.otherIncomeSen)),
       expenses: group('expenses', block.expenses.label, block.expenses.totalLabel, by((m) => m.expensesSen)),
@@ -352,7 +356,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   }, [p, f, ticked, columns, scopes, fromOrders, showCodes, hasSales, paidByOthers]);
   const laid = useMemo(() => {
     if (!drag) return NOT_LAID;
-    const placed = new Map(Object.entries<DeptNode[]>(f.tree).flatMap(([b, nodes]) => placesOf(b, nodes)));
+    const placed = new Map(Object.entries(f.tree).flatMap(([b, nodes]) => placesOf(b, nodes)));
     return laidRows(drag.report, gridRows(rows, (id) => placed.get(id) ?? null), drag.moves.layout, drag.chart);
   }, [drag, f, rows]);
   const tot = (figure: (m: DeptMonth) => number) => sumIn(f.of(figure), scopes.get('T')!);
@@ -360,7 +364,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   const tiles = departmentTiles({
     name: f.name, hasSales, paidByOthers, baseSub: `${words.sales}, the charges' base`,
     salesSub: fromOrders ? `${counted.toLocaleString('en-US')} order${counted === 1 ? '' : 's'} by SO date` : words.sales,
-    salesSen: tot((m) => m.salesSen), grossSen: tot((m) => m.grossSen), baseSen: tot((m) => m.baseSen ?? 0),
+    salesSen: sumIn(f.sales, scopes.get('T')!), grossSen: tot((m) => m.grossSen), baseSen: tot((m) => m.baseSen ?? 0),
     expensesSen: tot((m) => m.expensesSen), betweenSen: tot((m) => m.betweenSen), netSen: tot((m) => m.netSen),
   });
   const title = `Department P&L · ${withNames(p.label, ticked)} · ${words.name}`;

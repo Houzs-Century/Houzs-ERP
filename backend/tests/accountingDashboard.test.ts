@@ -293,7 +293,7 @@ describe('buildDashboard — months', () => {
     const aug = payload.periods[0]!;
     const pnl = await json<{ totals: Record<string, number> }>(await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31'));
     expect(aug.actual).toEqual({
-      salesSen: pnl.totals.tradingIncomeSen, costOfSalesSen: pnl.totals.costOfSalesSen, grossProfitSen: pnl.totals.grossProfitSen,
+      baseSen: 100_000, salesSen: pnl.totals.tradingIncomeSen, costOfSalesSen: pnl.totals.costOfSalesSen, grossProfitSen: pnl.totals.grossProfitSen,
       otherIncomeSen: pnl.totals.otherIncomeSen, expensesSen: pnl.totals.expensesSen, staffCostSen: 20_000, otherExpensesSen: 5_000,
       profitBeforeTaxSen: pnl.totals.profitBeforeTaxSen, taxationSen: pnl.totals.taxationSen, netProfitSen: pnl.totals.netProfitSen,
     });
@@ -314,6 +314,26 @@ describe('buildDashboard — months', () => {
     expect(aug.balanceSheet).toMatchObject({ assetsSen: bs.totals.assetsSen, liabilitiesSen: bs.totals.liabilitiesSen, equitySen: bs.totals.equitySen, earningsSen: bs.totals.earningsSen, checkSen: 0 });
     expect(aug.balanceSheet).toMatchObject({ assetsSen: 137_000, liabilitiesSen: 68_000, equitySen: 50_000, earningsSen: 19_000, currentAssetsSen: 137_000, currentLiabilitiesSen: 68_000, inventorySen: 10_000, debtToAssetPct: 49.6 });
     expect(aug.ratios).toEqual({ grossMarginPct: 42, netMarginPct: 19, currentRatio: 2.01, quickRatio: 1.87, roePct: 27.5, roaPct: 13.9 });
+  });
+
+  test("a line the P&L's layout has in another block counts there, as the statement prints it; a margin stays a % of the sales (owner 2026-12-28: 「P&L 也要能随便拖」)", async () => {
+    const [group] = PNL_LAYOUT.blocks.expenses;
+    const [salary, office] = group!.children;
+    const tree = { version: 1, blocks: { tradingIncome: [{ kind: 'account', code: '590-0000' }], costOfSales: [salary], expenses: [office] } };
+    const { sb, app } = harness(undefined, { acc_report_layouts: [{ report: 'pnl', tree, updated_at: null, updated_by: null }] });
+    const r = await buildDashboard(sb, CO, [CO], { granularity: 'month', periods: 2, from: null, to: null }, TODAY, null, null);
+    if (!r.ok) throw new Error(r.reason);
+    const [aug, sep] = r.payload.periods;
+    expect(aug!.actual).toEqual({
+      baseSen: 100_000, salesSen: 103_000, costOfSalesSen: 78_000, grossProfitSen: 25_000, otherIncomeSen: 0, expensesSen: 5_000, staffCostSen: 0, otherExpensesSen: 5_000,
+      profitBeforeTaxSen: 20_000, taxationSen: 1_000, netProfitSen: 19_000,
+    });
+    expect(aug!.ratios).toMatchObject({ grossMarginPct: 25, netMarginPct: 19 });
+    expect(sep!.forecast).toMatchObject({ baseSen: 120_000, costOfSalesSen: 92_000, grossProfitSen: 28_000, expensesSen: 6_000, staffCostSen: 0, netProfitSen: 22_000 });
+    const pnl = await json<{ totals: Record<string, number> }>(await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31'));
+    expect(pnl.totals).toMatchObject({ tradingIncomeSen: 103_000, costOfSalesSen: 78_000, grossProfitSen: 25_000, netProfitSen: 19_000 });
+    const month = await json<{ ratios: { grossMarginPct: number } }>(await app.request('/accounting/dashboard/forecast-month?month=2026-09'));
+    expect(month.ratios.grossMarginPct).toBe(23.3);
   });
 
   test('the cost structure: Spend from the orders, Purchase from the bound accounts, Closing stock from the engine by category', async () => {
@@ -365,7 +385,7 @@ describe('buildDashboard — months', () => {
     const [aug, sep, oct, nov] = payload.periods;
     expect(aug!.forecast).toBeNull();
     expect(sep!.forecast).toEqual({
-      salesSen: 120_000, costOfSalesSen: 72_000, grossProfitSen: 48_000, otherIncomeSen: 0, expensesSen: 26_000, staffCostSen: 20_000, otherExpensesSen: 6_000,
+      baseSen: 120_000, salesSen: 120_000, costOfSalesSen: 72_000, grossProfitSen: 48_000, otherIncomeSen: 0, expensesSen: 26_000, staffCostSen: 20_000, otherExpensesSen: 6_000,
       profitBeforeTaxSen: 22_000, taxationSen: 0, netProfitSen: 22_000,
     });
     expect(oct!.forecast).toBeNull();
