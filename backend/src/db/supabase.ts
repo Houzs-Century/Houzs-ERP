@@ -44,7 +44,6 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
 
 const PACKED = "application/vnd.houzs.packed";
 
-/** List reads ask PostgREST for the compressed form. Single rows, counts, RPCs and writes are untouched. */
 async function packedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   const accept = headers.get("accept") ?? "*/*";
