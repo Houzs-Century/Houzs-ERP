@@ -255,6 +255,14 @@ describe('typed on the view', () => {
   });
 });
 
+test('what was typed for a showroom closed since counts no more, here or on Actual', () => {
+  const plain = ({ departments, total }: ReturnType<typeof month>) => ({ departments, total });
+  const gone = { 13: { amtSen: 9_000_000 } };
+  const typed: TypedMonth = { ...SOLD, [LINE_ID.account('500-0003')]: { ...SOLD[LINE_ID.account('500-0003')], ...gone }, [LINE_ID.account('900-R048')]: gone };
+  expect(plain(month({ typed, own: { '900-R044': gone } }))).toEqual(plain(month({ typed: SOLD })));
+  expect(plain(month({ typed: sofaOf(gone), auto: false }))).toEqual(plain(month({ auto: false })));
+});
+
 describe("Actual worked out from it", () => {
   const CO = 2;
   const HISTORY: AutoHistory = {
@@ -272,7 +280,7 @@ describe("Actual worked out from it", () => {
   const projects = () => {
     const rows = (sql: string) => {
       if (sql.includes('project_venue_former_names')) return [];
-      if (sql.includes('p.company_id = ?')) return [['11', 'North'], ['12', 'South']].map(([id, venue]) => ({ id, companyid: CO, venue, startdate: '2026-06-01', enddate: null, live: 1 }));
+      if (sql.includes('p.company_id = ?')) return [['11', 'North', 1], ['12', 'South', 1], ['13', 'Closed', 0]].map(([id, venue, live]) => ({ id, companyid: CO, venue, startdate: '2026-06-01', enddate: null, live }));
       return [{ id: 20, venue: 'Fair Hall', start_date: '2026-10-01', end_date: '2026-10-05', status: 'confirmed' }];
     };
     return { prepare: vi.fn((sql: string) => ({ bind: () => ({ all: async () => ({ results: rows(sql) }) }) })) };
@@ -288,6 +296,7 @@ describe("Actual worked out from it", () => {
     acc_forecast_performance: [
       typed('2027-01', '500-0003', '11', 20_000_000), typed('2027-01', '500-0003', '12', 4_000_000), typed('2027-01', '500-0001', '11', 6_000_000), typed('2027-01', '900-A014', 'others', 90_000),
       typed('2027-02', '900-A014', 'others', null), typed('2027-03', '500-0003', 'exhibition', 0),
+      typed('2027-01', '500-0003', '13', 8_000_000), typed('2027-02', '500-0003', '13', 9_000_000),
       typed('2027-02', '500-0003', '11', 77_000_000, { company_id: 1 }), typed('2027-02', '500-0003', '11', 55_000_000, { company_id: 3 }),
     ],
   });
@@ -301,7 +310,7 @@ describe("Actual worked out from it", () => {
     return got.inputs;
   };
 
-  test("a month's new orders are each place's typed sales, else its average, nothing typed at all the company's average; another company's are not read", async () => {
+  test("a month's new orders are each place's typed sales, else its average, nothing typed at all the company's average; a closed showroom's count no more, another company's are not read", async () => {
     const inputs = await inputsOf(CO);
     expect(inputs.newOrdersFrom).toBe('places');
     /* January: North and South typed at 300,000.00, the fairs' 10,000.00 a month beside them; March: no fair, North's 20,000.00. */

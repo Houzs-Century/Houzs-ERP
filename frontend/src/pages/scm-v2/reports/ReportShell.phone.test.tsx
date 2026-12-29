@@ -38,7 +38,7 @@ test('on a phone a report keeps its period in sight and the rest behind one butt
   expect(screen.getByText('Levels').closest('[hidden]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Options' }));
   expect(screen.getByText('Levels').closest('[hidden]')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Hide options' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Hide' }));
   expect(screen.getByText('Codes').closest('[hidden]')).not.toBeNull();
   cleanup();
   screenIs(false);

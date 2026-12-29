@@ -21,9 +21,9 @@
 //     department the others pay reads income first — the charges between departments
 //     at the top, then its other income, then its expenses — the selling department
 //     keeps them under its expenses, as charges it pays. A company selling in its
-//     showrooms has them told apart in Performance (owner 2026-12-16: 「showroom PNL 我要
-//     可以单看一个showroom，或多个showroom」): tick boxes pick the showrooms, a column each
-//     beside their Total, its fairs a department of their own (departmentPnlPage.ts).
+//     showrooms has them told apart (owner 2026-12-16: 「showroom PNL 我要可以单看一个
+//     showroom，或多个showroom」; Actual too, 2026-12-29): tick boxes pick the showrooms, a
+//     column each beside their Total, its fairs a department of their own (departmentPnlPage.ts).
 // A line or a group is dragged by its name to where it should stand (owner 2026-12-28:
 // 「我希望houzs的报表特别是cash flow， pnl都要能拖」), on the P&L's one layout, whichever
 // department shows it (reports/useLayoutMoves).
@@ -34,6 +34,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Settings } from 'lucide-react';
 import { monthEnd, monthStart } from '../../lib/dateRangePresets';
 import { useReturnState } from '../../lib/returnState';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
@@ -55,12 +56,13 @@ import { DragRows, NOT_LAID } from './reports/DragRows';
 import { FinanceGrid, fmtMoney, gridNameAt, type GridColumn, type GridRow } from './reports/FinanceGrid';
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import {
-  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportTool, ReportToolbar, Segmented, TickBoxes, useReportSubtitle,
+  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportToolbar, Segmented, TickBoxes, useReportSubtitle,
   type ReportTile,
 } from './reports/reportParts';
 import { monthColumns as statementMonths, monthName, monthsSpanned } from './reports/statementColumns';
 import { ESTIMATE_NOTE, boothCells, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, levelWord, useShowCodes } from './reports/statementTools';
+import { AboutFigures, DisplayTools } from './reports/ToolbarPop';
 import { allDepartmentsOn, departmentOn } from './reports/laidAgain';
 import { laidRows } from './reports/layoutDrop';
 import { gridRows, withGrips, type RowPlace } from './reports/tableRows';
@@ -70,11 +72,12 @@ import { ownLines, placedBy, type PnlBlock } from '../../vendor/shared/report-la
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
-import { monthsIn, namesOf, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, type PageFigures } from './departmentPnlPage';
+import { monthsIn, othersHold, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, withNames, type PageFigures } from './departmentPnlPage';
 import {
   BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole,
   withEstimateMeta, type Mode,
 } from './departmentPnlParts';
+import shell from './reports/ReportShell.module.css';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -119,9 +122,7 @@ export const DepartmentPnlTab = () => {
   const wanted = params.get('dv');
   const known = plan.data != null && !plan.isPlaceholderData;
   const current = views.find((v) => v.value === wanted) ?? (known || !wanted ? views[0]! : null);
-  const picker = (
-    <ReportTool label="Department"><Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" /></ReportTool>
-  );
+  const picker = <Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" />;
   if (basis === 'actual' && current?.kind === 'all') return <PnLTab departmentPicker={picker} />;
   return <DepartmentPages plan={plan} current={current} basis={basis} picker={picker} />;
 };
@@ -137,6 +138,7 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const showPct = params.get('dpct') !== '0';
   const [showCodes, setShowCodes] = useShowCodes();
   const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [setting, setSetting] = useState(false);
   const sheetView = kind === 'operation' && params.get('dop') === 'sheet';
   const onPage = kind != null && kind !== 'all' && !sheetView;
   const page = onPage && !plan.isPlaceholderData;
@@ -176,26 +178,34 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const deptReady = dept.data != null && Array.isArray(dept.data.between) && (!units || dept.data.showrooms != null);
   const deptOn = useMemo(() => (dept.data && deptReady ? departmentOn(dept.data, later(dept.data.layoutAsOf)) : null), [dept.data, deptReady, later]);
   const deptDepth = page && deptOn ? Math.max(...Object.values(deptOn.tree).map(laidDepth)) : 0;
+  const sets = page && deptOn ? settingsOf(deptOn, ticked ? deptOn.showrooms : null) : [];
 
   return (
     <>
       <ReportToolbar>
         <FinanceDateRange label="Months" />
         {picker}
-        {units && ticked && (
-          <ReportTool label="Showrooms">
-            <TickBoxes options={units} ticked={ticked.map((u) => u.key)} onChange={(keys) => setParam('dsr', tickedParam(keys, units))} label="Showrooms" />
-          </ReportTool>
+        {units && ticked && <TickBoxes options={units} ticked={ticked.map((u) => u.key)} onChange={(keys) => setParam('dsr', tickedParam(keys, units))} label="Showrooms" />}
+        {kind === 'operation' && <Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" />}
+        {kind != null && <Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" />}
+        {kind != null && (
+          <DisplayTools>
+            {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
+            {page && <LevelTool depth={deptDepth} level={level} onLevel={setLevel} />}
+            <ReportSwitch on={showPct} onChange={(v) => setParam('dpct', v ? null : '0')}>{sheetView ? '% of DO' : kind === 'all' ? '% beside' : '% of sales'}</ReportSwitch>
+            {sheetView && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by region</ReportSwitch>}
+            {ticked && ticked.length > 1 && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by showroom</ReportSwitch>}
+            {(kind === 'all' || page) && <CodesSwitch on={showCodes} onChange={setShowCodes} />}
+          </DisplayTools>
         )}
-        {kind === 'operation' && <ReportTool label="View"><Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" /></ReportTool>}
-        {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
-        {page && <LevelTool depth={deptDepth} level={level} onLevel={setLevel} />}
-        {kind != null && <ReportTool label="Show"><Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" /></ReportTool>}
-        {kind != null && <ReportSwitch on={showPct} onChange={(v) => setParam('dpct', v ? null : '0')}>{sheetView ? '% of DO' : kind === 'all' ? '% beside' : '% of sales'}</ReportSwitch>}
-        {sheetView && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by region</ReportSwitch>}
-        {ticked && ticked.length > 1 && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by showroom</ReportSwitch>}
-        {(kind === 'all' || page) && <CodesSwitch on={showCodes} onChange={setShowCodes} />}
+        {sets.length > 0 && (
+          <button type="button" className={`${shell.btn} ${setting ? shell.btnOn : ''}`} aria-expanded={setting} onClick={() => setSetting((x) => !x)}>
+            <Settings size={14} strokeWidth={1.75} aria-hidden />Settings
+          </button>
+        )}
+        <AboutFigures says={page && deptOn ? ratesSay(deptOn) : []} />
       </ReportToolbar>
+      {setting && sets.length > 0 && <section className={shell.toolbar} aria-label="Settings">{sets.map((x) => <div key={x.key} style={{ flexBasis: '100%' }}>{x.box}</div>)}</section>}
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
       {plan.isError && <ReportMessage tone="error">The departments could not be read — {plan.error instanceof Error ? plan.error.message : String(plan.error)}</ReportMessage>}
       {q.isError && <ReportMessage tone="error">The report could not be read — {q.error instanceof Error ? q.error.message : String(q.error)}</ReportMessage>}
@@ -212,12 +222,6 @@ function DepartmentPages({ plan, current, basis, picker }: {
     </>
   );
 }
-
-const othersHold = (left: { expensesSen: number; otherIncomeSen: number }): string => {
-  const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
-  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
-};
-const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): string => (ticked && ticked.length > 0 ? `${label}: ${namesOf(ticked, ', ')}` : label);
 
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
 type EstimateOf = (key: string) => GridRow['estimate'];
@@ -239,27 +243,41 @@ const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, RowPla
 const withPct = (rows: GridRow[], base: Record<string, number>): GridRow[] =>
   rows.map((r) => ({ ...r, pct: pctOf(r.cells, base), ...(r.kids ? { kids: withPct(r.kids, base) } : {}) }));
 
-function PageRates({ p }: { p: DepartmentView }) {
+function settingsOf(p: DepartmentView, rooms: DepartmentView['showrooms']): Array<{ key: string; box: ReactNode }> {
   const r = p.rates;
-  const selling = p.dept === p.selling;
-  const merchandise = selling && p.basis === 'performance' && p.merchandiseAccounts.length > 0;
-  const parts: ReactNode[] = [];
-  if (p.dept === 'ga') parts.push(<RateBox key="ga" dept="ga" bp={r.gaBp} what="G&A share = sales excluding service ×" />);
-  if (p.dept === 'operation') {
-    parts.push(<RateBox key="op" dept="operation" bp={r.operationBp} what="Operation = sales excluding service ×" />);
-    parts.push(<span key="lg" className={s.rate}>Operation passes {rateText(r.logisticsBp)}% of the sales excluding service on to Logistics — the Logistics cost report&rsquo;s rate, set there.</span>);
+  const out: Array<{ key: string; box: ReactNode }> = [];
+  if (p.dept === 'ga') out.push({ key: 'ga', box: <RateBox dept="ga" bp={r.gaBp} what="G&A share = sales excluding service ×" /> });
+  if (p.dept === 'operation') out.push({ key: 'operation', box: <RateBox dept="operation" bp={r.operationBp} what="Operation = sales excluding service ×" /> });
+  if (p.dept === p.selling && p.basis === 'performance' && p.merchandiseAccounts.length > 0) {
+    out.push({ key: 'merchandise', box: <RateBox dept="merchandise" bp={r.merchandiseBp} what={`Merchandise (in place of ${p.merchandiseAccounts.join(', ')}) = sales excluding service ×`} /> });
   }
-  if (p.dept === 'logistics') parts.push(<span key="lg" className={s.rate}>Logistics is paid {rateText(r.logisticsBp)}% of the sales excluding service by Operation — the Logistics cost report&rsquo;s rate, set there.</span>);
-  if (p.dept === 'setupDismantle') parts.push(<span key="sd" className={s.rate}>Setup &amp; dismantle is paid {rateText(r.setupDismantleBp)}% of the sales excluding service — the Logistics cost report&rsquo;s fair rate, set there.</span>);
-  if (selling && p.between.length > 0) parts.push(<span key="pays" className={s.rate}>Pays the other departments a rate of its sales excluding service — set under G&amp;A, Operation and the Logistics cost report.</span>);
-  if (merchandise) parts.push(<RateBox key="m" dept="merchandise" bp={r.merchandiseBp} what={`Merchandise (in place of ${p.merchandiseAccounts.join(', ')}) = sales excluding service ×`} />);
-  return parts.length > 0 ? <div className={s.rates}>{parts}</div> : null;
+  if (rooms) out.push({ key: 'accounts', box: <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} /> });
+  if (p.basis === 'performance' && p.rebateRules != null) out.push({ key: 'rebates', box: <SupplierRebatesBox rules={p.rebateRules} /> });
+  return out;
 }
 
-const APART_WORDS: Partial<Record<DeptColumnKey, string>> = {
-  showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
-  exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
-  ga: "A line that names a showroom or a fair is on that one's page, not here.",
+function ratesSay(p: DepartmentView): string[] {
+  const r = p.rates;
+  if (p.dept === 'operation') return [`Operation passes ${rateText(r.logisticsBp)}% of the sales excluding service on to Logistics: the Logistics cost report’s rate, set there.`];
+  if (p.dept === 'logistics') return [`Logistics is paid ${rateText(r.logisticsBp)}% of the sales excluding service by Operation: the Logistics cost report’s rate, set there.`];
+  if (p.dept === 'setupDismantle') return [`Setup & dismantle is paid ${rateText(r.setupDismantleBp)}% of the sales excluding service: the Logistics cost report’s fair rate, set there.`];
+  return p.dept === p.selling && p.between.length > 0
+    ? ['Pays the other departments a rate of its sales excluding service, set on G&A and Operation under Settings, and in the Logistics cost report.']
+    : [];
+}
+
+const NAMED_ELSEWHERE = "A line that names a showroom or a fair is on that one's page, not here.";
+const APART_WORDS: Record<DeptBasis, Partial<Record<DeptColumnKey, string>>> = {
+  performance: {
+    showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
+  actual: {
+    showroom: "A showroom has what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these, such as display goods, stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
 };
 
 function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales: boolean; apart: boolean }): string {
@@ -274,7 +292,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   } else {
     words.push(`The books by journal date, month by month: the ${p.label} department's part of each account — the Chart of Accounts' Department column, a payroll line by the team it names, a recharge by its words.`);
   }
-  const apart = at.apart ? APART_WORDS[p.dept] : undefined;
+  const apart = at.apart ? APART_WORDS[p.basis][p.dept] : undefined;
   if (apart) words.push(apart);
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's. Its other income is what is billed for setup and dismantle: a bill line naming both.");
@@ -379,9 +397,6 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-${p.dept}-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
       <ReportTiles tiles={tiles} label={`${f.name} totals`} />
       {left && <ReportMessage>Others is not ticked: {othersHold(left)} are not in these figures.</ReportMessage>}
-      <PageRates p={p} />
-      {rooms && <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} />}
-      {p.basis === 'performance' && p.rebateRules != null && <SupplierRebatesBox rules={p.rebateRules} />}
       {p.logisticsProblem && (p.dept === 'logistics' || p.dept === 'setupDismantle') && (
         <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>
       )}

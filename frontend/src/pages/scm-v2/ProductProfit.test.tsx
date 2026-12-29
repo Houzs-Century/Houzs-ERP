@@ -43,7 +43,7 @@ const draw = (search = '?tab=products&from=2026-09-01&to=2026-09-30') => render(
 );
 const subtitle = vi.fn();
 const drawInShell = (search: string) => {
-  const slots: ShellSlots = { actionsHost: null, setSubtitle: subtitle, inPlaceHost: null, setInPlace: () => {} };
+  const slots: ShellSlots = { actionsHost: null, setSubtitle: subtitle, inPlaceHost: null, setInPlace: () => {}, viewsHost: null };
   return render(
     <MemoryRouter initialEntries={[`/scm/accounting${search}`]}>
       <ShellContext.Provider value={slots}><ProductProfitTab /></ShellContext.Provider>

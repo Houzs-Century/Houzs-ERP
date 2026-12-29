@@ -106,8 +106,8 @@ export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; unit: st
 /** Where an amount counts: its department and, where the company's showrooms are told apart
     (owner 2026-12-16, department-showrooms.ts), which of the Showroom's (`unit`), else null. */
 export type Place = { dept: DeptKey; unit: string | null };
-/** Moves a line of other income, expenses or taxation from the department its account and words give
-    it to the place it was spent for: its account, the leg (null: what no leg explains), that department. */
+/** Moves a line from the department its account and words give it to the place it is for: its account,
+    the leg (null: what no leg explains), that department. */
 export type Placer<L> = (code: string, leg: L | null, natural: DeptKey) => Place;
 
 /**
@@ -155,14 +155,15 @@ export function splitLine(input: Omit<Parameters<typeof splitLineParts>[0], 'ite
   return addUpParts(splitLineParts({ ...input, itemize: false, place: null }), input.plan).cells;
 }
 
-/** One P&L line of a block as the Department P&L splits it, part by part. */
+/** One P&L line of a block as the Department P&L splits it, part by part. `trade`: whether sales and cost of sales are placed
+    too, as on Actual (department-booked.ts); on orders each place's are its orders' own. */
 export function splitPnlLineParts<L extends SplitLeg>(input: {
   block: PnlBlock; code: string; amountSen: number;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
-  legs: readonly L[] | undefined; plan: DepartmentPlan; itemize: boolean; place: Placer<L> | null;
+  legs: readonly L[] | undefined; plan: DepartmentPlan; itemize: boolean; place: Placer<L> | null; trade: boolean;
 }): SplitPart<L>[] {
   const b = PNL_BLOCKS.find((x) => x.block === input.block)!;
-  const place = b.fallback === 'sales' ? null : input.place;
+  const place = b.fallback === 'sales' && !input.trade ? null : input.place;
   return splitLineParts({
     amountSen: input.amountSen, sign: b.sign, account: input.chart.get(input.code), legs: input.legs,
     payroll: input.block === 'expenses' && input.payroll.has(input.code), recharge: b.recharge,
@@ -193,24 +194,24 @@ export function splitEstimates<L extends SplitLeg>(input: {
 }): Map<string, SplitCells> {
   return new Map(input.estimates.map((e) => [e.code, addUpParts(splitPnlLineParts({
     block: 'expenses', code: e.code, amountSen: e.sen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
-    legs: input.legsOf.get(e.code), plan: input.plan, itemize: false, place: input.place,
+    legs: input.legsOf.get(e.code), plan: input.plan, itemize: false, place: input.place, trade: false,
   }), input.plan)] as const));
 }
 
 /** Each P&L line of each block, split: the lines the P&L printed, their account, legs. A line's
     `setup` is the part of its cells worded as a setup and dismantle charge, its `units` the
-    Showroom's part by showroom, each absent when none is. */
+    Showroom's part by showroom, each absent when none is; `trade` as for one line. */
 export function splitPnlLines<L extends SplitLeg>(input: {
   lines: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; amountSen: number }>>;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
-  legsOf: ReadonlyMap<string, readonly L[]>; plan: DepartmentPlan; place: Placer<L> | null;
+  legsOf: ReadonlyMap<string, readonly L[]>; plan: DepartmentPlan; place: Placer<L> | null; trade: boolean;
 }): Record<PnlBlock, Array<SplitPnlLine & { amountSen: number }>> {
   const out = {} as Record<PnlBlock, Array<SplitPnlLine & { amountSen: number }>>;
   for (const { block } of PNL_BLOCKS) {
     out[block] = input.lines[block].map((l) => {
       const parts = splitPnlLineParts({
         block, code: l.code, amountSen: l.amountSen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
-        legs: input.legsOf.get(l.code), plan: input.plan, itemize: false, place: input.place,
+        legs: input.legsOf.get(l.code), plan: input.plan, itemize: false, place: input.place, trade: input.trade,
       });
       const { cells, units } = addUpParts(parts, input.plan);
       const setup: DeptCells = {};
@@ -754,11 +755,11 @@ export function viewMonths(
   });
 }
 
-/** Actual's base, month by month: the selling department's sales as booked, less the service
-    group's sales accounts. */
-export function bookedSalesExService(split: readonly DeptMonthSplit[], service: ReadonlySet<string>, selling: DeptKey): Map<string, number> {
+/** Actual's base, month by month: the sales as booked, less the service group's sales accounts, of what sells
+    (`of`: its part of a line, the selling department's or one place's). */
+export function bookedSalesExService(split: readonly DeptMonthSplit[], service: ReadonlySet<string>, of: (l: SplitPnlLine) => number): Map<string, number> {
   return new Map(split.map((m) => [
-    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((sum, l) => sum + (l.cells[selling] ?? 0), 0),
+    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((sum, l) => sum + of(l), 0),
   ] as const));
 }
 

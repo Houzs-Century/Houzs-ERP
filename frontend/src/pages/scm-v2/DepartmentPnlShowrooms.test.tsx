@@ -1,12 +1,14 @@
-/* The Department P&L of a company selling in its showrooms, on the orders (owner 2026-12-16:
-   「showroom PNL 我要可以单看一个showroom，或多个showroom」, 「penang fair 算exhibition吧？」). The
-   replies are the server's own for a made-up company (DepartmentPnlShowrooms.fixture.json, from
-   the world of backend/tests/departmentShowrooms.test.ts). Pinned:
+/* The Department P&L of a company selling in its showrooms (owner 2026-12-16: 「showroom PNL 我要
+   可以单看一个showroom，或多个showroom」, 「penang fair 算exhibition吧？」; 2026-12-29: 「Actual PNL 也是
+   没有each showroom」). The replies are the server's own for made-up companies
+   (DepartmentPnlShowrooms.fixture.json, from the worlds of backend/tests/departmentShowrooms.test.ts
+   and, `actual`, departmentShowroomsActual.test.ts). Pinned:
      • tick boxes pick the showrooms: a column each beside their Total; one is one column, named;
        none asks for one; the ticks live in the URL, and go by month and month by showroom;
      • a figure opens the lines of the showrooms of its column, a charge their own sales' rate;
      • what names no showroom is in Others, said while it is not ticked;
-     • the fairs are a department of their own in Performance alone; Actual keeps one Showroom;
+     • the fairs are a department of their own;
+     • Actual has the same, its sales and purchases opening their lines, a part of a bill saying so;
      • the accounts kept to one showroom are set here, checked before they are sent. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -41,11 +43,11 @@ beforeEach(() => {
   fetchMock.mockReset();
   fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
     if (init?.method === 'PUT') return { ok: true };
-    if (path === '/acc-events/departments/plan?dbasis=performance') return fixture.plan;
-    if (path === '/acc-events/departments/plan?dbasis=actual') return fixture.actualPlan;
+    if (path === '/acc-events/departments/plan?dbasis=performance' || path === '/acc-events/departments/plan?dbasis=actual') return fixture.plan;
     if (path === '/accounting/accounts') return { accounts: CHART };
-    if (path.startsWith('/acc-events/departments/lines?')) return { lines: [], totalSen: 0, releaseEstimate: null };
-    if (path.startsWith('/acc-events/departments/dept?d=showroom&dbasis=actual')) return { ...fixture.showroom, basis: 'actual', orders: null, showrooms: null };
+    if (path.startsWith('/acc-events/departments/lines?')) return path.includes('dbasis=actual') ? fixture.actual.lines : { lines: [], totalSen: 0, releaseEstimate: null };
+    if (path.startsWith('/acc-events/departments/dept?d=showroom&dbasis=actual')) return fixture.actual.showroom;
+    if (path.startsWith('/acc-events/departments/dept?d=exhibition&dbasis=actual')) return fixture.actual.exhibition;
     if (path.startsWith('/acc-events/departments/dept?d=showroom&')) return showroom;
     if (path.startsWith('/acc-events/departments/dept?d=exhibition&dbasis=performance')) return fixture.exhibition;
     if (path.startsWith('/acc-events/departments/dept?d=ga&')) return fixture.ga;
@@ -69,7 +71,8 @@ const box = (name: string) => within(screen.getByRole('group', { name: 'Showroom
 const params = () => new URLSearchParams(screen.getByLabelText('address').textContent);
 const asked = (start: string) => fetchMock.mock.calls.map(([p]) => String(p)).filter((p) => p.startsWith(start));
 const lastLines = () => Object.fromEntries(new URLSearchParams(asked('/acc-events/departments/lines?').at(-1)?.split('?')[1]));
-const LEFT_OUT = 'Others is not ticked: RM 690.41 of expenses with no showroom written on them are not in these figures.';
+const HELD = 'RM 400.00 of sales, RM 200.00 of cost of sales and RM 690.41 of expenses with no showroom written on them';
+const LEFT_OUT = `Others is not ticked: ${HELD} are not in these figures.`;
 
 describe('the Showroom, showroom by showroom', () => {
   test('at first every showroom ticked, Others not: a column each, then their Total; what Others holds is said', async () => {
@@ -122,7 +125,7 @@ describe('the Showroom, showroom by showroom', () => {
     const two = await exported(PAGE);
     expect(two.title).toBe('Department P&L · Showroom: Store East, Store West · Performance');
     expect(two.tables[0]!.columns.map((c) => c.label)).toEqual(['Store East', 'Store West', 'Total']);
-    expect(two.meta).toContainEqual({ label: 'Not in these figures', value: 'Others: RM 690.41 of expenses with no showroom written on them' });
+    expect(two.meta).toContainEqual({ label: 'Not in these figures', value: `Others: ${HELD}` });
     const all = await exported(`${PAGE}&dsr=10,11,others&dm=months&dsplit=1`);
     expect(all.tables[0]!.columns.map((c) => c.label).slice(0, 5)).toEqual(['Sep 2026 – Oct 2026 Store East', 'Sep 2026 – Oct 2026 Store West', 'Sep 2026 – Oct 2026 Others', 'Sep 2026 – Oct 2026 Total', 'Oct 2026 Store East']);
     expect(all.meta.map((m) => m.label)).not.toContain('Not in these figures');
@@ -170,6 +173,7 @@ describe('the Showroom, showroom by showroom', () => {
     const table = await theTable();
     expect(heads(table)).toEqual(['Account', 'TotalSep 2026 – Oct 2026', 'Oct 2026', 'Sep 2026']);
     expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['6,528.50', '6,948.60', '(420.10)']);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Split each month by showroom' }));
     await waitFor(() => expect(heads(table).slice(0, 4)).toEqual(['Account', 'Sep 2026 – Oct 2026', 'Oct 2026', 'Sep 2026']));
     expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['3,479.90', '3,048.60', '6,528.50', '3,900.00', '3,048.60', '6,948.60', '(420.10)', '', '(420.10)']);
@@ -190,6 +194,43 @@ describe('the Showroom, showroom by showroom', () => {
   });
 });
 
+describe('the Showroom in Actual, showroom by showroom', () => {
+  const ACTUAL = '&dv=showroom&dpct=0';
+
+  test('the same tick boxes and columns; Others says the sales and cost it holds too; no order is counted', async () => {
+    draw(ACTUAL);
+    const table = await theTable();
+    expect(['Store East', 'Store West', 'Others'].map((n) => (box(n) as HTMLInputElement).checked)).toEqual([true, true, false]);
+    expect(heads(table)).toEqual(['Account', 'Store EastSep 2026 – Oct 2026', 'Store WestSep 2026 – Oct 2026', 'TotalSep 2026 – Oct 2026']);
+    expect(figures(table, 'Total sales')).toEqual(['10,050.00', '2,009.00', '12,059.00']);
+    expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['5,070.00', '1,778.28', '6,848.28']);
+    expect(screen.getByText('Others is not ticked: RM 462.50 of sales, RM 15.00 of cost of sales and RM 30.00 of expenses with no showroom written on them are not in these figures.')).toBeTruthy();
+    expect(screen.getByText(/A showroom has what is invoiced on the orders sold there, the goods bought for those orders/)).toBeTruthy();
+    expect(screen.queryByText(/by SO date|not yet delivered/)).toBeNull();
+    fireEvent.click(box('Others'));
+    expect(figures(await theTable(), 'SHOWROOM PROFIT / (LOSS)')).toEqual(['5,070.00', '1,778.28', '380.50', '7,228.78']);
+    expect(fixture.actual.showroom.perMonth.reduce((t, m) => t + m.netSen, 0)).toBe(722_878);
+  });
+
+  test("a sale and a purchase open the lines of the column's showrooms; a part of a supplier's bill says of what", async () => {
+    draw(ACTUAL);
+    const table = await theTable();
+    fireEvent.click(within(rowOf(table, 'PURCHASES OF SOFA')).getByRole('button', { name: '1,000.00' }));
+    const lines = await screen.findByRole('region', { name: 'Lines of 601-0003 · PURCHASES OF SOFA' });
+    expect(await within(lines).findByText('Part of 4,000.01, by the orders its goods were bought for')).toBeTruthy();
+    expect(lastLines()).toEqual({ view: 'dept', dbasis: 'actual', from: '2026-09-01', to: '2026-10-31', block: 'costOfSales', d: 'showroom', showrooms: '11', keys: '601-0003' });
+    fireEvent.click(within(rowOf(table, 'SALES OF SOFA')).getAllByRole('button', { name: '10,000.00' }).at(-1)!);
+    await waitFor(() => expect(lastLines()).toMatchObject({ block: 'tradingIncome', showrooms: '10,11', keys: '500-0003' }));
+  });
+
+  test('the accounts kept to one showroom are set here too', async () => {
+    draw(ACTUAL);
+    await theTable();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByLabelText('Accounts of one showroom').textContent).toContain('900-R001 RENT - STORE EAST (Store East)');
+  });
+});
+
 describe('the departments beside it', () => {
   const tabs = () => within(screen.getByRole('group', { name: 'Department' })).getAllByRole('button').map((b) => b.textContent);
 
@@ -205,16 +246,14 @@ describe('the departments beside it', () => {
     expect(screen.getByText(/A line that names a showroom or a fair is on that one's page, not here\./)).toBeTruthy();
   });
 
-  test('Actual keeps one Showroom, its fairs in it: no tick boxes, no Exhibition; an address naming it is All', async () => {
-    const shown = draw('&dv=showroom');
-    const table = await theTable();
-    expect(tabs()).toEqual(['All departments', 'Showroom', 'G&A']);
-    expect(heads(table)[1]).toMatch(/^Total/);
-    expect(screen.queryByRole('group', { name: 'Showrooms' })).toBeNull();
-    shown.unmount();
-    draw('&dv=exhibition');
+  test('Exhibition in Actual: a page of its own too, in the words of the books', async () => {
+    draw('&dv=exhibition&dpct=0');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    expect(tabs()).toEqual(['All departments', 'Exhibition', 'Showroom', 'G&A']);
+    expect(rowOf(table, 'EXHIBITION PROFIT / (LOSS)').textContent).toContain('4,540.00');
+    expect(screen.getByText(/The fairs have what is invoiced on the orders sold there/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All departments' }));
     expect(await screen.findByRole('region', { name: "The company's P&L" })).toBeTruthy();
-    expect(asked('/acc-events/departments/dept?d=exhibition')).toEqual([]);
   });
 
   test('an older server that cannot tell them apart yet says the report is being updated', async () => {
@@ -231,6 +270,8 @@ describe('the accounts kept to one showroom', () => {
   test('what is set, named; another is added and all are saved whole', async () => {
     draw(PAGE);
     await theTable();
+    expect(screen.queryByLabelText('Accounts of one showroom')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const set = screen.getByLabelText('Accounts of one showroom');
     expect(set.textContent).toContain('900-R001 RENT - STORE EAST (Store East)');
     fireEvent.click(within(set).getByRole('button', { name: 'Edit' }));
@@ -251,6 +292,7 @@ describe('the accounts kept to one showroom', () => {
   test('every row removed clears them', async () => {
     draw(PAGE);
     await theTable();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(within(screen.getByLabelText('Accounts of one showroom')).getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove account 1' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Accounts kept to a showroom' })).getByRole('button', { name: 'Save' }));

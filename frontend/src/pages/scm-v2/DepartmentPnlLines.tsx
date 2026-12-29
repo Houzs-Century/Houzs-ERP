@@ -121,7 +121,8 @@ const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow =
   account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'stand_in' ? `${monthName(`${e.month}-01`)}'s orders at their Event Commission amounts, in place of the commission bill not keyed yet`
-    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked` : HOW_FAIR[e.source] ?? null,
+    : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked`
+    : e.wholeSen != null ? `Part of ${fmtMoney(e.wholeSen)}, by the orders its goods were bought for` : HOW_FAIR[e.source] ?? null,
   sen: e.sen,
 });
 

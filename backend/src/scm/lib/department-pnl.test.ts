@@ -59,7 +59,7 @@ function splitFromLegs(months: readonly string[], legs: readonly Leg[], chart: R
       if (mixed.has(l.accountCode)) copiesOf.set(l.accountCode, [...(copiesOf.get(l.accountCode) ?? []), l]);
     }
     const expenses = [...amount].map(([code, amountSen]) => ({ code, name: chart.get(code)?.account_name ?? code, amountSen }));
-    const blocks = splitPnlLines({ lines: { tradingIncome: [], costOfSales: [], otherIncome: [], expenses, taxation: [] }, chart, payroll, mixed, legsOf, plan, place: null });
+    const blocks = splitPnlLines({ lines: { tradingIncome: [], costOfSales: [], otherIncome: [], expenses, taxation: [] }, chart, payroll, mixed, legsOf, plan, place: null, trade: false });
     const est = splitEstimates({ estimates: [...copied].map(([code, sen]) => ({ code, sen })), chart, payroll, mixed, legsOf: copiesOf, plan, place: null });
     return { month, blocks: { ...blocks, expenses: blocks.expenses.map((l) => (est.has(l.code) ? { ...l, est: est.get(l.code)!.cells } : l)) } };
   });
@@ -495,7 +495,7 @@ describe('the selling department pays the others (owner 2026-11-25: G&A 5%, Oper
   } as unknown as Record<string, LayoutItem[]>;
   const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
   const payees = { ga: true, operation: true, logistics: true, setupDismantle: true };
-  const base = bookedSalesExService(split, new Set(['503-0000']), 'exhibition');
+  const base = bookedSalesExService(split, new Set(['503-0000']), (l) => l.cells.exhibition ?? 0);
   const charges = (basis: 'actual' | 'performance') => chargesOf({ months: ['2026-09'], base, rates, payees, basis });
   const view = (basis: 'actual' | 'performance', dept: DeptColumn = 'exhibition') => buildDeptView({
     dept, basis, months: ['2026-09'], split, layout, companyId: 1, ...BOOKED, base,
@@ -608,7 +608,7 @@ describe("All (owner 2026-12-03): the Overall P&L's rows, a column per departmen
     ],
   } as unknown as Record<string, LayoutItem[]>;
   const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
-  const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), 'exhibition'), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual' });
+  const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), (l) => l.cells.exhibition ?? 0), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual' });
   const between = betweenRows({ charges, rates, selling: 'exhibition', trips: new Map([['2026-09', 250]]) });
   const moved = new Set(['900-T031']);
   const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, booth: null, teams: null });
@@ -820,7 +820,7 @@ describe('income billed for setup and dismantle (owner 2026-12-08: 「放 Setup 
     month: '2026-11',
     blocks: splitPnlLines({
       lines: { tradingIncome: [], costOfSales: [], otherIncome: [{ code: '590-0000', name: 'TRANSPORT INCOME', amountSen: 12_500 }], expenses: [], taxation: [] },
-      chart, payroll: new Set(), mixed: new Set(), legsOf, plan, place: null,
+      chart, payroll: new Set(), mixed: new Set(), legsOf, plan, place: null, trade: false,
     }),
   }];
   const input = (dept: DeptColumn, moved: ReadonlySet<string>): DeptLinesInput =>

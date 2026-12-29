@@ -215,6 +215,7 @@ describe('All departments', () => {
     draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
     expect(within(table).queryByText('900-B003')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
     expect(within(table).getByText('900-B003')).toBeTruthy();
     const levels = screen.getByRole('group', { name: 'Levels' });
@@ -251,6 +252,8 @@ describe("a department's own P&L", () => {
     const panel = await screen.findByRole('region', { name: 'Lines of G&A — 5% of sales excluding service' });
     expect(within(panel).getByText("5% of the month's sales excluding service, 25,000.00")).toBeTruthy();
     expect(within(panel).getByText("5% of the month's sales excluding service, 18,000.00")).toBeTruthy();
+    expect(screen.queryByLabelText('Merchandise percent')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(screen.getByLabelText('Merchandise percent'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(putOf('/acc-events/departments/rate')).toContainEqual({ dept: 'merchandise', pct: 2.5 }));
@@ -279,6 +282,7 @@ describe("a department's own P&L", () => {
     expect(rowText(table, 'Logistics — 3% of sales excluding service, from Operation')).toContain('(1,290.00)');
     expect(rowText(table, 'Total charges between departments')).toContain('1,720.00');
     expect(rowText(table, 'OPERATION PROFIT / (LOSS)')).toContain('(6,970.00)');
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText(/Operation passes 3% of the sales excluding service on to Logistics/)).toBeTruthy();
     fireEvent.click(within(rowOf(table, 'WAREHOUSE - (BELAKONG)')).getByRole('button', { name: '5,400.00' }));
     await screen.findByRole('region', { name: 'Lines of 900-R005 · WAREHOUSE - (BELAKONG)' });
@@ -298,6 +302,8 @@ describe("a department's own P&L", () => {
     const table = await screen.findByRole('table', { name: 'Department P&L, Logistics' });
     expect(rowText(table, 'Logistics — 3% of sales excluding service, from Operation')).toContain('1,290.00');
     expect(rowText(table, 'LOGISTICS PROFIT / (LOSS)')).toContain('(820.00)');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText(/Logistics is paid 3% of the sales excluding service by Operation/)).toBeTruthy();
     expect(screen.getByText(/The fairs could not be read — the fairs are not reachable from here/)).toBeTruthy();
   });
@@ -317,6 +323,7 @@ describe("a department's own P&L", () => {
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     expect(rowText(table, 'SHOW ROOM (KELANA JAYA)')).toContain('2,200.00');
     expect(rowText(table, 'RENTAL')).toBe('RENTAL');
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const levels = within(screen.getByRole('group', { name: 'Levels' }));
     expect(levels.getAllByRole('button').map((b) => b.textContent)).toEqual(['L1', 'L2', 'All']);
     fireEvent.click(levels.getByRole('button', { name: 'L1' }));
@@ -341,6 +348,7 @@ describe("a department's own P&L", () => {
     expect(rowText(table, 'G&A — 5% of sales excluding service')).toContain('2,150.00');
     expect(rowText(table, 'G&A PROFIT / (LOSS)')).toContain('(5,835.00)');
     expect(within(screen.getByRole('table', { name: 'HQ payroll lines counted' })).getByText("FINANCE - SALARY - OCT'26")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(screen.getByLabelText('G&A share percent'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(putOf('/acc-events/departments/rate')).toContainEqual({ dept: 'ga', pct: 10 }));

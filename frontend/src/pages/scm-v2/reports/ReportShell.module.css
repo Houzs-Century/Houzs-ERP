@@ -105,12 +105,27 @@
 .btn:hover:not(:disabled) { background: var(--fin-paper); }
 .btn:disabled { opacity: 0.55; cursor: default; }
 .btnOn, .btnOn:hover:not(:disabled) { background: var(--fin-petrol-pale); border-color: var(--fin-petrol-line); color: var(--fin-petrol-ink); }
+.btnSave, .btnSave:hover:not(:disabled) { background: var(--fin-petrol); border-color: var(--fin-petrol); color: #ffffff; }
+.btnIdle { opacity: 0.55; }
+.unsaved {
+  display: inline-flex; align-items: center; height: 20px; box-sizing: border-box; padding: 0 7px; border-radius: 4px;
+  background: var(--fin-warn-bg); color: var(--fin-warn-fg); font-size: 11px; font-weight: 600; white-space: nowrap;
+}
 
 /* ── The toolbar card under the header: the range, then the report's own tools. ── */
 .toolbar {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; padding: 10px 12px;
   background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; box-shadow: var(--fin-card-shadow);
 }
+
+/* The views of a P&L, over its toolbar on the page itself: what is on stands in petrol on a white track. */
+.views { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-width: 0; }
+.views .segs { background: var(--fin-surface); box-shadow: inset 0 0 0 1px var(--fin-line); }
+.views .segOn, .views .segOn:hover { background: var(--fin-petrol-pale); box-shadow: none; }
+.viewsSlot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-width: 0; }
+.viewsSlot:empty { display: none; }
+/* A phone names the P&L in the report picker above. */
+@media (max-width: 639px) { .views > .tool > .toolLabel { display: none; } }
 
 /* A phone: the period, then one button for the rest, so the figures start on the first screen. */
 .toolbarPeriod { flex: 1; min-width: 0; }
@@ -148,7 +163,6 @@
 a.seg, span.seg { display: inline-flex; align-items: center; text-decoration: none; }
 /* A choice that turns on and off (the Overall P&L's views, two or three side by side): its tick beside its name. */
 .segToggle { display: inline-flex; align-items: center; gap: 4px; }
-.pickerHint { font-size: 12px; color: var(--fin-muted); }
 .ticks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-width: 0; }
 .tick {
   display: inline-flex; align-items: center; gap: 6px; min-height: 28px; color: var(--fin-text);
