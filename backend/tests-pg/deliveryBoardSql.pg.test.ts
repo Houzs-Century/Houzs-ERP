@@ -355,9 +355,8 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     let bytes = 0;
     const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
       const line = m as { msg?: string; table?: string; bytes?: number };
-      if (line?.msg === 'pooler-bytes') { bytes += line.bytes!; tables.add(line.table!); }
+      if (line?.msg === 'pooler-bytes') bytes += line.bytes!;
     });
-    const tables = new Set<string>();
     const read = async (qs: string, packed: 'on' | 'off') => {
       bytes = 0;
       const r = await runBoard(deliveryPlanningBoardHandler, 'office', qs, 'sql', deliveryBoardWorld(), undefined, db, { DB_PACKED: packed });

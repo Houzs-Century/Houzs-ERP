@@ -80,28 +80,31 @@ function openRows<T>(rows: { packed: string }[]): T[] {
 
 const isMissingPacker = (e: unknown) => ["42883", "3F000", "42501"].includes(String((e as { code?: unknown }).code));
 
-/** Runs a list SELECT packed, and plain when packing is off, not installed, or its answer cannot be opened.
-    Any other database error is thrown: a second run would only repeat it.
-    Packed values are JSON values: a date column arrives as text and a numeric as a number. */
+/** Runs a list SELECT packed. Without the packer, or with an answer that cannot be opened, the same JSON is read
+    uncompressed. Any other database error is thrown: a second run would only repeat it.
+    Switched on, values are JSON values: a date column arrives as text and a numeric as a number. */
 export async function readPacked<T>(
   text: string,
   packed: boolean,
   run: <R>(sqlText: string) => Promise<R[]>,
 ): Promise<T[]> {
   if (!packed) return run<T>(text);
+  const readPlainJson = async (e: unknown): Promise<T[]> => {
+    console.warn(`[packed] served plain: ${String(e).slice(0, 160)}`);
+    const [row] = await run<{ json: string }>(`SELECT coalesce(json_agg(q)::text, '[]') AS json FROM (${text}\n) q`);
+    return JSON.parse(row!.json) as T[];
+  };
   let rows: { packed: string }[];
   try {
     rows = await run<{ packed: string }>(packedSql(text));
   } catch (e) {
     if (!isMissingPacker(e)) throw e;
-    console.warn(`[packed] served plain: ${String(e).slice(0, 160)}`);
-    return run<T>(text);
+    return readPlainJson(e);
   }
   try {
     return openRows<T>(rows);
   } catch (e) {
-    console.warn(`[packed] served plain: ${String(e).slice(0, 160)}`);
-    return run<T>(text);
+    return readPlainJson(e);
   }
 }
 

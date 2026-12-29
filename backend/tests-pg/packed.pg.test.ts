@@ -42,11 +42,13 @@ describePg('packed reads on real Postgres', () => {
     expect(() => unseal(good.subarray(0, good.length - 5))).toThrow('cut short');
   });
 
-  test('without pgcrypto the read is served plain', async () => {
+  test('without pgcrypto the read is served plain, with the values packing gives', async () => {
+    const whilePacked = [{ id: 1, amount: 1.1, day: '2026-12-30' }, { id: 2, amount: 2.2, day: '2026-12-31' }];
     await sql.unsafe('DROP EXTENSION pgcrypto');
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
-      expect(await packedRows(sql, PAGE, [3], true)).toHaveLength(3);
+      const typed = `SELECT g AS id, g * 1.10::numeric AS amount, date '2026-12-29' + g AS day FROM generate_series(1, $1::int) g`;
+      expect(await packedRows(sql, typed, [2], true)).toEqual(whilePacked);
       expect(warn).toHaveBeenCalledOnce();
     } finally {
       warn.mockRestore();
