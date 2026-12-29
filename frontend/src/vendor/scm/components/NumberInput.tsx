@@ -19,7 +19,7 @@
 // whether a decimal point is allowed (rates/prices) or the field is an integer.
 // ----------------------------------------------------------------------------
 
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import styles from './NumberInput.module.css';
 
@@ -28,7 +28,8 @@ export type NumberSign = 'signed' | 'unsigned';
 /** Keep only the characters the field allows: digits, an optional single leading
  *  minus (signed only), and an optional single dot (decimal only). */
 export const cleanNumericText = (raw: string, sign: NumberSign, decimal: boolean): string => {
-  let s = raw.replace(decimal ? /[^\d.-]/g : /[^\d-]/g, '');
+  if (!decimal) return cleanNumericText(raw, sign, true).split('.')[0]!;
+  let s = raw.replace(/[^\d.-]/g, '');
   if (sign === 'signed') {
     const neg = s.startsWith('-');
     s = s.replace(/-/g, '');
@@ -36,10 +37,8 @@ export const cleanNumericText = (raw: string, sign: NumberSign, decimal: boolean
   } else {
     s = s.replace(/-/g, '');
   }
-  if (decimal) {
-    const dot = s.indexOf('.');
-    if (dot !== -1) s = `${s.slice(0, dot + 1)}${s.slice(dot + 1).replace(/\./g, '')}`;
-  }
+  const dot = s.indexOf('.');
+  if (dot !== -1) s = `${s.slice(0, dot + 1)}${s.slice(dot + 1).replace(/\./g, '')}`;
   return s;
 };
 
@@ -49,6 +48,8 @@ export const parseNumericText = (text: string): number | null => {
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
 };
+
+export const hasFraction = (text: string): boolean => /\.\d*[1-9]/.test(text);
 
 const fmt = (value: number | null): string => (value == null ? '' : String(value));
 
@@ -76,17 +77,23 @@ export const NumberInput = ({
 }: NumberInputProps) => {
   const [draft, setDraft] = useState(() => fmt(value));
   const focused = useRef(false);
+  const wholeOnlyId = useId();
+  const [wasDecimalTyped, setWasDecimalTyped] = useState(false);
+  const shouldShowWholeOnly = wasDecimalTyped && !decimal;
 
   const stepBy = (dir: 1 | -1) => {
     if (!step) return;
     let next = (value ?? 0) + dir * step;
     if (min != null && next < min) next = min;
     setDraft(fmt(next));
+    setWasDecimalTyped(false);
     onValueChange(next);
   };
 
   useEffect(() => {
-    if (!focused.current) setDraft(fmt(value));
+    if (focused.current) return;
+    setDraft(fmt(value));
+    setWasDecimalTyped(false);
   }, [value]);
 
   const input = (
@@ -94,7 +101,9 @@ export const NumberInput = ({
       type="text"
       inputMode={decimal ? 'decimal' : 'numeric'}
       className={className}
-      style={style}
+      style={shouldShowWholeOnly ? { ...style, borderColor: 'var(--c-festive-b)' } : style}
+      aria-describedby={shouldShowWholeOnly ? wholeOnlyId : undefined}
+      aria-invalid={shouldShowWholeOnly || undefined}
       value={draft}
       placeholder={placeholder}
       disabled={disabled}
@@ -102,9 +111,10 @@ export const NumberInput = ({
       aria-label={ariaLabel}
       onFocus={() => { focused.current = true; }}
       onChange={(e) => {
-        const text = cleanNumericText(e.target.value, sign, decimal);
-        setDraft(text);
-        onValueChange(parseNumericText(text));
+        const typedText = cleanNumericText(e.target.value, sign, true);
+        setWasDecimalTyped(!decimal && hasFraction(typedText));
+        setDraft(typedText);
+        onValueChange(parseNumericText(decimal ? typedText : cleanNumericText(typedText, sign, false)));
       }}
       onBlur={() => { focused.current = false; setDraft(fmt(value)); onBlur?.(); }}
       onKeyDown={(e) => {
@@ -118,8 +128,14 @@ export const NumberInput = ({
     />
   );
 
-  if (!step) return input;
+  const wholeOnlyNote = shouldShowWholeOnly && (
+    <span id={wholeOnlyId} role="alert" className={styles.wholeOnly}>
+      Whole numbers only.{value != null && ` Using ${value}.`}
+    </span>
+  );
+  if (!step) return <>{input}{wholeOnlyNote}</>;
   return (
+    <>
     <span className={styles.stepWrap}>
       {input}
       <span className={styles.stepBtns}>
@@ -134,5 +150,7 @@ export const NumberInput = ({
         </button>
       </span>
     </span>
+    {wholeOnlyNote}
+    </>
   );
 };
