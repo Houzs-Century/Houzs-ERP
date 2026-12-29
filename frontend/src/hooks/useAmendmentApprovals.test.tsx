@@ -17,7 +17,11 @@ vi.mock("../auth/AuthContext", () => ({
 let hubConnected = false;
 let supplyChain = true;
 let salesPosition: string | undefined;
-vi.mock("./useItSupportConnected", () => ({ useItSupportConnected: () => hubConnected }));
+let hubKnown = true;
+vi.mock("./useItSupportConnected", () => ({
+  useItSupportConnected: () => hubConnected,
+  useItSupportStatus: () => ({ connected: hubConnected, known: hubKnown }),
+}));
 
 const { useApprovalBadgeCounts, useMeetingsUnread, AMENDMENT_APPROVALS_KEY, MEETINGS_UNREAD_KEY } = await import("./useAmendmentApprovals");
 const { resetVisiblePollForTests } = await import("../lib/visiblePoll");
@@ -36,6 +40,7 @@ beforeEach(() => {
   supplyChain = true;
   salesPosition = undefined;
   hubConnected = false;
+  hubKnown = true;
   apiGet.mockReset();
 });
 
@@ -136,6 +141,19 @@ describe("sidebar counts", () => {
       await client.invalidateQueries({ queryKey: MEETINGS_UNREAD_KEY });
     });
     await waitFor(() => expect(result.current["meetings-unread"]).toBe(1));
+  });
+
+  test("the counts wait for the IT Hub answer, so they are asked for once and not twice", async () => {
+    hubKnown = false;
+    apiGet.mockResolvedValue({ counts: { "amendment-approvals": 2, "po-amendment-approvals": 0, "it-support-replies": 0, "meetings-unread": 1 } });
+    const { result, rerender } = renderHook(() => useApprovalBadgeCounts(), { wrapper: wrap(client) });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(apiGet).not.toHaveBeenCalled();
+    hubKnown = true;
+    hubConnected = true;
+    rerender();
+    await waitFor(() => expect(result.current["meetings-unread"]).toBe(1));
+    expect(apiGet).toHaveBeenCalledTimes(1);
   });
 
   test("no hub, no Meetings count and no request for it", async () => {

@@ -814,13 +814,15 @@ export function MfgDeliveryOrdersListV2() {
     [customersQ.data],
   );
   const [sort, setSort] = useState<string | undefined>(undefined);
+  const [sortReady, setSortReady] = useState(false);
+  const listReady = sortReady || view !== "table";
   const [restFiltered, setRestFiltered] = useState(false);
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   const apiStatus = status === "all" ? undefined : status;
 
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus, rest } = useMfgDeliveryOrdersPaged({
-    enabled: pageTab === "orders",
+    enabled: pageTab === "orders" && listReady,
     page,
     pageSize,
     status: apiStatus,
@@ -840,7 +842,7 @@ export function MfgDeliveryOrdersListV2() {
     hasError: Boolean(error),
   });
   const waitForRest = restFiltered && rest.pending;
-  const listLoading = isLoading || searchTransition.isSearching || waitForRest;
+  const listLoading = !listReady || isLoading || searchTransition.isSearching || waitForRest;
   const statsFailed = Boolean(error);
   const statsPending =
     isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale || waitForRest;
@@ -911,6 +913,7 @@ export function MfgDeliveryOrdersListV2() {
     setSort(s ? `${SORT_COL_MAP[s.key] ?? s.key}:${s.dir}` : undefined);
     if (!sortSyncedRef.current) {
       sortSyncedRef.current = true;
+      setSortReady(true);
       return;
     }
     setPageParam(0);

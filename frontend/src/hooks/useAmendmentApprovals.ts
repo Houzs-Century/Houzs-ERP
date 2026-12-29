@@ -29,7 +29,7 @@ import { mayReadScmArea } from "../auth/requestRights";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { useItSupportConnected } from "./useItSupportConnected";
+import { useItSupportConnected, useItSupportStatus } from "./useItSupportConnected";
 import { useVisiblePoll } from "../lib/visiblePoll";
 import { canAcknowledgeTransfers } from "../auth/salesAccess";
 
@@ -158,7 +158,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const { user, can, pageAccess } = useAuth();
   const qc = useQueryClient();
   const enabled = !!user?.id;
-  const itConnected = useItSupportConnected();
+  const { connected: itConnected, known: itKnown } = useItSupportStatus();
 
   const wanted: Record<ApprovalBadgeSource, boolean> = {
     "amendment-approvals": enabled && mayReadScmArea(user, can, pageAccess, "scm.sales.orders"),
@@ -198,11 +198,11 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
       }
       return res;
     },
-    enabled: sources.length > 0,
+    enabled: itKnown && sources.length > 0,
     staleTime: BADGE_POLL_MS,
     retry: false,
   });
-  useVisiblePoll(batchKey, BADGE_POLL_MS, sources.length > 0);
+  useVisiblePoll(batchKey, BADGE_POLL_MS, itKnown && sources.length > 0);
 
   const batchSettled = batch.data !== undefined || batch.isError;
   const ownPoll = batch.isError ? BADGE_POLL_MS : false;
