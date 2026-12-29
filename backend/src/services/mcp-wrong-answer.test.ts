@@ -184,6 +184,12 @@ describe("report_wrong_answer (owner 2026-12-16, phase 2 track W)", () => {
       assert(W.errorClassOf(200, true) === null, "an answer has no error_class");
       assert(W.errorClassOf(429, false) === "rate_limited" && W.errorClassOf(403, false) === "forbidden" && W.errorClassOf(500, false) === "tool_error", "error classes");
       assert(W.errorClassOf(200, true, "no-guide") === "no_guide", "a help miss is no_guide");
+      const why = (text: string, note = "", ok = false) => W.noteOrRefusal(note, ok, { type: "text", text });
+      assert(why('"start_date" is required.') === '"start_date" is required.', "a refusal without a note keeps its sentence");
+      assert(why(JSON.stringify({ refused: "This switch is off." })) === "This switch is off.", "also when it came as data");
+      const kept = why('No customer "ZZTEST Ali" with 0123456789, ali@example.test, RM 12,345.60.');
+      assert(["Ali", "0123456789", "ali@", "12,345"].every((leak) => !kept.includes(leak)), "nothing somebody typed is kept");
+      assert(why("Wait.", "rate limited") === "rate limited" && why("Fine.", "", true) === "", "a tool's own note stays; an answer has none");
       assert(W.clientVersionOf("Claude-User/1.0 (+https://claude.ai)\r\n") === "Claude-User/1.0 (+https://claude.ai)", "client_version from the User-Agent");
       assert(W.clientVersionOf("") === null && W.clientVersionOf("x".repeat(200))?.length === 80, "client_version empty or capped");
       expect(W.QUESTION_RETENTION_DAYS).toBe(180);
