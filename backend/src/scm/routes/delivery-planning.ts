@@ -297,7 +297,6 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   if (dateRange === 'invalid') return c.json({ error: 'bad_request', reason: 'from / to / date must be YYYY-MM-DD, from not after to.' }, 400);
   const countsOnly = c.req.query('counts_only') === '1' && scope.mode === 'all' && !onlyDocs && !band;
 
-  // Asks nothing of the rows below, so it starts with them: after them it cost every band about 0.3 s (production, 29 Dec 2026).
   const waitingRead = countsOnly ? null : eager(boardOrdersAwaitingTransfer(c, () => coverageMrp(sb, c, null, Date.now)));
   const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), countsOnly, lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
