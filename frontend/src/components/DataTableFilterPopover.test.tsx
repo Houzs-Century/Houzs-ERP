@@ -9,7 +9,7 @@ const rows: Row[] = [
   { id: 1, doc: "HC-SO-2612-001", debtor: "Chai Min Yeaw", amount: 1200 },
   { id: 2, doc: "HC-SO-2612-005", debtor: "Ryan Koo", amount: 800 },
   { id: 3, doc: "HC-SO-2612-030", debtor: "Lim Ye Tong", amount: 4000 },
-  { id: 4, doc: "HC-SO-2611-300", debtor: "Tan Wei Ling", amount: 2500 },
+  { id: 4, doc: "HC-SO-2611-300", debtor: "Tan Wom Lifi", amount: 2500 },
   { id: 5, doc: "HC-SO-013255", debtor: "Siti Aminah", amount: 950 },
 ];
 const columns: Column<Row>[] = [
@@ -64,7 +64,7 @@ describe("the redesigned column filter", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(docs().sort()).toEqual(["HC-SO-2611-300", "HC-SO-2612-001"]);
     open("Debtor Name");
-    fireEvent.change(screen.getByLabelText("Debtor Name contains"), { target: { value: "ling" } });
+    fireEvent.change(screen.getByLabelText("Debtor Name contains"), { target: { value: "lifi" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(docs()).toEqual(["HC-SO-2611-300"]);
     const chips = screen.getByTestId("active-filters-chip");

@@ -28,8 +28,8 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     return json({
       user: {
         id: 4,
-        email: "farra@houzscentury.com",
-        name: "Farra Aziz",
+        email: "fofen@houzscentury.com",
+        name: "Fofen Aziz",
         role_id: 3,
         role_name: "Sales Executive",
         status: "active",

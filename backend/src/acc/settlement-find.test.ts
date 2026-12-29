@@ -59,7 +59,7 @@ const world = (over: { matches?: Row[]; pays?: Row[]; sos?: Row[]; siPays?: Row[
   sales_invoices: over.sis ?? [],
   journal_entries: [],
   journal_entry_lines: [],
-  staff: [{ id: 's-kw', name: 'Kah Wai' }],
+  staff: [{ id: 's-kw', name: 'Kur Was' }],
 }, {}, [], ['acc_settlement_rows', 'acc_settlement_batches', 'acc_settlement_matches']);
 
 describe('findPaymentsForRow', () => {

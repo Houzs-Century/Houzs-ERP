@@ -10,7 +10,7 @@ export const Empty = () => {
 };
 
 export const WithValue = () => {
-  const [q, setQ] = useState("Farra Aziz");
+  const [q, setQ] = useState("Fofen Aziz");
   return <SearchInput value={q} onChange={setQ} placeholder="Search customers…" />;
 };
 

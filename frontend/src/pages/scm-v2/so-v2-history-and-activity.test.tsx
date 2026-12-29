@@ -150,7 +150,7 @@ describe("SO V2 History related documents", () => {
       entity_doc_no: "HC-PO-2608-012",
       action: "CREATE",
       actor_id: null,
-      actor_name_snapshot: "Wei Pin",
+      actor_name_snapshot: "Wom Pur",
       field_changes: [],
       status_snapshot: "DRAFT",
       source: "web",

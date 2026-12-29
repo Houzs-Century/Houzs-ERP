@@ -372,7 +372,7 @@ describe('the summary', () => {
 
 test('the file is named for whom it is', () => {
   expect(ecFileBase('event-commission-by-fair-2026-10-01-2026-10-31', { kind: 'all' }, 'full')).toBe('event-commission-by-fair-2026-10-01-2026-10-31');
-  expect(ecFileBase('ec', { kind: 'one', name: 'Chea Huan' }, 'full')).toBe('ec-chea-huan');
+  expect(ecFileBase('ec', { kind: 'one', name: 'Cubo Heme' }, 'full')).toBe('ec-cubo-heme');
   expect(ecFileBase('ec', { kind: 'each' }, 'full')).toBe('ec-by-salesperson');
   expect(ecFileBase('ec', { kind: 'all' }, 'summary')).toBe('ec-summary');
   expect(ecFileBase('ec', { kind: 'each' }, 'summary')).toBe('ec-summary-by-salesperson');

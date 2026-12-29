@@ -260,7 +260,7 @@ describe('an AP invoice beside the purchase invoices (owner 2026-09-06)', () => 
      invoice is paid ON that invoice — ticked for the instalment, not the whole. */
   test('a balance request opens on its bill\'s AP invoice, ticked for the instalment, and the save names the request', async () => {
     mutateAsync.mockClear(); extractRequestAsync.mockClear();
-    requestDetail = { id: 'prq-2', request_no: 'HC-PRQ-2610-002', requested_by_name: 'James Seow', payee_name: 'Foshan Chairs', amount_sen: 30000, purpose: 'Balance — rent', project_id: null, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, parent_request_id: 'prq-1', installment_no: 2 };
+    requestDetail = { id: 'prq-2', request_no: 'HC-PRQ-2610-002', requested_by_name: 'Jebem Sela', payee_name: 'Foshan Chairs', amount_sen: 30000, purpose: 'Balance — rent', project_id: null, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, parent_request_id: 'prq-1', installment_no: 2 };
     draw('/scm/payment-vouchers/new?type=ap&supplier=sup-1&pi=api-1&amount=30000&fromRequest=prq-2');
     expect(await screen.findByText(/Applying RM 300\.00/)).toBeTruthy();
     fireEvent.click(screen.getByText('Save draft'));
@@ -710,7 +710,7 @@ describe('answering several payment requests with ONE voucher (?fromRequests=)',
     mutateAsync.mockClear();
     manyRequests = {
       a: req('a', '2990-PRQ-2611-002', 'CHOW WAI MAN', 'lalamove to Armani', 3320),
-      b: req('b', '2990-PRQ-2611-010', 'LOO WEN WEI', 'meta ads invoice', 11786),
+      b: req('b', '2990-PRQ-2611-010', 'LUT WUT WOM', 'meta ads invoice', 11786),
     };
     draw('/scm/payment-vouchers/new?fromRequests=a,b');
     expect((screen.getByLabelText(/^Pay to/) as HTMLInputElement).value).toBe('');
@@ -768,10 +768,10 @@ describe('answering several payment requests with ONE voucher (?fromRequests=)',
 describe('answering a payment request (?fromRequest=, 申请付款)', () => {
   test('the payee, the asked amount, the purpose, the event and the request fill in; the save names the request', async () => {
     mutateAsync.mockClear();
-    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank', bank_account_no: '5123', bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
+    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank', bank_account_no: '5123', bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
     draw('/scm/payment-vouchers/new?fromRequest=prq-1');
     expect((screen.getByLabelText(/^Pay to/) as HTMLInputElement).value).toBe('MLE EVENTS SDN BHD');
-    expect(screen.getByText(/Answering HC-PRQ-2609-004 from James Seow/)).toBeTruthy();
+    expect(screen.getByText(/Answering HC-PRQ-2609-004 from Jebem Sela/)).toBeTruthy();
     expect((screen.getByLabelText('line 1 event') as HTMLInputElement).value).toMatch(/MLE @ PWCC/);
     expect((screen.getByLabelText('Event for all lines') as HTMLInputElement).value).toMatch(/MLE @ PWCC/);
     const account = screen.getByLabelText('line 1 amount').closest('[data-line]')!.querySelector('[role="combobox"]') as HTMLInputElement;
@@ -791,7 +791,7 @@ describe('answering a payment request (?fromRequest=, 申请付款)', () => {
   /* Owner 2026-10-02 (多一个第五给他们写note): the requester's note comes along. */
   test('the requester\'s note comes along into the voucher\'s notes', async () => {
     mutateAsync.mockClear();
-    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank', bank_account_no: '5123', bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, note: 'Pay before 25/09' };
+    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank', bank_account_no: '5123', bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, note: 'Pay before 25/09' };
     draw('/scm/payment-vouchers/new?fromRequest=prq-1');
     const account = screen.getByLabelText('line 1 amount').closest('[data-line]')!.querySelector('[role="combobox"]') as HTMLInputElement;
     fireEvent.focus(account);
@@ -808,14 +808,14 @@ describe('answering a payment request (?fromRequest=, 申请付款)', () => {
      differs from the amount asked is said. */
   test('its bill is read on opening: the lines, the bill in the Description, and a total that differs is said', async () => {
     mutateAsync.mockClear(); extractRequestAsync.mockClear();
-    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
+    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
     extractRequestAsync.mockResolvedValueOnce({ bills: [{
       index: 0, ok: true,
       extraction: { vendorName: 'MLE EVENTS SDN BHD', vendorRegNo: null, documentKind: 'invoice', invoiceNumber: 'MLE-0925', invoiceDate: '2026-09-01', dueDate: null, currency: 'MYR', totalSen: 800000, sstSen: null, lines: [{ description: 'Booth F1 rental 50%', amountSen: 800000 }] },
       supplierMatch: null, memory: { payeeName: 'MLE EVENTS', debitAccountCode: '900-A002', purpose: 'OTHER', timesSeen: 2 }, eventSuggestions: [],
     }] });
     draw('/scm/payment-vouchers/new?fromRequest=prq-1');
-    expect(await screen.findByText(/The bill reads RM 8,000\.00 but James Seow asked for RM 8,500\.00 — check which is right\./)).toBeTruthy();
+    expect(await screen.findByText(/The bill reads RM 8,000\.00 but Jebem Sela asked for RM 8,500\.00 — check which is right\./)).toBeTruthy();
     expect(extractRequestAsync).toHaveBeenCalledWith('prq-1');
     expect((screen.getByLabelText(/^Pay to/) as HTMLInputElement).value).toBe('MLE EVENTS SDN BHD');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', cancelable: true, bubbles: true }));
@@ -833,7 +833,7 @@ describe('answering a payment request (?fromRequest=, 申请付款)', () => {
   /* Item 3 (owner 2026-10-01): a bill read as a PROFORMA is paid owing its official invoice — pre-ticked. */
   test('a proforma read off the request\'s bill pre-ticks 欠正式单; the save sends it', async () => {
     mutateAsync.mockClear(); extractRequestAsync.mockClear();
-    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
+    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null };
     extractRequestAsync.mockResolvedValueOnce({ bills: [{
       index: 0, ok: true,
       extraction: { vendorName: 'MLE EVENTS SDN BHD', vendorRegNo: null, documentKind: 'proforma', invoiceNumber: 'PF-0925', invoiceDate: '2026-09-01', dueDate: null, currency: 'MYR', totalSen: 850000, sstSen: null, lines: [{ description: 'Booth F1 rental', amountSen: 850000 }] },
@@ -852,7 +852,7 @@ describe('answering a payment request (?fromRequest=, 申请付款)', () => {
   test('the request\'s bill number and date fill in; the same bill elsewhere is said; the save carries the pair', async () => {
     mutateAsync.mockClear(); billMatchAsks.length = 0;
     billMatches = [{ kind: 'PV', id: 'pv-4', number: 'HC-PV-2609-004', amountSen: 850000, status: 'POSTED', answeredBy: null }];
-    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, bill_no: 'MLE-0925', bill_date: '2026-09-01' };
+    requestDetail = { id: 'prq-1', request_no: 'HC-PRQ-2609-004', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD', amount_sen: 850000, purpose: 'Booth F1 rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null, bill_no: 'MLE-0925', bill_date: '2026-09-01' };
     draw('/scm/payment-vouchers/new?fromRequest=prq-1');
     expect((screen.getByLabelText('Bill no.') as HTMLInputElement).value).toBe('MLE-0925');
     expect(screen.getByText('match HC-PV-2609-004')).toBeTruthy();

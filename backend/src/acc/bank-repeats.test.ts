@@ -20,13 +20,13 @@ describe('the month-end statement repeats the any-day export', () => {
   test('a card payout, a transfer out, a customer transfer in and a cash deposit — each the same movement', () => {
     const earlier = [
       anyDay('2026-09-01', 705426, 'Cr Adv-Interbank GIRO', 'DMS A3 (FOR GHL) 161320P226260901 /GHL/6600030486', '2990-JE-2609-0336'),
-      anyDay('2026-09-02', -500000, 'CIB Instant Transfer', 'LOO WEN WEI Claim', '2990-HPV-2609-001'),
+      anyDay('2026-09-02', -500000, 'CIB Instant Transfer', 'LUT WUT WOM Claim', '2990-HPV-2609-001'),
       anyDay('2026-09-27', 168300, 'Instant Transfer', 'LIM SOOK TENG Tea Chen Wai', 'Transaction_Statement_20260901_20260928.csv (still open there)'),
       anyDay('2026-09-04', 171000, 'CDM Deposit', null, '2990-JE-2609-0050'),
     ];
     const incoming = [
       monthEnd('2026-09-01', 705426, 'Cr Adv-Interbank GIRO at KLM', '161320P226260901 /GHL/6600030486 DMS A3 (FOR GHL)'),
-      monthEnd('2026-09-02', -500000, 'CIB Instant Transfer at DIO', 'Claim LOO WEN WEI 20260902HLBBMYKL010OCB90268183'),
+      monthEnd('2026-09-02', -500000, 'CIB Instant Transfer at DIO', 'Claim LUT WUT WOM 20260902HLBBMYKL010OCB90268183'),
       monthEnd('2026-09-27', 168300, 'Instant Transfer at KLM', 'Tea Chen Wai LIM SOOK TENG 20260927PBBEMYKL010ORM15275558'),
       monthEnd('2026-09-04', 171000, 'CDM Deposit at PNT', null),
     ];

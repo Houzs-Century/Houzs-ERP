@@ -16,7 +16,7 @@ import { describe, expect, test, vi } from 'vitest';
 
 type Req = Record<string, unknown>;
 const base = (over: Req): Req => ({
-  id: 'r1', request_no: 'HC-PRQ-2609-001', requested_by: 22, requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD',
+  id: 'r1', request_no: 'HC-PRQ-2609-001', requested_by: 22, requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD',
   amount_sen: 850_000, due_date: '2026-09-15', purpose: 'Booth F1 rental', project_id: 348, bank_name: 'Maybank',
   bank_account_no: '5123', bank_account_name: 'MLE EVENTS SDN BHD', status: 'SUBMITTED', pv_id: null, finance_note: null,
   decided_by: null, decided_at: null, created_at: '2026-09-10T02:00:00Z', updated_at: '2026-09-10T02:00:00Z', stage: 'SUBMITTED', voucher: null,
@@ -334,7 +334,7 @@ describe('Finance', () => {
 
   test('reads it under Money out: the three tabs with counts beside today\'s finer lists, and the design\'s columns in English', () => {
     requests = [
-      base({ requested_by: 40, requested_by_name: 'Luis Teo', bank_account_no: '5123 4567 8901' }),
+      base({ requested_by: 40, requested_by_name: 'Loga Tem', bank_account_no: '5123 4567 8901' }),
       base({ id: 'r2', request_no: 'HC-PRQ-2609-002', status: 'VOUCHERED', stage: 'PAID', voucher: paidVoucher }),
       base({ id: 'r3', request_no: 'HC-PRQ-2609-003', status: 'REJECTED', stage: 'RETURNED', finance_note: 'Attach the organiser invoice' }),
       base({ id: 'r4', request_no: 'HC-PRQ-2609-004', status: 'WITHDRAWN', stage: 'WITHDRAWN' }),
@@ -367,21 +367,21 @@ describe('Finance', () => {
   });
 
   test('sees who asked; Make voucher on the row opens PV New from the request', () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true;
     draw();
-    expect(screen.getByText('Luis Teo')).toBeTruthy();
+    expect(screen.getByText('Loga Tem')).toBeTruthy();
     fireEvent.click(screen.getByText('Make voucher ›'));
     expect(screen.getByText('PV New opened')).toBeTruthy();
   });
 
   test('the number opens the request in a drawer, with the same answers', () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true;
     draw();
     fireEvent.click(screen.getByText('HC-PRQ-2609-001'));
     const d = screen.getByRole('dialog', { name: 'Payment request HC-PRQ-2609-001' });
-    expect(within(d).getByText('Raised by Luis Teo on 2026/09/10')).toBeTruthy();
+    expect(within(d).getByText('Raised by Loga Tem on 2026/09/10')).toBeTruthy();
     expect(within(d).getByText('Maybank · 5123 · MLE EVENTS SDN BHD')).toBeTruthy();
     expect(within(d).getByText(/starts as a draft\. It is checked, then approved, before any money moves\./)).toBeTruthy();
     expect(within(d).queryByText('Edit')).toBeNull();
@@ -392,7 +392,7 @@ describe('Finance', () => {
 
   /* 6.1 (owner 2026-09-30): or book the supplier's bill first as an AP invoice. */
   test('may answer with an AP invoice instead, opened from the request', () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true;
     draw();
     fireEvent.click(screen.getByText('HC-PRQ-2609-001'));
@@ -401,7 +401,7 @@ describe('Finance', () => {
   });
 
   test('⋯ and right-click hold every move; Open shows the drawer', () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true;
     draw();
     fireEvent.click(screen.getByLabelText('More for HC-PRQ-2609-001'));
@@ -409,13 +409,13 @@ describe('Finance', () => {
     expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(['Open', 'Make voucher', 'Make AP invoice', 'Send back…']);
     fireEvent.click(within(menu).getByText('Open'));
     expect(screen.getByRole('dialog', { name: 'Payment request HC-PRQ-2609-001' })).toBeTruthy();
-    fireEvent.contextMenu(screen.getByText('Luis Teo'));
+    fireEvent.contextMenu(screen.getByText('Loga Tem'));
     expect(screen.getAllByText('Make AP invoice').length).toBeGreaterThan(1);
   });
 
   test('a request answered by an AP invoice sits in Turned into vouchers, reads how much is paid, and opens the bill', () => {
     requests = [base({
-      requested_by: 40, requested_by_name: 'Luis Teo', status: 'VOUCHERED', stage: 'PARTLY_PAID', ap_invoice_id: 'api-7',
+      requested_by: 40, requested_by_name: 'Loga Tem', status: 'VOUCHERED', stage: 'PARTLY_PAID', ap_invoice_id: 'api-7',
       invoice: { id: 'api-7', invoiceNumber: 'HC-API-2609-007', status: 'PARTIALLY_PAID', totalSen: 850_000, paidSen: 300_000, paidBy: ['HC-PV-2609-010'], bankConfirmed: false },
     })];
     isFinance = true;
@@ -449,7 +449,7 @@ describe('Finance', () => {
 
   test('a request whose bill is on another document is marked on the list, and the request says which and what was read', () => {
     requests = [base({
-      requested_by: 40, requested_by_name: 'Luis Teo', bill_no: 'MLE-0925', bill_date: '2026-09-01', bill_total_sen: 850_000,
+      requested_by: 40, requested_by_name: 'Loga Tem', bill_no: 'MLE-0925', bill_date: '2026-09-01', bill_total_sen: 850_000,
       billMatches: [{ kind: 'PV', id: 'pv-4', number: 'HC-PV-2609-004', amountSen: 850_000, status: 'POSTED', answeredBy: null }],
     })];
     isFinance = true;
@@ -463,7 +463,7 @@ describe('Finance', () => {
 
   test('a balance of a bill booked as an AP invoice offers "Pay on" that invoice', () => {
     requests = [base({
-      id: 'r2', request_no: 'HC-PRQ-2610-002', requested_by: 40, requested_by_name: 'Luis Teo', parent_request_id: 'r1', installment_no: 2,
+      id: 'r2', request_no: 'HC-PRQ-2610-002', requested_by: 40, requested_by_name: 'Loga Tem', parent_request_id: 'r1', installment_no: 2,
       familyInvoice: { id: 'api-7', invoiceNumber: 'HC-API-2610-001', status: 'POSTED', supplierId: 'sup-mle', totalSen: 1_000_000, paidSen: 500_000 },
     })];
     isFinance = true;
@@ -475,12 +475,12 @@ describe('Finance', () => {
   });
 
   test('sends a request back from its row: the reason is required, and the requester reads it', async () => {
-    requests = [base({ requested_by: 40, requested_by_name: 'Luis Teo' })];
+    requests = [base({ requested_by: 40, requested_by_name: 'Loga Tem' })];
     isFinance = true; returnAsync.mockClear();
     draw();
     fireEvent.click(screen.getByText('Send back'));
     const box = screen.getByRole('group', { name: 'Send the request back' });
-    expect(within(box).getByText('Send MLE EVENTS SDN BHD’s request back to Luis Teo')).toBeTruthy();
+    expect(within(box).getByText('Send MLE EVENTS SDN BHD’s request back to Loga Tem')).toBeTruthy();
     const go = within(box).getByRole('button', { name: 'Send back' }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     fireEvent.click(go);
@@ -494,7 +494,7 @@ describe('Finance', () => {
 
   test('sends a request back from the drawer too; Sent back shows the reason', async () => {
     requests = [
-      base({ requested_by: 40, requested_by_name: 'Luis Teo' }),
+      base({ requested_by: 40, requested_by_name: 'Loga Tem' }),
       base({ id: 'r3', request_no: 'HC-PRQ-2609-003', status: 'REJECTED', stage: 'RETURNED', finance_note: 'Wrong payee', decided_by: 'Chew', decided_at: '2026-09-11T02:00:00Z' }),
     ];
     isFinance = true; returnAsync.mockClear();

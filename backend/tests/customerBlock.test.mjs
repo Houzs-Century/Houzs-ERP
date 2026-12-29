@@ -27,7 +27,7 @@ const cityOf = (pc) => master.get(String(pc)) ?? [];
 
 describe('cityFromBook', () => {
   it('accepts the city the book states when the address master confirms it', () => {
-    const r = cityFromBook('No34,Jalan Cemara 3/3, 52200 Kuala Lumpur, Kuala Lumpur', cityOf);
+    const r = cityFromBook('NO78,Jalan Cosale 7/7, 52200 Kuala Lumpur, Kuala Lumpur', cityOf);
     expect(r.city).toBe('Kuala Lumpur');
   });
 

@@ -31,7 +31,7 @@ window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       hits: [
         { type: "sales_order", id: "SO-2990-0417", title: "SO-2990-0417 · Amirah Binti Salleh", subtitle: "3-seater Oslo sofa · RM 4,280 · deposit paid", date: "2026-07-04", link: "/scm/sales-orders/SO-2990-0417" },
         { type: "assr_case", id: "ASSR-0231", title: "ASSR-0231 · Recliner mechanism jam", subtitle: "Customer: Lim Chee Keong · Technician assigned", date: "2026-07-08", link: "/assr/ASSR-0231" },
-        { type: "user", id: 4, title: "Farra Aziz", subtitle: "Sales Executive · farra@houzscentury.com", date: null, link: "/team?tab=members" },
+        { type: "user", id: 4, title: "Fofen Aziz", subtitle: "Sales Executive · fofen@houzscentury.com", date: null, link: "/team?tab=members" },
       ],
     });
   // Unstubbed API paths must NOT fall through: the DS bundle's baseUrl points

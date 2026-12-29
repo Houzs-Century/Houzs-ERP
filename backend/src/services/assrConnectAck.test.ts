@@ -21,7 +21,7 @@ import { attachDeliveryOrders } from './assr';
 
 const env = {} as unknown as Env;
 const CASE: AssrAckCase = {
-  assrNo: 'ASSR/2609-021', soNo: 'SO-012538', customerName: 'JONG HIN FATT',
+  assrNo: 'ASSR/2609-021', soNo: 'SO-012538', customerName: 'JIMA HES FUTO',
   phone: '+60123456789', refNo: 'HC12774', companyCode: 'HOUZS', deliveryOrder: null,
 };
 

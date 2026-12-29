@@ -42,7 +42,7 @@ const SO_ROWS: SoRow[] = [
   },
   {
     doc_no: "SO-2990-0423",
-    customer: "Nurul Aina",
+    customer: "Nurul Ahos",
     date: "05 Jul 2026",
     amount: 8340,
     status: "Partial",
@@ -66,7 +66,7 @@ const SO_ROWS: SoRow[] = [
   },
   {
     doc_no: "SO-2990-0428",
-    customer: "Ahmad Faizal",
+    customer: "Ateha Fuzoba",
     date: "09 Jul 2026",
     amount: 1899,
     status: "Cancelled",

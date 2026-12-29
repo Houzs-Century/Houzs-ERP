@@ -47,13 +47,13 @@ export const PanelBodyStack = () => (
       <FieldRow label="Phone" mono>+60 12-338 4471</FieldRow>
     </PanelSection>
     <PanelSection title="Assignment" accent="bg-accent">
-      <FieldRow label="Technician">Hafiz Rahman</FieldRow>
+      <FieldRow label="Technician">Hages Rahman</FieldRow>
       <FieldRow label="Visit">05 Jul 2026, PM slot</FieldRow>
     </PanelSection>
     <PanelSection title="Notes" muted>
       <p className="text-[12px] leading-relaxed text-ink-secondary">
         Recliner mechanism jams halfway; customer asked for a morning call
-        before dispatch.
+        before dugiduka.
       </p>
     </PanelSection>
   </div>

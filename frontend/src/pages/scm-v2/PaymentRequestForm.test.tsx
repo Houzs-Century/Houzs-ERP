@@ -72,7 +72,7 @@ describe('the request form from a PMS row', () => {
 
   test('a request raised from a row keeps its event when edited — shown, not picked, and not sent as a change', async () => {
     const initial = {
-      id: 'r1', request_no: 'HC-PRQ-2610-002', requested_by: 31, requested_by_name: 'Wei Ling', payee_name: 'MITEC SDN BHD', amount_sen: 1_272_000,
+      id: 'r1', request_no: 'HC-PRQ-2610-002', requested_by: 31, requested_by_name: 'Wom Lifi', payee_name: 'MITEC SDN BHD', amount_sen: 1_272_000,
       due_date: null, purpose: 'Booth rental', project_id: 348, bank_name: null, bank_account_no: null, bank_account_name: null, status: 'SUBMITTED' as const,
       pv_id: null, finance_note: null, decided_by: null, decided_at: null, created_at: '2026-10-08T02:00:00Z', updated_at: '2026-10-08T02:00:00Z',
       stage: 'SUBMITTED' as const, voucher: null, checklist_item_id: 5001,

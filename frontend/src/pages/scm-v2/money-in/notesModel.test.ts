@@ -7,7 +7,7 @@ import {
 } from './notesModel';
 
 const cn = (over: Partial<CreditNote>): CreditNote => ({
-  id: 'n1', note_number: 'HC-CN-2611-001', kind: 'CN', party_type: 'CUSTOMER', party_code: '300-C001', party_name: 'TAN MEI LING',
+  id: 'n1', note_number: 'HC-CN-2611-001', kind: 'CN', party_type: 'CUSTOMER', party_code: '300-C001', party_name: 'TEL MUT LIFI',
   supplier_id: null, so_doc_no: 'HC-SO-2611-004', sales_invoice_id: null, ap_invoice_id: null, purchase_invoice_id: null, source_doc_no: null,
   note_date: '2026-11-02', total_sen: 15_000, reason: 'Scratched leg', notes: null, status: 'DRAFT', je_no: null,
   created_at: '2026-11-02T00:00:00Z', created_by: null, posted_at: null, cancelled_at: null, ...over,
@@ -57,7 +57,7 @@ describe('segments, chips, search, order, the URL', () => {
     const x = noteItem(cn({}));
     expect([inNoteSegment(x, 'all'), inNoteSegment(x, 'credit'), inNoteSegment(x, 'debit')]).toEqual([true, true, false]);
     expect([inNoteChip(x, 'any'), inNoteChip(x, 'draft'), inNoteChip(x, 'posted')]).toEqual([true, true, false]);
-    for (const q of ['cn-2611', 'tan mei', 'so-2611-004', 'scratched', '150.00']) expect(matchesNote(x, q), q).toBe(true);
+    for (const q of ['cn-2611', 'tel mut', 'so-2611-004', 'scratched', '150.00']) expect(matchesNote(x, q), q).toBe(true);
     expect(matchesNote(x, 'nothing like it')).toBe(false);
   });
 

@@ -80,7 +80,7 @@ describe("transport noise vs a real edit", () => {
   });
 
   it("does NOT fold case — the importers copy verbatim, so a case change is a change", () => {
-    expect(compareValue("TAY HAN HONG", "Tay Han Hong", "text")).toBe(DIFFER);
+    expect(compareValue("TES HUT HAKI", "Tes Hut Haki", "text")).toBe(DIFFER);
   });
 
   it("denoise touches only glyphs and whitespace, never a word", () => {

@@ -259,13 +259,13 @@ describe('amounts in two columns', () => {
   test('the outstanding list names each entry by its reference and its customer or payee, dates dd/mm/yyyy', () => {
     unmatched = [
       { jeNo: '2990-JE-2608-0044', entryDate: '2026-08-05', sourceType: 'SOPAY', sourceDocNo: 'cacb0d35-8f9f-4a94-a156-d1b0f96b52d0', debitSen: 187000, creditSen: 0, partyName: null, notes: 'Payment received (transfer) — 2990-SO-2606-014', reference: '2990DraftOR-2608-001 · 2990-SO-2606-014', who: 'Ah Meng', carried: false },
-      { jeNo: '2990-JE-2608-0145', entryDate: '2026-08-12', sourceType: 'PV', sourceDocNo: '2990-HPV-2608-017', debitSen: 0, creditSen: 1890, partyName: 'LOO WEN WEI', notes: null, reference: '2990-HPV-2608-017', who: 'LOO WEN WEI', carried: false },
+      { jeNo: '2990-JE-2608-0145', entryDate: '2026-08-12', sourceType: 'PV', sourceDocNo: '2990-HPV-2608-017', debitSen: 0, creditSen: 1890, partyName: 'LUT WUT WOM', notes: null, reference: '2990-HPV-2608-017', who: 'LUT WUT WOM', carried: false },
       { jeNo: '2990-JE-2607-0001', entryDate: '2026-07-01', sourceType: 'MANUAL', sourceDocNo: null, debitSen: 100, creditSen: 0, partyName: null, notes: 'Opening', carried: true },
     ];
     openStatement();
     const table = screen.getByText(/Outstanding items — in the books, not yet on the bank \(3\)/).closest('section') as HTMLElement;
     expect(cellsOf(within(table).getByText('2990-JE-2608-0044').closest('tr') as HTMLElement).slice(1, 5)).toEqual(['2990-JE-2608-0044', '2026/08/05', '2990DraftOR-2608-001 · 2990-SO-2606-014', 'Ah Meng']);
-    expect(cellsOf(within(table).getByText('2990-JE-2608-0145').closest('tr') as HTMLElement).slice(2, 5)).toEqual(['2026/08/12', '2990-HPV-2608-017', 'LOO WEN WEI']);
+    expect(cellsOf(within(table).getByText('2990-JE-2608-0145').closest('tr') as HTMLElement).slice(2, 5)).toEqual(['2026/08/12', '2990-HPV-2608-017', 'LUT WUT WOM']);
     expect(cellsOf(within(table).getByText(/2990-JE-2607-0001/).closest('tr') as HTMLElement).slice(1, 5)).toEqual(['2990-JE-2607-0001 · earlier month', '2026/07/01', 'MANUAL', 'Opening']);
     expect(screen.queryByText('cacb0d35-8f9f-4a94-a156-d1b0f96b52d0')).toBeNull();
   });

@@ -60,7 +60,7 @@ const sb = fakeSb({
   ],
   staff: [
     { id: 'staff-r', name: 'Rachael' },
-    { id: 'staff-w', name: 'Wei How' },
+    { id: 'staff-w', name: 'Wom Huk' },
   ],
   mfg_sales_orders: [
     { doc_no: '2990-SO-2609-001', company_id: 1, debtor_name: 'Wong li way' },
@@ -161,7 +161,7 @@ describe('GET /accounting/payment-corrections', () => {
     const by = Object.fromEntries(body.rows.map((r) => [r.id, [r.recordedBy, r.recordedOn]]));
     expect(by).toEqual({
       'in-month': ['Rachael', '2026-08-29T06:00:00Z'],
-      deleted: ['Wei How', '2026-08-30T06:00:00Z'],
+      deleted: ['Wom Huk', '2026-08-30T06:00:00Z'],
       untagged: ['Zack', '2026-08-20T06:00:00Z'],
       added: ['Chew', '2026-09-12T01:00:00Z'],
       'before-rule': ['Chew', '2026-09-14T00:30:00Z'],

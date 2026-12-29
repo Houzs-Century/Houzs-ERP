@@ -42,7 +42,7 @@ const row = (date: string, sen: number, desc: string, ref: string) =>
 const FILE = [
   HEAD,
   row('20261027', 266711, 'Fund Trf fr CA to CA-Internet(B)', '10-0015 0017 0026 2990-HPV-2610-018 HOUZS VENTURE HOLDING'),
-  row('20261030', 1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LOO WEN WEI 20261030HLBBMYKL010OCB4'),
+  row('20261030', 1802079, 'CIB Instant Transfer at DIO', 'SHOWROOM_DECO 2990-Draft-2610-006 LUT WUT WOM 20261030HLBBMYKL010OCB4'),
   /* RM 1,689.33 paid against a RM 1,698.33 voucher — no number, another amount. */
   row('20261030', 168933, 'Fund Trf fr CA to CA-Internet(B)', 'Payment HOUZS VENTURE HOLDING SDN. BHD.'),
   /* RM 9.00 naming a RM 1,140.06 voucher. */
@@ -55,7 +55,7 @@ const pvEntry = (jeNo: string, entryDate: string, doc: string, creditSen: number
 });
 const LEDGER = [
   pvEntry('2990-JE-2610-0362', '2026-10-15', '2990-HPV-2610-018', 266711, 'HOUZS VENTURE HOLDING SDN BHD'),
-  pvEntry('2990-JE-2610-0447', '2026-10-06', '2990-HPV-2610-009', 1802079, 'LOO WEN WEI'),
+  pvEntry('2990-JE-2610-0447', '2026-10-06', '2990-HPV-2610-009', 1802079, 'LUT WUT WOM'),
   pvEntry('2990-JE-2610-0445', '2026-10-28', '2990-HPV-2610-033', 169833, 'HOUZS VENTURE HOLDING SDN BHD'),
   pvEntry('2990-JE-2611-0135', '2026-11-02', '2990-HPV-2611-011', 114006, 'GENERALI INSURANCE MALAYSIA BERHAD'),
 ];

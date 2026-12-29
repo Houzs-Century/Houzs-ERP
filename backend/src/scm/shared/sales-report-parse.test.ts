@@ -31,13 +31,13 @@ describe('parseSalesReport', () => {
 
   test('tolerates phone spellings: spaces and dashes in the number, RM with a space, commas, cents, separators, no name', () => {
     const r = parseSalesReport([
-      'HC 13281 - RM 6,500.50 - Jason Lee',
+      'HC 13281 - RM 6,500.50 - Jukal Len',
       '3) ZNT-6042: rm4999 Melvin',
       'CR0315 2060',
       'EGT 0319 RM3,700 Louis 014-6698448',
     ].join('\n'));
     expect(r.bills.map((b) => [b.ref_token, b.amount_sen, b.salesperson_name])).toEqual([
-      ['HC13281', 650050, 'Jason Lee'],
+      ['HC13281', 650050, 'Jukal Len'],
       ['ZNT6042', 499900, 'Melvin'],
       ['CR0315', 206000, null],
       ['EGT0319', 370000, 'Louis 014-6698448'],

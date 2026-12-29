@@ -25,7 +25,7 @@ const { QUERY } = vi.hoisted(() => {
   ];
   const USERS = [
     { id: 10, name: "Chan Wei Ming", email: "a@x.my", role_id: 2 },
-    { id: 11, name: "Nurul Aisyah", email: "b@x.my", role_id: 2 },
+    { id: 11, name: "Netak Ajojot", email: "b@x.my", role_id: 2 },
   ];
   const reload = () => {};
   const wrap = (data: unknown) => ({ data, loading: false, fetching: false, placeholder: false, error: null, reload });

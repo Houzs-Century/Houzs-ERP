@@ -16,7 +16,7 @@ const batch = (over: Partial<SettlementBatch>): SettlementBatch => ({
 } as SettlementBatch);
 const LINKED = {
   settlement_row_id: 1, payment_source: 'SOPAY', payment_id: 'm1', doc_no: 'HC-SO-1', amount_sen: 165000,
-  paid_on: '2025-11-18', customer_name: 'Mandy Lim', approval_code: 'HC6301', salesperson: 'Lim Yau Wei', account_sheet: '903549',
+  paid_on: '2025-11-18', customer_name: 'Menas Lat', approval_code: 'HC6301', salesperson: 'Lat Yot Wom', account_sheet: '903549',
 };
 const SUGGESTED = {
   source: 'SOPAY' as const, id: 's1', docNo: 'HC-SO-2', paidOn: '2025-11-24', amountSen: 30000, approvalCode: 'ZNT5481',
@@ -26,7 +26,7 @@ const SUGGESTED = {
 describe('one line, as the screen reads it', () => {
   test('a claimed payment reads the same as a suggested one', () => {
     expect(ordersOf(row({ linked: [LINKED] }))).toEqual([{
-      key: 'm1', docNo: 'HC-SO-1', source: 'SOPAY', customer: 'Mandy Lim', sales: 'Lim Yau Wei', sheet: '903549', paidOn: '2025-11-18', code: 'HC6301', amountSen: 165000,
+      key: 'm1', docNo: 'HC-SO-1', source: 'SOPAY', customer: 'Menas Lat', sales: 'Lat Yot Wom', sheet: '903549', paidOn: '2025-11-18', code: 'HC6301', amountSen: 165000,
     }]);
     expect(ordersOf(row({ suggested: [SUGGESTED] }))).toEqual([{
       key: 's1', docNo: 'HC-SO-2', source: 'SOPAY', customer: 'Angelia', sales: 'Anthony', sheet: 'tbc', paidOn: '2025-11-24', code: 'ZNT5481', amountSen: 30000,
@@ -110,8 +110,8 @@ describe('the Excel', () => {
   });
 
   test('a line paying several orders takes a row each, its own money once, so Gross still adds up', () => {
-    expect(m.body[0]).toEqual(['AEON', 'a.csv', '2026-11-05', 24, '036911', 1950, 23.4, 1926.6, 'HC-SO-1', 'Mandy Lim', 'Lim Yau Wei', '903549', '2025-11-18', 'HC6301', 1650, 'matched by reference']);
-    expect(m.body[1]).toEqual(['AEON', 'a.csv', '2026-11-05', 24, '036911', null, null, null, 'HC-SO-3', 'Mandy Lim', 'Lim Yau Wei', '903549', '2025-11-18', 'HC6301', 300, 'matched by reference']);
+    expect(m.body[0]).toEqual(['AEON', 'a.csv', '2026-11-05', 24, '036911', 1950, 23.4, 1926.6, 'HC-SO-1', 'Menas Lat', 'Lat Yot Wom', '903549', '2025-11-18', 'HC6301', 1650, 'matched by reference']);
+    expect(m.body[1]).toEqual(['AEON', 'a.csv', '2026-11-05', 24, '036911', null, null, null, 'HC-SO-3', 'Menas Lat', 'Lat Yot Wom', '903549', '2025-11-18', 'HC6301', 300, 'matched by reference']);
   });
 
   test('a line with no order still takes its row', () => {

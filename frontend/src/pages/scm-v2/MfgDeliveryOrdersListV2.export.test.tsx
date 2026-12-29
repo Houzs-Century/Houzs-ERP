@@ -91,7 +91,7 @@ const line = (id: string, over: Record<string, unknown> = {}) => ({
   so_doc_no: "HC-SO-013389", invoice_nos: [], po_nos: ["HC-PO-009951"], ...over,
 });
 const dOrder = (id: string, doNumber: string, lines: unknown[], over: Record<string, unknown> = {}) => ({
-  id, do_number: doNumber, ac_doc_no: `DO-${doNumber.slice(-6)}`, ac_debtor_code: "300-C001", ac_agent: "MEI TING",
+  id, do_number: doNumber, ac_doc_no: `DO-${doNumber.slice(-6)}`, ac_debtor_code: "300-C001", ac_agent: "MUT TIBU",
   so_doc_no: "HC-SO-013389", do_date: "2026-09-12", expected_delivery_at: null, customer_delivery_date: "2026-09-20",
   debtor_name: "Mr Tan", debtor_code: "300-C001", salesperson_id: "staff-1", sales_location: "KL", customer_so_no: null,
   po_doc_no: null, source_pos: [], source_sos: ["HC-SO-013389"], ref: null, branding: "HOUZS", driver_name: null,
@@ -103,7 +103,7 @@ const dOrder = (id: string, doNumber: string, lines: unknown[], over: Record<str
 
 const all = [
   dOrder("d-1", "HC-DO-2609-000601", [line("l-1"), line("l-2", { line_no: 2, item_code: "AK-BASTION (Q)", qty: 1, uninvoiced_qty: 1 })]),
-  dOrder("d-2", "HC-DO-2609-000602", [line("l-3")], { debtor_name: "Swee Jia Wei" }),
+  dOrder("d-2", "HC-DO-2609-000602", [line("l-3")], { debtor_name: "Sapo Jam Wom" }),
   dOrder("d-3", "HC-DO-2609-000603", [line("l-4", { item_code: "HOK-5530 SOFA", item_group: "SOFA", location: "PG" })]),
 ];
 
@@ -229,7 +229,7 @@ describe("Delivery Orders list: the ONE Export", () => {
     ]);
     expect(body).toHaveLength(4);
     expect(body[0]).toEqual([
-      "DO-000601", "2026-09-12", "300-C001", "Mr Tan", "MEI TING", "MYR", "AK-CODY (K)", "AKEMI CODY MATTRESS (K)",
+      "DO-000601", "2026-09-12", "300-C001", "Mr Tan", "MUT TIBU", "MYR", "AK-CODY (K)", "AKEMI CODY MATTRESS (K)",
       "FABRIC KN-12", "UNIT", "KL", 2, "HC-PO-009951", "MATTRESS",
     ]);
     expect(cell(body[3]!, "Location")).toBe("PG");

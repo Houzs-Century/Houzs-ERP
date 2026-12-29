@@ -56,7 +56,7 @@ describe('plates and who took a DO', () => {
     expect(at(null, '099206 SINGAPORE')).toEqual({ code: 'SG', noState: false });
     expect(at('', null, '640419')).toEqual({ code: 'SG', noState: false });
     expect(at(null, 'Ayer Keroh', '75450')).toEqual({ code: 'KL', noState: true });
-    expect(at(null, null, null, 'BLK 511 woodlands Dr14 | #08-51 | 730511 SINGAPORE')).toEqual({ code: 'SG', noState: false });
+    expect(at(null, null, null, 'BAS 955 witavapat DR58 | #08-51 | 730511 SINGAPORE')).toEqual({ code: 'SG', noState: false });
     expect(at('Selangor', null, null, 'No 3, Jalan Singapore')).toEqual({ code: 'KL', noState: false });
     expect(at(null, null, null, 'Lot 100234, Jalan Kebun')).toEqual({ code: 'KL', noState: true });
   });

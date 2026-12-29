@@ -7,7 +7,7 @@ const HOOKKA = { supplierId: 's-hookka', code: 'HK', name: 'HOOKKA INDUSTRIES', 
 const NB = { supplierId: 's-nb', code: 'NB', name: 'NB FURNITURE', isMain: false };
 
 const line = (overrides: Partial<MrpLine>): MrpLine => ({
-  soItemId: 'item-1', soDocNo: 'HC-SO-007195', debtorName: 'lim ching Yee', customerState: 'Selangor',
+  soItemId: 'item-1', soDocNo: 'HC-SO-007195', debtorName: 'lat cajul Yes', customerState: 'Selangor',
   soDate: '2025-07-09', deliveryDate: '2027-02-27', processingDate: '2027-01-02', orderByDate: null,
   qty: 1, source: 'shortage', poNumber: null, poEta: null, shortageQty: 1,
   poSupplierId: null, poSupplierName: null,
@@ -119,8 +119,8 @@ describe('buildMrpChildRows — the lines under an MRP row, in its columns', () 
 
 describe('parent-row rollups', () => {
   test('one value reads as itself, several as the first plus a count, none as empty', () => {
-    expect(rollupLabel(['lim ching Yee'])).toBe('lim ching Yee');
-    expect(rollupLabel(['lim ching Yee', 'Tan', 'Lee'])).toBe('lim ching Yee +2');
+    expect(rollupLabel(['lat cajul Yes'])).toBe('lat cajul Yes');
+    expect(rollupLabel(['lat cajul Yes', 'Tan', 'Lee'])).toBe('lat cajul Yes +2');
     expect(rollupLabel([])).toBeNull();
   });
 

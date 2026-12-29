@@ -46,7 +46,7 @@ const DOC = "HC-SO-2609-777";
 
 const baseHeader = {
   doc_no: DOC, status: "CONFIRMED", so_date: "2026-09-01", debtor_name: "Goh", phone: "+60123456789",
-  email: "g@h.c", address1: "268, Lorong Permata 10,", address2: "PERMATA HILL PARK",
+  email: "g@h.c", address1: "613, Lorong Pemirar 54,", address2: "PERMATA HILL PARK",
   customer_state: "Kedah", city: "Sungai Petani", postcode: "08000",
   processing_date: "2026-12-01", customer_delivery_date: "2026-12-15",
   version: 3, currency: "MYR", has_children: false, downstream_fully_frozen: false,
@@ -78,13 +78,13 @@ describe("phone SO editor — the standing delivery-address banner is GONE", () 
      enforced by the backend collector); only the standing banner is gone. */
   it("shows no banner when the address is complete", async () => {
     mount(baseHeader);
-    await waitFor(() => expect(screen.getByDisplayValue("268, Lorong Permata 10,")).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue("613, Lorong Pemirar 54,")).toBeTruthy());
     expect(screen.queryByText(BANNER)).toBeNull();
   });
 
   it("shows no banner even when a required address field is empty (it was removed)", async () => {
     mount({ ...baseHeader, postcode: null });
-    await waitFor(() => expect(screen.getByDisplayValue("268, Lorong Permata 10,")).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue("613, Lorong Pemirar 54,")).toBeTruthy());
     expect(screen.queryByText(BANNER)).toBeNull();
   });
 });

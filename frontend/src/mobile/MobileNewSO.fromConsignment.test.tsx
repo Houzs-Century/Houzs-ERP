@@ -7,7 +7,7 @@ vi.mock("../vendor/scm/lib/authed-fetch", async (orig) => ({
   authedFetch: vi.fn((path: string) => {
     if (path === "/consignment-notes/cn-1") {
       return Promise.resolve({
-        deliveryOrder: { do_number: "HC-CN-2612-003", debtor_name: "Tan Mei Ling", phone: "+60123450000", address1: "8 Jalan Kenari", state: "Selangor", status: "DISPATCHED" },
+        deliveryOrder: { do_number: "HC-CN-2612-003", debtor_name: "Tel Mut Lifi", phone: "+60123450000", address1: "8 Jalan Kenari", state: "Selangor", status: "DISPATCHED" },
         items: [
           { id: "n1", item_code: "REGAL-(K)", item_group: "bedframe", description: "REGAL BEDFRAME 6FT", qty: 1, unit_price_sen: 0, variants: {} },
           { id: "n2", item_code: "MATT-K", item_group: "mattress", description: "MATT K", qty: 1, unit_price_sen: 0, variants: {} },
@@ -39,7 +39,7 @@ describe("phone Transfer to Sales Order from a Consignment Note", () => {
         <MobileNewSO mode="new" openAddLine={false} onBack={() => undefined} loaner={{ kind: "cn", key: "cn-1" }} />
       </QueryClientProvider>,
     );
-    await waitFor(() => expect(screen.getByDisplayValue("Tan Mei Ling")).toBeTruthy());
+    await waitFor(() => expect(screen.getByDisplayValue("Tel Mut Lifi")).toBeTruthy());
     expect(screen.getByDisplayValue("8 Jalan Kenari")).toBeTruthy();
     expect(container.textContent).toContain("REGAL BEDFRAME 6FT");
     expect(container.textContent).not.toContain("MATT K");

@@ -27,7 +27,7 @@ export const SizesAndCase = () => (
   <div className="flex flex-wrap items-center gap-2">
     <Badge tone="accent" size="xs">SO-2990</Badge>
     <Badge tone="accent" size="sm">SO-2990</Badge>
-    <Badge tone="success" variant="outline" caseless>Confirmed by Farra</Badge>
+    <Badge tone="success" variant="outline" caseless>Confirmed by Fofen</Badge>
     <Badge tone="neutral" caseless>3 attachments</Badge>
   </div>
 );

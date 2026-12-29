@@ -40,9 +40,9 @@ const wrap = (ui: ReactNode, at: string) => (
 const base = { source_doc_no: null, posted: true, posted_at: '2026-08-10T00:00:00Z', reversed: false, created_at: '', who: null, reference: null };
 const ENTRIES: JournalEntryGrouped[] = [
   { ...base, id: 'j1', je_no: '2990-JE-2608-0002', entry_date: '2026-08-10', source_type: 'PV', source_doc_no: '2990-HPV-2608-017', narration: 'Facebook ads August', total_debit_sen: 30_000, total_credit_sen: 30_000, journal_class: 'BANK',
-    doc: '2990-HPV-2608-017', doc2: null, who: 'LOO WEN WEI',
+    doc: '2990-HPV-2608-017', doc2: null, who: 'LUT WUT WOM',
     lines: [
-      { line_no: 1, account_code: '900-A001', debit_sen: 30_000, credit_sen: 0, party_name: 'LOO WEN WEI', notes: 'Facebook ads' },
+      { line_no: 1, account_code: '900-A001', debit_sen: 30_000, credit_sen: 0, party_name: 'LUT WUT WOM', notes: 'Facebook ads' },
       { line_no: 2, account_code: '310-0010', debit_sen: 0, credit_sen: 30_000, party_name: null, notes: null },
     ] },
   { ...base, id: 'j2', je_no: '2990-JE-2608-0004', entry_date: '2026-08-20', source_type: 'SOPAY', source_doc_no: 'pay-1', narration: null, total_debit_sen: 161_000, total_credit_sen: 161_000, journal_class: 'BANK', reversed: true,
@@ -119,7 +119,7 @@ describe('the page', () => {
     expect(headRow.textContent).toContain('Bank');
     expect(headRow.textContent).toContain('2990-HPV-2608-017');
     expect(headRow.textContent).toContain('Facebook ads August');
-    expect(headRow.textContent).toContain('LOO WEN WEI');
+    expect(headRow.textContent).toContain('LUT WUT WOM');
     expect(headRow.textContent).toContain('300.00');
     expect(headRow.textContent).toContain('Posted');
     const first = rows[1]!;
@@ -203,7 +203,7 @@ describe('the exports', () => {
   it('the CSV is one row per line, the head repeated in front, the reversal state on the status', () => {
     const rows = journalCsv(ENTRIES.slice(0, 1).concat(ENTRIES[2]!), nameOf).split('\n');
     expect(rows[0]).toBe('Date,Entry,Journal,Ref. 1,Ref. 2,Description,Debit,Credit,Status,Account,Account name,Party,Note,Line debit,Line credit');
-    expect(rows[1]).toBe('2026/08/10,2990-JE-2608-0002,Bank,2990-HPV-2608-017,,Facebook ads August,300.00,300.00,POSTED,900-A001,ADVERTISEMENT,LOO WEN WEI,Facebook ads,300.00,');
+    expect(rows[1]).toBe('2026/08/10,2990-JE-2608-0002,Bank,2990-HPV-2608-017,,Facebook ads August,300.00,300.00,POSTED,900-A001,ADVERTISEMENT,LUT WUT WOM,Facebook ads,300.00,');
     expect(rows[2]).toBe('2026/08/10,2990-JE-2608-0002,Bank,2990-HPV-2608-017,,Facebook ads August,300.00,300.00,POSTED,310-0010,CASH AT BANK - MAYBANK,,,,300.00');
     expect(rows[3]).toContain('POSTED contra,300-0000');
     expect(rows).toHaveLength(5);
@@ -219,7 +219,7 @@ describe('the exports', () => {
     const [table] = sheet.tables;
     expect(table!.columns.map((c) => c.label)).toEqual(['Date', 'Journal', 'Ref. 1', 'Ref. 2', 'Description', 'Debit', 'Credit', 'Status']);
     expect(table!.rows[0]).toEqual({ kind: 'category', depth: 0, label: '2990-JE-2608-0002', cells: ['2026/08/10', 'Bank', '2990-HPV-2608-017', '', 'Facebook ads August', 30_000, 30_000, 'Posted'] });
-    expect(table!.rows[1]).toEqual({ kind: 'row', depth: 1, label: '900-A001 ADVERTISEMENT', cells: ['', '', 'LOO WEN WEI', '', 'Facebook ads', 30_000, '', ''] });
+    expect(table!.rows[1]).toEqual({ kind: 'row', depth: 1, label: '900-A001 ADVERTISEMENT', cells: ['', '', 'LUT WUT WOM', '', 'Facebook ads', 30_000, '', ''] });
     expect(table!.rows[2]!.cells[6]).toBe(30_000);
   });
 });

@@ -11,7 +11,7 @@ const REPORT: LedgerReport = {
   blocks: [{
     code: '310-0010', name: 'CASH AT BANK - MAYBANK', type: 'ASSET', openingSen: 100_000,
     lines: [
-      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, description: 'Facebook ads, "August" — LOO WEN WEI', who: 'LOO WEN WEI', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
+      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, description: 'Facebook ads, "August" — LUT WUT WOM', who: 'LUT WUT WOM', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
       { lineId: 'l2', date: '2026-08-20', jeNo: '2990-JE-2608-0004', journal: 'BANK', counter: { code: '300-0000', name: 'ACCOUNT RECEIVEABLE', more: 2 }, doc: '2990-SO-2608-004', doc2: null, description: 'keyed twice', who: null, debitSen: 161_000, creditSen: 0, balanceSen: 70_000, reversal: 'reversed' },
     ],
     debitSen: 0, creditSen: 30_000, closingSen: 70_000,
@@ -45,7 +45,7 @@ describe('ledgerCsv — the rows the screen shows', () => {
     const rows = ledgerCsv(REPORT).split('\n');
     expect(rows[0]).toBe('Account,Date,Entry,Journal,Other side,Ref. 1,Ref. 2,Description,Debit,Credit,Balance,Reversal');
     expect(rows[1]).toBe('310-0010 CASH AT BANK - MAYBANK,,,,,,,BALANCE B/F,,,"1,000.00",');
-    expect(rows[2]).toBe('310-0010,2026/08/10,2990-JE-2608-0002,Bank,900-A001 ADVERTISEMENT,2990-HPV-2608-017,,"Facebook ads, ""August"" — LOO WEN WEI",,300.00,700.00,');
+    expect(rows[2]).toBe('310-0010,2026/08/10,2990-JE-2608-0002,Bank,900-A001 ADVERTISEMENT,2990-HPV-2608-017,,"Facebook ads, ""August"" — LUT WUT WOM",,300.00,700.00,');
     expect(rows[3]).toBe('310-0010,2026/08/20,2990-JE-2608-0004,Bank,300-0000 ACCOUNT RECEIVEABLE +2,2990-SO-2608-004,,keyed twice,"1,610.00",,700.00,reversed');
     expect(rows[4]).toBe('310-0010,,,,,,,TOTAL,0.00,300.00,700.00,');
     expect(rows[5]).toBe(',,,,,,,GRAND TOTAL,0.00,300.00,,');
@@ -60,7 +60,7 @@ describe('ledgerTable — the printed page', () => {
     expect(t.lines.map((l) => l.kind)).toEqual(['account', 'bf', 'line', 'line', 'total', 'grand']);
     expect(t.lines[0]!.cells[0]).toBe('310-0010  CASH AT BANK - MAYBANK');
     expect(t.lines[1]!.cells.slice(6)).toEqual(['BALANCE B/F', '', '', '1,000.00']);
-    expect(t.lines[2]!.cells).toEqual(['2026/08/10', '2990-JE-2608-0002', 'Bank', '900-A001 ADVERTISEMENT', '2990-HPV-2608-017', '', 'Facebook ads, "August" — LOO WEN WEI', '', '300.00', '700.00']);
+    expect(t.lines[2]!.cells).toEqual(['2026/08/10', '2990-JE-2608-0002', 'Bank', '900-A001 ADVERTISEMENT', '2990-HPV-2608-017', '', 'Facebook ads, "August" — LUT WUT WOM', '', '300.00', '700.00']);
     expect(t.lines[3]!.cells[6]).toBe('keyed twice [reversed]');
     expect(t.lines[4]!.cells.slice(6)).toEqual(['TOTAL', '0.00', '300.00', '700.00']);
     expect(t.lines[5]!.cells.slice(6)).toEqual(['GRAND TOTAL', '0.00', '300.00', '']);

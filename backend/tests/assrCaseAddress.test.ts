@@ -56,10 +56,10 @@ const lines = (id: number) =>
 describe('Service case address in the SO format', () => {
   test('picking the SO fills the address lines and the postcode / state they name', async () => {
     const id = await createCase();
-    await mirrorSo('SO-ADDR-1', ['1-G-9 Halaman Teratai', 'lebuh nipah 2', '11900 Bayan Lepas', 'PENANG']);
+    await mirrorSo('SO-ADDR-1', ['5-G-4 Harupin Tuhovul', 'lebuh nipah 2', '11900 Bayan Lepas', 'PENANG']);
     expect((await patch(id, { doc_no: 'SO-ADDR-1' })).status).toBe(200);
     expect(await lines(id)).toMatchObject({
-      addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: 'PENANG', customer_name: 'Lim Ah Kow',
+      addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: 'PENANG', customer_name: 'Lim Ah Kow',
     });
     expect(await getCaseAddress(env as any, id)).toEqual({ postcode: '11900', city: null, state: 'Pulau Pinang' });
   });

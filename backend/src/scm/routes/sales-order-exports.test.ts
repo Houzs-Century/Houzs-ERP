@@ -40,7 +40,7 @@ const so = (over: Row = {}): Row => {
   seq += 1;
   return {
     doc_no: `HC-SO-${String(seq).padStart(6, '0')}`, company_id: 1, so_date: '2026-08-10', status: 'CONFIRMED',
-    on_hold: false, debtor_code: null, debtor_name: 'ALICE TAN', ref: null, customer_so_no: null, branding: 'ZANOTTI',
+    on_hold: false, debtor_code: null, debtor_name: 'AJUPI TEL', ref: null, customer_so_no: null, branding: 'ZANOTTI',
     venue: 'MID VALLEY', sales_location: 'KL', phone: '60123456789', customer_delivery_date: '2026-09-30',
     salesperson_id: null, agent: 'NICO', ...over,
   };
@@ -160,8 +160,8 @@ describe('attachSoLines — one line shape for the screen and the file', () => {
       sos: [inBook, notInBook],
       lines: [soLine(inBook, { item_code: erpCode, item_group: 'bedframe', uom: 'unit', warehouse_id: 'wh-pg' }), soLine(notInBook, { item_code: erpCode, item_group: 'bedframe' })],
       base: [
-        { doc_no: inBook.doc_no, company_id: 1, debtor_code: null, debtor_name: 'ALICE TAN', linked_ac_docno: 'SO-013389' },
-        { doc_no: notInBook.doc_no, company_id: 1, debtor_code: '300-X', debtor_name: 'ALICE TAN', linked_ac_docno: null },
+        { doc_no: inBook.doc_no, company_id: 1, debtor_code: null, debtor_name: 'AJUPI TEL', linked_ac_docno: 'SO-013389' },
+        { doc_no: notInBook.doc_no, company_id: 1, debtor_code: '300-X', debtor_name: 'AJUPI TEL', linked_ac_docno: null },
       ],
     };
     const rows = [{ ...inBook }, { ...notInBook }] as Array<Row & { lines?: Row[] }>;
@@ -194,7 +194,7 @@ describe('attachSoLines — one line shape for the screen and the file', () => {
     const t = {
       sos: [h],
       lines: [soLine(h, { warehouse_id: 'wh-pg' })],
-      base: [{ doc_no: h.doc_no, company_id: 1, debtor_code: null, debtor_name: 'ALICE TAN', linked_ac_docno: 'SO-777777' }],
+      base: [{ doc_no: h.doc_no, company_id: 1, debtor_code: null, debtor_name: 'AJUPI TEL', linked_ac_docno: 'SO-777777' }],
     };
     const spy = () => {
       const sb = sbFor(t);

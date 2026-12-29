@@ -66,7 +66,7 @@ export interface MobileSoListProps {
 const MOCK: SoListRow[] = [
   {
     doc_no: 'SO-2406-0231', status: 'Confirmed', customer_name: 'Tan Residence',
-    phone: '012-345 6789', email: '', customer_type: '', salesperson_name: '',
+    phone: '012-555 0170', email: '', customer_type: '', salesperson_name: '',
     customer_so_no: 'PO-8841', building_type: '', venue_name: '',
     processing_date: '12 Jun', customer_delivery_date: '20 Jun',
     sales_location: '', note: '', address1: '', address2: '', city: '',
@@ -75,8 +75,8 @@ const MOCK: SoListRow[] = [
     warehouse_name: 'Shah Alam', is_fully_ready: true, planning_state: 'PENDING_SCHEDULE',
   },
   {
-    doc_no: 'SO-2406-0230', status: 'Submitted', customer_name: 'Lim Wei Siang',
-    phone: '019-887 2210', email: '', customer_type: '', salesperson_name: '',
+    doc_no: 'SO-2406-0230', status: 'Submitted', customer_name: 'Lat Wom Sulam',
+    phone: '019-555 0359', email: '', customer_type: '', salesperson_name: '',
     customer_so_no: 'REF-2231', building_type: '', venue_name: '',
     processing_date: '08 Jun', customer_delivery_date: '15 Jun',
     sales_location: '', note: '', address1: '', address2: '', city: '',
@@ -96,7 +96,7 @@ const MOCK: SoListRow[] = [
   },
   {
     doc_no: 'SO-2405-0187', status: 'Confirmed', customer_name: 'Wong Family',
-    phone: '016-778 9012', email: '', customer_type: '', salesperson_name: '',
+    phone: '016-555 0366', email: '', customer_type: '', salesperson_name: '',
     customer_so_no: '', building_type: '', venue_name: '',
     processing_date: '15 May', customer_delivery_date: '22 May',
     sales_location: '', note: '', address1: '', address2: '', city: '',

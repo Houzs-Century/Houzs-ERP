@@ -85,7 +85,7 @@ beforeEach(() => {
   tables = {
     mfg_sales_orders: [{
       doc_no: DOC, company_id: 1, status: 'DELIVERED', processing_date: '2026-08-06',
-      salesperson_id: 9, version: 4, phone: '+60162336952', debtor_name: 'CHEW WEE LAU', email: 'chew@example.com',
+      salesperson_id: 9, version: 4, phone: '+60165550100', debtor_name: 'CAGE WUM LON', email: 'chew@example.com',
       address1: '1 Jalan Satu', postcode: '62000', city: 'Putrajaya', customer_state: 'Putrajaya', customer_delivery_date: '2026-10-02',
       edit_lease_token: 'lease-1', edit_lease_expires_at: future(), edit_lease_user_id: 9,
     }],
@@ -93,7 +93,7 @@ beforeEach(() => {
       { id: 'line-bed', doc_no: DOC, company_id: 1, item_code: 'BF-QUEEN', item_group: 'bedframe', qty: 1, unit_price_sen: 100000, total_sen: 100000, discount_sen: 0, cancelled: false, variants: {}, line_no: 1 },
       { id: 'line-svc', doc_no: DOC, company_id: 1, item_code: 'SVC-TRANSPORT', item_group: 'service', qty: 1, unit_price_sen: 5000, total_sen: 5000, discount_sen: 0, cancelled: false, variants: {}, line_no: 2 },
     ],
-    delivery_orders: [{ id: 'do-1', do_number: 'HC-DO-2610-011', so_doc_no: DOC, status: 'LOADED', company_id: 1, phone: '+60162336952' }],
+    delivery_orders: [{ id: 'do-1', do_number: 'HC-DO-2610-011', so_doc_no: DOC, status: 'LOADED', company_id: 1, phone: '+60165550100' }],
     delivery_order_items: [
       { id: 'doi-1', delivery_order_id: 'do-1', so_item_id: 'line-bed', qty: 1, company_id: 1, line_no: 1 },
       { id: 'doi-2', delivery_order_id: 'do-1', so_item_id: 'line-svc', qty: 1, unit_price_sen: 5000, company_id: 1, line_no: 2 },
@@ -393,7 +393,7 @@ describe('changing the customer details after the DO', () => {
     const body = await res.json();
     expect(res.status, JSON.stringify(body)).toBe(409);
     expect(['so_locked_processing', 'so_identity_locked']).toContain(body.error);
-    expect(tables.delivery_orders[0].phone).toBe('+60162336952');
+    expect(tables.delivery_orders[0].phone).toBe('+60165550100');
   });
 
   test('a column the permission does not unlock is still refused, by name', async () => {
@@ -409,6 +409,6 @@ describe('changing the customer details after the DO', () => {
     const res = await call('PATCH', '', { phone: '+60123456789', version: 4, afterDo: true });
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe('after_do_target_locked');
-    expect(tables.mfg_sales_orders[0].phone).toBe('+60162336952');
+    expect(tables.mfg_sales_orders[0].phone).toBe('+60165550100');
   });
 });

@@ -15,7 +15,7 @@ vi.mock("../../vendor/scm/lib/sales-order-queries", () => ({
   useSoLineCoverage: () => ({ data: undefined }),
 }));
 vi.mock("../../hooks/useBreadcrumbs", () => ({ useSetBreadcrumbs: () => undefined }));
-vi.mock("../../hooks/useStaffLookup", () => ({ useStaffLookup: () => ({ nameOf: () => "Sheldon Tan" }) }));
+vi.mock("../../hooks/useStaffLookup", () => ({ useStaffLookup: () => ({ nameOf: () => "Sukabas Tel" }) }));
 vi.mock("../../vendor/scm/lib/admin-queries", () => ({ useStaff: () => ({ data: [], isLoading: false }) }));
 vi.mock("../../vendor/scm/components/NotifyDialog", () => ({ useNotify: () => vi.fn() }));
 vi.mock("../../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => vi.fn() }));
@@ -48,9 +48,9 @@ const DOC = "HC-SO-2609-009";
 const DO_OPEN = { id: "do-1", do_number: "HC-DO-2610-015", status: "LOADED", locked: false };
 
 const delivered = {
-  doc_no: DOC, status: "DELIVERED", so_date: "2026-09-09", debtor_code: "C1", debtor_name: "Jake Wong",
+  doc_no: DOC, status: "DELIVERED", so_date: "2026-09-09", debtor_code: "C1", debtor_name: "Jafe Woma",
   customer_type: "EXISTING", currency: "MYR", local_total_sen: 180000, balance_sen: 0, discount_sen: 0,
-  phone: "+60176955759", email: null, address1: "Puchong", postcode: "47100",
+  phone: "+60175550188", email: null, address1: "Puchong", postcode: "47100",
   has_children: true, downstream_fully_frozen: true, after_do_targets: [DO_OPEN], after_do_invoiced: false,
 };
 

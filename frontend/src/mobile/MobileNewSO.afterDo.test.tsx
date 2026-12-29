@@ -56,7 +56,7 @@ const DOC = "HC-SO-013143";
 const DO1 = { id: "do-1", do_number: "HC-DO-2610-011", status: "LOADED", locked: false };
 
 const header = {
-  doc_no: DOC, status: "DELIVERED", so_date: "2026-08-05", debtor_name: "CHEW WEE LAU", phone: "+60162336952",
+  doc_no: DOC, status: "DELIVERED", so_date: "2026-08-05", debtor_name: "CAGE WUM LON", phone: "+60165550100",
   email: "c@w.l", address1: "1 Jalan Satu", customer_state: "Putrajaya", city: "Putrajaya", postcode: "62000",
   customer_so_no: "HC14187", processing_date: "2026-08-06", customer_delivery_date: "2026-10-02", version: 3, currency: "MYR",
   has_children: true, downstream_fully_frozen: true, after_do_targets: [DO1], after_do_invoiced: false,
@@ -78,7 +78,7 @@ const mount = async (so: Record<string, unknown> = header, items: unknown[] = IT
       <MobileNewSO mode="edit" docNo={DOC} openAddLine={false} onBack={() => undefined} onSaved={() => undefined} />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(screen.getByDisplayValue("CHEW WEE LAU")).toBeTruthy());
+  await waitFor(() => expect(screen.getByDisplayValue("CAGE WUM LON")).toBeTruthy());
   return r;
 };
 const override = async () => {
@@ -96,7 +96,7 @@ describe("before Override, the delivered order is as locked as it was", () => {
     await mount();
     expect(screen.getByTestId("so-lock-banner")).toBeTruthy();
     expect(screen.queryByTestId("so-after-do-notice")).toBeNull();
-    expect(field("CHEW WEE LAU").disabled).toBe(true);
+    expect(field("CAGE WUM LON").disabled).toBe(true);
     expect(qtyInputs()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /add line/i })).toBeNull();
   });
@@ -113,7 +113,7 @@ describe("Logistics with the permission, after Override", () => {
   it("reopens the customer details but not the Ref No.", async () => {
     await mount();
     await override();
-    expect(field("CHEW WEE LAU").disabled).toBe(false);
+    expect(field("CAGE WUM LON").disabled).toBe(false);
     expect(field("1 Jalan Satu").disabled).toBe(false);
     expect(field("HC14187").disabled).toBe(true);
   });
@@ -132,9 +132,9 @@ describe("Logistics with the permission, after Override", () => {
   it("saving a customer change sends the after-DO flag", async () => {
     await mount();
     await override();
-    fireEvent.change(field("CHEW WEE LAU"), { target: { value: "CHEW WEE LAU (MR)" } });
+    fireEvent.change(field("CAGE WUM LON"), { target: { value: "CAGE WUM LON (MR)" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }));
-    await waitFor(() => expect(writes().some((w) => w.method === "PATCH" && w.path === `/mfg-sales-orders/${DOC}` && w.body.afterDo === true && w.body.debtorName === "CHEW WEE LAU (MR)")).toBe(true));
+    await waitFor(() => expect(writes().some((w) => w.method === "PATCH" && w.path === `/mfg-sales-orders/${DOC}` && w.body.afterDo === true && w.body.debtorName === "CAGE WUM LON (MR)")).toBe(true));
     expect(writes().filter((w) => /\/items/.test(w.path))).toEqual([]);
   });
 
@@ -186,7 +186,7 @@ describe("Logistics with the permission, after Override", () => {
     await mount({ ...header, after_do_targets: [DO1, { ...DO1, id: "do-2", do_number: "HC-DO-2610-020", locked: true }] });
     await override();
     expect(screen.getByTestId("so-after-do-notice").textContent).toContain("HC-DO-2610-020 already has an invoice or return");
-    expect(field("CHEW WEE LAU").disabled).toBe(true);
+    expect(field("CAGE WUM LON").disabled).toBe(true);
     expect(qtyInputs()).toHaveLength(1);
   });
 });
@@ -197,7 +197,7 @@ describe("without the permission, Override changes nothing about the DO lock", (
     await mount();
     await override();
     expect(screen.queryByTestId("so-after-do-notice")).toBeNull();
-    expect(field("CHEW WEE LAU").disabled).toBe(true);
+    expect(field("CAGE WUM LON").disabled).toBe(true);
     expect(qtyInputs()).toHaveLength(0);
     expect(screen.queryByRole("button", { name: /add line/i })).toBeNull();
   });

@@ -78,7 +78,7 @@ const SMALL = list([
     item('AKM-MAT-Q10', 'mattress', 1, { so_line_no: 2 }),
   ]),
   stop(2, 'JOAN YIING', [item('PIL-STD', 'accessories', 2, { rack: 'Rack 12', po: null })]),
-  stop(3, 'PHOON JIA YEONG', [
+  stop(3, 'PEBOT JAM YAKIS', [
     item('XAM-1S-LHF', 'sofa', 1, { rack: 'Rack 15', po: 'HC-PO-2611-021' }),
     item('XAM-ARMLESS', 'sofa', 1, { rack: 'Rack 16', po: 'HC-PO-2611-021' }),
   ]),
@@ -160,7 +160,7 @@ describe('Part A — pick by category', () => {
     const order = ['MATTRESS', 'BEDFRAME', 'ACCESSORIES', 'SOFA'].map((t) => spans.findIndex((s) => s.text === t));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
-    expect(has(spans, 'HC-SO-2610-203 · Customer 3 · PHOON JIA YEONG')).toBe(true);
+    expect(has(spans, 'HC-SO-2610-203 · Customer 3 · PEBOT JAM YAKIS')).toBe(true);
     expect(has(spans, '2 pieces')).toBe(true);
   });
 
@@ -188,7 +188,7 @@ describe('Part B — load by customer', () => {
     const { spans } = await render(SMALL);
     const partB = firstIdx(spans, 'PART B');
     const after = spans.slice(partB);
-    const idx = ['PHOON JIA YEONG', 'JOAN YIING', 'LIAW TECK CHAI'].map((n) => after.findIndex((s) => s.text === n));
+    const idx = ['PEBOT JAM YAKIS', 'JOAN YIING', 'LIAW TECK CHAI'].map((n) => after.findIndex((s) => s.text === n));
     expect(idx.every((i) => i >= 0)).toBe(true);
     expect([...idx].sort((a, b) => a - b)).toEqual(idx);
     const numbers = after.filter((s) => /^\d+$/.test(s.text) && s.size === 13).map((s) => s.text);
@@ -231,7 +231,7 @@ describe('Part B — load by customer', () => {
 });
 
 
-const LONG_NAME = 'MOHAMAD FAIZAL BIN ABDULLAH @ AHMAD ZULKARNAIN ENTERPRISE SDN BHD (KAJANG BRANCH)';
+const LONG_NAME = 'MARAHUN FUZOBA BIN ABDULLAH @ AHMAD ZULKARNAIN ENTERPRISE SDN BHD (KAJANG BRANCH)';
 const LONG_ADDR = 'Lot 17-3A, Block C, Jalan Prima Saujana 2/4, Taman Prima Saujana Seksyen 7, Off Jalan Sungai Long, 43000 Kajang, Selangor Darul Ehsan, Malaysia';
 const LONG_DESC = 'SOFA ZANOTTI 3-SEATER WITH LEFT HAND FACING CHAISE AND STORAGE OTTOMAN, PREMIUM TECH FABRIC';
 
@@ -384,7 +384,7 @@ const WORKED = list([
     item('AKM-MAT-Q10', 'mattress', 1, { rack: 'L3.2', po: 'HC-PO-2610-050', so_line_no: 1 }),
     item('PIL-STD', 'accessories', 2, { rack: null, po: null, rack_locked: false, po_locked: false, worked_out: false }),
   ]),
-  stop(3, 'PHOON JIA YEONG', [
+  stop(3, 'PEBOT JAM YAKIS', [
     item('BOLSTER-K', 'accessories', 1, { rack: 'L10.1, L10.2', po: 'HC-PO-2610-061, HC-PO-2610-077', rack_locked: false, po_locked: false, worked_out: true }),
   ]),
 ], { lorry_plate: 'VPC9058' });

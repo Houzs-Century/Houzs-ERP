@@ -16,7 +16,7 @@ vi.mock("../../vendor/scm/lib/localities-queries", async (orig) => ({
 
 import { CaseAddressFields, CASE_ADDRESS_DESKTOP } from "./CaseAddressFields";
 
-const OLD_CASE = { addr1: "1-G-9 Halaman Teratai", addr2: "lebuh nipah 2", addr3: "11900 Bayan Lepas", addr4: null };
+const OLD_CASE = { addr1: "5-G-4 Harupin Tuhovul", addr2: "lebuh nipah 2", addr3: "11900 Bayan Lepas", addr4: null };
 
 describe("CaseAddressFields", () => {
   test("picking a postcode fills City and State, and Save sends only what changed", async () => {

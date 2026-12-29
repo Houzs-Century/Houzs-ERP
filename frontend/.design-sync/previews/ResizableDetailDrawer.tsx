@@ -35,7 +35,7 @@ export const Open = () => (
       </div>
       <div className="flex-1 overflow-y-auto px-5 py-4">
         <Row k="Customer" v="Sunway Geo Residences — Tower B" />
-        <Row k="Salesperson" v="Farra Aziz" />
+        <Row k="Salesperson" v="Fofen Aziz" />
         <Row k="Order date" v="2026-07-18" />
         <Row k="Delivery" v="2026-08-02 · KL/SEL" />
         <Row k="Lines" v="12" />

@@ -21,7 +21,7 @@ function matching(rows: Row[], targets: Record<string, ConditionTarget>, cols: R
 }
 
 const DOS: Row[] = [
-  { do_number: 'HC-DO-2612-001', do_date: '2026-12-01', customer_delivery_date: '2027-01-05', debtor_name: 'Alice Tan' },
+  { do_number: 'HC-DO-2612-001', do_date: '2026-12-01', customer_delivery_date: '2027-01-05', debtor_name: 'Ajupi Tel' },
   { do_number: 'HC-DO-2612-030', do_date: '2026-12-09', customer_delivery_date: '2026-12-20', debtor_name: 'Bob Lim' },
   { do_number: 'HC-DO-2612-266', do_date: '2026-12-10', customer_delivery_date: null, debtor_name: 'Chen' },
   { do_number: 'HC-DO-2611-300', do_date: '2026-11-28', customer_delivery_date: '2026-12-02', debtor_name: 'Dina' },
@@ -55,7 +55,7 @@ describe('column conditions on every server-paged list', () => {
     expect(readListConditions(JSON.stringify({ do_date: [`${M}textContains:x`] }), DO_CONDITION_TARGETS)).toEqual([]);
     expect(readListConditions(JSON.stringify({ constructor: [`${M}docFind:1`] }), DO_CONDITION_TARGETS)).toEqual([]);
     expect(readListConditions('not json', DO_CONDITION_TARGETS)).toEqual([]);
-    expect(readListConditions(JSON.stringify({ debtor_name: ['Alice Tan'] }), DO_CONDITION_TARGETS)).toEqual([]);
+    expect(readListConditions(JSON.stringify({ debtor_name: ['Ajupi Tel'] }), DO_CONDITION_TARGETS)).toEqual([]);
   });
   it('every consignment list takes its own number and date', () => {
     for (const [targets, doc, date] of [[CN_CONDITION_TARGETS, 'do_number', 'do_date'], [CO_CONDITION_TARGETS, 'doc_no', 'so_date'], [CR_CONDITION_TARGETS, 'return_number', 'return_date']] as const) {

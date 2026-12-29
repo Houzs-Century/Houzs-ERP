@@ -39,7 +39,7 @@ export const AssignmentCard = () => (
         title="Technician"
         actions={<HeaderButton onClick={() => {}}>Reassign</HeaderButton>}
       >
-        <div className="text-[12.5px] text-ink">Hafiz Rahman</div>
+        <div className="text-[12.5px] text-ink">Hages Rahman</div>
         <div className="mt-0.5 text-[11px] text-ink-muted">
           Klang Valley team · 4 open cases
         </div>

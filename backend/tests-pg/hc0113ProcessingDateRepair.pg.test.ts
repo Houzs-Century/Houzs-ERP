@@ -46,7 +46,7 @@ function urlFor(name: string): string {
   return u.toString();
 }
 
-/* Production on 2026-10-16: drafted 18/9, Mei Ting confirmed 13/10 17:14 MYT. */
+/* Production on 2026-10-16: drafted 18/9, Mut Tibu confirmed 13/10 17:14 MYT. */
 async function seedProdShape(sql: Sql): Promise<void> {
   await sql`INSERT INTO scm.mfg_sales_orders (doc_no, company_id, status, version, processing_date, customer_delivery_date)
     VALUES (${SO}, ${CO}, 'CONFIRMED', 9, '2026-09-18', '2026-10-26'),
@@ -54,8 +54,8 @@ async function seedProdShape(sql: Sql): Promise<void> {
   await sql`INSERT INTO scm.mfg_so_status_changes (company_id, doc_no, from_status, to_status, created_at)
     VALUES (${CO}, ${SO}, 'DRAFT', 'CONFIRMED', '2026-10-13T09:14:00Z')`;
   await sql`INSERT INTO scm.mfg_so_audit_log (so_doc_no, company_id, action, actor_name_snapshot, field_changes, status_snapshot, created_at)
-    VALUES (${SO}, ${CO}, 'UPDATE_STATUS', 'Mei Ting', ${sql.json([{ field: 'status', from: 'DRAFT', to: 'CONFIRMED' }])}, 'CONFIRMED', '2026-10-13T09:14:00Z'),
-           (${SO}, ${CO}, 'UPDATE_DETAILS', 'Mei Ting', ${sql.json([{ field: 'debtorName', from: 'a', to: 'b' }])}, 'DRAFT', '2026-09-18T08:43:00Z')`;
+    VALUES (${SO}, ${CO}, 'UPDATE_STATUS', 'Mut Tibu', ${sql.json([{ field: 'status', from: 'DRAFT', to: 'CONFIRMED' }])}, 'CONFIRMED', '2026-10-13T09:14:00Z'),
+           (${SO}, ${CO}, 'UPDATE_DETAILS', 'Mut Tibu', ${sql.json([{ field: 'debtorName', from: 'a', to: 'b' }])}, 'DRAFT', '2026-09-18T08:43:00Z')`;
 }
 
 const write = (sql: Sql, from = '2026-09-18') =>
@@ -88,7 +88,7 @@ describePg('HC-0113 — Processing Date to the confirm day, on real enum columns
     const { so, changes, audits } = await readConfirmShape(db, CO, SO);
     expect(so).toMatchObject({ status: 'CONFIRMED', processing_date: '2026-09-18', customer_delivery_date: '2026-10-26' });
     expect(changes).toEqual([{ day: '2026-10-13', to_status: 'CONFIRMED' }]);
-    expect(audits).toEqual([{ day: '2026-10-13', actor: 'Mei Ting' }]);
+    expect(audits).toEqual([{ day: '2026-10-13', actor: 'Mut Tibu' }]);
   });
 
   test('apply moves only HC-SO-2609-077, bumps its version, and writes one history row', async () => {

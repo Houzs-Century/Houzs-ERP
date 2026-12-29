@@ -70,7 +70,7 @@ const tables = (): Record<string, Row[]> => ({
   sales_invoices: [
     /* An order deposit of 200 settles part of this one — the SI list's own rule. */
     si({ id: 'si-1', invoice_number: 'HC-SI-2609-001', so_doc_no: 'HC-SO-2609-004', total_sen: 440_000, local_total_sen: 440_000, paid_sen: 40_000, invoice_date: '2026-09-03', due_date: '2026-09-30', notes: 'Bedroom set' }),
-    si({ id: 'si-2', invoice_number: 'HC-SI-2609-002', debtor_code: '300-C002', debtor_name: 'LIM MEI LING', total_sen: 250_000, local_total_sen: 250_000, paid_sen: 250_000, status: 'PAID', invoice_date: '2026-09-02' }),
+    si({ id: 'si-2', invoice_number: 'HC-SI-2609-002', debtor_code: '300-C002', debtor_name: 'LAT MUT LIFI', total_sen: 250_000, local_total_sen: 250_000, paid_sen: 250_000, status: 'PAID', invoice_date: '2026-09-02' }),
     si({ id: 'si-d', invoice_number: 'HC-SI-2609-090', status: 'DRAFT', invoice_date: '2026-09-09' }),
     si({ id: 'si-x', invoice_number: 'HC-SI-2609-091', status: 'CANCELLED', invoice_date: '2026-09-09' }),
     si({ id: 'si-o', company_id: 2, invoice_number: 'ZZ-SI-2609-001', invoice_date: '2026-09-09' }),
@@ -101,7 +101,7 @@ describe('the Finance list — both kinds', () => {
     expect(b.rows.map((r) => [r.kind, r.invoiceNumber, r.partyName, r.outstandingSen])).toEqual([
       ['ODB', 'HC-ODB-2609-001', 'AHMAD BIN ALI', 30_000],
       ['SI', 'HC-SI-2609-001', 'TAN AH KOW', 380_000],
-      ['SI', 'HC-SI-2609-002', 'LIM MEI LING', 0],
+      ['SI', 'HC-SI-2609-002', 'LAT MUT LIFI', 0],
       ['ODB', 'HC-ODB-2608-003', 'AHMAD BIN ALI', 0],
     ]);
     /* Never a draft, never a cancelled one, never another company's. */

@@ -14,7 +14,7 @@ describe('one case-address format for the server and the screens', () => {
   });
 
   test('an old case never shows its postcode twice', () => {
-    expect(formatCaseAddress({ addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' }))
-      .toBe('1-G-9 Halaman Teratai, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang');
+    expect(formatCaseAddress({ addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' }))
+      .toBe('5-G-4 Harupin Tuhovul, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang');
   });
 });

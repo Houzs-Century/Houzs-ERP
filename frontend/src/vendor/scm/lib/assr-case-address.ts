@@ -4,7 +4,7 @@
 // (case detail, My Cases, the printable, the crew job, the trip stop Last Mile
 // shows, Delivery Planning), so they agree.
 //
-// Old cases hold the whole address in the lines ("1-G-9 Halaman Teratai /
+// Old cases hold the whole address in the lines ("5-G-4 Harupin Tuhovul /
 // lebuh nipah 2 / 11900 Bayan Lepas") and may later gain a postcode / city /
 // state too: a part the lines already name is NOT printed a second time.
 //

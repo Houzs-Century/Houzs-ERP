@@ -53,7 +53,7 @@ const world = () => fakeSb({
     gl('2990-JE-2608-0001', '2026-08-05', 'SOPAY', 'pay-2', ...AR, 0, 50_000, { party_type: 'CUSTOMER', party_name: 'NG KAH YEE' }),
     /* An advertising voucher paid from the bank. */
     gl('2990-JE-2608-0002', '2026-08-10', 'PV', '2990-HPV-2608-017', ...ADVERT, 30_000, 0),
-    gl('2990-JE-2608-0002', '2026-08-10', 'PV', '2990-HPV-2608-017', ...BANK, 0, 30_000, { party_name: 'LOO WEN WEI' }),
+    gl('2990-JE-2608-0002', '2026-08-10', 'PV', '2990-HPV-2608-017', ...BANK, 0, 30_000, { party_name: 'LUT WUT WOM' }),
     /* A three-line sales invoice: AR against two sales accounts. */
     gl('2990-JE-2608-0003', '2026-08-12', 'SI', '2990-SI-2608-001', ...AR, 200_000, 0, { party_type: 'CUSTOMER', party_name: 'NG KAH YEE' }),
     gl('2990-JE-2608-0003', '2026-08-12', 'SI', '2990-SI-2608-001', ...SALES, 0, 150_000),
@@ -70,7 +70,7 @@ const world = () => fakeSb({
   journal_entries: [
     { company_id: CO, je_no: '2990-JE-2607-0001', narration: 'Payment transfer on 2990-SO-2607-003 — Ah Meng' },
     { company_id: CO, je_no: '2990-JE-2608-0001', narration: 'Payment cash on 2990-SO-2608-067 — NG KAH YEE' },
-    { id: 'je-2', company_id: CO, je_no: '2990-JE-2608-0002', narration: 'Facebook ads August — LOO WEN WEI' },
+    { id: 'je-2', company_id: CO, je_no: '2990-JE-2608-0002', narration: 'Facebook ads August — LUT WUT WOM' },
     { company_id: CO, je_no: '2990-JE-2608-0003', narration: 'Sales invoice 2990-SI-2608-001 — NG KAH YEE' },
     { company_id: CO, je_no: '2990-JE-2608-0004', narration: 'Payment transfer on 2990-SO-2608-004 — keyed twice' },
     { company_id: CO, je_no: '2990-JE-2609-0001', narration: 'Reversal of 2990-JE-2608-0004 — payment on 2990-SO-2608-004 deleted' },
@@ -87,7 +87,7 @@ const world = () => fakeSb({
     { company_id: CO, doc_no: '2990-SO-2608-004', debtor_name: 'Keyed Twice' },
   ],
   acc_official_receipts: [{ company_id: CO, payment_source: 'SOPAY', payment_id: 'pay-2', or_number: '2990COR-2608-003', status: 'ISSUED' }],
-  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }],
+  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LUT WUT WOM', refund_source_doc_no: null }],
   sales_invoices: [{ company_id: CO, invoice_number: '2990-SI-2608-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
 });
 
@@ -148,7 +148,7 @@ describe('GET /accounting/gl/ledger — the ledger the AutoCount way', () => {
   test('the other side, the journal type, the two references and the description', async () => {
     const r = await fetchLedger(harness(), 'from=2026-08-01&to=2026-08-31');
     const bankLine = block(r, '310-0010')!.lines[0]!;
-    expect(bankLine).toMatchObject({ journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, who: 'LOO WEN WEI', description: 'Facebook ads August — LOO WEN WEI', reversal: '' });
+    expect(bankLine).toMatchObject({ journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, who: 'LUT WUT WOM', description: 'Facebook ads August — LUT WUT WOM', reversal: '' });
     /* The cash deposit: the receipt number in front, the order behind, the customer. */
     const cashLine = block(r, '320-0000')!.lines[0]!;
     expect(cashLine).toMatchObject({ journal: 'CASH', counter: { code: '300-0000', more: 0 }, doc: '2990COR-2608-003', doc2: '2990-SO-2608-067', who: 'NG KAH YEE' });

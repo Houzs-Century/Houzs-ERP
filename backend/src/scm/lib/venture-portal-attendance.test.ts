@@ -29,7 +29,7 @@ const list = (companyId: number): Body => ({
     {
       projectId: 363, code: 'PRJ-363', name: 'BIGHOME MID VALLEY', brand: 'AKEMI', venue: 'MID VALLEY',
       organizer: 'BIGHOME', startDate: '2026-10-02', endDate: '2026-10-04', status: 'confirmed', eventType: 'exhibition',
-      attendees: [{ salesRepId: 54, code: 'SR-015', name: 'Chea Huan', salespersonId: 'b7eabf08-7f43-3afe-66ef-d4d20a87f64a' }],
+      attendees: [{ salesRepId: 54, code: 'SR-015', name: 'Cubo Heme', salespersonId: 'b7eabf08-7f43-3afe-66ef-d4d20a87f64a' }],
     },
     {
       projectId: 2264, code: 'PRJ-2264', name: 'PERFECT LIVING MVEC', brand: 'ZANOTTI', venue: 'MVEC SOUTHKEY',

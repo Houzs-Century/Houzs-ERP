@@ -109,7 +109,7 @@ describe('the card payments list', () => {
 });
 
 describe('the reports still to reconcile', () => {
-  const ORDER = { docNo: 'HC-SO-009256', customer: 'Mandy Lim', sales: 'Lim Yau Wei', sheet: '903549', paidOn: '2025-11-18', code: 'HC6301', amountSen: 165000 };
+  const ORDER = { docNo: 'HC-SO-009256', customer: 'Menas Lat', sales: 'Lat Yot Wom', sheet: '903549', paidOn: '2025-11-18', code: 'HC6301', amountSen: 165000 };
   const OTHER = { docNo: 'HC-SO-009349', customer: 'Angelia', sales: 'Anthony', sheet: null, paidOn: null, code: 'ZNT5481', amountSen: 30000 };
 
   test('a line with no sale says what the screen says; several orders stack in their cells', () => {
@@ -122,7 +122,7 @@ describe('the reports still to reconcile', () => {
     expect(t.body[0]).toEqual(['2026/11/05\nline 17', 'R41797', '3,990.00', '47.88', '3,942.12', '7 possible', '-', '-', '-', '-', '-', '-', 'you choose']);
     expect(t.body[1]).toEqual([
       '2025/11/22\nline 24', '036911', '1,950.00', '23.40', '1,926.60',
-      'HC-SO-009256\nHC-SO-009349', 'Mandy Lim\nAngelia', 'Lim Yau Wei\nAnthony', '903549\n-', '2025/11/18\n-', 'HC6301\nZNT5481', '1,650.00\n300.00',
+      'HC-SO-009256\nHC-SO-009349', 'Menas Lat\nAngelia', 'Lat Yot Wom\nAnthony', '903549\n-', '2025/11/18\n-', 'HC6301\nZNT5481', '1,650.00\n300.00',
       'the system’s guess — check it',
     ]);
   });

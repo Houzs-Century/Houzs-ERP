@@ -114,7 +114,7 @@ async function approveAll(admin: string): Promise<Requests> {
 
 describe("a member claims their own address", () => {
   test("someone already in a department claims once; the address waits to be added in Google", async () => {
-    const id = await user("Kelly Wong", readerRole, DEPT);
+    const id = await user("Kebal Woma", readerRole, DEPT);
     const token = await session(id);
 
     const offer = (await (await call(token, "/api/mail-center/claim")).json()) as {
@@ -123,7 +123,7 @@ describe("a member claims their own address", () => {
       suggestion: string;
       department: { id: number; name: string } | null;
     };
-    expect(offer).toMatchObject({ domain, address: null, suggestion: "kelly.wong", department: { id: DEPT, name: "Qzxclaim Department" } });
+    expect(offer).toMatchObject({ domain, address: null, suggestion: "kebal.woma", department: { id: DEPT, name: "Qzxclaim Department" } });
 
     const res = await call(token, "/api/mail-center/claim", "POST", { localPart: "Kelly", departmentId: null });
     expect(res.status).toBe(201);

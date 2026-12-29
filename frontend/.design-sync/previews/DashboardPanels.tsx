@@ -42,9 +42,9 @@ export const ThreePanels = () => (
       <DashboardBreakdown
         title="Top Technicians"
         items={[
-          { label: "Hafiz Rahman", count: 31, tone: "success" },
+          { label: "Hages Rahman", count: 31, tone: "success" },
           { label: "Kumar Selvam", count: 27, tone: "success" },
-          { label: "Chong Kah Wai", count: 19 },
+          { label: "Chong Kur Was", count: 19 },
         ]}
       />
       <DashboardBreakdown

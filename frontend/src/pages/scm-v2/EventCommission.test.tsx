@@ -410,7 +410,7 @@ describe('the Event Commission layout', () => {
 
 describe('closing a month — 关月 (owner 2026-10-26)', () => {
   const MONTH_ADJ = [{
-    month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2214, fairName: ZAN_PLACE.fairName, brand: 'ZANOTTI', salesperson: 'Wei Pin', customer: 'Lim',
+    month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2214, fairName: ZAN_PLACE.fairName, brand: 'ZANOTTI', salesperson: 'Wom Pur', customer: 'Lim',
     ref: 'ZNT0480', soDate: '2026-09-05', status: 'CONFIRMED',
     wasSen: 0, nowSen: 130_00, adjustmentSen: 130_00, goodsSen: 1_000_00, ratePct: 13,
   }];
@@ -454,10 +454,10 @@ describe('closing a month — 关月 (owner 2026-10-26)', () => {
     const cells = cellsOf(rowOf(tables()[2]!, 'HC-SO-2609-051'));
     /* Its Ref No. too, as on every order table (「这个没有reference no. 吗？」). */
     /* The goods its Now is worked on and the rate (「我看不到goods amount和rate」). */
-    for (const t of ['2026/09', 'ZNT0480', 'ZANOTTI', 'Wei Pin', '1,000.00', '13%', '+130.00']) expect(cells).toContain(t);
+    for (const t of ['2026/09', 'ZNT0480', 'ZANOTTI', 'Wom Pur', '1,000.00', '13%', '+130.00']) expect(cells).toContain(t);
     const csv = eventCommissionCsv(current);
     expect(csv).toContain('"Closed months — adjustments","1 order · 2026/09","130.00"');
-    expect(csv).toContain('"HC-SO-2609-051","2026/09","ZNT0480","ZANOTTI","Wei Pin","1,000.00","13%","0.00","130.00","130.00"');
+    expect(csv).toContain('"HC-SO-2609-051","2026/09","ZNT0480","ZANOTTI","Wom Pur","1,000.00","13%","0.00","130.00","130.00"');
     expect(csv).toContain('"Total commission","","283.00"');
     expect(forBrand(current, 'AKEMI').totals).toEqual({ payableSen: 140_00, adjustmentsSen: 0, monthAdjustmentsSen: 0, deferredInSen: 0, totalSen: 140_00 });
   });
@@ -467,7 +467,7 @@ describe('closing a month — 关月 (owner 2026-10-26)', () => {
    「我要可以不算」 → 「做」. */
 describe("「不算」 on a closed month's adjustment (owner 2026-12-11)", () => {
   const ROW = {
-    month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2214, fairName: ZAN_PLACE.fairName, brand: 'ZANOTTI', salesperson: 'Wei Pin', customer: 'Lim',
+    month: '2026-09', docNo: 'HC-SO-2609-051', fairId: 2214, fairName: ZAN_PLACE.fairName, brand: 'ZANOTTI', salesperson: 'Wom Pur', customer: 'Lim',
     ref: 'ZNT0480', soDate: '2026-09-05', status: 'CONFIRMED', wasSen: 0, nowSen: 130_00, adjustmentSen: 130_00, goodsSen: 1_000_00, ratePct: 13,
   };
   const MINUS = { ...ROW, docNo: 'HC-SO-2609-052', ref: 'ZNT0481', wasSen: 50_00, nowSen: 0, adjustmentSen: -50_00, goodsSen: 0 };
@@ -499,7 +499,7 @@ describe("「不算」 on a closed month's adjustment (owner 2026-12-11)", () =>
   test('a row not counted: struck through, out of the total, listed apart; Undo asks first', async () => {
     current = open({
       monthAdjustments: [MINUS], monthAdjustmentsLeftOut: [{ ...ROW, mark: KEPT }],
-      marked: [{ ...ZAN_PLACE, docNo: 'HC-SO-2609-051', salesperson: 'Wei Pin', mark: KEPT, commissionSen: 130_00 }],
+      marked: [{ ...ZAN_PLACE, docNo: 'HC-SO-2609-051', salesperson: 'Wom Pur', mark: KEPT, commissionSen: 130_00 }],
       totals: { ...REPORT.totals, monthAdjustmentsSen: -50_00, totalSen: 103_00 },
     });
     renderTab(<EventCommissionTab />);

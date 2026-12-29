@@ -6,20 +6,20 @@ import { assrBoardLocation } from '../src/scm/lib/assr-board-scope';
 describe('caseAddressFromSo — an order address as the case stores it', () => {
   test('an ERP order: street lines + its postcode / city / state; the stale town line is dropped', () => {
     expect(caseAddressFromSo({
-      address1: '1-G-9 Halaman Teratai', address2: 'Lebuh Nipah 2', address3: '51200 Kuala Lumpur', address4: 'Kuala Lumpur',
+      address1: '5-G-4 Harupin Tuhovul', address2: 'Lebuh Nipah 2', address3: '51200 Kuala Lumpur', address4: 'Kuala Lumpur',
       postcode: '11900', city: 'Bayan Lepas', customer_state: 'Pulau Pinang',
     })).toEqual({
-      addr1: '1-G-9 Halaman Teratai', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null,
+      addr1: '5-G-4 Harupin Tuhovul', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null,
       postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang',
     });
   });
 
   test('an AutoCount-mirror order (lines only): lines kept, postcode and state lifted out of them', () => {
     expect(caseAddressFromSo({
-      address1: '1-G-9 Halaman Teratai', address2: 'lebuh nipah 2', address3: '11900 Bayan Lepas', address4: 'PENANG',
+      address1: '5-G-4 Harupin Tuhovul', address2: 'lebuh nipah 2', address3: '11900 Bayan Lepas', address4: 'PENANG',
       postcode: null, city: null, customer_state: null,
     })).toEqual({
-      addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: 'PENANG',
+      addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: 'PENANG',
       postcode: '11900', city: null, state: 'Pulau Pinang',
     });
   });

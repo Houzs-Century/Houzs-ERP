@@ -48,17 +48,17 @@ async function print(variant: 'office' | 'supplier' | 'customer', query = '') {
 
 describe('ASSR print — the address in the SO format (owner 2026-11-17)', () => {
   it('prints lines, postcode + city, state on the office and customer copies', async () => {
-    detail.current = caseWith({ addr1: '1-G-9 Halaman Teratai', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null, location: null });
+    detail.current = caseWith({ addr1: '5-G-4 Harupin Tuhovul', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null, location: null });
     addr.current = { postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' };
-    const want = 'Address</div><div class="vc span3">1-G-9 Halaman Teratai, Lebuh Nipah 2, 11900 Bayan Lepas, Pulau Pinang<';
+    const want = 'Address</div><div class="vc span3">5-G-4 Harupin Tuhovul, Lebuh Nipah 2, 11900 Bayan Lepas, Pulau Pinang<';
     expect(await print('office')).toContain(want);
     expect(await print('customer')).toContain(want);
   });
 
   it('an old case whose lines hold the postcode does not print it twice', async () => {
-    detail.current = caseWith({ addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null });
+    detail.current = caseWith({ addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null });
     addr.current = { postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' };
-    expect(await print('office')).toContain('>1-G-9 Halaman Teratai, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang<');
+    expect(await print('office')).toContain('>5-G-4 Harupin Tuhovul, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang<');
   });
 
   it("the supplier copy's Delivery Area falls back to the case State, then line 4", async () => {

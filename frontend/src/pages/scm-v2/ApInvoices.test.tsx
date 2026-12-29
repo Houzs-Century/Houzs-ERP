@@ -589,15 +589,15 @@ describe('a payment request answered by a bill (?fromRequest=, owner 2026-09-30 
   test('its bill is read first; what was asked is overlaid, every line on its event; a total that differs is said; the save names the request', async () => {
     createAsync.mockClear(); extractRequestAsync.mockClear();
     requestDetail = {
-      id: 'prq-1', request_no: 'HC-PRQ-2609-001', requested_by_name: 'James Seow', payee_name: 'MLE EVENTS SDN BHD',
+      id: 'prq-1', request_no: 'HC-PRQ-2609-001', requested_by_name: 'Jebem Sela', payee_name: 'MLE EVENTS SDN BHD',
       amount_sen: 850_000, purpose: 'Booth F1 rental', due_date: '2026-09-15', project_id: 348, status: 'SUBMITTED', stage: 'SUBMITTED', voucher: null,
     };
     try {
       render(<MemoryRouter initialEntries={['/scm/ap-invoices?fromRequest=prq-1']}><ApInvoices /></MemoryRouter>);
       const d = await screen.findByRole('dialog');
       expect(extractRequestAsync).toHaveBeenCalledWith('prq-1');
-      expect(d.textContent).toContain('Answering HC-PRQ-2609-001 from James Seow — its bill is copied onto this invoice when you save.');
-      expect(d.textContent).toContain('The bill reads RM 8,000.00 but James Seow asked for RM 8,500.00 — check which is right.');
+      expect(d.textContent).toContain('Answering HC-PRQ-2609-001 from Jebem Sela — its bill is copied onto this invoice when you save.');
+      expect(d.textContent).toContain('The bill reads RM 8,000.00 but Jebem Sela asked for RM 8,500.00 — check which is right.');
       expect((within(d).getByLabelText('AP invoice description') as HTMLInputElement).value).toBe('Payment request HC-PRQ-2609-001 — Booth F1 rental');
       expect((within(d).getByLabelText('line 1 event') as HTMLInputElement).value).toMatch(/MLE @ PWCC/);
       fireEvent.click(within(d).getByText('Save as draft'));

@@ -96,16 +96,16 @@ describePg('the Venture Portal Sales Attending push, built in SQL', () => {
 
       INSERT INTO public.project_event_types (id, slug, name) VALUES (1, 'exhibition', 'Exhibition'), (2, 'mall', 'Mall');
       INSERT INTO public.sales_reps (id, code, name, user_id, phone, nric, commission_rate) VALUES
-        (54, 'SR-015', 'Chea Huan', 29, '012-0000000', '900101-01-0001', 6),
+        (54, 'SR-015', 'Cubo Heme', 29, '012-0000000', '900101-01-0001', 6),
         (61, 'SR-022', 'Anthony', 36, '012-0000001', '900101-01-0002', 6),
         (99, 'SR-099', 'No Login', NULL, NULL, NULL, NULL),
-        (70, 'SR-031', 'Melvin Chong', 45, NULL, NULL, NULL);
+        (70, 'SR-031', 'Muvado Cewok', 45, NULL, NULL, NULL);
       INSERT INTO scm.staff (id, staff_code, name, active, user_id, created_at, pin_hash) VALUES
-        ('b7eabf08-7f43-3afe-66ef-d4d20a87f64a', 'EMP-0029', 'Chea Huan', true, 29, '2026-01-01', 'secret-hash'),
+        ('b7eabf08-7f43-3afe-66ef-d4d20a87f64a', 'EMP-0029', 'Cubo Heme', true, 29, '2026-01-01', 'secret-hash'),
         ('d0816a69-84ae-c027-5dda-f12b82712f83', 'EMP-0036', 'Anthony', true, 36, '2026-01-01', NULL),
         /* Melvin's login has two staff rows: the active one is his. */
         ('00000000-0000-0000-0000-0000000000a1', 'EMP-OLD', 'Melvin (old)', false, 45, '2025-01-01', NULL),
-        ('e36728c4-a231-0d05-d9d3-9bdf69c6b203', 'EMP-0045', 'Melvin Chong', true, 45, '2026-02-01', NULL);
+        ('e36728c4-a231-0d05-d9d3-9bdf69c6b203', 'EMP-0045', 'Muvado Cewok', true, 45, '2026-02-01', NULL);
     `);
     await sql.unsafe(`
       INSERT INTO public.projects (id, code, name, start_date, end_date, organizer, venue, brand, event_type_id, status, company_id, notes, payment_status) VALUES
@@ -149,8 +149,8 @@ describePg('the Venture Portal Sales Attending push, built in SQL', () => {
         startDate: monthAfterSince(5, '02'), endDate: monthAfterSince(5, '04'),
       });
       expect(mv.attendees).toEqual([
-        { salesRepId: 54, code: 'SR-015', name: 'Chea Huan', salespersonId: 'b7eabf08-7f43-3afe-66ef-d4d20a87f64a' },
-        { salesRepId: 70, code: 'SR-031', name: 'Melvin Chong', salespersonId: 'e36728c4-a231-0d05-d9d3-9bdf69c6b203' },
+        { salesRepId: 54, code: 'SR-015', name: 'Cubo Heme', salespersonId: 'b7eabf08-7f43-3afe-66ef-d4d20a87f64a' },
+        { salesRepId: 70, code: 'SR-031', name: 'Muvado Cewok', salespersonId: 'e36728c4-a231-0d05-d9d3-9bdf69c6b203' },
         { salesRepId: 99, code: 'SR-099', name: 'No Login', salespersonId: null },
       ]);
     });
@@ -238,7 +238,7 @@ describePg('the Venture Portal Sales Attending push, built in SQL', () => {
 
     test('a rep`s name, code or login marks it; a phone number does not', async () => {
       await clear();
-      await sql`UPDATE public.sales_reps SET name = 'Chea Huan Tan' WHERE id = 54`;
+      await sql`UPDATE public.sales_reps SET name = 'Cubo Heme Tan' WHERE id = 54`;
       await sql`UPDATE public.sales_reps SET user_id = 29 WHERE id = 54`;
       await sql`UPDATE public.sales_reps SET phone = '011', email = 'x@y', commission_rate = 7`;
       expect(await marks()).toEqual(['sales_reps', 'sales_reps']);

@@ -39,7 +39,7 @@ describe('combining payment requests into one voucher', () => {
     expect(same.payTo).toEqual({ bank: 'Maybank', accountNo: '5232', accountName: 'CHOW WAI MAN' });
     expect(same.banksDiffer).toBe(false);
     expect(same.notes).toBe('lalamove; soy sauce');
-    const mixed = prefillFromRequests([req({}), req({ id: 'c', request_no: '2990-PRQ-2611-010', payee_name: 'LOO WEN WEI', purpose: 'meta ads', amount_sen: 11786, bank_account_no: null, bank_account_name: 'LOO WEN WEI' })]);
+    const mixed = prefillFromRequests([req({}), req({ id: 'c', request_no: '2990-PRQ-2611-010', payee_name: 'LUT WUT WOM', purpose: 'meta ads', amount_sen: 11786, bank_account_no: null, bank_account_name: 'LUT WUT WOM' })]);
     expect(mixed.payeeName).toBe('');
     expect(mixed.lines).toEqual([
       { description: '2990-PRQ-2611-002 lalamove', amountSen: 3320, projectId: null },

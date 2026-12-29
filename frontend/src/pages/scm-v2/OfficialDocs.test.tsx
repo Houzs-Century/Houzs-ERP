@@ -26,7 +26,7 @@ import { OfficialDocs } from './OfficialDocs';
 const row = (over: Row): Row => ({
   kind: 'PV', id: 'pv-1', number: 'HC-PV-2610-001', payee: 'MLE EVENTS SDN BHD', totalSen: 850_000, status: 'POSTED',
   paidAt: '2026-10-01T02:00:00Z', documentDate: '2026-10-01', state: 'OWED', note: null, since: '2026-09-21T02:00:00Z', by: 'Chew',
-  request: { id: 'r1', requestNo: 'HC-PRQ-2610-001', requestedBy: 'James Seow' }, ...over,
+  request: { id: 'r1', requestNo: 'HC-PRQ-2610-001', requestedBy: 'Jebem Sela' }, ...over,
 });
 
 describe('Official invoices owed', () => {
@@ -63,7 +63,7 @@ describe('Official invoices owed', () => {
     expect(screen.getByText('HC-API-2610-001').getAttribute('href')).toBe('/scm/ap-invoices/api-1');
     expect(screen.queryByText('HC-PV-2610-002')).toBeNull();
     expect(screen.getAllByText('Owed')).toHaveLength(2 + 1);
-    expect(screen.getByText('James Seow')).toBeTruthy();
+    expect(screen.getByText('Jebem Sela')).toBeTruthy();
     expect(screen.getByText('HC-PRQ-2610-001').getAttribute('href')).toBe('/scm/payment-requests?open=r1');
     expect(screen.getByText('Finance')).toBeTruthy();
 

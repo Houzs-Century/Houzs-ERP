@@ -35,8 +35,8 @@ export const RuleHints = () => (
     <Field label="Missing uppercase" password="houzs-delivery-2990!" />
     <Field
       label="Contains email name"
-      password="Farra-Deliveries29!"
-      email="farra@houzscentury.com"
+      password="Fofen-Deliveries29!"
+      email="fofen@houzscentury.com"
     />
   </div>
 );
@@ -53,6 +53,6 @@ export const InContext = () => (
       value="Aircon-Houzs2990!"
       className="h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-ink"
     />
-    <PasswordStrengthMeter password="Aircon-Houzs2990!" email="hafiz@houzscentury.com" />
+    <PasswordStrengthMeter password="Aircon-Houzs2990!" email="hages@houzscentury.com" />
   </div>
 );

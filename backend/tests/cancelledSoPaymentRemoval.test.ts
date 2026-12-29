@@ -99,7 +99,7 @@ function harness(who: Row, tables: Record<string, Row[]> = {}) {
     mfg_sales_orders: [
       order(DUP, 'CANCELLED'),
       order(REAL, 'DELIVERED', { updated_at: '2026-09-05T02:58:01Z' }),
-      order(LIVE, 'CONFIRMED', { debtor_name: 'Tan Mei Ling', customer_id: 'cust-tml', phone: '0177' }),
+      order(LIVE, 'CONFIRMED', { debtor_name: 'Tel Mut Lifi', customer_id: 'cust-tml', phone: '0177' }),
       order(MOVED, 'CANCELLED', { debtor_name: 'Yap Kah Heng', customer_id: 'cust-ykh', phone: '0166' }),
       order(NEWSO, 'CONFIRMED', { debtor_name: 'Yap Kah Heng', customer_id: 'cust-ykh', phone: '0166' }),
     ],

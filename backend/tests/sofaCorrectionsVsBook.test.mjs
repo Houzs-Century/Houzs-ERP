@@ -270,7 +270,7 @@ describe('the corrections files that ship, against the book cut that ships', () 
     const of = (doc) => rows.find((r) => r.docs.includes(doc));
     expect(of('HC-SO-010882').fileModel).toBe('8030');   // Tee, book DSL-8030 SOFA
     expect(of('HC-SO-011660').fileModel).toBe('9058');   // Sulaiman, book AMN-SF9058 SOFA
-    expect(of('HC-SO-012629').fileModel).toBe('5535');   // KONG KIT YING, book HOK-5535 SOFA
+    expect(of('HC-SO-012629').fileModel).toBe('5535');   // KAZA KUK YUFA, book HOK-5535 SOFA
     for (const d of ['HC-SO-010882', 'HC-SO-011660', 'HC-SO-012629']) expect(of(d).verdict).toBe('AGREE');
   });
 

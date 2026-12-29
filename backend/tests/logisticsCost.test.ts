@@ -100,11 +100,11 @@ describe('GET /acc-events/logistics', () => {
   test("a Singapore order keyed with no state is SGD by its order's address lines; one saying nothing is KL's others", async () => {
     const sb = world({
       delivery_orders: [
-        { id: 'd5', company_id: CO, do_number: 'HC-DO-2609-152', so_doc_no: 'HC-SO-5', status: 'LOADED', state: null, address1: 'BLK 511 woodlands Dr14', address2: '#08-51', do_date: '2026-10-08', customer_delivery_date: null },
+        { id: 'd5', company_id: CO, do_number: 'HC-DO-2609-152', so_doc_no: 'HC-SO-5', status: 'LOADED', state: null, address1: 'BAS 955 witavapat DR58', address2: '#08-51', do_date: '2026-10-08', customer_delivery_date: null },
         { id: 'd6', company_id: CO, do_number: 'HC-DO-2609-017', so_doc_no: 'HC-SO-6', status: 'LOADED', state: null, address1: 'self pick up', address2: '00000 Tbc', do_date: '2026-10-09', customer_delivery_date: null },
       ],
       mfg_sales_orders: [
-        { company_id: CO, doc_no: 'HC-SO-5', address1: 'BLK 511 woodlands Dr14', address2: '#08-51', address3: '730511 SINGAPORE', address4: null },
+        { company_id: CO, doc_no: 'HC-SO-5', address1: 'BAS 955 witavapat DR58', address2: '#08-51', address3: '730511 SINGAPORE', address4: null },
         { company_id: CO, doc_no: 'HC-SO-6', address1: 'self pick up', address2: '00000 Tbc', address3: null, address4: null },
       ],
     });

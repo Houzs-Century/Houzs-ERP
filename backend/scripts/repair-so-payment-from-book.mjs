@@ -6,7 +6,7 @@
  * counts the migrated sales orders whose money the ERP and the book disagree
  * about.  The bucket that matters is (a): the book says SETTLED and the ERP
  * still shows a balance, so we would chase a customer for money already
- * collected - HC-SO-002309 (CHOW AH SIN) is the proven one, docs/bugs/0675.
+ * collected - HC-SO-002309 (CIHE AM SOR) is the proven one, docs/bugs/0675.
  *
  * SAYING A CUSTOMER PAID WHEN THEY DID NOT IS WORSE THAN EVERY OTHER ERROR ON
  * THIS CUTOVER.  So this script has no default ruling.  `RULING` must be named

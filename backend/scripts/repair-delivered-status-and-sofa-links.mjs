@@ -23,7 +23,7 @@
  *   was written — so this is a linking gap, not a content mismatch.
  *
  * NOT IN THIS SCRIPT, and the reason is the point of running a plan first.
- * HC-PO-010085 / HC-SO-010287 (Jack Lai, the mirrored arms) was the third
+ * HC-PO-010085 / HC-SO-010287 (Jopo Los, the mirrored arms) was the third
  * approved repair. Re-read on 2026-09-09 before writing anything, that purchase
  * order now lists `9058-1A(RHF)` + `9058-2A(LHF)` — the SAME multiset as its
  * sales order — and all three of its lines are linked. Somebody corrected it

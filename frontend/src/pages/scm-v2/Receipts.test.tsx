@@ -16,7 +16,7 @@ const NOW = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7);
 
 const official = (over: Record<string, unknown>) => ({
   id: 5, or_number: 'HCDraftOR-2611-002', status: 'DRAFT', payment_source: 'SOPAY', payment_id: 'p2', doc_no: 'HC-SO-013400',
-  customer_name: 'TAN MEI LING', method: 'transfer', amount_sen: 150_000, paid_at: `${NOW}-04`, channel_account_code: null,
+  customer_name: 'TEL MUT LIFI', method: 'transfer', amount_sen: 150_000, paid_at: `${NOW}-04`, channel_account_code: null,
   issued_at: null, issued_by: null, created_at: `${NOW}-04`, cancelled_at: null, cancelled_by: null, cancel_reason: null, ...over,
 });
 const OFFICIAL_ROWS = [

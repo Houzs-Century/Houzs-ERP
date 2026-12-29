@@ -32,12 +32,12 @@ describe('placeCandidates — the address tried per job type', () => {
 
   it('an old service case with the postcode only in its lines still gets the postcode area', () => {
     const p = assrPlace({
-      addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null,
+      addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null,
       case_postcode: null, case_city: null, case_state: null, so_state: null, so_postcode: null,
     });
     expect(p.postcode).toBe('11900');
     const c = placeCandidates(p);
-    expect(c[0]!.address).toBe('1-G-9 Halaman Teratai, lebuh nipah 2, 11900 Bayan Lepas, Malaysia');
+    expect(c[0]!.address).toBe('5-G-4 Harupin Tuhovul, lebuh nipah 2, 11900 Bayan Lepas, Malaysia');
     expect(c.find((g) => g.approximate)?.address).toBe('11900, Malaysia');
   });
 
@@ -198,8 +198,8 @@ describe('locateStops — cache-first, first hit wins, area fallback approximate
 
 describe('Singapore addresses (HC-SO-011153, 2026-11-18)', () => {
   it('a Singapore order also tries its 6-digit postcode, which names the building', () => {
-    expect(soCandidates('621 woodlans dr052 05-50, 730621, North, Singapore', '730621', 'North', 'Singapore')).toEqual([
-      { address: '621 woodlans dr052 05-50, 730621, North, Singapore', approximate: false },
+    expect(soCandidates('165 wohayumu DR496 49-94, 730621, North, Singapore', '730621', 'North', 'Singapore')).toEqual([
+      { address: '165 wohayumu DR496 49-94, 730621, North, Singapore', approximate: false },
       { address: '730621, Singapore', approximate: false },
     ]);
   });

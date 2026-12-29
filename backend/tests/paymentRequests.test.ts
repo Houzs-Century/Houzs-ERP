@@ -25,8 +25,8 @@ import { requestStage } from '../src/scm/lib/payment-request';
 
 const CO = 1;
 const PV_KEYS = ['scm.payment_voucher.create', 'scm.payment_voucher.write', 'scm.payment_voucher.post', 'scm.payment_voucher.cancel'];
-const JAMES = { id: 22, name: 'James Seow', perms: ['scm.payment_request.create'] };
-const KAR = { id: 23, name: 'Kar Jiun', perms: ['scm.payment_request.create'] };
+const JAMES = { id: 22, name: 'Jebem Sela', perms: ['scm.payment_request.create'] };
+const KAR = { id: 23, name: 'Kul Jeva', perms: ['scm.payment_request.create'] };
 const FINANCE = { id: 9, name: 'Chew', perms: PV_KEYS };
 const NOBODY = { id: 50, name: 'Warehouse', perms: ['scm.access'] };
 
@@ -145,7 +145,7 @@ describe('the requester raises, changes and withdraws their own request', () => 
     const { no } = await raised(w);
     expect(no).toMatch(/PRQ-\d{4}-001$/);
     expect(w.sb.tables.acc_payment_requests[0]).toMatchObject({
-      status: 'SUBMITTED', requested_by: 22, requested_by_name: 'James Seow', amount_sen: 850_000, project_id: 348,
+      status: 'SUBMITTED', requested_by: 22, requested_by_name: 'Jebem Sela', amount_sen: 850_000, project_id: 348,
       bank_account_no: '5123 4567 8901', payee_name: 'MLE EVENTS SDN BHD',
     });
     expect(w.sb.tables.entity_audit_log.filter((a) => a.entity_type === 'PAYMENT_REQUEST' && a.action === 'CREATE')).toHaveLength(1);

@@ -41,7 +41,7 @@ const tables = (): Record<string, Row[]> => ({
       supplier_id: 'sup-k', purpose: 'SUPPLIER_PAYMENT',
       supplier: { id: 'sup-k', code: '400-K001', name: 'KIAN FURNITURE SDN BHD', bank_name: 'PUBLIC BANK', bank_account_no: '3188 0000 11', bank_account_name: 'KIAN FURNITURE SDN BHD' },
     }),
-    PV({ id: 'c2', pv_number: 'HC-HPV-2611-002', payee_name: 'MELVIN CHONG', voucher_date: '2026-11-04', submitted_at: 'x', checked_at: 'y', purpose: 'CUSTOMER_REFUND' }),
+    PV({ id: 'c2', pv_number: 'HC-HPV-2611-002', payee_name: 'MUVADO CEWOK', voucher_date: '2026-11-04', submitted_at: 'x', checked_at: 'y', purpose: 'CUSTOMER_REFUND' }),
     PV({ id: 'c3', pv_number: 'HC-HPV-2611-003', payee_name: 'LATER CO', voucher_date: '2026-11-09', submitted_at: 'x', checked_at: 'y' }),
     PV({ id: 'a1', pv_number: 'HC-HPV-2610-009', payee_name: 'FOSHAN CHAIRS', voucher_date: '2026-10-05', status: 'POSTED' }),
     PV({ id: 'x1', pv_number: 'HC-HPV-2609-003', payee_name: 'OLD CO', voucher_date: '2026-09-03', status: 'CANCELLED' }),
@@ -54,7 +54,7 @@ const tables = (): Record<string, Row[]> => ({
     PV({ id: 'ap3', pv_number: 'HC-HPV-2611-005', payee_name: 'DORSETTLOFT', voucher_date: '2026-11-23', status: 'POSTED', purpose: 'SUPPLIER_PAYMENT' }),
     PV({ id: 'pre', pv_number: 'HC-HPV-2611-026', payee_name: 'DORSETTLOFT', voucher_date: '2026-11-24', status: 'POSTED', purpose: 'SUPPLIER_PAYMENT', notes: 'PAY FOR INV 2026' }),
     PV({ id: 'tr', pv_number: 'HC-MPV-2611-007', payee_name: 'Internal transfer to 310-0020', voucher_date: '2026-11-25', status: 'POSTED', notes: 'TRANSFER FROM MBB TO HLBB' }),
-    PV({ id: 'm2', pv_number: 'HC-HPV-2611-010', payee_name: 'LOO WEN WEI', voucher_date: '2026-11-26', status: 'POSTED', notes: 'METAS INTEREST AND GOOGLE WORKSPACE' }),
+    PV({ id: 'm2', pv_number: 'HC-HPV-2611-010', payee_name: 'LUT WUT WOM', voucher_date: '2026-11-26', status: 'POSTED', notes: 'METAS INTEREST AND GOOGLE WORKSPACE' }),
   ],
   payment_voucher_lines: [
     { company_id: CO, pv_id: 'p1', line_no: 1, description: 'BOOTH DEPOSIT IOI CITY' },
@@ -73,7 +73,7 @@ const tables = (): Record<string, Row[]> => ({
   acc_payment_requests: [
     {
       company_id: CO, pv_id: 'c2', request_no: 'HC-PRQ-2610-030', purpose: 'Refund of deposit, order cancelled',
-      bank_name: 'CIMB', bank_account_no: '7000 1111 22', bank_account_name: 'MELVIN CHONG',
+      bank_name: 'CIMB', bank_account_no: '7000 1111 22', bank_account_name: 'MUVADO CEWOK',
     },
     { company_id: CO, pv_id: 'm2', request_no: 'HC-PRQ-2611-009', purpose: 'Google Workspace', bank_name: null, bank_account_no: null, bank_account_name: null },
     { company_id: CO, pv_id: 'm2', request_no: 'HC-PRQ-2611-010', purpose: 'Meta ads interest', bank_name: null, bank_account_no: null, bank_account_name: null },
@@ -174,7 +174,7 @@ describe('the Payment listing', () => {
   test('the bank it pays into: its own; else its request\'s; else its supplier\'s', async () => {
     const v = await byNo('?to=2026-11-08');
     expect(bank(v.get('HC-Draft-2611-002'))).toEqual(['MAYBANK', '5140 1234 5678', 'MK PROPERTIES SDN BHD']);
-    expect(bank(v.get('HC-HPV-2611-002'))).toEqual(['CIMB', '7000 1111 22', 'MELVIN CHONG']);
+    expect(bank(v.get('HC-HPV-2611-002'))).toEqual(['CIMB', '7000 1111 22', 'MUVADO CEWOK']);
     expect(bank(v.get('HC-HPV-2611-001'))).toEqual(['PUBLIC BANK', '3188 0000 11', 'KIAN FURNITURE SDN BHD']);
   });
 
@@ -182,7 +182,7 @@ describe('the Payment listing', () => {
     const res = await app().request('/payment-vouchers');
     const rows = (await res.json() as { paymentVouchers: Row[] }).paymentVouchers;
     const c2 = rows.find((v) => v.pv_number === 'HC-HPV-2611-002')!;
-    expect([c2.description_text, ...bank(c2)]).toEqual(['Refund of deposit, order cancelled', 'CIMB', '7000 1111 22', 'MELVIN CHONG']);
+    expect([c2.description_text, ...bank(c2)]).toEqual(['Refund of deposit, order cancelled', 'CIMB', '7000 1111 22', 'MUVADO CEWOK']);
     expect(rows.find((v) => v.pv_number === 'HC-HPV-2610-010')!.description_text).toMatch(/^SALARY - SEP'26 \(DIRECTOR\)/);
   });
 });

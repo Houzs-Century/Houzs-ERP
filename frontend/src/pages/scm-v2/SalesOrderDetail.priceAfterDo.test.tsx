@@ -50,9 +50,9 @@ const DOC = "HC-SO-013490";
 const DO1 = { id: "do-1", do_number: "HC-DO-2610-011", status: "LOADED", locked: false };
 
 const header = {
-  doc_no: DOC, status: "DELIVERED", so_date: "2026-08-05", debtor_code: "C1", debtor_name: "CHEW WEE LAU",
+  doc_no: DOC, status: "DELIVERED", so_date: "2026-08-05", debtor_code: "C1", debtor_name: "CAGE WUM LON",
   currency: "MYR", local_total_sen: 879900, balance_sen: 0, discount_sen: 0, line_count: 2, version: 3,
-  processing_date: "2026-08-06", customer_delivery_date: "2026-10-02", phone: "+60162336952", email: "c@w.l",
+  processing_date: "2026-08-06", customer_delivery_date: "2026-10-02", phone: "+60165550100", email: "c@w.l",
   address1: "1 Jalan Satu", customer_state: "Putrajaya", city: "Putrajaya", postcode: "62000", customer_so_no: "HC14187",
   has_children: true, downstream_fully_frozen: true, after_do_targets: [DO1], after_do_invoiced: false,
 };

@@ -131,7 +131,7 @@ vi.mock('./settlement-queries', () => { const m = {
     isLoading: false, isError: false, error: null,
   }),
   useSettlementWatchlist: () => ({ data: { from: '2026-05-18', to: '2026-08-16', clean: false, arrivedNotRecorded: [], recordedNotArrived: [
-    { source: 'SOPAY', id: 'w1', acquirerCode: 'MBB', docNo: 'SO-2607-088', paidOn: '2026-07-18', amountSen: 35000, approvalCode: 'A0900', ageDays: 29, salespersonName: 'Kah Wai', ref: 'HC99999', customer_so_no: 'HC13025', accountSheet: 'R49241' },
+    { source: 'SOPAY', id: 'w1', acquirerCode: 'MBB', docNo: 'SO-2607-088', paidOn: '2026-07-18', amountSen: 35000, approvalCode: 'A0900', ageDays: 29, salespersonName: 'Kur Was', ref: 'HC99999', customer_so_no: 'HC13025', accountSheet: 'R49241' },
     /* Keyed in without a bank — the server lists it once, under no acquirer (docs/bugs/0688). */
     { source: 'SOPAY', id: 'w2', acquirerCode: null, docNo: 'SO-2606-013', paidOn: '2026-06-14', amountSen: 336500, approvalCode: '009577', ageDays: 63, ref: null, customer_so_no: 'ZNT6656', accountSheet: '393020' },
   ] }, isLoading: false }),
@@ -934,7 +934,7 @@ describe('the watchlist names the salesperson', () => {
   test('a payment shows who sold it, and a dash when nobody is named', () => {
     draw();
     const w1 = screen.getByText('SO-2607-088').closest('tr') as HTMLElement;
-    expect(within(w1).getByText('Kah Wai')).toBeTruthy();
+    expect(within(w1).getByText('Kur Was')).toBeTruthy();
     const w2 = screen.getByText('SO-2606-013').closest('tr') as HTMLElement;
     expect(within(w2).getByText('—')).toBeTruthy();
   });
@@ -970,7 +970,7 @@ describe('exporting the two lists', () => {
     await waitFor(() => expect(waitingCardsPdf).toHaveBeenCalledTimes(1));
     const [view, opts] = waitingCardsPdf.mock.calls[0]!;
     expect(view.matrix.header).toEqual(['Merchant', 'Document', 'Ref No.', 'Salesperson', 'Customer paid on', 'Days', 'Amount', 'Account sheet', 'Approval']);
-    expect(view.matrix.body[0]).toEqual(['MBB', 'SO-2607-088', 'HC13025', 'Kah Wai', '2026-07-18', 29, 350, 'R49241', 'A0900']);
+    expect(view.matrix.body[0]).toEqual(['MBB', 'SO-2607-088', 'HC13025', 'Kur Was', '2026-07-18', 29, 350, 'R49241', 'A0900']);
     expect(view.keys).toContain('days');
     expect(opts).toEqual({ merchant: null });
   });

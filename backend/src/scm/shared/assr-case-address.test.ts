@@ -5,19 +5,19 @@ import { caseAddressError, caseAddressFourLines, caseAddressLines, formatCaseAdd
    "<postcode> <city>", state — on every surface, and an old case whose lines
    already hold the postcode never prints it twice. */
 describe('the case address in the SO shape', () => {
-  const lines = { addr1: '1-G-9 Halaman Teratai', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null };
+  const lines = { addr1: '5-G-4 Harupin Tuhovul', addr2: 'Lebuh Nipah 2', addr3: null, addr4: null };
 
   test('lines, then postcode + city, then state', () => {
     expect(caseAddressLines({ ...lines, postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' }))
-      .toEqual(['1-G-9 Halaman Teratai', 'Lebuh Nipah 2', '11900 Bayan Lepas', 'Pulau Pinang']);
+      .toEqual(['5-G-4 Harupin Tuhovul', 'Lebuh Nipah 2', '11900 Bayan Lepas', 'Pulau Pinang']);
   });
 
   test('an old case whose lines name the postcode / city / state does not repeat them', () => {
-    const old = { addr1: '1-G-9 Halaman Teratai', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null };
+    const old = { addr1: '5-G-4 Harupin Tuhovul', addr2: 'lebuh nipah 2', addr3: '11900 Bayan Lepas', addr4: null };
     expect(formatCaseAddress({ ...old, postcode: '11900', city: 'Bayan Lepas', state: 'Pulau Pinang' }))
-      .toBe('1-G-9 Halaman Teratai, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang');
+      .toBe('5-G-4 Harupin Tuhovul, lebuh nipah 2, 11900 Bayan Lepas, Pulau Pinang');
     expect(formatCaseAddress({ ...old, addr4: 'PULAU PINANG', postcode: '11900', city: 'bayan lepas', state: 'Pulau Pinang' }))
-      .toBe('1-G-9 Halaman Teratai, lebuh nipah 2, 11900 Bayan Lepas, PULAU PINANG');
+      .toBe('5-G-4 Harupin Tuhovul, lebuh nipah 2, 11900 Bayan Lepas, PULAU PINANG');
   });
 
   test('a postcode inside a longer number is not taken as named', () => {
@@ -25,7 +25,7 @@ describe('the case address in the SO shape', () => {
   });
 
   test('a case with no postcode / city / state prints its lines as before; nothing at all is null', () => {
-    expect(formatCaseAddress(lines)).toBe('1-G-9 Halaman Teratai, Lebuh Nipah 2');
+    expect(formatCaseAddress(lines)).toBe('5-G-4 Harupin Tuhovul, Lebuh Nipah 2');
     expect(formatCaseAddress({ addr1: ' ', postcode: null })).toBeNull();
   });
 

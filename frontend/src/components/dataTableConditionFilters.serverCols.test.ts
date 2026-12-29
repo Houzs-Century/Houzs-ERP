@@ -8,7 +8,7 @@ describe('serverConditionCols: what a server-paged list sends in `cols`', () => 
     const cols = serverConditionCols({
       do_number: [conditionToken({ kind: 'docFind', q: '2612-266' })],
       do_date: [conditionToken({ kind: 'preset', preset: 'thisMonth' })],
-      debtor_name: ['Alice Tan'],
+      debtor_name: ['Ajupi Tel'],
     }, [], NOW);
     expect(cols).toEqual({
       do_number: [conditionToken({ kind: 'docFind', q: '2612-266' })],

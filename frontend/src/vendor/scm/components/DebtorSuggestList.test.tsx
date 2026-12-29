@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { DebtorSuggestList } from './DebtorSuggestList';
 
 const ROWS = [
-  { debtor_code: '300-C001', debtor_name: 'Ng Wei Ming', phone: '+60164577123' },
+  { debtor_code: '300-C001', debtor_name: 'No Wom Mute', phone: '+60164577123' },
   { debtor_code: null, debtor_name: 'Ng Siew Lan', phone: null },
   ...Array.from({ length: 10 }, (_, i) => ({
     debtor_code: `300-C1${i}`,
@@ -80,8 +80,8 @@ describe('DebtorSuggestList behaviour', () => {
   test('commits on mouseDown, before the input`s blur can close the list', () => {
     const picked: string[] = [];
     render(<Host onPick={(r) => picked.push(r.debtor_name)} />);
-    fireEvent.mouseDown(screen.getByText('Ng Wei Ming'));
-    expect(picked).toEqual(['Ng Wei Ming']);
+    fireEvent.mouseDown(screen.getByText('No Wom Mute'));
+    expect(picked).toEqual(['No Wom Mute']);
   });
 
   test('shows the code + formatted phone line only when there is one', () => {
