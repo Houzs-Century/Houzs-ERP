@@ -29,7 +29,7 @@ export function feeWords(count: number, answer: 'asking' | Error | readonly FeeE
   const fees = Array.from({ length: count }, (_, i) => answer[i]?.feeSen ?? null);
   const known = fees.filter((f) => f !== null);
   const missing = count - known.length;
-  const left = missing === count ? 'SPX gave no fee estimate.' : `${missing} of ${count} parcels ${missing === 1 ? 'has' : 'have'} no fee estimate and ${missing === 1 ? 'is' : 'are'} not in this total.`;
+  const left = missing === count ? 'There is no fee estimate.' : `${missing} of ${count} parcels ${missing === 1 ? 'has' : 'have'} no fee estimate and ${missing === 1 ? 'is' : 'are'} not in this total.`;
   return {
     parcels: fees.map((f, i) => (f === null ? { text: answer[i]?.problem ?? 'No fee estimate.', missing: true } : { text: fmtSen(f), missing: false })),
     total: known.length === 0 ? '-' : fmtSen(known.reduce((sum, f) => sum + f, 0)),

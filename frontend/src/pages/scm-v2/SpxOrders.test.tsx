@@ -248,6 +248,13 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     press('Create SPX Orders (2)');
     await waitFor(() => expect(sent('/parcels')).toHaveLength(1));
   });
+  it('gives no total when no parcel has a fee, and does not blame SPX', async () => {
+    h.ask.mockResolvedValue({ estimates: [{ feeSen: null, problem: 'The sending warehouse has no sender details.' }] });
+    open();
+    await toStep2();
+    expect(await screen.findByText('Estimated shipping fee -')).toBeTruthy();
+    expect(screen.getByText(/^There is no fee estimate\. You can still create the SPX orders\./)).toBeTruthy();
+  });
   it('says when the estimate failed, still lets staff create, and asks again on a press', async () => {
     h.ask.mockRejectedValueOnce(new Error('Courier is not available yet, please contact IT.'));
     open();
