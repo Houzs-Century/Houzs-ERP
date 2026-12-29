@@ -50,6 +50,7 @@ import { AllView, type AllMonth } from './DepartmentPnlAll';
 import { PnLTab } from './Reports';
 import { DeptLinesPanel } from './DepartmentPnlLines';
 import { OpLinesPanel, RatePanel, regionNameOf } from './DepartmentPnlUnits';
+import { OperatingRateBox } from './DepartmentOpex';
 import { SupplierRebatesBox } from './DepartmentRebates';
 import { ShowroomAccountsBox } from './DepartmentShowroomAccounts';
 import { DragRows, NOT_LAID } from './reports/DragRows';
@@ -251,6 +252,7 @@ function settingsOf(p: DepartmentView, rooms: DepartmentView['showrooms']): Arra
   if (p.dept === p.selling && p.basis === 'performance' && p.merchandiseAccounts.length > 0) {
     out.push({ key: 'merchandise', box: <RateBox dept="merchandise" bp={r.merchandiseBp} what={`Merchandise (in place of ${p.merchandiseAccounts.join(', ')}) = sales excluding service ×`} /> });
   }
+  if (p.operating) out.push({ key: 'operating', box: <OperatingRateBox rates={p.operating} /> });
   if (rooms) out.push({ key: 'accounts', box: <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} /> });
   if (p.basis === 'performance' && p.rebateRules != null) out.push({ key: 'rebates', box: <SupplierRebatesBox rules={p.rebateRules} /> });
   return out;

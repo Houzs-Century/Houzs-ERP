@@ -96,7 +96,10 @@ import { releaseSourceOf } from './acc-commission-estimate';
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
 
-export type AccountRow = { account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null };
+export type AccountRow = {
+  account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null;
+  logistics_row?: string | null; department_row?: string | null;
+};
 export type SumRow = LedgerSum;
 type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -155,7 +158,7 @@ export async function loadMonthSums(
 
 /** The chart of the active company, read once per report. */
 export async function loadAccounts(sb: any, companyId: number): Promise<{ ok: true; accounts: AccountRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code').eq('company_id', companyId);
+  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code, logistics_row, department_row').eq('company_id', companyId);
   if (error) return { ok: false, reason: String((error as { message?: string }).message ?? error) };
   return { ok: true, accounts: (data ?? []) as AccountRow[] };
 }
