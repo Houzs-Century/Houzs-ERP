@@ -101,6 +101,8 @@ export async function readProof(env: ReviewBindings): Promise<Proof> {
       env.STORE_REVIEW_COPY_EMAIL ?? "",
     );
   } finally {
-    await sql.end({ timeout: 1 }).catch(() => {});
+    await sql.end({ timeout: 1 }).catch((err: unknown) => {
+        console.warn("[review] a database connection did not close:", err instanceof Error ? err.message : String(err));
+      });
   }
 }

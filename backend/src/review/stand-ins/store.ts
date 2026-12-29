@@ -40,7 +40,9 @@ export function pgStore(connectionString: string): Store {
       }
       return (await sql.unsafe(text, params)) as unknown as Record<string, unknown>[];
     } finally {
-      await sql.end({ timeout: 1 }).catch(() => {});
+      await sql.end({ timeout: 1 }).catch((err: unknown) => {
+        console.warn("[review] a database connection did not close:", err instanceof Error ? err.message : String(err));
+      });
     }
   };
   const columns = "id, company, data";
