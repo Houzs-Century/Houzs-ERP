@@ -25,6 +25,21 @@ export type DoListRowDeps = {
   financeKeys: readonly string[];
 };
 
+export async function soProcessingDates(
+  sb: Variables['supabase'],
+  rows: ReadonlyArray<Record<string, unknown>>,
+): Promise<Map<string, string | null>> {
+  const out = new Map<string, string | null>();
+  const docNos = [...new Set(rows.map((r) => r.so_doc_no as string | null).filter((d): d is string => !!d))];
+  if (docNos.length === 0) return out;
+  const { data, error } = await sb.from('mfg_sales_orders').select('doc_no, processing_date').in('doc_no', docNos);
+  if (error) console.error('[do-list] SO processing dates read failed, the field shows blank:', error.message);
+  for (const s of ((data ?? []) as Array<{ doc_no: string | null; processing_date: string | null }>)) {
+    if (s.doc_no) out.set(s.doc_no, s.processing_date ?? null);
+  }
+  return out;
+}
+
 export async function buildDoListRows(
   sb: Variables['supabase'],
   c: Context<{ Bindings: Env; Variables: Variables }>,
@@ -71,17 +86,7 @@ export async function buildDoListRows(
   }
   const sortedNos = (set: Set<string> | undefined): string[] =>
     set ? [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
-  const soProcByDoc = new Map<string, string | null>();
-  {
-    const soDocNos = [...new Set(rows.map((r) => r.so_doc_no as string | null).filter((d): d is string => !!d))];
-    if (soDocNos.length > 0) {
-      const { data: soRows } = await sb.from('mfg_sales_orders')
-        .select('doc_no, processing_date').in('doc_no', soDocNos);
-      for (const s of ((soRows ?? []) as Array<{ doc_no: string | null; processing_date: string | null }>)) {
-        if (s.doc_no) soProcByDoc.set(s.doc_no, s.processing_date ?? null);
-      }
-    }
-  }
+  const soProcByDoc = await soProcessingDates(sb, rows);
   /* Source PO(s) each DO's goods shipped from (owner 2026-07-31): a DO/SI is a
      SALES-side doc, so it shows the durable batch_no = source-PO hard link, not
      an Assigned SO. ONE batched ledger pass across the page (the shared

@@ -15,7 +15,7 @@ import { activeCompanyId, scopeToCompany, type CompanyScopeCtx } from './company
 import { lookupByIds, type ExportWindow } from './document-line-export';
 import { chunkIn } from './paginate-all';
 import { filterDoList, fromDoList, orderDoList, type DoListParams } from './do-list-read';
-import { buildDoListRows, type DoListRowDeps, type FollowedByCompany } from './do-list-rows';
+import { buildDoListRows, soProcessingDates, type DoListRowDeps, type FollowedByCompany } from './do-list-rows';
 import { canViewScmFinance } from './houzs-perms';
 import { doLineRemaining, type DoRemainingHeader } from './do-line-remaining';
 import { toFollowInvoicesOf } from './gifts-to-follow';
@@ -112,6 +112,57 @@ type HeaderFields = { id: string } & Record<string, unknown> & {
   so_doc_no?: string | null;
 };
 
+async function doBookHeaders(sb: Sb, c: CompanyScopeCtx, rows: readonly HeaderFields[], ids: string[]) {
+  const acNo = await lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
+    scopeToCompany(sb.from('delivery_orders').select('id, linked_ac_docno, do_number, status, debtor_code, debtor_name'), c)
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}` };
+  const staff = await lookupByIds<{ id: string; name: string | null }>(
+    rows.map((r) => r.salesperson_id ?? null),
+    (batch, from, to) => sb.from('staff').select('id, name')
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  if (staff.error) return { error: `staff: ${staff.error}` };
+  const bookOf = (r: HeaderFields): { inBook: boolean; book: DoBookHeader } => {
+    const acDocNo = text(acNo.byId.get(r.id)?.linked_ac_docno);
+    const inBook = acDocNo != null;
+    const staffName = r.salesperson_id ? text(staff.byId.get(r.salesperson_id)?.name) : null;
+    return {
+      inBook,
+      book: {
+        ac_doc_no: acDocNo ?? text(r.do_number),
+        ac_debtor_code: inBook ? (text(r.debtor_code) ?? AC_DEBTOR_CODE) : text(r.debtor_code),
+        ac_agent: inBook ? resolveAcAgent(r.agent, staffName) : (text(r.agent) ?? staffName),
+      },
+    };
+  };
+  return { error: null, headers: [...acNo.byId.values()], bookOf };
+}
+
+export async function buildDoListHeads(
+  sbIn: Variables['supabase'],
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  raw: Array<{ id: string } & Record<string, unknown>>,
+  deps: DoListRowDeps,
+): Promise<{ error: string | null; rows: Array<{ id: string } & Record<string, unknown>> }> {
+  if (raw.length === 0) return { error: null, rows: [] };
+  const books = await doBookHeaders(sbIn as unknown as Sb, c, raw, [...new Set(raw.map((r) => r.id))]);
+  if (books.error !== null) return { error: books.error, rows: [] };
+  const processing = await soProcessingDates(sbIn, raw);
+  const hidden = canViewScmFinance(c) ? [] : deps.financeKeys;
+  return {
+    error: null,
+    rows: raw.map((r) => {
+      const row: { id: string } & Record<string, unknown> = {
+        ...r,
+        so_processing_date: processing.get((r.so_doc_no as string | null) ?? '') ?? null,
+        ...books.bookOf(r).book,
+      };
+      for (const k of hidden) delete row[k];
+      return row;
+    }),
+  };
+}
+
 /** Attach `lines` (DoListLine[], printed order) and the AutoCount header
  *  spellings (DoBookHeader) to each delivery order row. `charges` (a finance
  *  viewer) adds each line's transport_sen / storage_sen. */
@@ -132,12 +183,10 @@ export async function attachDoLines(
   if (lineRead.error) return { error: `lines: ${lineRead.error.message}`, lineCount: 0 };
   const all = lineRead.data;
 
-  const acNo = await lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
-    scopeToCompany(sb.from('delivery_orders').select('id, linked_ac_docno, do_number, status, debtor_code, debtor_name'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}`, lineCount: 0 };
+  const books = await doBookHeaders(sb, c, rows, ids);
+  if (books.error !== null) return { error: books.error, lineCount: 0 };
 
-  const pending = await doLineRemaining(sb, ids, 'invoiceable', [...acNo.byId.values()]);
+  const pending = await doLineRemaining(sb, ids, 'invoiceable', books.headers);
   if (!pending.ok) return { error: `invoiced quantities: ${pending.reason}`, lineCount: 0 };
 
   type SiLine = { id: string; do_item_id: string | null; sales_invoice_id: string | null };
@@ -197,11 +246,6 @@ export async function attachDoLines(
     (batch, from, to) => sb.from('warehouses').select('id, code, name')
       .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (wh.error) return { error: `warehouses: ${wh.error}`, lineCount: 0 };
-  const staff = await lookupByIds<{ id: string; name: string | null }>(
-    rows.map((r) => r.salesperson_id ?? null),
-    (batch, from, to) => sb.from('staff').select('id, name')
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (staff.error) return { error: `staff: ${staff.error}`, lineCount: 0 };
 
   let bindings: Map<string, string>;
   try {
@@ -214,14 +258,7 @@ export async function attachDoLines(
   for (const l of all) byDo.set(l.delivery_order_id, [...(byDo.get(l.delivery_order_id) ?? []), l]);
 
   for (const r of rows) {
-    const acDocNo = text(acNo.byId.get(r.id)?.linked_ac_docno);
-    const inBook = acDocNo != null;
-    const staffName = r.salesperson_id ? text(staff.byId.get(r.salesperson_id)?.name) : null;
-    const book: DoBookHeader = {
-      ac_doc_no: acDocNo ?? text(r.do_number),
-      ac_debtor_code: inBook ? (text(r.debtor_code) ?? AC_DEBTOR_CODE) : text(r.debtor_code),
-      ac_agent: inBook ? resolveAcAgent(r.agent, staffName) : (text(r.agent) ?? staffName),
-    };
+    const { inBook, book } = books.bookOf(r);
     const location = bookSpellingOrOwn(
       warehouseLabel(r.warehouse_id ? wh.byId.get(r.warehouse_id) : null) ?? text(r.sales_location), LOCATION_MAP);
     const lines: DoListLine[] = [...(byDo.get(r.id) ?? [])].sort(byLinePosition).map((l) => {

@@ -20,6 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { primeInVisitColFilters, resetInVisitColFilters } from "../../components/dataTableColFilterMemory";
 
 const h = vi.hoisted(() => ({
+  rest: { pending: false, failed: false, retry: vi.fn() },
   authed: vi.fn(async (_path: string, _init?: unknown): Promise<unknown> => ({})),
   aoa: [] as unknown[][],
   written: [] as string[],
@@ -70,6 +71,7 @@ vi.mock("../../vendor/scm/lib/delivery-order-queries", async (importOriginal) =>
     isPlaceholderData: false,
     error: null,
     mrp: { meta: null, refresh: () => {}, refreshing: false },
+    rest: h.rest,
   }),
   useMfgDeliveryOrderDetail: () => ({ data: undefined, isLoading: false, error: null }),
   useUpdateMfgDeliveryOrderStatus: () => ({ mutate: vi.fn(), isPending: false }),
@@ -124,6 +126,7 @@ beforeEach(() => {
   h.written = [];
   h.csv = [];
   h.finance = false;
+  h.rest = { pending: false, failed: false, retry: vi.fn() };
   h.notify.mockClear();
   h.authed.mockReset();
   h.authed.mockImplementation(async (path: string) => {
@@ -248,5 +251,28 @@ describe("Delivery Orders list: the ONE Export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export" }));
     await waitFor(() => expect(h.notify).toHaveBeenCalled());
     expect(h.written).toHaveLength(0);
+  });
+});
+
+describe("Delivery Orders list: orders first, item columns after", () => {
+  const head = (() => { const { lines: _lines, source_sos: _sos, ...r } = all[0]!; return r; })();
+  const gridRow = () => screen.getAllByText("DO-000601").map((el) => el.closest("tr")).find((tr) => tr !== null)!;
+
+  it("shows the order while its item columns are still loading, never as empty", () => {
+    h.rows = [head];
+    h.rest = { pending: true, failed: false, retry: vi.fn() };
+    mount("/scm/delivery-orders");
+    expect(gridRow().textContent).toContain("Mr Tan");
+    expect(gridRow().querySelectorAll('[title="Loading"]').length).toBeGreaterThan(3);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says what is missing when it cannot be loaded, and tries again on request", () => {
+    h.rows = [head];
+    h.rest = { pending: false, failed: true, retry: vi.fn() };
+    mount("/scm/delivery-orders");
+    expect(gridRow().querySelectorAll('[title="Not loaded"]').length).toBeGreaterThan(3);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(h.rest.retry).toHaveBeenCalledTimes(1);
   });
 });
