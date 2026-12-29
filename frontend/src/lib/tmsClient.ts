@@ -137,7 +137,7 @@ async function sendWithFreshPass(request: TmsRequest, caller: Caller): Promise<R
   throwIfCancelled(request.signal);
   const now = currentCaller();
   if (now.token === caller.token) return send(request, caller);
-  return request.method === "GET" && now.token !== "" ? send(request, now) : first;
+  return request.savesNothing && now.token !== "" ? send(request, now) : first;
 }
 
 function refusalIn(body: string): { code: string; message: string } | null {
@@ -166,7 +166,7 @@ async function failure(request: TmsRequest, response: Response): Promise<TmsErro
 }
 
 async function call<T>(request: TmsRequest): Promise<T> {
-  if (request.method === "GET") await signedInAgain();
+  if (request.savesNothing) await signedInAgain();
   else if (writesPaused()) throw new TmsError(NOTHING_SAVED, { status: 401, code: null, transient: false });
   const caller = currentCaller();
   if (caller.token === "") throw new TmsError(SESSION_EXPIRED, { status: 401, code: null, transient: false });
@@ -186,7 +186,7 @@ async function call<T>(request: TmsRequest): Promise<T> {
  * Every failure is a `TmsError`, except a call its own `signal` cancelled. A 401 renews the session pass through the ERP
  * and sends the call once more: the TMS checks the pass before it does anything, so a write cannot run twice this way.
  * Nothing else is sent again, and no TMS answer signs anyone out. When the ERP says the session has ended, a read waits for
- * the sign-in and is then sent; a write is never sent by itself afterwards.
+ * the sign-in and is then sent, and so does an `ask`; a write is never sent by itself afterwards.
  * `post` needs the `Idempotency-Key` for `/parcels`, one per form from `useIdempotencyKey`; pass null where the TMS takes none.
  * `ask` is a POST that saves nothing, such as a fee estimate: it may take long, and a lost answer reads as a failed load.
  */

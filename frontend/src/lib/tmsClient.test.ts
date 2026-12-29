@@ -223,6 +223,14 @@ describe("tms client: the session ended and the same person signs in again", () 
     expect(tmsCalls()).toHaveLength(1);
   });
 
+  test("a question that met the ended session is asked again: it saves nothing", async () => {
+    const stop = coverThePage();
+    answers({ tmsAnswers: [expired, () => json(200, { fees: [] })], erpAnswer: endedAtTheErp });
+    expect(await tms.ask("/parcels/fees", {})).toEqual({ fees: [] });
+    stop();
+    expect(tmsCalls()).toHaveLength(2);
+  });
+
   test("a read started behind the sign-in screen waits for it", async () => {
     answers({ tmsAnswers: [() => json(200, {})], erpAnswer: erpRenews });
     holdRequests();
