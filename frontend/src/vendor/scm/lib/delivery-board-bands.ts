@@ -26,6 +26,8 @@ import { useMemo } from 'react';
 import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { planningCountsFrom, type PlanningCounts, type PlanningOrder, type PlanningResponse } from './delivery-planning-queries';
+import { queryClient } from '../../../lib/queryClient';
+import { getBrowserStorageIdentity, subscribeBrowserStorageIdentity } from '../../../lib/storageIdentity';
 import { bandOrder, mergeBands, type BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands';
 
 export { bandOfDay, bandOrder, mergeBands } from '../../../../../shared/src/lib/fleet-day/board-bands';
@@ -34,6 +36,7 @@ export type { BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands
 export const BAND_LABEL: Record<BandNo, string> = {
   1: 'within 15 days', 2: '16-30 days', 3: '31-60 days', 4: '61-90 days', 5: 'over 90 days or no date',
 };
+type BoardReadState = 'ALL' | 'OPEN';
 type BandPage = PlanningResponse & { band?: { band: number; page: number; page_count: number } };
 
 /** Board requests (bands, counts_only) running at once in this tab. */
@@ -74,7 +77,7 @@ export function runBoardRequest<T>(priority: number, fn: () => Promise<T>): Prom
   return boardLimiter.run(priority, fn);
 }
 
-async function fetchBand(band: BandNo, state: string, priority: number): Promise<PlanningResponse> {
+async function fetchBand(band: BandNo, state: BoardReadState, priority: number): Promise<PlanningResponse> {
   const pages: BandPage[] = [];
   for (let page = 0, count = 1; page < count; page += 1) {
     const r = await runBoardRequest(priority, () => authedFetch<BandPage>(`/delivery-planning?band=${band}&page=${page}${state === 'ALL' ? '' : `&state=${state}`}`));
@@ -85,6 +88,30 @@ async function fetchBand(band: BandNo, state: string, priority: number): Promise
   const counts = { ...pages[0]!.counts };
   for (const p of pages.slice(1)) for (const [k, v] of Object.entries(p.counts)) counts[k as keyof PlanningCounts] += v;
   return { ...pages[0]!, orders: pages.flatMap((p) => p.orders), counts, ...(pages[0]!.delivered_by_region ? { delivered_by_region: d.byRegion } : {}) };
+}
+
+const bandQuery = (state: BoardReadState, band: BandNo, priority: number) => ({
+  queryKey: ['delivery-planning', 'ALL', state, 'band', band] as const,
+  queryFn: () => fetchBand(band, state, priority),
+  staleTime: 30_000,
+});
+
+/** Which rows the board reads for a state tab: only All and Delivered need the delivered ones. */
+export function boardReadState(tab: string): BoardReadState {
+  return tab === 'ALL' || tab === 'DELIVERED' ? 'ALL' : 'OPEN';
+}
+
+/** Ask for Delivery Planning's first band while the app is still drawing. The page
+    uses the same query, so it joins this request instead of sending its own. Waits
+    for /auth/me, which settles the user and company every request is scoped to. */
+export function startBoardEarly(search: string): void {
+  const state = boardReadState((new URLSearchParams(search).get('state') ?? 'ALL').toUpperCase());
+  const start = () => { void queryClient.prefetchQuery(bandQuery(state, 1, 1)); };
+  if (getBrowserStorageIdentity()) { start(); return; }
+  const stop = subscribeBrowserStorageIdentity(() => {
+    stop();
+    start();
+  });
 }
 
 /** Delivered per region and in total, summed over the loaded OPEN bands (each counts its own). */
@@ -126,15 +153,10 @@ export type BandedBoard = {
   refetch: () => void;
 };
 
-export function useBandedBoard(opts: { state: 'ALL' | 'OPEN'; first: BandNo }): BandedBoard {
+export function useBandedBoard(opts: { state: BoardReadState; first: BandNo }): BandedBoard {
   const order = useMemo(() => bandOrder(opts.first), [opts.first]);
-  const keyOf = (b: BandNo) => ['delivery-planning', 'ALL', opts.state, 'band', b] as const;
   const results = useQueries({
-    queries: order.map((b, i) => ({
-      queryKey: keyOf(b),
-      queryFn: () => fetchBand(b, opts.state, i + 1),
-      staleTime: 30_000,
-    })),
+    queries: order.map((b, i) => bandQuery(opts.state, b, i + 1)),
   });
   const [d0, d1, d2, d3, d4] = results.map((r) => r.data);
   const parts = useMemo(() => {

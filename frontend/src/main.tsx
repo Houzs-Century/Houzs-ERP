@@ -25,6 +25,7 @@ import { clearStaleTableSorts } from "./lib/staleSortReset";
 import { consumeCompanyUrlSeed } from "./lib/activeCompany";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
+import { headStartFailed } from "./lib/lazyPage";
 import { tokenStore } from "./api/client";
 import { restoreNativeSession } from "./lib/nativeSession";
 import { registerNativePush } from "./lib/nativePush";
@@ -235,7 +236,12 @@ function RootApp() {
 if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pathname) === "staff") {
   primeAuthMe();
   if (mobileShellEnabled(isMobileViewportNow())) preloadMobileApp();
-  else preloadRouteChunks(window.location.pathname);
+  else {
+    preloadRouteChunks(window.location.pathname);
+    if (window.location.pathname === "/scm/delivery-planning") {
+      void import("./vendor/scm/lib/delivery-board-bands").then((m) => m.startBoardEarly(window.location.search)).catch(headStartFailed);
+    }
+  }
 }
 
 await restoreNativeSession();
