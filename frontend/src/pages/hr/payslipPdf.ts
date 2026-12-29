@@ -11,6 +11,7 @@
 // the monthly allowances, and backpay as a deduction.
 // ----------------------------------------------------------------------------
 import { DOC_TABLE_HEAD_STYLES, DOC_TABLE_STYLES, deliverPdf, drawHeader, drawInfoColumns, ensurePdfCjkFont, fmtDocDate, fmtRm, safeName, type PdfAction } from "../../vendor/scm/lib/pdf-common";
+import { statutoryAgeNote } from "../../vendor/shared/hr-payroll";
 import { pcbHasFigure } from "../../vendor/shared/hr-pcb";
 import { tripMonthBounds } from "../../vendor/shared/hr-trip-pay";
 import type { Payslip } from "./hrApi";
@@ -152,6 +153,8 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
     const day = (d: OtDayDetail) => [fmtDocDate(d.date), otDayKind(d), otDayHours(d), d.paySen === undefined ? "" : fmtRm(d.paySen)].filter(Boolean).join(" ");
     notes.push(`Overtime days: ${s.detail.otDays.map(day).join("; ")}.`);
   }
+  const ageNote = statutoryAgeNote(s.detail.statutoryAge ?? null);
+  if (ageNote) notes.push(ageNote);
   if (!pcbFigure && s.pcbStatus !== "DISABLED") notes.push(s.detail.pcbNote || "PCB not computed: net pay does not include any tax withholding.");
   if (notes.length) {
     doc.setFont("helvetica", "bold");
