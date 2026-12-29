@@ -33,6 +33,8 @@ import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToCompany } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
+import { startPoPageReads } from '../lib/po-page-reads';
+import { eager } from '../lib/concurrency';
 import { resolvePoSoCoveragePerSkuForPos, resolveDeliveredByCodeForPos, summarizeOrigins, type DeliveredDo } from './po-so-coverage';
 import { resolveListMrp, wantsListMrpRefresh } from '../lib/list-mrp-source';
 export { LIST_MRP_ENRICHMENT_KEYS } from '../lib/list-mrp-enrichment-keys';
@@ -61,6 +63,13 @@ grnsListEnrichment.get('/list-mrp-enrichment', async (c) => {
   const poByGrn = new Map<string, string | null>();
   for (const g of rows) poByGrn.set(g.id, g.purchase_order_id);
 
+  const poIds = rows.map((g) => g.purchase_order_id);
+  const reads = startPoPageReads(sb, c, poIds);
+  const coverage = eager(Promise.all([
+    resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp, reads),
+    resolveDeliveredByCodeForPos(sb, c, poIds, reads),
+  ]));
+
   const codesByGrn = new Map<string, Set<string>>();
   {
     const { data: lineRows, error: lineErr } = await paginateAll<{ grn_id: string; item_code: string | null }>((from, to) => sb
@@ -79,11 +88,7 @@ grnsListEnrichment.get('/list-mrp-enrichment', async (c) => {
     }
   }
 
-  const poIds = rows.map((g) => g.purchase_order_id);
-  const [originsByPo, deliveredByPoCode] = await Promise.all([
-    resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp),
-    resolveDeliveredByCodeForPos(sb, c, poIds),
-  ]);
+  const [originsByPo, deliveredByPoCode] = (await coverage)();
 
   const enrichment: Record<string, Record<string, unknown>> = {};
   for (const g of rows) {

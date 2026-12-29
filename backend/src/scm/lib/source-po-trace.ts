@@ -1031,6 +1031,9 @@ export async function tracePoDeliveredLedger(
     doIds.add(doId);
   };
   if (poNumbers.length === 0) return { qtyByPoDo, qtyByPoDoCode, bucketsByPo, doIds };
+  const movements = eager(chunkIn<{ source_doc_id: string | null; item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>(poNumbers, (batch, from, to) => sb.from('inventory_movements')
+    .select('source_doc_id, item_code, variant_key, batch_no, qty')
+    .eq('source_doc_type', 'DO').eq('movement_type', 'OUT').in('batch_no', batch).order('id').range(from, to)));
   try {
     const { data: lots } = await chunkIn<{ id: string; batch_no: string | null }>(poNumbers, (batch, from, to) =>
       sb.from('inventory_lots').select('id, batch_no').in('batch_no', batch).order('id').range(from, to));
@@ -1056,9 +1059,7 @@ export async function tracePoDeliveredLedger(
     }
   } catch { }
   try {
-    const { data: movs } = await chunkIn<{ source_doc_id: string | null; item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>(poNumbers, (batch, from, to) => sb.from('inventory_movements')
-      .select('source_doc_id, item_code, variant_key, batch_no, qty')
-      .eq('source_doc_type', 'DO').eq('movement_type', 'OUT').in('batch_no', batch).order('id').range(from, to));
+    const { data: movs } = (await movements)();
     for (const m of movs) {
       addBucket(m.batch_no, m.source_doc_id, m.item_code, m.variant_key);
       if (m.batch_no && m.source_doc_id && m.item_code
