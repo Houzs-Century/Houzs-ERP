@@ -353,7 +353,6 @@ class PreparedStatement {
     };
   }
 
-  /** all() for a list SELECT that Postgres compresses. Values are JSON values, see readPacked. */
   async allPacked<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
     const text = toPgPlaceholders(rewriteDialect(this.query));
     return { results: await readPacked<T>(text, true, (sqlText) => this.exec(sqlText)) };
