@@ -1138,8 +1138,6 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     ),
   );
   const amendDateLocked = soProcessingLocked(head);
-  /* Everything below starts now and is read where it is used: these fourteen groups used to wait for each other, about
-     1 second for one order. `eager` keeps a failure until that place, so a refusal reads the same as before. */
   const flowReads = startSoFlowReads(sb, [docNo]);
   const flowRead = eager(settleSoFlow(flowReads));
   const freezeRead = eager(readSoLineFreeze(sb, docNo));
@@ -1155,7 +1153,6 @@ mfgSalesOrders.get('/:docNo', async (c) => {
       .order('created_at', { ascending: false })
       .limit(4),
   ]));
-  // One question for both locks: is a live PO raised on this order?
   const livePoRead = eager(!amendDateLocked || soDateYmd(head.processing_date) != null ? soHasLivePo(sb, docNo) : Promise.resolve(false));
   const afterDoRead = eager(companyId == null ? Promise.resolve(null) : flowReads.dos.then((d) => (d.data.some(isLiveDo) ? readAfterDoTargets(sb, docNo, companyId) : null)));
   const fairRead = eager((async () => loadLinkedFair(c.env.DB as unknown as FairDb, activeCompanySql(c, 'p.company_id'), head.project_id))());
