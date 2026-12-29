@@ -1,13 +1,14 @@
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres, { type Sql } from 'postgres';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { orderBooksBy, readAutoHistory, type HistoryAsk } from '../src/scm/lib/forecast-auto-read';
 import type { Env } from '../src/types';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 /* What a company's orders are in the books, by where each was sold (owner 2026-12-29: 「Actual forecast 没有each showroom」): what this
  * month booked of the earlier ones, what the open ones owe and when. Every place added up is what the company's own sales are worked
- * out from (readAutoHistory). Made-up documents. SKIPPED, not failed, without TEST_DATABASE_URL. */
+ * out from (readAutoHistory, given the test's own client: the app's insists on TLS, which the test server has none of). Made-up documents.
+ * SKIPPED, not failed, without TEST_DATABASE_URL. */
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
@@ -75,6 +76,8 @@ const ASK: HistoryAsk = { companyId: CO, salesCodes: ['500-0001', '503-0000'], w
 const venue = (o: { venue: unknown } | null): string => (o === null ? 'no order' : String(o.venue));
 
 let admin: Sql;
+vi.mock('../src/db/pg', async (original) => ({ ...(await original<typeof import('../src/db/pg')>()), getSql: () => admin }));
+
 describePg("a company's orders in the books, by where each was sold", () => {
   beforeAll(() => {
     assertDisposableTestDatabase(url);
