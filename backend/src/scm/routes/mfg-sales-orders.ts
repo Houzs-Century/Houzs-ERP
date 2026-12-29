@@ -909,7 +909,7 @@ mfgSalesOrders.get('/', async (c) => {
 
   const rows = (data ?? []) as Array<{ doc_no?: string } & Record<string, unknown>>;
   const prior = await buildSoListRows(sb, c, rows);
-  if (paginate) {
+  if (paginate && c.req.query('lines') !== '0') {
     const withLines = await attachSoLines(sb, c, rows, prior);
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
   }
