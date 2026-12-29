@@ -190,7 +190,7 @@ const FULL_ERP: Partial<Record<string, Route>> = {
   "/api/scm/reports/fair-report": () => ok(SALES),
   "/api/pos-admin/events": () => ok({ data: [{ project_id: 1, name: "E", status: "ON GOING" }] }),
   "/api/pos-admin/report": () => ok({ totals: { bills: 1, net_sen: 100, by_day: [] } }),
-  "/api/scm/accounting/dashboard": () => ok({ periods: [{ key: "2026-11", actual: { baseSen: 1000, salesSen: 1000, costOfSalesSen: 600, grossProfitSen: 400 } }] }),
+  "/api/scm/accounting/dashboard": () => ok({ periods: [{ key: "2026-11", actual: { salesSen: 1000, costOfSalesSen: 600, grossProfitSen: 400 } }] }),
   "/api/scm/accounting/ar-aging": () => ok({ rows: [], totals: {} }),
   "/api/scm/accounting/ap-aging": () => ok({ rows: [], totals: {} }),
 };
@@ -236,6 +236,13 @@ describe("round-4 permissions: a low-privilege role never gets more than its ERP
     expect(calls).toHaveLength(6);
     expect(b.profitAndLoss).toMatchObject({ salesRm: 10, costOfSalesRm: 6, grossProfitRm: 4, grossMarginPct: 40 });
     expect(calls.find((c) => c.path === "/api/scm/accounting/dashboard")?.q).toMatchObject({ granularity: "month", from: "2026-10", to: "2026-11" });
+  });
+
+  it("company_report: the gross margin is of the company's own sales, whatever else the P&L's layout has among its income", async () => {
+    const actual = { baseSen: 800, salesSen: 1000, costOfSalesSen: 600, grossProfitSen: 400 };
+    const { ctx } = fakeCtx({ ...FULL_ERP, "/api/scm/accounting/dashboard": () => ok({ periods: [{ key: "2026-11", actual }] }) }, { finance: true, productCost: true, pay: true, priceRules: true });
+    const b = body(await runRound3Tool(ctx, "company_report", { period: "month" }));
+    expect(b.profitAndLoss).toMatchObject({ salesRm: 10, grossProfitRm: 4, grossMarginPct: 50 });
   });
 
   it("outlet_sales takes period and company reads the same three windows", async () => {

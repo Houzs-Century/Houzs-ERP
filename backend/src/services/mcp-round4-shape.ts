@@ -460,11 +460,13 @@ export function reportMonths(period: string, today: string): { label: string; mo
 
 const RM_NAMES: Record<(typeof FIG_KEYS)[number], string> = { salesSen: "salesRm", costOfSalesSen: "costOfSalesRm", grossProfitSen: "grossProfitRm", expensesSen: "expensesRm", netProfitSen: "netProfitRm" };
 const figRm = (f: Figures): Obj => Object.fromEntries(FIG_KEYS.filter((k) => f[k] !== undefined).map((k) => [RM_NAMES[k], rm(f[k])]));
+const marginOf = (grossSen: number | undefined, baseSen: number | undefined): Obj =>
+  grossSen !== undefined && baseSen ? { grossMarginPct: Math.round((grossSen / baseSen) * 1000) / 10 } : {};
 const figOut = (f: Figures | null, p: Figures | null) =>
   f
     ? {
         ...figRm(f),
-        ...(f.baseSen && f.grossProfitSen !== undefined ? { grossMarginPct: Math.round((f.grossProfitSen / f.baseSen) * 1000) / 10 } : {}),
+        ...marginOf(f.grossProfitSen, f.baseSen ?? f.salesSen),
         ...(p ? { previous: figRm(p), ...(f.salesSen !== undefined ? { salesChangePct: change(f.salesSen, p.salesSen ?? 0) } : {}), ...(f.grossProfitSen !== undefined ? { grossProfitChangePct: change(f.grossProfitSen, p.grossProfitSen ?? 0) } : {}) } : {}),
       }
     : null;
