@@ -238,6 +238,28 @@ describe("a month over its showrooms (owner 2026-12-29: 「应该是一个 showr
     expect(screen.getByText(/Drag a header edge to set its width/)).toBeTruthy();
   });
 
+  test('the wheel turned down over it moves the page first, until the table fills the screen; every other turn, and every other table, is left to the browser', () => {
+    const page = document.body.appendChild(document.createElement('main'));
+    page.style.overflowY = 'auto';
+    for (const [k, v] of Object.entries({ scrollHeight: 1_260, clientHeight: 950 })) Object.defineProperty(page, k, { value: v });
+    const turned = (turn: WheelEventInit) => {
+      const e = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...turn });
+      rowOf('Rent').dispatchEvent(e);
+      return [page.scrollTop, e.defaultPrevented];
+    };
+    const grid = (over: boolean) => (
+      <FinanceGrid layoutKey="over" nameColumn={{ label: 'Account', width: 300 }} columns={over ? columns : columns.map((c) => ({ ...c, over: undefined }))} rows={[rent]} fold={null} showPct title="Test" ariaLabel="Test" />
+    );
+    const { rerender } = render(grid(true), { container: page });
+    expect([turned({ deltaY: 100 }), turned({ deltaY: 200, deltaX: 20 })]).toEqual([[100, true], [300, true]]);
+    expect([turned({ deltaY: -100 }), turned({ deltaY: 100, shiftKey: true }), turned({ deltaY: 100, ctrlKey: true }), turned({ deltaY: 5, deltaX: 40 })]).toEqual(Array(4).fill([300, false]));
+    page.scrollTop = 310;
+    expect(turned({ deltaY: 100 })).toEqual([310, false]);
+    page.scrollTop = 0;
+    rerender(grid(false));
+    expect(turned({ deltaY: 100 })).toEqual([0, false]);
+  });
+
   test('the file keeps the headings, each over its own columns', () => {
     const { columns: file, rows } = gridSheet({ title: 'Test', subtitle: '', period: '', nameLabel: '', columns, rows: [rent], showPct: true, fold: null }).tables[0]!;
     expect(file.map((c) => [c.over, c.group, c.label])).toEqual([

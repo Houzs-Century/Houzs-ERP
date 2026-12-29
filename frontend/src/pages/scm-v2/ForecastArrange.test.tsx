@@ -577,7 +577,7 @@ describe('scrolling while something is dragged', () => {
     scrollWhileDragging({ clientX: 500, clientY: 10, target: null }, null);
   });
 
-  test("a table in a box that scrolls by itself: the box goes first, up from over its headings and the page's title too, then the page", () => {
+  test("a table in a box that scrolls by itself: down the page goes first, then the box; up the box, from over its headings and the page's title too, then the page", () => {
     document.body.innerHTML = '<main style="overflow-y: auto"><header id="title">Forecast</header><div id="list"><div id="box" style="overflow-y: auto; scroll-padding-top: 140px">'
       + '<table><thead><tr><th id="month"></th></tr></thead><tbody><tr><td id="line"></td></tr></tbody></table></div></div></main>';
     const [frame, list, box] = [document.querySelector('main')!, document.getElementById('list')!, document.getElementById('box')!];
@@ -589,9 +589,8 @@ describe('scrolling while something is dragged', () => {
       scrollWhileDragging({ clientX: 500, clientY, target: document.getElementById(on) }, list);
       return [box.scrollTop, frame.scrollTop];
     };
-    expect([from(1_000, 0, 890), from(1_000, 0, 600)]).toEqual([[1_018, 0], [1_000, 0]]);
-    expect([from(1_000, 200, 430, 'month'), from(1_000, 200, 60, 'title')]).toEqual([[982, 200], [982, 200]]);
-    expect([from(1_700, 0, 890), from(1_699, 0, 890), from(0, 200, 10, 'title'), from(0, 200, 430, 'month')]).toEqual([[1_700, 18], [1_699, 18], [0, 182], [0, 200]]);
+    expect([from(1_000, 0, 890), from(1_000, 199, 890), from(1_700, 200, 890), from(1_000, 0, 600)]).toEqual([[1_000, 18], [1_018, 199], [1_700, 200], [1_000, 0]]);
+    expect([from(1_000, 200, 430, 'month'), from(1_000, 200, 60, 'title'), from(0, 200, 10, 'title'), from(0, 200, 430, 'month')]).toEqual([[982, 200], [982, 200], [0, 182], [0, 200]]);
   });
 
   test('a row held on the page scrolls it, let go it does not', async () => {

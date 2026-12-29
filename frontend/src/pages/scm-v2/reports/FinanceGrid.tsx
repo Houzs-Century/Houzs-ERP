@@ -25,6 +25,7 @@ import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnSt
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import { headCells, headingsOf } from '../../../vendor/scm/lib/report-sheet';
 import type { Level } from '../ReportLayoutTree';
+import { pageFirst } from './pageFirst';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
 import s from './FinanceGrid.module.css';
 import type { ColumnTint } from './statementColumns';
@@ -215,6 +216,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     return keys.map((k) => byKey.get(k)!);
   }, [columns, layout.order]);
   const shown = ordered.filter((c) => !layout.hidden.includes(c.key));
+  const headStays = shown.some((c) => c.over);
+  useEffect(() => (headStays && scrollRef.current ? pageFirst(scrollRef.current) : undefined), [headStays, phone]);
   const widthName = (key: string): string => columns.find((c) => c.key === key)?.widthKey ?? key;
   const widthOf = (key: string, fallback: number) => layout.w[widthName(key)] ?? fallback;
   const kindOf = (key: string): GridKind | 'name' => (key === NAME ? 'name' : columns.find((c) => c.key === key)?.kind ?? 'text');
@@ -507,7 +510,6 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     );
   }
 
-  const headStays = shown.some((c) => c.over);
   const under = (
     <div className={s.foot}>
       {foot}
