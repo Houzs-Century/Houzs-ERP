@@ -18,25 +18,18 @@ function requireConfig(env: Env): { url: string; serviceKey: string } {
 
 const REST_RETRIES = 3;
 async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const method = (init?.method ?? "GET").toUpperCase();
-  let lastErr: unknown;
+  const isRead = ["GET", "HEAD"].includes((init?.method ?? "GET").toUpperCase());
   for (let i = 0; ; i++) {
     try {
-      const t0 = Date.now();
       const res = await fetch(input, init);
-      recordStep("db-rest", Date.now() - t0);
-      if ((res.status === 502 || res.status === 503 || res.status === 504) && method === "GET" && i < REST_RETRIES) {
+      if ((res.status === 502 || res.status === 503 || res.status === 504) && isRead && i < REST_RETRIES) {
         await new Promise((r) => setTimeout(r, 300 + i * 500));
         continue;
       }
-      return countRestBytes(res, input instanceof Request ? input.url : String(input), method);
+      return res;
     } catch (e) {
-      lastErr = e;
-      if (i < REST_RETRIES) {
-        await new Promise((r) => setTimeout(r, 300 + i * 500));
-        continue;
-      }
-      throw lastErr;
+      if (!isRead || i >= REST_RETRIES) throw e;
+      await new Promise((r) => setTimeout(r, 300 + i * 500));
     }
   }
 }

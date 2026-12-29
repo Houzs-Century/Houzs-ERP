@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import type { Sql } from "postgres";
 import { toPgPlaceholders, rewriteDialect, d1Compat, TRANSIENT_CONN_RE } from "./d1-compat";
 
 describe("toPgPlaceholders", () => {
@@ -109,5 +110,75 @@ describe("a full session pool is retried (Conts-ERP #610)", () => {
     const r = await db.prepare("SELECT 1 AS n").all<{ n: number }>();
     expect([...(r.results as Array<{ n: number }>)]).toEqual([{ n: 1 }]);
     expect(calls).toBe(2);
+  });
+});
+
+describe("a save whose answer is lost", () => {
+  const LOST = "write CONNECTION_CLOSED";
+  const REFUSED = "too many clients already";
+
+  function databaseFailingOnce(message: string) {
+    const sent: string[] = [];
+    let opened = 0;
+    const db = d1Compat(() => {
+      const isFirst = opened++ === 0;
+      return {
+        unsafe: async (text: string) => {
+          sent.push(text);
+          if (isFirst) throw new Error(message);
+          return Object.assign([{ id: 7 }], { count: 1 });
+        },
+      } as unknown as Sql;
+    });
+    return { db, sent };
+  }
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    "INSERT INTO payments (amount) VALUES (1)",
+    "UPDATE payments SET amount = 1",
+    "DELETE FROM payments",
+    "WITH u AS (UPDATE payments SET amount = 1 RETURNING id) SELECT id FROM u",
+    "SELECT scm.next_doc_no_n(?, ?) AS n",
+  ])("is not sent a second time: %s", async (statement) => {
+    const { db, sent } = databaseFailingOnce(LOST);
+    await expect(db.prepare(statement).run()).rejects.toThrow(LOST);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is sent again when the connection was refused before it ran", async () => {
+    const { db, sent } = databaseFailingOnce(REFUSED);
+    expect((await db.prepare("INSERT INTO payments (amount) VALUES (1)").run()).meta.last_row_id).toBe(7);
+    expect(sent).toHaveLength(2);
+  });
+
+  it.each(["SELECT id, updated_at FROM payments", "WITH p AS (SELECT id FROM payments) SELECT id FROM p"])(
+    "does not stop a read from being asked again: %s",
+    async (statement) => {
+      const { db, sent } = databaseFailingOnce(LOST);
+      expect(await db.prepare(statement).first("id")).toBe(7);
+      expect(sent).toHaveLength(2);
+    },
+  );
+
+  function databaseAnsweringAfter(ms: number) {
+    const sent: string[] = [];
+    const db = d1Compat(() => ({
+      unsafe: (text: string) => {
+        sent.push(text);
+        return new Promise((resolve) => { setTimeout(() => resolve(Object.assign([{ id: 7 }], { count: 1 })), ms); });
+      },
+    }) as unknown as Sql);
+    return { db, sent };
+  }
+
+  it("waits for a slow save instead of sending it again", async () => {
+    vi.useFakeTimers();
+    const { db, sent } = databaseAnsweringAfter(20_000);
+    const saved = db.prepare("INSERT INTO payments (amount) VALUES (1)").run();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect((await saved).meta.last_row_id).toBe(7);
+    expect(sent).toHaveLength(1);
   });
 });
