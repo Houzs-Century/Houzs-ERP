@@ -32,7 +32,8 @@
 // the grid, every other line at its 3-month average unless keyed, and splits
 // it by department (owner 2026-12-11): performanceMonthFigures and
 // departmentMonthFigures, below. Actual by department (owner 2026-12-21) is
-// forecast-departments.ts, over the same departments' book.
+// forecast-departments.ts, over the same departments' book; the Performance view
+// of a company that sells in its showrooms (owner 2026-12-28) forecast-places.ts.
 //
 // Byte-identical on both sides — backend/src/scm/shared and the frontend's
 // vendor/shared copy; the route test pins FORECAST_BLOCKS to the statement's
@@ -291,7 +292,7 @@ type LineFigure = Pick<ForecastLine, 'amountSen' | 'bp' | 'keyed' | 'bySupplier'
 /** A line with its suppliers, by supplier id with Other last (owner 2026-12-21: 「要，自动填」): its own figure shared out by what
     was bought from each, adding up to it to the sen; one that is typed stands at what is typed, the others keep their part
     and the line is their sum. Null for a line with no figure and no supplier typed. */
-function withSuppliers(own: Omit<LineFigure, 'bySupplier'> | null, suppliers: SupplierLines, account: ForecastAccount, basisSen: number, purchases: SupplierPurchases): LineFigure | null {
+export function withSuppliers(own: Omit<LineFigure, 'bySupplier'> | null, suppliers: SupplierLines, account: ForecastAccount, basisSen: number, purchases: SupplierPurchases): LineFigure | null {
   const typed = typedSuppliers(suppliers, account);
   const bought = own && isPurchaseAccount(account) ? boughtFrom(purchases, account.code) : {};
   const shares = own && Object.keys(bought).length > 0 ? splitByWeights(own.amountSen, bought, OTHER_SUPPLIER) : {};
@@ -428,7 +429,8 @@ export const NO_DEPARTMENT = 'none';
     each a rate of the month's sales excluding service (`bp`) or, with no rate, its average;
     `salesShares`: the fairs' lines that move with the sales, each as a share in basis points of
     the selling department's sales excluding service over those months; `rebates`: the suppliers'
-    rebates, the selling department's, in none of the averages. */
+    rebates, the selling department's, in none of the averages; `places`: the company's own where it
+    sells in its showrooms (forecast-places.ts), null for one that sells at fairs. */
 export type ForecastDepartments = {
   months: string[];
   columns: Array<{ key: string; label: string }>;
@@ -440,6 +442,20 @@ export type ForecastDepartments = {
   between: Array<{ id: string; label: string; payer: string; payee: string; bp: number | null; averageSen: number }>;
   salesShares: Partial<Record<FairLineKey, number>>;
   rebates: CostRebate[];
+  places: ForecastPlaces | null;
+};
+/** Where a company that sells in its showrooms sells (owner 2026-12-28: 「performance 要by each showroom + exhibition，
+    每个地方的sales 不一样」), each place a column of its own: `sell`, those whose sales are typed, in the page's order, `fairs`
+    the one among them that is no showroom; `others`, what names no place; `department`, the one department Actual knows them
+    all by; `service`, the sales accounts the rates between departments leave out; `groups`, the accounts a product group of
+    the orders sells and costs on. */
+export type ForecastPlaces = {
+  sell: string[];
+  fairs: string;
+  others: string;
+  department: string;
+  service: string[];
+  groups: Record<string, { sales: string; cost: string }>;
 };
 /** A supplier's rebates in the Performance view (owner 2026-12-28: by the month's own mattress cost), each kind on its line:
     its terms, the goods bought from it in basis points of the fairs' mattress & sofa cost, and its display discount in basis
@@ -671,18 +687,21 @@ export type DepartmentFigures = {
 };
 /** The company's month: the departments added up, line by line. */
 export type CompanyMonth = Omit<PerformanceFigures, 'fairs' | 'lines' | 'figures'> & Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>;
-/** `baseSen`: the sales excluding service the rates between the departments are of. */
-export type DepartmentMonth = { total: CompanyMonth; departments: DepartmentFigures[]; baseSen: number };
+/** `baseSen`: the sales excluding service the rates between the departments are of; `ownSales`: the columns told apart by
+    place (forecast-places.ts), what each one's % is of and what it pays those rates on instead; none where every column is
+    on the company's, and no such field in a month kept before there were places: read it with ownOf. */
+export type DepartmentMonth = { total: CompanyMonth; departments: DepartmentFigures[]; baseSen: number; ownSales: Record<string, { salesSen: number; baseSen: number }> };
 
-const addedUp = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>): ForecastTotals =>
+/** The P&L's totals over a month's lines. */
+export const addedUp = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'>): ForecastTotals =>
   totalsOf((key) => [...x.fairs, ...x.lines, ...x.figures].reduce((s, y) => (y.block === key ? s + y.amountSen : s), 0));
 
 type OpenDepartment = Omit<DepartmentFigures, 'totals'>;
 /** A month's departments being filled in, in the columns' order, any other a line goes to after them: `at` one of them,
-    then `close` with the charges between them, each a rate of `baseSen` or its average, and every one's totals. The
-    charges come out even. */
+    then `close` with the charges between them, each a rate of the sales its payer pays on (`baseOf`) or its average, and
+    every one's totals. The charges come out even. */
 export function departmentBook(columns: ForecastDepartments['columns'], fairs: readonly FairFigure[]): {
-  at: (key: string) => OpenDepartment; close: (between: ForecastDepartments['between'], baseSen: number) => DepartmentFigures[];
+  at: (key: string) => OpenDepartment; close: (between: ForecastDepartments['between'], baseOf: (payer: string) => number) => DepartmentFigures[];
 } {
   const labelOf = new Map(columns.map((c) => [c.key, c.label] as const));
   const by = new Map<string, OpenDepartment>();
@@ -695,9 +714,9 @@ export function departmentBook(columns: ForecastDepartments['columns'], fairs: r
     return made;
   };
   for (const c of columns) at(c.key);
-  const close = (between: ForecastDepartments['between'], baseSen: number): DepartmentFigures[] => {
+  const close = (between: ForecastDepartments['between'], baseOf: (payer: string) => number): DepartmentFigures[] => {
     for (const b of between) {
-      const sen = b.bp !== null ? Math.round((baseSen * b.bp) / 10_000) : b.averageSen;
+      const sen = b.bp !== null ? Math.round((baseOf(b.payer) * b.bp) / 10_000) : b.averageSen;
       if (sen === 0 || b.payer === b.payee) continue;
       at(b.payee).between.push({ id: b.id, label: b.label, amountSen: sen, averaged: b.bp === null });
       at(b.payer).between.push({ id: b.id, label: b.label, amountSen: -sen, averaged: b.bp === null });
@@ -772,9 +791,9 @@ export function departmentMonthFigures(
   });
 
   const baseSen = fairs.find((x) => x.key === 'sales')?.amountSen ?? 0;
-  const departments = close(d.between, baseSen);
+  const departments = close(d.between, () => baseSen);
   const company = { fairs, lines: allLines, figures };
-  return { total: { ...system, ...company, totals: addedUp(company) }, departments, baseSen };
+  return { total: { ...system, ...company, totals: addedUp(company) }, departments, baseSen, ownSales: {} };
 }
 
 /** A new month starts from the previous month's percentages; its amounts — the sales above all — start blank. */

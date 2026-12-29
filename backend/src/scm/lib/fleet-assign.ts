@@ -1,5 +1,5 @@
 
-import type { CapacityLayer } from './capacity-pack';
+import { ceilingsFor, type CapacityLayer, type Ceilings } from './capacity-pack';
 import { isDriverOnLeave, isHelperOnLeave, type DriverLeaveRange, type HelperLeaveRange } from './driver-availability';
 
 /** A locked-day trip group to be crewed — one packed lorry-trip from A1. */
@@ -24,6 +24,7 @@ export interface AssignLorry {
   layer: CapacityLayer;
   driverId: string | null;
   driverName: string | null;
+  usualHelper: AssignHelper | null;
 }
 
 export interface AssignDriver {
@@ -37,7 +38,10 @@ export interface AssignHelper {
   name: string;
 }
 
+/** `leaveOver` = a run that no free lorry can carry is left over, not put on a smaller one; a run too big for every
+ *  lorry is still assigned and flagged. */
 export interface AssignConfig {
+  leaveOver: boolean;
   defaultMaxSets: number;
   defaultMaxRevenueSen: number;
   maxTripsPerLorryPerDay?: number;
@@ -85,25 +89,6 @@ export interface AssignResult {
   excludedLorries: AssignExcludedLorry[];
 }
 
-interface Ceilings {
-  sets: number | null;
-  revenueSen: number | null;
-}
-
-function ceilingsFor(lorry: AssignLorry, cfg: AssignConfig): Ceilings {
-  const sets = lorry.maxSets ?? cfg.defaultMaxSets;
-  const rev = lorry.maxRevenueSen ?? cfg.defaultMaxRevenueSen;
-  switch (lorry.layer) {
-    case 'SETS':
-      return { sets, revenueSen: null };
-    case 'REVENUE':
-      return { sets: null, revenueSen: rev };
-    case 'BOTH':
-    default:
-      return { sets, revenueSen: rev };
-  }
-}
-
 function exceeds(group: AssignGroup, ceil: Ceilings): boolean {
   if (ceil.sets != null && group.sets > ceil.sets) return true;
   if (ceil.revenueSen != null && group.revenueSen > ceil.revenueSen) return true;
@@ -113,6 +98,11 @@ function exceeds(group: AssignGroup, ceil: Ceilings): boolean {
 function normPlate(p: string | null | undefined): string {
   return String(p ?? '').trim().toUpperCase().replace(/\s+/g, '');
 }
+
+/** A group no own lorry takes, and why. */
+export const overflowOf = (g: AssignGroup, reason: string): OverflowGroup => ({
+  key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason,
+});
 
 /**
  * Greedily assign a lorry + driver + helper to each group. PURE — deterministic
@@ -144,7 +134,7 @@ export function assignFleet(input: {
 
   if (eligible.length === 0) {
     for (const g of groups) {
-      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'no dispatchable own-fleet lorry — assign a 3PL carrier' });
+      overflow.push(overflowOf(g, 'no dispatchable own-fleet lorry — assign a 3PL carrier'));
     }
     return { assignments, unassigned, overflow, excludedLorries };
   }
@@ -174,11 +164,18 @@ export function assignFleet(input: {
     const withSlot = eligible.filter((l) => loadOf(g.date, l.id).groups < maxTrips);
 
     if (withSlot.length === 0) {
-      overflow.push({ key: g.key, date: g.date, group: g.group, orders: g.orders, sets: g.sets, revenueSen: g.revenueSen, reason: 'own fleet is full for this day — assign a 3PL carrier' });
+      overflow.push(overflowOf(g, 'own fleet is full for this day — assign a 3PL carrier'));
       continue;
     }
 
-    const ranked = [...withSlot].sort((a, b) => {
+    const fits = (l: AssignLorry) => !exceeds(g, ceilingsFor(l, config));
+    const pool = config.leaveOver && eligible.some(fits) ? withSlot.filter(fits) : withSlot;
+    if (pool.length === 0) {
+      overflow.push(overflowOf(g, 'the own lorries still free that day are too small'));
+      continue;
+    }
+
+    const ranked = [...pool].sort((a, b) => {
       if (preferred) {
         if (a.id === preferred.id && b.id !== preferred.id) return -1;
         if (b.id === preferred.id && a.id !== preferred.id) return 1;
@@ -214,7 +211,8 @@ export function assignFleet(input: {
 
     let helperId: string | null = null;
     let helperName: string | null = null;
-    const freeHelper = input.helpers.find((h) => !helpersUsedToday.has(h.id) && !isHelperOnLeave(helperLeave, h.id, g.date));
+    const usual = chosen.usualHelper ? [chosen.usualHelper] : [];
+    const freeHelper = [...usual, ...input.helpers].find((h) => !helpersUsedToday.has(h.id) && !isHelperOnLeave(helperLeave, h.id, g.date));
     if (freeHelper) { helperId = freeHelper.id; helperName = freeHelper.name; helpersUsedToday.add(helperId); }
 
     assignments.push({

@@ -36,8 +36,9 @@ type AuditClient = Parameters<typeof recordSoAudit>[0];
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- supabase-js schema generics; the call sites are typed
 type AnySchemaClient = SupabaseClient<any, any, any, any, any>;
 
-export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult> {
-  const { companyId, docNo, customerRef, callbackId, event, phone, requestedDate, reason, note, property } = input;
+/** Write the tap's log row once per callback id. The row is the record; the caller moves its own document after it. */
+export async function logChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<{ id: string | null; duplicate: boolean }> {
+  const { companyId, docNo, customerRef, callbackId, event, phone, requestedDate, reason, note } = input;
 
   if (callbackId) {
     let dupeQuery = sb
@@ -50,7 +51,7 @@ export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): P
     const { data: dupe, error: dupeErr } = await dupeQuery.limit(1);
     if (dupeErr) throw new ChatTapLogFailed(dupeErr.message);
     if (dupe && dupe.length > 0) {
-      return { docNo, id: (dupe[0] as { id: string }).id, duplicate: true, so_request: { written: false, reason: "duplicate" } };
+      return { id: (dupe[0] as { id: string }).id, duplicate: true };
     }
   }
 
@@ -83,7 +84,13 @@ export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): P
     .limit(1);
 
   if (insErr) throw new ChatTapLogFailed(insErr.message);
-  const id = (inserted?.[0] as { id: string } | undefined)?.id ?? null;
+  return { id: (inserted?.[0] as { id: string } | undefined)?.id ?? null, duplicate: false };
+}
+
+export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult> {
+  const { companyId, docNo, callbackId, event, requestedDate, reason, property } = input;
+  const { id, duplicate } = await logChatTap(sb, input);
+  if (duplicate) return { docNo, id, duplicate, so_request: { written: false, reason: "duplicate" } };
 
   const requestPatch = chatRequestPatch(event, requestedDate, reason, property);
   let soRequest: ChatTapResult["so_request"] = { written: false, reason: "nothing_to_write" };

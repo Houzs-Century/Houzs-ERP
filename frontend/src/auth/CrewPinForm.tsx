@@ -19,9 +19,11 @@ export function crewCodeInput(raw: string): string {
 export function CrewPinForm({
   onTotp,
   onBack,
+  onOther,
 }: {
   onTotp: (challenge: string, remember: boolean) => void;
   onBack: () => void;
+  onOther?: () => void;
 }) {
   const { pinLogin } = useAuth();
   const [code, setCode] = useState("");
@@ -118,10 +120,10 @@ export function CrewPinForm({
       <div className="text-center">
         <button
           type="button"
-          onClick={onBack}
+          onClick={onOther ?? onBack}
           className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
         >
-          Sign in with email instead
+          {onOther ? "Not you? Sign in with another account" : "Sign in with email instead"}
         </button>
       </div>
     </form>

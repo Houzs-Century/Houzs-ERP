@@ -16,7 +16,7 @@ import { betweenRows } from './department-columns';
 import { deptLines, splitEstimates, splitPnlLines, viewMonths, type DeptLinesInput, type DeptMonthSplit, type DeptOrders, type Place } from './department-pnl';
 import { parsePlan, type DeptAccount } from './department-rows';
 import type { ShowroomProject } from './showroom-project';
-import type { LaidNode } from '../../acc/report-layout';
+import { layOutPnl, type LaidNode } from '../../acc/report-layout';
 
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 const FAIRS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
@@ -225,8 +225,35 @@ describe('the Showroom split into its showrooms', () => {
     expect(view.orders['10']).toEqual({ counted: 2, notDelivered: 1 });
   });
 
+  test("a supplier rebate stands where the P&L's tree places it, one figure by showroom and month", () => {
+    const id = 'rebate:S1:sponsor';
+    const having = (input: DeptLinesInput, cells: Record<string, number>): DeptLinesInput => ({ ...input, rebates: [{ id, label: 'S1 sponsor rebate', cells }] });
+    const placed = buildShowroomsView({
+      units, months, bases, companyId: 2, whole: deptLines(having(inputOf(null, ordersOf(14_000, 20_000), addCharges([...charges.values()])), { '2026-10': 90, '2026-11': 40 })),
+      lines: new Map([
+        ['10', deptLines(having(inputOf('10', ordersOf(10_000, 20_000), charges.get('10')!), { '2026-10': 50, '2026-11': 40 }))],
+        ['11', deptLines(having(inputOf('11', ordersOf(4_000, 0), charges.get('11')!), { '2026-10': 40 }))],
+      ]),
+      layout: { otherIncome: [{ kind: 'category', id: 'cat:r', label: 'Rebates', children: [{ kind: 'account', code: id }] }] },
+    });
+    expect(placed.tree.otherIncome.map((n) => [n.label, n.amountSen, n.children.map((c) => [c.id, c.label, c.cells])])).toEqual([
+      ['Rebates', 130, [[id, 'S1 sponsor rebate', { '10|2026-10': 50, '10|2026-11': 40, '11|2026-10': 40 }]]],
+    ]);
+  });
+
+  test("a line the P&L's layout has in another block counts there in every showroom's months; each net profit is the same (owner 2026-12-28: 「P&L 也要能随便拖」)", () => {
+    const at = (code: string) => ({ kind: 'account' as const, code });
+    const codes = view.tree.expenses.flatMap((n) => (n.children.length > 0 ? n.children : [n])).map((n) => n.code!);
+    const moved = buildShowroomsView({ units, lines, whole, months, bases, layout: { costOfSales: codes.map(at) }, companyId: 2 });
+    expect(moved.tree.expenses).toEqual([]);
+    for (const [i, m] of moved.perMonth.entries()) {
+      const was = view.perMonth[i]!;
+      expect(m).toEqual({ ...was, costOfSalesSen: was.costOfSalesSen + was.expensesSen, grossSen: was.grossSen - was.expensesSen, expensesSen: 0 });
+    }
+  });
+
   test('the showrooms add up to the Showroom, month by month', () => {
-    for (const m of viewMonths(whole, months, null)) {
+    for (const m of viewMonths({ tree: layOutPnl(whole.blocks, {}, 2, null), between: whole.between, cell: (x) => x }, months, null)) {
       const own = view.perMonth.filter((x) => x.month === m.month);
       expect(own.map((x) => x.unit)).toEqual(['10', '11', OTHERS]);
       for (const k of ['salesSen', 'costOfSalesSen', 'grossSen', 'otherIncomeSen', 'expensesSen', 'taxationSen', 'betweenSen', 'netSen'] as const) {

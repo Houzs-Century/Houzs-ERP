@@ -14,7 +14,8 @@
    vs forecast performance?」): All departments on orders and the Forecast P&L with its fairs,
    read only for a company that sells at fairs, the two on the forecast's rows with their
    difference; by month each month its own All departments read, a month with no fair and no
-   forecast month said. The replies are made up in the server's own shape. */
+   forecast month said; one that sells in its showrooms (owner 2026-12-28) by place, on its
+   accounts, with no fair read. The replies are made up in the server's own shape. */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
@@ -25,6 +26,7 @@ import type { PnlViewSide, PnlViewsPayload } from '../../vendor/scm/lib/pnl-view
 import type { ForecastDepartmentsResponse, ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { TypedGrid } from '../../vendor/shared/forecast-pnl';
 import departments from './DepartmentPnl.fixture.json';
+import { PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
 
 const { fetchMock, auth } = vi.hoisted(() => ({
   fetchMock: vi.fn(async (_path: string): Promise<unknown> => ({})),
@@ -88,14 +90,14 @@ describe('the columns', () => {
   test('a view each, then Actual less the Forecast where the Forecast is on', () => {
     expect(differencesOf(['actual', 'forecast'])).toEqual([['actual', 'forecast']]);
     expect(differencesOf(['actual'])).toEqual([]);
-    expect(sideBySideColumns(['actual', 'forecast'], [{ key: null, label: 'Nov 2026', from: '2026-11-01', to: '2026-11-30' }])
+    expect(sideBySideColumns(['actual', 'forecast'], [{ key: null, label: 'Nov 2026', from: '2026-11-01', to: '2026-11-30' }], 'fairs')
       .map((c) => [c.key, c.label, c.kind, c.pct, c.group?.label ?? null])).toEqual([
       ['actual', 'Actual', 'period', true, null], ['forecast', 'Forecast', 'period', true, null], ['actual-forecast', 'Actual − Forecast', 'change', false, null],
     ]);
   });
 
   test('by month: the views and their difference under each period’s name, keyed by the period', () => {
-    const cols = sideBySideColumns(['actual', 'forecast'], monthPeriods('2026-10-01', '2026-11-30', '2026-12-05'));
+    const cols = sideBySideColumns(['actual', 'forecast'], monthPeriods('2026-10-01', '2026-11-30', '2026-12-05'), 'fairs');
     expect(cols.map((c) => [c.key, c.label, c.group?.label])).toEqual([
       ['total:actual', 'Actual', 'Total'], ['total:forecast', 'Forecast', 'Total'], ['total:actual-forecast', 'Actual − Forecast', 'Total'],
       ['2026-11:actual', 'Actual', 'Nov 2026'], ['2026-11:forecast', 'Forecast', 'Nov 2026'], ['2026-11:actual-forecast', 'Actual − Forecast', 'Nov 2026'],
@@ -108,20 +110,20 @@ describe('the columns', () => {
      blue as the Cash Flow's orders, a forecast purple, a difference grey, Actual plain — and a legend naming them. */
   test('two views or more: each its colour and its mark, the differences grey, a legend; one view alone plain', () => {
     const nov = [{ key: null, label: 'Nov 2026', from: '2026-11-01', to: '2026-11-30' }];
-    expect(sideBySideColumns(['actual', 'performance', 'forecast'], nov).map((c) => [c.key, c.mark ?? null, c.tint ?? null])).toEqual([
+    expect(sideBySideColumns(['actual', 'performance', 'forecast'], nov, 'fairs').map((c) => [c.key, c.mark ?? null, c.tint ?? null])).toEqual([
       ['actual', 'petrol', null], ['performance', 'blue', 'orders'], ['forecast', 'violet', 'forecast'],
       ['actual-forecast', null, 'difference'], ['performance-forecast', null, 'difference'],
     ]);
-    expect(sideBySideLegend(['actual', 'performance', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+    expect(sideBySideLegend(['actual', 'performance', 'forecast'], 'fairs').map((it) => [it.label, it.tint, it.says])).toEqual([
       ['Actual', null, 'by sales invoice'], ['Performance', 'orders', 'by sales order'], ['Forecast Performance', 'forecast', 'by the fairs'],
       ['Difference', 'difference', 'the first less the second'],
     ]);
-    expect(sideBySideLegend(['actual', 'forecast']).map((it) => [it.label, it.tint, it.says])).toEqual([
+    expect(sideBySideLegend(['actual', 'forecast'], 'fairs').map((it) => [it.label, it.tint, it.says])).toEqual([
       ['Actual', null, 'by sales invoice'], ['Forecast', 'forecast', 'the targets'], ['Difference', 'difference', 'the first less the second'],
     ]);
-    expect(sideBySideLegend(['actual', 'performance']).map((it) => it.label)).toEqual(['Actual', 'Performance']);
-    expect(sideBySideColumns(['forecast'], nov).map((c) => c.tint ?? null)).toEqual([null]);
-    expect(sideBySideLegend(['forecast'])).toEqual([]);
+    expect(sideBySideLegend(['actual', 'performance'], 'fairs').map((it) => it.label)).toEqual(['Actual', 'Performance']);
+    expect(sideBySideColumns(['forecast'], nov, 'fairs').map((c) => c.tint ?? null)).toEqual([null]);
+    expect(sideBySideLegend(['forecast'], 'fairs')).toEqual([]);
   });
 });
 
@@ -259,7 +261,7 @@ describe('Performance beside the Forecast’s Performance', () => {
   };
   const DEPARTMENTS = {
     months: ['2026-08', '2026-09', '2026-10'], columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }], selling: 'exhibition', setupDismantle: null,
-    lines: {}, homes: {}, figures: [], between: [], salesShares: {}, rebates: [],
+    lines: {}, homes: {}, figures: [], between: [], salesShares: {}, rebates: [], places: null,
   };
   const answer = (forecast: ForecastResponse, averages: ForecastDepartmentsResponse = { departments: DEPARTMENTS }, typed: TypedGrid = {}) => async (path: string): Promise<unknown> => {
     if (path === '/accounting/forecast') return forecast;
@@ -322,6 +324,30 @@ describe('Performance beside the Forecast’s Performance', () => {
     draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
     expect(await screen.findByText(/This company does not sell at fairs/)).toBeTruthy();
     expect(asked()).toEqual(['/accounting/forecast']);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+
+  test('a company told apart by place: each product group on its accounts beside the places added up, no fair read', async () => {
+    const byPlace: ForecastResponse = { ...FORECAST, months: {}, accounts: PLACE_ACCOUNTS, layout: { stored: true, blocks: {} }, sellsAtFairs: false, sellsInShowrooms: true };
+    const typed: TypedGrid = { '2026-09': { 'acc:500-0001': { exhibition: { amtSen: 0 }, 11: { amtSen: 5_000_000 } }, 'acc:900-A014': { all: { amtSen: 700_000 } } } };
+    fetchMock.mockImplementation(answer(byPlace, { departments: PLACE_DEPTS }, typed));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-09-30');
+    const t = await table();
+    expect(asked().filter((x) => x.includes('/fairs'))).toEqual([]);
+    const cells = (text: string) => within(within(t).getAllByRole('row').find((r) => r.textContent.includes(text))!).getAllByRole('cell')
+      .map((td) => td.textContent.replace(td.querySelector('[data-pct]')?.textContent ?? '', ''));
+    expect([cells('BEDDING'), cells('PURCHASE BEDDING'), cells('ADVERTISING')]).toEqual([
+      ['43,000.00', '50,000.00', '(7,000.00)'], ['17,000.00', '30,000.00', '(13,000.00)'], ['', '7,000.00', '(7,000.00)'],
+    ]);
+    expect(within(t).queryByText('Booth setup')).toBeNull();
+    expect(heads(t).some((h) => h.startsWith('Forecast Performanceby place'))).toBe(true);
+    expect(screen.getByText(/the sales typed for each showroom and Exhibition \(one with none typed for a month at its 3-month average\)/)).toBeTruthy();
+  });
+
+  test('one with no Showroom project yet: said, no table', async () => {
+    fetchMock.mockImplementation(answer({ ...FORECAST, sellsAtFairs: false, sellsInShowrooms: true }, { departments: null }));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    expect(await screen.findByText('This company does not sell at fairs and has no Showroom project, so its forecast has no Performance view to set beside Performance.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
   });
 

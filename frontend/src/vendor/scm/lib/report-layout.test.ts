@@ -3,11 +3,12 @@
    never lost by moving, deleting or unticking the shelf it sits on. */
 
 import { describe, expect, test } from 'vitest';
+import { eachPnlBlock, type PnlBlock } from '../../shared/report-laying';
 import {
   accountKey, addCategory, addSubtotal, blockOfKey, categoryIds, flattenLaid, fmtPct, foldsChildren, folderOpen, itemKey, laidDepth, leafKeys, linesVisible, moveWithinSiblings, newCategoryId, newSubtotalId, pctOf, placeItem,
   removeCategory, removeSubtotal, renameCategory, setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord,
-  unplaceAccount, unplacedAccounts,
-  type LaidNode, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutItem,
+  blockShows, crossesBlocks, placeBehind, unplaceAccount, unplacedAccounts, withMove,
+  type DropTarget, type LaidNode, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutItem, type LayoutMove, type ReportKey, type WholeBlock,
 } from './report-layout';
 
 const layout = (): Layout => ({
@@ -103,16 +104,152 @@ describe('placing an item', () => {
   });
 
   test('unplacing an account takes the leaf out; a category or a stranger is left alone', () => {
-    const l = unplaceAccount(layout(), 'expenses', '900-A014');
+    const l = unplaceAccount(layout(), '900-A014');
     expect(shape(l.blocks.expenses!)).toEqual([{ 'acc:900-0000': ['900-A001', { 'acc:900-A002': [] }] }, '900-O001']);
     const before = layout();
-    expect(unplaceAccount(before, 'expenses', '900-0000')).toBe(before);
+    expect(unplaceAccount(before, '900-0000')).toBe(before);
   });
 
   test('blockOfKey finds the block an item sits in', () => {
     expect(blockOfKey(layout(), accountKey('900-A014'))).toBe('expenses');
     expect(blockOfKey(layout(), accountKey('501-0000'))).toBe('tradingIncome');
     expect(blockOfKey(layout(), 'cat:none')).toBeNull();
+  });
+});
+
+describe('a move made straight on a report, and taken back', () => {
+  const FEE: LayoutItem = { kind: 'account', code: '900-A001' };
+  const OFFICE: LayoutItem = { kind: 'account', code: '900-O001' };
+  const group = (l: Layout, id: string): LayoutItem => [...l.blocks.expenses!, ...(l.blocks.expenses![0] as LayoutCategory).children].find((it) => itemKey(it) === id)!;
+  const moved = (item: LayoutItem, to: LayoutMove['to'], l = layout()) => { const next = withMove(l, { block: 'expenses', item, to }); return next && shape(next.blocks.expenses!); };
+
+  test('the place right behind an item: before the next one, else the end of its group, else of the block; none for one the block does not hold', () => {
+    const behind = (key: string, block = 'expenses') => placeBehind(layout(), block, key);
+    expect(behind(accountKey('900-A001'))).toEqual({ kind: 'before', key: 'acc:900-A002' });
+    expect(behind(accountKey('900-A014'))).toEqual({ kind: 'into', categoryId: 'acc:900-A002' });
+    expect(behind('acc:900-A002')).toEqual({ kind: 'into', categoryId: 'acc:900-0000' });
+    expect(behind('acc:900-0000')).toEqual({ kind: 'before', key: accountKey('900-O001') });
+    expect(behind(accountKey('900-O001'))).toEqual({ kind: 'end' });
+    expect(behind(accountKey('501-0000'))).toBeNull();
+    expect(behind(accountKey('900-O001'), 'taxation')).toBeNull();
+  });
+
+  test('an account goes to a place in the tree or out of it, a group to a place alone; the given tree is untouched', () => {
+    const before = layout();
+    const snapshot = JSON.stringify(before);
+    expect(moved(FEE, { kind: 'into', categoryId: 'acc:900-A002' }, before)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014', '900-A001'] }] }, '900-O001']);
+    expect(moved(FEE, 'unassigned', before)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014'] }] }, '900-O001']);
+    expect(moved({ kind: 'account', code: '900-H010' }, { kind: 'before', key: accountKey('900-O001') }, before)).toEqual([
+      { 'acc:900-0000': ['900-A001', { 'acc:900-A002': ['900-A014'] }] }, '900-H010', '900-O001',
+    ]);
+    expect(moved(group(before, 'acc:900-A002'), { kind: 'end' }, before)).toEqual([{ 'acc:900-0000': ['900-A001'] }, '900-O001', { 'acc:900-A002': ['900-A014'] }]);
+    expect(JSON.stringify(before)).toBe(snapshot);
+  });
+
+  test('nothing to save where it changes nothing or cannot be made', () => {
+    const l = layout();
+    expect(moved(FEE, { kind: 'before', key: 'acc:900-A002' })).toBeNull();
+    expect(moved(OFFICE, { kind: 'end' })).toBeNull();
+    expect(moved({ kind: 'account', code: '900-H010' }, 'unassigned')).toBeNull();
+    expect(moved(FEE, { kind: 'before', key: accountKey('900-X999') })).toBeNull();
+    expect(moved(FEE, { kind: 'into', categoryId: 'cat:gone' })).toBeNull();
+    expect(moved(group(l, 'acc:900-0000'), { kind: 'into', categoryId: 'acc:900-A002' }, l)).toBeNull();
+    expect(moved(group(l, 'acc:900-A002'), 'unassigned', l)).toBeNull();
+  });
+
+  test('whatever was moved anywhere, put back behind where it stood is the tree as it was', () => {
+    const l = layout();
+    const items: LayoutItem[] = [FEE, OFFICE, { kind: 'account', code: '900-A014' }, group(l, 'acc:900-0000'), group(l, 'acc:900-A002')];
+    const places: Array<LayoutMove['to']> = [
+      'unassigned', { kind: 'end' }, ...items.map((it): DropTarget => ({ kind: 'before', key: itemKey(it) })),
+      ...['acc:900-0000', 'acc:900-A002'].map((categoryId): DropTarget => ({ kind: 'into', categoryId })),
+    ];
+    const taken = items.flatMap((item) => places.flatMap((to) => {
+      const next = withMove(l, { block: 'expenses', item, to });
+      return next ? [withMove(next, { block: 'expenses', item, to: placeBehind(l, 'expenses', itemKey(item))! })] : [];
+    }));
+    expect(taken.length).toBeGreaterThan(15);
+    for (const back of taken) expect(back).toEqual(l);
+  });
+});
+
+describe('from block to block of the P&L (owner 2026-12-29: 「PNL 大组拖着大组分类可以做了」)', () => {
+  const two = (): Layout => ({
+    version: 1,
+    blocks: {
+      otherIncome: [{ kind: 'category', id: 'cat:extras', label: 'Extras', children: [{ kind: 'account', code: '599-0001' }] }, { kind: 'account', code: '599-0002' }],
+      expenses: [{ kind: 'category', id: 'cat:office', label: 'Office', hiddenFor: [2], children: [{ kind: 'account', code: '900-A001' }] }, { kind: 'account', code: '900-O001' }],
+      taxation: [],
+    },
+  });
+  const whole = (key: string, label: string, loose: string[] = []): WholeBlock => ({ kind: 'block', key, label, loose });
+  const go = (l: Layout, block: string, item: LayoutMove['item'], to: LayoutMove['to']): Layout | null => withMove(l, { block, item, to });
+  const blocks = (l: Layout | null) => l && Object.fromEntries(Object.entries(l.blocks).map(([key, items]) => [key, shape(items)]));
+
+  test('a line or a group goes with what it is, and stands in one block only; out to Unassigned from wherever it stands', () => {
+    const line = go(two(), 'otherIncome', { kind: 'account', code: '900-O001' }, { kind: 'into', categoryId: 'cat:extras' })!;
+    expect(blocks(line)).toEqual({ otherIncome: [{ 'cat:extras': ['599-0001', '900-O001'] }, '599-0002'], expenses: [{ 'cat:office': ['900-A001'] }], taxation: [] });
+    const group = go(two(), 'otherIncome', two().blocks.expenses![0]!, { kind: 'before', key: accountKey('599-0002') })!;
+    expect(blocks(group)).toEqual({ otherIncome: [{ 'cat:extras': ['599-0001'] }, { 'cat:office': ['900-A001'] }, '599-0002'], expenses: ['900-O001'], taxation: [] });
+    expect(group.blocks.otherIncome![1]).toEqual(two().blocks.expenses![0]);
+    expect(blocks(go(line, 'otherIncome', { kind: 'account', code: '900-O001' }, 'unassigned'))!.otherIncome).toEqual([{ 'cat:extras': ['599-0001'] }, '599-0002']);
+    expect(blockOfKey(group, accountKey('900-A001'))).toBe('otherIncome');
+  });
+
+  test('a place named in another block than the one it is in is no place', () => {
+    expect(go(two(), 'otherIncome', { kind: 'account', code: '599-0002' }, { kind: 'before', key: accountKey('900-O001') })).toBeNull();
+    expect(go(two(), 'otherIncome', { kind: 'account', code: '599-0002' }, { kind: 'into', categoryId: 'cat:office' })).toBeNull();
+  });
+
+  test('a whole block goes as a group under its own name, with the lines no place has; its own block stands empty', () => {
+    const l = go(two(), 'expenses', whole('otherIncome', 'Other income', ['599-0009', '900-A001']), { kind: 'end' })!;
+    expect(blocks(l)).toEqual({ otherIncome: [], expenses: [{ 'cat:office': ['900-A001'] }, '900-O001', { 'block:otherIncome': [{ 'cat:extras': ['599-0001'] }, '599-0002', '599-0009'] }], taxation: [] });
+    expect(l.blocks.expenses![2]).toMatchObject({ kind: 'category', label: 'Other income' });
+    expect(go(two(), 'expenses', whole('taxation', 'Taxation'), { kind: 'end' })).toBeNull();
+    expect(go(two(), 'otherIncome', whole('otherIncome', 'Other income'), { kind: 'end' })).toBeNull();
+  });
+
+  test('that group back at the top of its own block is its rows again; elsewhere in it, or in a third block, it stays a group', () => {
+    const l = go(two(), 'expenses', whole('otherIncome', 'Other income'), { kind: 'end' })!;
+    const group = l.blocks.expenses![2]!;
+    expect(go(l, 'otherIncome', group, { kind: 'end' })).toEqual(two());
+    expect(blocks(go(l, 'taxation', group, { kind: 'end' }))!.taxation).toEqual([{ 'block:otherIncome': [{ 'cat:extras': ['599-0001'] }, '599-0002'] }]);
+    const under = go(addCategory(l, 'otherIncome', null, 'New', 'cat:new'), 'otherIncome', group, { kind: 'into', categoryId: 'cat:new' });
+    expect(blocks(under)!.otherIncome).toEqual([{ 'cat:new': [{ 'block:otherIncome': [{ 'cat:extras': ['599-0001'] }, '599-0002'] }] }]);
+  });
+
+  test('a block that fills again and goes again does not take the name of the group it left', () => {
+    const first = go(two(), 'expenses', whole('otherIncome', 'Other income'), { kind: 'end' })!;
+    const again = go(first, 'expenses', whole('otherIncome', 'Other income', ['599-0009']), { kind: 'end' })!;
+    expect(blocks(again)!.expenses!.slice(2)).toEqual([{ 'block:otherIncome': [{ 'cat:extras': ['599-0001'] }, '599-0002'] }, { 'block:otherIncome:2': ['599-0009'] }]);
+    const back = go(again, 'otherIncome', again.blocks.expenses![3]!, { kind: 'end' })!;
+    expect(blocks(back)!.otherIncome).toEqual(['599-0009']);
+  });
+
+  test('a tree deeper than a layout may be is not made', () => {
+    let l: Layout = { version: 1, blocks: { otherIncome: [], expenses: [{ kind: 'account', code: '900-O001' }], taxation: [] } };
+    for (let i = 1; i <= 7; i += 1) l = addCategory(l, 'otherIncome', i === 1 ? null : `cat:${i - 1}`, `L${i}`, `cat:${i}`);
+    const line: LayoutItem = { kind: 'account', code: '900-O001' };
+    const deep = go(l, 'otherIncome', line, { kind: 'into', categoryId: 'cat:7' })!;
+    expect(blockOfKey(deep, accountKey('900-O001'))).toBe('otherIncome');
+    expect(go(deep, 'expenses', whole('otherIncome', 'Other income'), { kind: 'end' })).toBeNull();
+    expect(go(l, 'otherIncome', { kind: 'category', id: 'cat:x', label: 'X', children: [line] }, { kind: 'into', categoryId: 'cat:7' })).toBeNull();
+  });
+
+  test('only the P&L crosses; there a line placed in any block is placed', () => {
+    expect((['pnl', 'balance_sheet', 'performance', 'rp'] as const).map(crossesBlocks)).toEqual([true, false, false, false]);
+    const l = go(two(), 'otherIncome', { kind: 'account', code: '900-O001' }, { kind: 'end' })!;
+    const accounts = ['900-A001', '900-O001', '900-Z001'].map((code): LayoutAccountRow => ({ code, name: code, type: 'EXPENSE', parentCode: null, section: 'EXPENSES', perCompany: {} }));
+    const spare = (report: ReportKey) => unplacedAccounts(report, l, { key: 'expenses', title: 'Expenses', sections: ['EXPENSES'] }, accounts).map((a) => a.code);
+    expect(spare('pnl')).toEqual(['900-Z001']);
+    expect(spare('balance_sheet')).toEqual(['900-O001', '900-Z001']);
+  });
+
+  test('a block shows while it has rows, or while a line of its own stands in another', () => {
+    const acc = (id: string, home?: PnlBlock): LaidNode => ({ kind: 'account', id, label: id, amountSen: 1, pct: null, children: [], ...(home ? { home } : {}) });
+    const cat = (id: string, children: LaidNode[]): LaidNode => ({ kind: 'category', id, label: id, amountSen: 1, pct: null, children });
+    const laid = { ...eachPnlBlock((): LaidNode[] => []), expenses: [cat('c', [acc('a'), acc('b', 'otherIncome')])] };
+    expect((['otherIncome', 'expenses', 'taxation'] as const).map((key) => blockShows(laid, key))).toEqual([true, true, false]);
   });
 });
 
@@ -131,9 +268,9 @@ describe('what the tree does not place', () => {
   const EXPENSES = { key: 'expenses', title: 'Expenses', sections: ['EXPENSES'] };
 
   test('lists the block\'s accounts the tree lacks — a category\'s header counts as placed, other sections stay out', () => {
-    expect(unplacedAccounts(layout(), EXPENSES, ACCOUNTS).map((a) => a.code)).toEqual(['900-N001', '900-Z001']);
+    expect(unplacedAccounts('pnl', layout(), EXPENSES, ACCOUNTS).map((a) => a.code)).toEqual(['900-N001', '900-Z001']);
     const gone = removeCategory(layout(), 'acc:900-0000');
-    expect(unplacedAccounts(gone, EXPENSES, ACCOUNTS).map((a) => a.code)).toEqual(['900-0000', '900-N001', '900-Z001']);
+    expect(unplacedAccounts('pnl', gone, EXPENSES, ACCOUNTS).map((a) => a.code)).toEqual(['900-0000', '900-N001', '900-Z001']);
   });
 });
 
@@ -243,7 +380,7 @@ describe('the Cash Flow tree', () => {
     expect(accountKey('300-0000', 'in')).toBe('a:in:300-0000');
     expect(itemKey({ kind: 'account', code: '300-0000', flow: 'out' })).toBe('a:out:300-0000');
     expect(itemKey({ kind: 'subtotal', id: 'sub:1', label: 'Net' })).toBe('sub:1');
-    const l = unplaceAccount(cashFlow(), 'accounts', '300-0000', 'out');
+    const l = unplaceAccount(cashFlow(), '300-0000', 'out');
     expect(shape(l.blocks.accounts!)).toEqual([
       { 'side:in': [{ 'in:sec:CA': ['300-0000', '320-0000'] }] },
       { 'side:out': [{ 'out:acc:601-0000': ['601-0003'] }] },
@@ -285,11 +422,11 @@ describe('the Cash Flow tree', () => {
 
   test('the unplaced are asked for per side: a line reads its own side, Net reads both, a header account its top side', () => {
     const l = cashFlow();
-    expect(codesOf(unplacedAccounts(l, cfBlock, cfAccounts, 'in'))).toEqual(['601-0000', '601-0003', '910-0000']);
-    expect(codesOf(unplacedAccounts(l, cfBlock, cfAccounts, 'out'))).toEqual(['320-0000', '910-0000']);
-    const net = setAccountFlow(unplaceAccount(l, 'accounts', '300-0000', 'in'), 'accounts', 'a:out:300-0000', 'net');
-    expect(codesOf(unplacedAccounts(net, cfBlock, cfAccounts, 'in'))).toEqual(['601-0000', '601-0003', '910-0000']);
-    expect(codesOf(unplacedAccounts(l, cfBlock, cfAccounts))).toEqual(['910-0000']);
+    expect(codesOf(unplacedAccounts('rp', l, cfBlock, cfAccounts, 'in'))).toEqual(['601-0000', '601-0003', '910-0000']);
+    expect(codesOf(unplacedAccounts('rp', l, cfBlock, cfAccounts, 'out'))).toEqual(['320-0000', '910-0000']);
+    const net = setAccountFlow(unplaceAccount(l, '300-0000', 'in'), 'accounts', 'a:out:300-0000', 'net');
+    expect(codesOf(unplacedAccounts('rp', net, cfBlock, cfAccounts, 'in'))).toEqual(['601-0000', '601-0003', '910-0000']);
+    expect(codesOf(unplacedAccounts('rp', l, cfBlock, cfAccounts))).toEqual(['910-0000']);
   });
 
   test('a group takes its Settlement / Deposit parts at any depth; cleared, it follows the group above (owner 2026-11-09)', () => {

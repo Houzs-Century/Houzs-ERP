@@ -31,6 +31,8 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   sundayOtMultiplier: String(c.sundayOtMultiplier),
   holidayOtTier1Hours: String(c.holidayOtTier1Hours),
   holidayOtTier1Multiplier: String(c.holidayOtTier1Multiplier),
+  holidayOtTier2Hours: String(c.holidayOtTier2Hours),
+  holidayOtTier2Multiplier: String(c.holidayOtTier2Multiplier),
   holidayOtMultiplier: String(c.holidayOtMultiplier),
   restDayOtNeedsApproval: c.restDayOtNeedsApproval ? "true" : "false",
   absenceGraceWorkingDays: String(c.absenceGraceWorkingDays),
@@ -38,10 +40,13 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   brokenPunchCreditsFullDay: c.brokenPunchCreditsFullDay ? "true" : "false",
   epfEmployeePct: String(c.epfEmployeePct),
   epfEmployerPct: String(c.epfEmployerPct),
-  socsoEmployee: (c.socsoEmployeeSen / 100).toFixed(2),
-  socsoEmployer: (c.socsoEmployerSen / 100).toFixed(2),
-  eisEmployee: (c.eisEmployeeSen / 100).toFixed(2),
-  eisEmployer: (c.eisEmployerSen / 100).toFixed(2),
+  epfEmployerHighPct: String(c.epfEmployerHighPct),
+  socsoEmployeePct: String(c.socsoEmployeePct),
+  socsoEmployerPct: String(c.socsoEmployerPct),
+  skbbkEmployeePct: String(c.skbbkEmployeePct),
+  eisEmployeePct: String(c.eisEmployeePct),
+  eisEmployerPct: String(c.eisEmployerPct),
+  socsoWageCeiling: (c.socsoWageCeilingSen / 100).toFixed(2),
   note: "",
 });
 
@@ -63,6 +68,8 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     sundayOtMultiplier: d.sundayOtMultiplier,
     holidayOtTier1Hours: d.holidayOtTier1Hours,
     holidayOtTier1Multiplier: d.holidayOtTier1Multiplier,
+    holidayOtTier2Hours: d.holidayOtTier2Hours,
+    holidayOtTier2Multiplier: d.holidayOtTier2Multiplier,
     holidayOtMultiplier: d.holidayOtMultiplier,
     restDayOtNeedsApproval: d.restDayOtNeedsApproval === "true",
     absenceGraceWorkingDays: d.absenceGraceWorkingDays,
@@ -70,10 +77,13 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     brokenPunchCreditsFullDay: d.brokenPunchCreditsFullDay !== "false",
     epfEmployeePct: d.epfEmployeePct,
     epfEmployerPct: d.epfEmployerPct,
-    socsoEmployeeSen: Math.round(Number(d.socsoEmployee) * 100),
-    socsoEmployerSen: Math.round(Number(d.socsoEmployer) * 100),
-    eisEmployeeSen: Math.round(Number(d.eisEmployee) * 100),
-    eisEmployerSen: Math.round(Number(d.eisEmployer) * 100),
+    epfEmployerHighPct: d.epfEmployerHighPct,
+    socsoEmployeePct: d.socsoEmployeePct,
+    socsoEmployerPct: d.socsoEmployerPct,
+    skbbkEmployeePct: d.skbbkEmployeePct,
+    eisEmployeePct: d.eisEmployeePct,
+    eisEmployerPct: d.eisEmployerPct,
+    socsoWageCeilingSen: Math.round(Number(d.socsoWageCeiling) * 100),
   });
 
 const dayLabel = (r: PayRulesConfig) => (r.dayRateDivisorMode === "calendarDays" ? "calendar days (28 to 31)" : r.dayRateDivisorMode === "workingDays" ? "the month's working days" : "26 (Days / month)");
@@ -82,7 +92,7 @@ const hourLabel = (r: PayRulesConfig) =>
 const rm = (v: number) => formatCurrency(v);
 
 function restDayBandsText(r: PayRulesConfig, kind: "SUNDAY" | "HOLIDAY"): string {
-  const bands = kind === "SUNDAY" ? [[r.sundayOtTier1Hours, r.sundayOtTier1Multiplier], [r.sundayOtTier2Hours, r.sundayOtTier2Multiplier]] : [[r.holidayOtTier1Hours, r.holidayOtTier1Multiplier]];
+  const bands = kind === "SUNDAY" ? [[r.sundayOtTier1Hours, r.sundayOtTier1Multiplier], [r.sundayOtTier2Hours, r.sundayOtTier2Multiplier]] : [[r.holidayOtTier1Hours, r.holidayOtTier1Multiplier], [r.holidayOtTier2Hours, r.holidayOtTier2Multiplier]];
   const top = kind === "SUNDAY" ? r.sundayOtMultiplier : r.holidayOtMultiplier;
   const parts: string[] = [];
   let from = 0;
@@ -169,8 +179,9 @@ function Summary({ r }: { r: PayRulesConfig }) {
       {box(
         "Statutory",
         <>
-          EPF {r.epfEmployeePct}% / {r.epfEmployerPct}%, SOCSO {fmtSen(r.socsoEmployeeSen)} / {fmtSen(r.socsoEmployerSen)}, EIS 
-          {fmtSen(r.eisEmployeeSen)} / {fmtSen(r.eisEmployerSen)} (employee / employer), for employees with the switch on.
+          Worked out on the KWSP and PERKESO wage bands of the month's pay: EPF {r.epfEmployeePct}% / {r.epfEmployerPct}% ({r.epfEmployerHighPct}% above RM 5,000), SOCSO{" "}
+          {r.socsoEmployeePct}% / {r.socsoEmployerPct}%, EIS {r.eisEmployeePct}% / {r.eisEmployerPct}% (employee / employer), SKBBK {r.skbbkEmployeePct}% (employee only). SOCSO, SKBBK and EIS
+          stop at {fmtSen(r.socsoWageCeilingSen)}. For employees with the switch on.
         </>,
       )}
     </div>
@@ -329,7 +340,7 @@ export function PayRulesTab() {
                 <div className="grid grid-cols-4 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("otBlockMin", "OT block (min)")}
                   {num("absenceGraceWorkingDays", "Absence grace (working days)")}
-                  {num("variablePayCutoffDay", "OT / allowance cycle ends on day (0 = month end)")}
+                  {num("variablePayCutoffDay", "Pay cycle ends on day (0 = month end)")}
                 </div>
                 <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("sundayOtTier1Hours", "Sunday: first ... hours")}
@@ -341,6 +352,8 @@ export function PayRulesTab() {
                 <div className="mt-2 grid grid-cols-5 gap-2 max-md:grid-cols-2 max-sm:grid-cols-1">
                   {num("holidayOtTier1Hours", "Public holiday: first ... hours")}
                   {num("holidayOtTier1Multiplier", "at x")}
+                  {num("holidayOtTier2Hours", "then up to ... hours")}
+                  {num("holidayOtTier2Multiplier", "at x")}
                   {num("holidayOtMultiplier", "past that x")}
                 </div>
                 <Toggle
@@ -357,14 +370,17 @@ export function PayRulesTab() {
                 />
               </div>
               <details className="rounded-md border border-border bg-bg/50 px-2 py-1.5">
-                <summary className="cursor-pointer text-[11px] font-semibold text-ink-secondary">4 · Statutory (EPF / SOCSO / EIS): follows the law, usually leave as is</summary>
+                <summary className="cursor-pointer text-[11px] font-semibold text-ink-secondary">4 · Statutory (EPF / SOCSO / SKBBK / EIS): follows the law, usually leave as is</summary>
                 <div className="mt-2 grid grid-cols-3 gap-2 max-md:grid-cols-1">
                   {num("epfEmployeePct", "EPF employee %")}
-                  {num("epfEmployerPct", "EPF employer %")}
-                  {num("socsoEmployee", "SOCSO employee (RM)")}
-                  {num("socsoEmployer", "SOCSO employer (RM)")}
-                  {num("eisEmployee", "EIS employee (RM)")}
-                  {num("eisEmployer", "EIS employer (RM)")}
+                  {num("epfEmployerPct", "EPF employer %, wages to RM 5,000")}
+                  {num("epfEmployerHighPct", "EPF employer %, wages above RM 5,000")}
+                  {num("socsoEmployeePct", "SOCSO employee %")}
+                  {num("socsoEmployerPct", "SOCSO employer %")}
+                  {num("skbbkEmployeePct", "SKBBK (Lindung 24 Jam) employee %")}
+                  {num("eisEmployeePct", "EIS employee %")}
+                  {num("eisEmployerPct", "EIS employer %")}
+                  {num("socsoWageCeiling", "SOCSO / SKBBK / EIS wage ceiling (RM)")}
                 </div>
               </details>
               <Field label="Note (optional)">

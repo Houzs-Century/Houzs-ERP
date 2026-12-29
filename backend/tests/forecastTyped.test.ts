@@ -55,6 +55,7 @@ const DEPTS: ForecastDepartments = {
   ],
   salesShares: { cogs_matt_sofa: 3000, cogs_bedframe: 1200, commission: 1333.3333, merchandise: 200 },
   rebates: [],
+  places: null,
 };
 const LINES: ForecastLines = { '950-0000': { bp: 200 } };
 const TOTAL_KEYS = ['tradingIncomeSen', 'costOfSalesSen', 'grossProfitSen', 'otherIncomeSen', 'expensesSen', 'profitBeforeTaxSen', 'taxationSen', 'netProfitSen'] as const;
@@ -238,7 +239,7 @@ function harness(perms: readonly string[] = [READ, WRITE], companyId: number | n
     ],
     acc_department_settings: [
       { company_id: CO, plan, charges: { merchandiseBp: 200, merchandise: [], setupDismantle: ['900-T030'] }, supplier_rebates: [{ supplierCode: 'S1', label: 'S1', sponsorBp: 100 }] },
-      { company_id: 2, plan: { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom' } }, charges: null, supplier_rebates: null },
+      { company_id: 3, plan: { departments: ['ga', 'operation'], selling: 'operation' }, charges: null, supplier_rebates: null },
     ],
     acc_logistics_settings: [], acc_item_group_accounts: [],
     acc_forecast_performance: [
@@ -280,11 +281,11 @@ describe('PUT /accounting/forecast/performance', () => {
   const put = (h: ReturnType<typeof harness>, body: unknown) => h.send('PUT', '/typed', body);
   const typing = (line: string, cells: unknown, m: unknown = '2027-01') => ({ month: m, line, cells });
 
-  test('needs the right to write, and a company that sells at fairs', async () => {
+  test('needs the right to write, and a company that sells at fairs or in showrooms (departmentShowrooms.test.ts)', async () => {
     const body = typing('acc:900-S001', { ga: { amtSen: 1 } });
     expect((await put(harness([READ]), body)).status).toBe(403);
     expect((await put(harness([READ, WRITE], null), body)).status).toBe(409);
-    expect((await put(harness([READ, WRITE], 2), body)).body.error).toBe('no_performance_view');
+    expect((await put(harness([READ, WRITE], 3), body)).body.error).toBe('no_performance_view');
   });
 
   test('not a month, not a line, nothing typed, not a number, an income line as a % or below zero', async () => {

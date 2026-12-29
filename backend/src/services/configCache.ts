@@ -6,13 +6,14 @@ export type ConfigCacheEnv = { SESSION_CACHE?: KVNamespace };
 /** One version counter per cached surface. Adding a family here is the whole
  *  registration step — the TTL table below must get a row (the Record type
  *  enforces it). */
-export type ConfigCacheFamily = "branding" | "maintcfg" | "banner" | "presence";
+export type ConfigCacheFamily = "branding" | "maintcfg" | "banner" | "presence" | "financetodo";
 
 export const CONFIG_CACHE_TTL_SECONDS: Record<ConfigCacheFamily, number> = {
   branding: 300,
   maintcfg: 120,
   banner: 300,
   presence: 15,
+  financetodo: 60,
 };
 
 const VERSION_KEY_PREFIX = "cachev:";

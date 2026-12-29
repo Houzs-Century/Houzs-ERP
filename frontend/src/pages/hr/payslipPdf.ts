@@ -15,6 +15,7 @@ import { pcbHasFigure } from "../../vendor/shared/hr-pcb";
 import { tripMonthBounds } from "../../vendor/shared/hr-trip-pay";
 import type { Payslip } from "./hrApi";
 import { PDF_COMPRESS } from "../../../../shared/src/vendor/scm/lib/pdf-options";
+import { otDayHours, otDayKind, otMultiplierRows, type OtDayDetail } from "./otDetail";
 
 type JsPdf = import("jspdf").jsPDF;
 type AutoTable = (doc: JsPdf, options: Record<string, unknown>) => void;
@@ -64,11 +65,16 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const earnings: string[][] = [];
   if (s.payMode === "MONTHLY") earnings.push(["Basic salary", fmtRm(s.fullSalarySen)]);
   else earnings.push([`${s.daysWorked} days x ${fmtRm(s.dayRateSen)}`, fmtRm(s.basicEarnedSen + s.shortHourDeductionSen)]);
+  if ((s.detail.daysAfterCyclePaySen ?? 0) > 0) earnings.push([`${s.detail.daysAfterCycle} day(s) after the monthly cycle x ${fmtRm(s.dayRateSen)}`, fmtRm(s.detail.daysAfterCyclePaySen ?? 0)]);
   if (s.absenceDeductionSen > 0) earnings.push([`Less absence: ${s.absentDays} day(s) x ${fmtRm(s.dayRateSen)}`, minus(s.absenceDeductionSen)]);
   if (s.shortHourDeductionSen > 0) earnings.push([`Less late / short hours: ${hrs(s.shortHours)} x ${fmtRm(s.hourRateSen)}`, minus(s.shortHourDeductionSen)]);
-  if (s.otWeekdayPaySen > 0) earnings.push([`Overtime, weekday: ${hrs(s.otWeekdayHours)}`, fmtRm(s.otWeekdayPaySen)]);
-  if (s.otSundayPaySen > 0) earnings.push([`Overtime, Sunday: ${hrs(s.otSundayHours)}`, fmtRm(s.otSundayPaySen)]);
-  if (s.otHolidayPaySen > 0) earnings.push([`Overtime, public holiday: ${hrs(s.otHolidayHours)}`, fmtRm(s.otHolidayPaySen)]);
+  const otRows = otMultiplierRows(s.detail.otDays);
+  if (otRows) for (const o of otRows) earnings.push([`Overtime ${o.label}`, fmtRm(o.paySen)]);
+  else {
+    if (s.otWeekdayPaySen > 0) earnings.push([`Overtime, weekday: ${hrs(s.otWeekdayHours)}`, fmtRm(s.otWeekdayPaySen)]);
+    if (s.otSundayPaySen > 0) earnings.push([`Overtime, Sunday: ${hrs(s.otSundayHours)}`, fmtRm(s.otSundayPaySen)]);
+    if (s.otHolidayPaySen > 0) earnings.push([`Overtime, public holiday: ${hrs(s.otHolidayHours)}`, fmtRm(s.otHolidayPaySen)]);
+  }
   const trip = s.detail.trip;
   const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
   if (trip) {
@@ -87,6 +93,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const deductions: string[][] = [
     ["EPF (employee)", fmtRm(s.epfEmployeeSen)],
     ["SOCSO (employee)", fmtRm(s.socsoEmployeeSen)],
+    ["SKBBK (Lindung 24 Jam)", fmtRm(s.skbbkEmployeeSen)],
     ["EIS (employee)", fmtRm(s.eisEmployeeSen)],
     ["PCB (income tax)", s.pcbStatus === "DISABLED" ? "Not registered" : pcbFigure ? fmtRm(s.pcbSen) : "--"],
   ];
@@ -132,6 +139,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   ty += 11;
 
   const notes: string[] = [];
+  if (s.detail.payPeriod) notes.push(`Pay period: ${fmtDocDate(s.detail.payPeriod.from)} to ${fmtDocDate(s.detail.payPeriod.to)}.`);
   if (s.payMode === "MONTHLY") notes.push(`Day rate ${fmtRm(s.dayRateSen)} (salary / working days); hour rate ${fmtRm(s.hourRateSen)} (day rate / the working day including lunch).`);
   if (s.detail.absentDates.length) notes.push(`Absent: ${s.detail.absentDates.map(fmtDocDate).join(", ")}.`);
   if (s.detail.paidLeaveDates?.length) notes.push(`Paid leave: ${s.detail.paidLeaveDates.map(fmtDocDate).join(", ")}.`);
@@ -140,7 +148,10 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
     const cut = trip.commission.cutBps > 0 && !trip.commission.setByHr ? ` Commission rate cut ${pct(trip.commission.cutBps)} for ${trip.commission.missedDays} day(s) with no punch and no leave.` : "";
     notes.push(`Trip pay counts the jobs from ${fmtDocDate(first)} to ${fmtDocDate(last)}.${cut}`);
   }
-  if (s.detail.otDays.length) notes.push(`Overtime days: ${s.detail.otDays.map((d) => `${fmtDocDate(d.date)} ${d.hours} h${d.kind === "WEEKDAY" ? "" : d.kind === "SUNDAY" ? " (Sun)" : " (PH)"}`).join(", ")}.`);
+  if (s.detail.otDays.length) {
+    const day = (d: OtDayDetail) => [fmtDocDate(d.date), otDayKind(d), otDayHours(d), d.paySen === undefined ? "" : fmtRm(d.paySen)].filter(Boolean).join(" ");
+    notes.push(`Overtime days: ${s.detail.otDays.map(day).join("; ")}.`);
+  }
   if (!pcbFigure && s.pcbStatus !== "DISABLED") notes.push(s.detail.pcbNote || "PCB not computed: net pay does not include any tax withholding.");
   if (notes.length) {
     doc.setFont("helvetica", "bold");

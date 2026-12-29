@@ -97,6 +97,7 @@ describe("GET /api/badge-counts", () => {
       "GET /api/scm/accounting/todo/count",
       "GET /api/it-support/unread-count",
     ]);
+    expect(new URL(seen[1].url).search).toBe("?shared=1");
     for (const r of seen) {
       expect(r.headers.get("authorization")).toBe("Bearer caller");
       expect(r.headers.get("x-company-id")).toBe("9");

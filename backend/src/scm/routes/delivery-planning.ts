@@ -94,6 +94,8 @@ import { coverageMrp } from '../lib/list-mrp-source';
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { overlayDpChatState } from '../lib/dp-delivery-message';
+import { dpContact } from '../lib/dp-contact';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -107,6 +109,7 @@ import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type 
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
 import { fetchDoCrewAssignment, doPodContextHandler, ownServiceAndProjectRowKeys } from './delivery-pod-context';
+import { crewNamesOfUser } from '../../services/crewNames';
 import { deriveArrangementStage } from '../lib/arrangement-stage';
 import { MAP_COLS as ZONE_MAP_COLS, toPrefixMap, type MapRow as ZoneMapRow } from './delivery-zones';
 import { zoneForAddress } from '../lib/zone-classify';
@@ -120,7 +123,7 @@ import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, t
 import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
 import { linesNotPosted, sosGoneByPost } from '../lib/so-gone-by-post';
 import { sosOnlyToPost } from '../lib/postage-planning';
-import { grantedDo, orDocs, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
+import { grantedDo, orDocs, plannedDateOf, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
 import { pgrestIn } from '../lib/pgrest-in-list';
@@ -524,7 +527,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         so_doc_no: `DP:${String(d.id)}`,
         debtor_code: null,
         debtor_name: (d.party_name as string | null) ?? null,
-        phone: (d.contact_phone as string | null) ?? null, agent: null, salesperson_id: null, venue: null,
+        phone: dpContact(d).contact_phone, agent: null, salesperson_id: null, venue: null,
         branding: null,
         status: String(d.status ?? ''),
         delivery_state: boardState,
@@ -599,7 +602,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   } catch (e) {
     if (e !== SUB_BOARD_SKIPPED) console.warn(`[delivery-planning] DP-order union skipped: ${String((e as Error).message).slice(0, 120)}`);
   }
-  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), assrEchoP]); lap('dp-crew-echo');
+  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), countsOnly ? null : overlayDpChatState(sb, bandRows(dpBoardRows, band, today)), assrEchoP]); lap('dp-crew-echo');
 
   const projectOrders: BoardRow[] = [];
   const projectCrewById = new Map<number, ProjectCrewRow>();
@@ -732,7 +735,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
     doByDoc: maps.doByDoc, doDriverById: maps.doDriverById, crewIdsByDo: maps.crewIdsByDo, dpTripIdByKey,
   })); lap('dp-row-scope');
   const ownExtra = scope.mode === 'all' ? null
-    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null, allOrders);
+    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), await crewNamesOfUser(c.env, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null), allOrders);
   const scopedOrders = allOrders.filter((o) => scopedBase.has(o) || !!ownExtra?.has(o.so_doc_no));
 
   if (scope.mode === 'all') {
@@ -1302,6 +1305,8 @@ deliveryPlanning.patch('/:type/:id/fields', async (c) => {
 const scheduleSchema = z.object({
   scheduleDate: z.string().nullable().optional(),
   balanceOnly: z.boolean().optional(),
+  onlyIfUndated: z.boolean().optional(),
+  newRun: z.boolean().optional(),
   deliveryState: z.enum(['PENDING_DELIVERY', 'PENDING_SCHEDULE', 'OVERDUE', 'DELIVERED']).nullable().optional(),
   jobKind: z.enum(ASSR_BOARD_LEGS).nullable().optional(),
   assrSeq: z.number().int().min(1).max(99).optional(),
@@ -1529,6 +1534,21 @@ export const scheduleDeliveryHandler = async (c: Context<{ Bindings: Env; Variab
     ? 'doc_no, customer_delivery_date, amended_delivery_date, amend_date_from_customer, delivery_state, status'
     : 'id, do_number, customer_delivery_date, amended_delivery_date, delivery_state, status';
 
+  if (p.onlyIfUndated) {
+    const soDocNo = ownDo ? ownDo.so_doc_no : id;
+    const ofOrder = soDocNo ? await plannedDateOf(c, sb, soDocNo, balanceOnly) : null;
+    if (type === 'so' && ofOrder === undefined) return c.json({ error: 'not_found' }, 404);
+    const dated = ownDo?.amended_delivery_date ?? ofOrder;
+    if (dated) return c.json({ error: 'already_dated', reason: `This order already has a delivery date (${String(dated).slice(0, 10)}). Refresh the board to see it.` }, 409);
+  }
+
+  if (p.newRun && p.lorryId) {
+    const { data: runs, error } = await sb.from('trips').select('trip_no').eq('lorry_id', p.lorryId).eq('trip_date', dateOrNull(p.tripDate)).neq('status', 'CANCELLED').limit(1);
+    if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+    const [run] = (runs ?? []) as Array<{ trip_no: string }>;
+    if (run) return c.json({ error: 'lorry_has_run', reason: `This lorry already has a run that day (${run.trip_no}), so nothing was saved. Pick another lorry, or add the orders to that run on the board.` }, 409);
+  }
+
   const following = type === 'so' && p.scheduleDate !== undefined ? await settleDosBeforeSoDate(c, sb, id, balanceOnly) : [];
   let data: Record<string, unknown> | null = null;
   if (Object.keys(updates).length > 1) {
@@ -1679,17 +1699,19 @@ async function scheduleOntoTrip(
     let address: string | null = null;
     let tripWarehouseId: string | null = p.warehouseId ?? null;
     let orderDate: string | null = null;
+    let doCompanyId: number | null = null;
 
     if (type === 'do') {
       doId = id;
       const { data: doRow } = await sb.from('delivery_orders')
-        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id').eq('id', id).maybeSingle();
+        .select('so_doc_no, amended_delivery_date, local_total_sen, debtor_name, address1, address2, warehouse_id, company_id').eq('id', id).maybeSingle();
       if (doRow) {
         const r = doRow as Record<string, unknown>;
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
         address = [r.address1, r.address2].filter(Boolean).join(', ') || null;
         if (!tripWarehouseId) tripWarehouseId = (r.warehouseId ?? r.warehouse_id ?? null) as string | null;
+        doCompanyId = Number(r.companyId ?? r.company_id) || null;
         orderDate = dateOrNull(r.amended_delivery_date as string | null) ?? (r.so_doc_no ? await soDateOf(c, sb, String(r.so_doc_no)) : null);
       }
     } else {
@@ -1699,7 +1721,8 @@ async function scheduleOntoTrip(
       if (soRow) {
         const r = soRow as Record<string, unknown>;
         soId = null;
-        doId = await latestLiveDoIdForSo(sb, (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null, id);
+        doCompanyId = (await soCompanyWithinGrants(c, id)) ?? activeCompanyId(c) ?? null;
+        doId = await latestLiveDoIdForSo(sb, doCompanyId, id);
         orderDate = dateOrNull((r.amended_delivery_date ?? r.customer_delivery_date ?? null) as string | null);
         revenueSen = Number((r.localTotalSen ?? r.local_total_sen) ?? 0);
         customerName = (r.debtorName ?? r.debtor_name ?? null) as string | null;
@@ -1809,7 +1832,7 @@ async function scheduleOntoTrip(
       }
     }
 
-    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null);
+    await applyScheduleCrew(sb, tripIdStr, p, user?.id ?? null, doId && doCompanyId ? { id: doId, companyId: doCompanyId } : null);
 
     const { data: tNo } = await sb.from('trips').select('id, trip_no').eq('id', tripIdStr).maybeSingle();
     const tr = tNo as { id?: string; trip_no?: string; tripNo?: string } | null;

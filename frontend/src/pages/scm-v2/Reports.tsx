@@ -34,6 +34,10 @@
 // under its row, a figure that column's; the lines carry "Open in General
 // ledger ›". A category's figure opens the ledger on every account under it.
 //
+// DRAGGED (owner 2026-12-28: 「我希望houzs的报表特别是cash flow， pnl都要能拖」): a line or
+// a group is dragged by its name to where it should stand, saved at once on the same
+// layout, with Undo (reports/useLayoutMoves); the page lays what it has read again.
+//
 // EXPORTS (owner 2026-09-19: 我这页显示什么就要 export 什么): Excel, PDF and Print
 // carry the statement as shown — these columns, the lines at this level, the %
 // beside or not — through the shared report sheet.
@@ -44,7 +48,9 @@ import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shar
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { linesVisible, pctOf, type LaidNode } from '../../vendor/scm/lib/report-layout';
+import type { PnlLaid } from '../../vendor/shared/report-laying';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
 import { balanceSheetLines, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
@@ -60,7 +66,9 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
+import { balanceSheetOn, pnlOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
+import { ACROSS_BLOCKS, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import {
   balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
   type StatementColumn, type StatementLine, type StatementView,
@@ -69,13 +77,13 @@ import {
   PNL_SERIES, ReportBarChart, chartMonths, pnlBars, useChartMonths, useChartPeriods, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import { pctBaseOf, type DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
 /** A month of the P&L chart: the dashboard's own figures. */
-export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
+export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual, pctBaseOf(p.actual)) : null);
 
 function PnlChart({ win }: { win: ChartWindow }) {
   const periods = useChartPeriods(win, 'pnl');
@@ -99,12 +107,14 @@ const VIEWS: ReadonlyArray<{ value: StatementView; label: string }> = [
 
 const layoutWord = (stored: boolean | undefined): string =>
   stored ? ' · on the saved layout' : '';
+const eachOf = <T, U>(byKey: Partial<Record<string, T>>, of: (d: T) => U): Partial<Record<string, U>> =>
+  Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d === undefined ? [] : [[k, of(d)]])));
 
-type PnlLayout = {
-  stored: boolean;
-  baseSen: number | null;
-  tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[];
-};
+const MORE = 'New groups, names and what each company shows are under Layout.';
+const PNL_DRAG = { parties: false, hint: dragHint(ACROSS_BLOCKS, 'every company and the Forecast P&L', MORE), shownBy: 'the Forecast P&L' };
+const BS_DRAG = { parties: false, hint: dragHint('a line or a group by its name to move it within its block', 'every company', MORE), shownBy: null };
+
+type PnlLayout = { stored: boolean; asOf?: string; baseSen: number | null } & PnlLaid;
 type PnlResponse = {
   tradingIncome: Line[]; costOfSales: Line[]; otherIncome: Line[]; expenses: Line[];
   taxation?: Line[];
@@ -121,10 +131,10 @@ const fetchPnl = (from: string, to: string) => authedFetch<PnlResponse>(`/accoun
 /** The company's P&L; `departmentPicker` is the Department P&L's department control, in its toolbar. */
 export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) => {
   const r = useReportRange();
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [showCodes, setShowCodes] = useShowCodes();
   const [editing, setEditing] = useState(false);
   const { can } = useAuth();
@@ -138,10 +148,12 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
     [r.usable, r.from, r.to, r.today, view, months],
   );
   const reads = useColumnReads<PnlResponse>(columns, (c) => ['report-pnl', c.from, c.to], (c) => fetchPnl(c.from, c.to));
-  const lines = useMemo(() => statementLines(columns, Object.fromEntries(Object.entries(reads.byKey).map(([k, d]) => [k, pnlLines(d!)]))), [columns, reads.byKey]);
+  const drag = useReportDrag('pnl', Object.values(reads.byKey).map((d) => d?.layout.asOf), { ...PNL_DRAG, paused: editing });
+  const byKey = eachOf(reads.byKey, (d) => pnlOn(d, drag.later(d.layout.asOf)));
+  const lines = drag.ordered(statementLines(columns, eachOf(byKey, pnlLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
-  const head = reads.byKey[columns[0]?.key ?? ''];
+  const head = byKey[columns[0]?.key ?? ''];
   const stored = head?.layout.stored;
   const span = columnsSpan(columns);
   const anyEstimate = columns.some((c) => (reads.byKey[c.key]?.estimates?.length ?? 0) > 0);
@@ -211,6 +223,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
           drillKey={`${view}|${r.from}|${r.to}|${months}`}
           ariaLabel="P&L"
           estimateOf={estimateOf}
+          drag={drag.table}
         />
       )}
     </>
@@ -219,6 +232,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
 
 type BsLayout = {
   stored: boolean;
+  asOf?: string;
   baseSen: number | null;
   assets: LaidNode[]; liabilities: LaidNode[]; equity: LaidNode[];
 };
@@ -250,12 +264,12 @@ export function balanceTiles(d: BsResponse | undefined): ReportTile[] {
 export const BalanceSheetTab = () => {
   const r = useReportRange();
   const asAt = r.to || r.today;
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [editing, setEditing] = useState(false);
-  const [forecast, setForecast] = useState(false);
+  const [forecast, setForecast] = useReturnState('forecast', false);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
   const tree = useReportTree(level);
@@ -267,14 +281,16 @@ export const BalanceSheetTab = () => {
   const forecastOn = forecast && view === 'month';
   const fq = useBalanceSheetForecast<BsResponse>(forecastOn);
   const shownCols = useMemo(() => (forecastOn && fq.data ? bsForecastColumns(columns, fq.data) : columns), [forecastOn, fq.data, columns]);
-  const byKey = useMemo(() => ({
+  const asRead: Partial<Record<string, BsResponse>> = {
     ...reads.byKey,
     ...(forecastOn && fq.data ? Object.fromEntries(fq.data.months.map((m) => [fbKey(m.month), m.report])) : {}),
-  }), [reads.byKey, forecastOn, fq.data]);
-  const lines = useMemo(() => statementLines(shownCols, Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d ? [[k, balanceSheetLines(d)]] : [])))), [shownCols, byKey]);
+  };
+  const drag = useReportDrag('balance_sheet', Object.values(asRead).map((d) => d?.layout.asOf), { ...BS_DRAG, paused: editing });
+  const byKey = eachOf(asRead, (d) => balanceSheetOn(d, drag.later(d.layout.asOf)));
+  const lines = drag.ordered(statementLines(shownCols, eachOf(byKey, balanceSheetLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
-  const head = reads.byKey[columns[0]?.key ?? ''];
+  const head = byKey[columns[0]?.key ?? ''];
   const stored = head?.layout.stored;
   const span = columnsSpan(columns);
 
@@ -335,6 +351,7 @@ export const BalanceSheetTab = () => {
           note={`Every line’s % is of total assets, on both sides. Click an account’s name or a figure for its lines in that month.${forecastOn && fq.data ? ` ${bsForecastNote(fq.data)}` : ''}`}
           drillKey={`${view}|${asAt}|${months}|${forecastOn}`}
           ariaLabel="Balance sheet"
+          drag={drag.table}
         />
       )}
     </>

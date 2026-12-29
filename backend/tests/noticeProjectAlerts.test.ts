@@ -4,6 +4,7 @@ import { env } from "cloudflare:test";
 import { beforeAll, describe, expect, it } from "vitest";
 import { SQLiteSyncDialect } from "drizzle-orm/sqlite-core";
 import { alertProjectsCondition } from "../src/routes/notifications";
+import { crewNameKeys } from "../src/services/crewNames";
 import src from "../src/routes/notifications.ts?raw";
 
 async function run(sql: string, ...binds: unknown[]) {
@@ -26,8 +27,8 @@ beforeAll(async () => {
   await run(`INSERT INTO project_checklist (project_id, title, owner_user_id) VALUES (8005, 't', 9005)`);
 });
 
-async function alerted(id: number, name: string, permissions: string[]): Promise<number[] | "all"> {
-  const cond = alertProjectsCondition({ id, name, permissions });
+async function alerted(id: number, name: string, permissions: string[], fleetNames: string[] = []): Promise<number[] | "all"> {
+  const cond = alertProjectsCondition({ id, crewNames: crewNameKeys([name, ...fleetNames]), permissions });
   if (!cond) return "all";
   const q = new SQLiteSyncDialect().sqlToQuery(cond);
   const rows = await env.DB.prepare(`SELECT id FROM projects WHERE (${q.sql}) AND id BETWEEN 8001 AND 8005 ORDER BY id`)
@@ -43,6 +44,11 @@ describe("project alerts go to the people on the project", () => {
     expect(await alerted(9003, "Driver Person", [])).toEqual([8003]);
     expect(await alerted(9004, "Helper Name", [])).toEqual([8004]);
     expect(await alerted(9005, "Task Person", [])).toEqual([8005]);
+  });
+
+  it("a crew member is told under any name they go by", async () => {
+    expect(await alerted(9006, "Other Person", [], ["Helper Name"])).toEqual([8004]);
+    expect(await alerted(9006, "Other Person", [], ["Nobody", "Helper Name"])).toEqual([8004]);
   });
 
   it("someone on none of them is told about none", async () => {

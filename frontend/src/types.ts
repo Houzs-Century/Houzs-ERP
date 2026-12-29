@@ -443,6 +443,7 @@ export interface AuthUser {
   last_login_at?: string | null;
   profile_pic_r2_key?: string | null;
   password_change_required?: boolean;
+  session_origin?: string | null;
   scm_l2_configured?: boolean;
   scm_finance_configured?: boolean;
   project_finance_viewer?: boolean;

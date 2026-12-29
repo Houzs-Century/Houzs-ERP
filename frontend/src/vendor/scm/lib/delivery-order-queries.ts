@@ -1,6 +1,6 @@
 import { pagedListKey, setColsParam } from './paged-list-key';
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { companyHeaderFor } from '../../../lib/activeCompany';
@@ -179,34 +179,60 @@ export function doListSearchParams(f: { status?: string; q?: string; sort?: stri
 /** The paged Delivery Order list's cache key: every parameter it sends, and the company it reads. */
 export const doPagedQueryKey = (usp: URLSearchParams, companyCode: string | null): string[] => pagedListKey(['mfg-delivery-orders-paged'], usp, companyCode ?? '');
 
-export function useMfgDeliveryOrdersPaged(params: { enabled: boolean; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy; cols?: Record<string, string[]>; companyCode?: string | null }) {
-  const { enabled, page, pageSize, status, q, sort, debtorNames, currencies, from, to, dateBy, cols, companyCode } = params;
+type DoListRow = { id: string; lines?: unknown[] } & Record<string, unknown>;
+
+export function withDoListRest<T extends DoListRow>(rows: T[], rest: Record<string, Record<string, unknown>> | undefined): T[] {
+  if (!rest) return rows;
+  return rows.map((r) => (r.lines === undefined ? { ...r, lines: [], ...rest[r.id] } : r));
+}
+
+export function useMfgDeliveryOrdersPaged(params: { headsOnly?: boolean; enabled: boolean; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; from?: string; to?: string; dateBy?: DoDateBy; cols?: Record<string, string[]>; companyCode?: string | null }) {
+  const { enabled, page, pageSize, status, q, sort, debtorNames, currencies, from, to, dateBy, cols, companyCode, headsOnly = false } = params;
   const usp = doListSearchParams({ status, q, sort, debtorNames, currencies, from, to, dateBy, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
+  usp.set('rest', 'later');
   const refreshRef = useRef(false);
   const [refreshing, setRefreshing] = useState(false);
   const list = useQuery({
     enabled,
     queryKey: doPagedQueryKey(usp, companyCode ?? null),
-    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number }; mrp?: ListMrpMeta | null }>(withListMrpRefresh(`/delivery-orders-mfg?${usp.toString()}`, refreshRef.current), { signal, headers: companyHeaderFor(companyCode) }),
+    queryFn: ({ signal }) => authedFetch<{ deliveryOrders: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; open: number; in_transit: number; delivered: number; cancelled: number } }>(`/delivery-orders-mfg?${usp.toString()}`, { signal, headers: companyHeaderFor(companyCode) }),
     placeholderData: (prev: any) => prev,
     staleTime: 30_000,
     retry: retryUnlessClientError,
     retryDelay: 800,
   });
-  const { refetch } = list;
+  const heads = list.data?.deliveryOrders as DoListRow[] | undefined;
+  const ids = useMemo(() => (headsOnly ? [] : (heads ?? []).filter((r) => r.lines === undefined).map((r) => r.id)).sort().join(','), [heads, headsOnly]);
+  const restQ = useQuery({
+    enabled: enabled && ids !== '',
+    queryKey: ['mfg-delivery-orders-paged', 'rest', ids, companyCode ?? ''],
+    queryFn: ({ signal }) => authedFetch<{ rest: Record<string, Record<string, unknown>>; mrp: ListMrpMeta | null }>(
+      withListMrpRefresh(`/delivery-orders-mfg/list-rest?ids=${encodeURIComponent(ids)}`, refreshRef.current),
+      { signal, headers: companyHeaderFor(companyCode) },
+    ),
+    staleTime: 30_000,
+    retry: retryUnlessClientError,
+    retryDelay: 800,
+  });
+  const data = useMemo(
+    () => (list.data ? { ...list.data, deliveryOrders: withDoListRest(list.data.deliveryOrders, restQ.data?.rest) } : undefined),
+    [list.data, restQ.data],
+  );
+  const { refetch: refetchRest } = restQ;
   const refresh = useCallback(() => {
     if (refreshRef.current) return;
     refreshRef.current = true;
     setRefreshing(true);
-    void refetch().finally(() => {
+    void refetchRest().finally(() => {
       refreshRef.current = false;
       setRefreshing(false);
     });
-  }, [refetch]);
-  const mrp: ListMrpStatus = { meta: list.data?.mrp ?? null, refresh, refreshing };
-  return { ...list, mrp };
+  }, [refetchRest]);
+  const mrp: ListMrpStatus = { meta: restQ.data?.mrp ?? null, refresh, refreshing };
+  const rest = { pending: restQ.isLoading, failed: restQ.isError && !restQ.data, retry: refetchRest };
+  return { ...list, data, mrp, rest };
 }
 
 export const useMfgDeliveryOrderDetail = (id: string | null, companyCode?: string | null) => useQuery({

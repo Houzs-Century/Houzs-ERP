@@ -1,7 +1,7 @@
+import { GOOGLE_CACHE_DAYS } from './google-cache-expiry';
 import type { ChunkCache, Point } from './gps-road-track';
 
-const ROAD_CACHE_DAYS = 30;
-/** Each road chunk kept in the edge cache by its own points: Google Routes terms 20.3 allow lat/lng for 30 days. */
+/** Each road chunk kept in the edge cache by its own points, for the shared Google window. */
 export function edgeChunkCache(origin: string): ChunkCache {
   const url = (key: string) => `${origin}/__gps-road-cache/v1?${encodeURIComponent(key)}`;
   return {
@@ -16,7 +16,7 @@ export function edgeChunkCache(origin: string): ChunkCache {
     async put(key, road) {
       try {
         await caches.default.put(url(key), new Response(JSON.stringify(road), {
-          headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ROAD_CACHE_DAYS * 86_400}` },
+          headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${GOOGLE_CACHE_DAYS * 86_400}` },
         }));
       } catch { }
     },

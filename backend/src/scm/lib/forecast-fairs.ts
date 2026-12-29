@@ -2,9 +2,10 @@
 // forecast-fairs — what the Forecast P&L's Performance view (owner 2026-12-03)
 // takes from Finance's own setup:
 //
-//   · whether the company sells at fairs: its Department P&L plan's selling
-//     department is Exhibition (Houzs). 2990 sells in its showroom, so its
-//     forecast keeps one view (「先只做 Houzs」).
+//   · how the company sells: at fairs, its Department P&L plan's selling
+//     department being Exhibition (Houzs), or in its showrooms and at fairs
+//     alike (2990; owner 2026-12-28: 「performance 要by each showroom +
+//     exhibition」, forecast-places.ts), whose view reads no fairs' lines.
 //   · which accounts each fairs' line stands in for, so they are not counted
 //     twice: every sales line; the purchase lines an item group's goods post to
 //     (acc_item_group_accounts); the accounts the chart files under each event
@@ -20,6 +21,7 @@
 
 import { parsePlan } from './department-rows';
 import { parseChargeAccounts } from './department-charges';
+import { sellsInShowrooms } from './department-showrooms';
 import { isPmsRow } from './event-accounts';
 import { isAccessoryGroup, parseSupplierRebates, type SupplierRebateRule } from './supplier-rebates';
 import { blockOfSection, type FairStandIn, type FairStandIns, type ForecastAccount } from '../shared/forecast-pnl';
@@ -28,8 +30,19 @@ import { blockOfSection, type FairStandIn, type FairStandIns, type ForecastAccou
 type Sb = any;
 const failed = (e: unknown): string => String((e as { message?: string }).message ?? e);
 
-export type FairSetup = {
-  sellsAtFairs: boolean;
+/** How the company sells, by its Department P&L plan (one with no plan of its own takes the default, which sells through
+    Exhibition). */
+export type HowItSells = { sellsAtFairs: boolean; sellsInShowrooms: boolean };
+export function howItSells(plan: unknown): HowItSells {
+  const parsed = parsePlan(plan);
+  return { sellsAtFairs: parsed.selling === 'exhibition', sellsInShowrooms: sellsInShowrooms(parsed) };
+}
+
+/** An item group and the accounts Finance bound it to (scm.acc_item_group_accounts); '' where it has none. */
+export type GroupAccounts = { group: string; sales: string; purchase: string };
+
+export type FairSetup = HowItSells & {
+  groups: GroupAccounts[];
   pmsRows: Array<{ account_code: string; pms_row: string | null }>;
   goods: string[];
   merchandise: string[];
@@ -37,12 +50,10 @@ export type FairSetup = {
   accessories: string[];
 };
 
-/** Whether the company sells at fairs: its Department P&L plan sells through Exhibition
-    (a company with no plan of its own takes the default, which does). */
-export async function loadSellsAtFairs(sb: Sb, companyId: number): Promise<{ ok: true; sellsAtFairs: boolean } | { ok: false; reason: string }> {
+export async function loadHowItSells(sb: Sb, companyId: number): Promise<({ ok: true } & HowItSells) | { ok: false; reason: string }> {
   const { data, error } = await sb.from('acc_department_settings').select('plan').eq('company_id', companyId).maybeSingle();
   if (error) return { ok: false, reason: `Department P&L settings: ${failed(error)}` };
-  return { ok: true, sellsAtFairs: parsePlan((data as { plan?: unknown } | null)?.plan).selling === 'exhibition' };
+  return { ok: true, ...howItSells((data as { plan?: unknown } | null)?.plan) };
 }
 
 /** The setup the stand-ins and the suppliers' rebates are worked out from. A failed read says which. */
@@ -50,22 +61,25 @@ export async function loadFairSetup(sb: Sb, companyId: number): Promise<({ ok: t
   const [set, chart, bound] = await Promise.all([
     sb.from('acc_department_settings').select('plan, charges, supplier_rebates').eq('company_id', companyId).maybeSingle(),
     sb.from('accounts').select('account_code, pms_row').eq('company_id', companyId),
-    sb.from('acc_item_group_accounts').select('group_code, purchase_account').eq('company_id', companyId),
+    sb.from('acc_item_group_accounts').select('group_code, sales_account, purchase_account').eq('company_id', companyId),
   ]);
   if (set.error) return { ok: false, reason: `Department P&L settings: ${failed(set.error)}` };
   if (chart.error) return { ok: false, reason: `chart of accounts: ${failed(chart.error)}` };
   if (bound.error) return { ok: false, reason: `item groups: ${failed(bound.error)}` };
   const s = set.data as { plan?: unknown; charges?: unknown; supplier_rebates?: unknown } | null;
-  const groups = ((bound.data ?? []) as Array<{ group_code: string | null; purchase_account: string | null }>)
-    .map((b) => ({ group: String(b.group_code ?? ''), account: String(b.purchase_account ?? '').trim() })).filter((b) => b.account !== '');
+  const text = (v: string | null): string => String(v ?? '').trim();
+  const groups = ((bound.data ?? []) as Array<{ group_code: string | null; sales_account: string | null; purchase_account: string | null }>)
+    .map((b): GroupAccounts => ({ group: text(b.group_code), sales: text(b.sales_account), purchase: text(b.purchase_account) }));
+  const goods = groups.filter((b) => b.purchase !== '');
   return {
     ok: true,
-    sellsAtFairs: parsePlan(s?.plan).selling === 'exhibition',
+    ...howItSells(s?.plan),
     pmsRows: ((chart.data ?? []) as Array<{ account_code: string; pms_row: string | null }>).filter((r) => r.pms_row != null && r.pms_row !== ''),
-    goods: [...new Set(groups.map((b) => b.account))],
+    groups,
+    goods: [...new Set(goods.map((b) => b.purchase))],
     merchandise: parseChargeAccounts(s?.charges).merchandise,
     rebateRules: parseSupplierRebates(s?.supplier_rebates),
-    accessories: [...new Set(groups.filter((b) => isAccessoryGroup(b.group)).map((b) => b.account))],
+    accessories: [...new Set(goods.filter((b) => isAccessoryGroup(b.group)).map((b) => b.purchase))],
   };
 }
 

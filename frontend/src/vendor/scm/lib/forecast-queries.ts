@@ -6,7 +6,8 @@
    the arithmetic both sides share is vendor/shared/forecast-pnl.ts. The
    Performance view (owner 2026-12-03) reads the fairs on its own, only when
    it is open: they are many reads on the server; so are its departments and
-   3-month averages (owner 2026-12-11), the Department P&L over 3 months. What
+   3-month averages (owner 2026-12-11), the Department P&L over 3 months, place by
+   place for a company that sells in its showrooms (owner 2026-12-28). What
    Finance types over that view (owner 2026-12-15) is read and saved on its own,
    a line of a month at a time (accounting-forecast-performance.ts); its sales are
    the worked-out Actual months' new orders (owner 2026-12-18), so a save there
@@ -46,17 +47,19 @@ export type ForecastResponse = {
   autoFill?: Record<string, boolean>;
   auto?: ForecastAuto;
   accounts: ForecastAccount[];
-  layout: { stored: boolean; blocks: Record<string, LayoutItem[]> };
+  layout: { stored: boolean; asOf?: string; blocks: Record<string, LayoutItem[]> };
   supplierList?: ForecastSupplier[];
   purchases?: SupplierPurchases;
   sellsAtFairs?: boolean;
+  sellsInShowrooms?: boolean;
 };
 
 /** The Performance view's fairs: each month's by the month they start, each fair on its own, and the accounts each fairs'
     line stands in for. */
 export type ForecastFairsResponse = { from: string; to: string; sellsAtFairs: boolean; standIns: FairStandIns; months: FairMonth[]; fairs?: FairForecast[] };
 
-/** The Performance view's departments and 3-month averages; null for a company that does not sell at fairs. */
+/** The Performance view's departments and 3-month averages, the places of a company that sells in its showrooms among them
+    (`places`); null for a company that sells in neither way, or in showrooms with no Showroom project yet. */
 export type ForecastDepartmentsResponse = { departments: ForecastDepartments | null; teams?: ForecastTeam[] };
 
 /** How Actual is split by department: the Department P&L's Actual over the last 3 whole months, and G&A's HQ teams' part of its payroll. */

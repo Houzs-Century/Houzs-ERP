@@ -18,6 +18,7 @@ import fixture from './DepartmentPnlShowrooms.fixture.json';
 
 const { fetchMock, xlsx } = vi.hoisted(() => ({ fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })), xlsx: vi.fn() }));
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init) }));
 vi.mock('./Reports', () => ({ PnLTab: ({ departmentPicker }: { departmentPicker: ReactNode }) => <section aria-label="The company's P&L">{departmentPicker}</section> }));
 

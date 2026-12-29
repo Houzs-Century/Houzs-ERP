@@ -45,6 +45,7 @@ import { fmtDateOrDash } from "../../../shared/src/vendor/shared/format";
 import { fileToBase64, PV_FILE_ACCEPT } from "../vendor/scm/lib/payment-voucher-queries";
 import { docFileMime } from "../vendor/scm/lib/doc-file-mime";
 import { takePickedFiles } from "../vendor/scm/lib/pick-files";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { openLoadedTab } from "../lib/openLoadedTab";
 
 type View = { t: "list" } | { t: "new" } | { t: "edit"; req: ProductRequest } | { t: "detail"; id: string };
@@ -93,6 +94,7 @@ function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, on
   filter: Filter; onFilter: (f: Filter) => void; search: string; onSearch: (term: string) => void;
 }) {
   const q = useProductRequests(false);
+  const list = readStateOf(q);
   const rows = useMemo(() => q.data?.requests ?? [], [q.data]);
   const approver = q.data?.approver ?? false;
   const mayRequest = q.data?.mayRequest ?? false;
@@ -104,8 +106,8 @@ function RequestListScreen({ onBack, onNew, onOpen, filter, onFilter, search, on
   const chips: Array<[Filter, string]> = [["all", "All"], ["waiting", "Waiting"], ["approved", "Approved"], ["closed", "Closed"]];
 
   const body = () => {
-    if (q.isLoading) return <Note>Loading requests…</Note>;
-    if (q.isError) return <Note>Could not load the requests. Pull down or try again.</Note>;
+    if (list.loading) return <Note>Loading requests…</Note>;
+    if (list.failed) return <Note><PhoneRetry text="Couldn't load the requests." retrying={list.retrying} onRetry={list.retry} /></Note>;
     if (rows.length === 0) return <Note>{approver ? "No product request has been raised yet." : "You have not asked for a product yet — tap New request."}</Note>;
     if (shown.length === 0) return <Note>{search.trim() ? `No request matches "${search.trim()}" in this view.` : "No request in this view."}</Note>;
     return shown.map((r) => (

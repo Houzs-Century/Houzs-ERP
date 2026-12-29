@@ -10,13 +10,16 @@
      • a reversal pair is neither listed nor counted; asked for, its lines are
        listed and marked but move no balance and no total;
      • picked accounts, a code range, the whole chart; bad dates; the
-       statements' permission.
+       statements' permission;
+     • the page each line's document opens, on the line and, for a list that
+       holds only the numbers, asked for by them (owner 2026-12-29: 看detail
+       要可以看到pi或pv reference).
    Real handler, fake PostgREST (fakeSb). */
 
 import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
-import { ledgerReport, type LedgerReport } from '../src/scm/routes/accounting-ledger';
+import { JOURNAL_REFS_MAX, journalRefsReport, ledgerReport, type LedgerReport } from '../src/scm/routes/accounting-ledger';
 
 const CO = 2;
 let lineId = 0;
@@ -33,7 +36,7 @@ const SALES = ['501-0000', 'SALES - BEDDING', 'INCOME'] as const;
 const ACC = ['502-0000', 'SALES - ACCESSORIES', 'INCOME'] as const;
 const ADVERT = ['900-A001', 'ADVERTISEMENT', 'EXPENSE'] as const;
 
-const world = () => fakeSb({
+const world = (over: Record<string, Row[]> = {}) => fakeSb({
   accounts: [
     { company_id: CO, account_code: BANK[0], account_name: BANK[1], account_type: BANK[2], is_active: true },
     { company_id: CO, account_code: CASH[0], account_name: CASH[1], account_type: CASH[2], is_active: true },
@@ -87,12 +90,12 @@ const world = () => fakeSb({
     { company_id: CO, doc_no: '2990-SO-2608-004', debtor_name: 'Keyed Twice' },
   ],
   acc_official_receipts: [{ company_id: CO, payment_source: 'SOPAY', payment_id: 'pay-2', or_number: '2990COR-2608-003', status: 'ISSUED' }],
-  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }],
-  sales_invoices: [{ company_id: CO, invoice_number: '2990-SI-2608-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
+  payment_vouchers: [{ id: 'pv-1', company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }],
+  sales_invoices: [{ id: 'si-1', company_id: CO, invoice_number: '2990-SI-2608-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
+  ...over,
 });
 
-function harness(perms: string[] = ['scm.payment_voucher.post']) {
-  const sb = world();
+function harness(perms: string[] = ['scm.payment_voucher.post'], sb = world()) {
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -102,6 +105,7 @@ function harness(perms: string[] = ['scm.payment_voucher.post']) {
     await next();
   });
   app.get('/accounting/gl/ledger', ledgerReport as never);
+  app.get('/accounting/gl/refs', journalRefsReport as never);
   return app;
 }
 
@@ -156,6 +160,12 @@ describe('GET /accounting/gl/ledger — the ledger the AutoCount way', () => {
     const arInvoice = block(r, '300-0000')!.lines[1]!;
     expect(arInvoice).toMatchObject({ journal: 'SALES', counter: { code: '501-0000', name: 'SALES - BEDDING', more: 1 }, doc: '2990-SI-2608-001', doc2: '2990-SO-2608-067' });
     expect(block(r, '502-0000')!.lines[0]!.counter).toEqual({ code: '300-0000', name: 'ACCOUNT RECEIVEABLE', more: 0 });
+    /* What each opens: the voucher, the order the cash is money on, the invoice. */
+    expect([bankLine, cashLine, arInvoice].map((l) => l.document)).toEqual([
+      { kind: 'PV', id: 'pv-1', number: '2990-HPV-2608-017' },
+      { kind: 'SO', id: '2990-SO-2608-067', number: '2990-SO-2608-067' },
+      { kind: 'SI', id: 'si-1', number: '2990-SI-2608-001' },
+    ]);
   });
 
   test('a reversal pair is nothing; asked for, its lines are listed and marked but move no balance and no total', async () => {
@@ -191,5 +201,46 @@ describe('GET /accounting/gl/ledger — the ledger the AutoCount way', () => {
     expect((await harness().request('/accounting/gl/ledger?from=2026-08-31&to=2026-08-01')).status).toBe(400);
     expect((await harness().request('/accounting/gl/ledger?from=x&to=y')).status).toBe(400);
     expect((await harness([]).request('/accounting/gl/ledger?from=2026-08-01&to=2026-08-31')).status).toBe(403);
+  });
+});
+
+describe('GET /accounting/gl/refs — the document entries and bills are filed under, asked for by their numbers', () => {
+  const entry = (jeNo: string, type: string, doc: string | null, over: Row = {}): Row => (
+    { id: jeNo, company_id: CO, je_no: jeNo, source_type: type, source_doc_no: doc, narration: null, ...over });
+  const books = () => world({
+    journal_entries: [
+      entry('JE-1', 'PV', '2990-HPV-2608-017'), entry('JE-2', 'MANUAL', null), entry('JE-3', 'SOPAY', 'pay-2'), entry('JE-4', 'SETTLE', 'SETTLE-9'),
+      entry('JE-5', 'PV', '2990-HPV-2608-017', { company_id: 1 }),
+    ],
+    purchase_invoices: [{ id: 'pi-1', company_id: CO, invoice_number: '2990-PI-2608-004', supplier_invoice_ref: null }, { id: 'pi-9', company_id: 1, invoice_number: 'HC-PI-2608-001', supplier_invoice_ref: null }],
+    ap_invoices: [{ id: 'api-1', company_id: CO, invoice_number: '2990-API-2608-002', supplier_invoice_ref: null }],
+    acc_debtor_bills: [{ id: 6, company_id: CO, bill_number: '2990-ODB-2608-001' }],
+  });
+  const ask = async (qs: string, perms?: string[]) => {
+    const res = await harness(perms, books()).request(`/accounting/gl/refs?${qs}`);
+    return { status: res.status, body: await res.json() as { entries: Record<string, { doc: string | null; document: unknown }>; bills: Record<string, unknown> } };
+  };
+
+  test('entries by their numbers, bills by theirs, a supplier’s or to another debtor; what is not the company’s is left out', async () => {
+    const r = await ask('je=JE-1,JE-2,JE-3,JE-4,JE-5,JE-9&bill=2990-PI-2608-004,2990-API-2608-002,2990-ODB-2608-001,HC-PI-2608-001,2990-PI-2608-999');
+    expect(r.status).toBe(200);
+    expect(r.body.entries).toEqual({
+      'JE-1': { doc: '2990-HPV-2608-017', document: { kind: 'PV', id: 'pv-1', number: '2990-HPV-2608-017' } },
+      'JE-2': { doc: null, document: null },
+      'JE-3': { doc: '2990COR-2608-003', document: { kind: 'SO', id: '2990-SO-2608-067', number: '2990-SO-2608-067' } },
+      'JE-4': { doc: 'SETTLE-9', document: null },
+    });
+    expect(r.body.bills).toEqual({
+      '2990-PI-2608-004': { kind: 'PI', id: 'pi-1', number: '2990-PI-2608-004' },
+      '2990-API-2608-002': { kind: 'API', id: 'api-1', number: '2990-API-2608-002' },
+      '2990-ODB-2608-001': { kind: 'ODB', id: '6', number: '2990-ODB-2608-001' },
+    });
+  });
+
+  test('none, or more than one read takes, is refused; the statements’ right only', async () => {
+    expect((await ask('je=')).status).toBe(400);
+    expect((await ask(`je=${Array.from({ length: JOURNAL_REFS_MAX }, (_, i) => `J${i}`).join(',')}`)).status).toBe(200);
+    expect((await ask(`je=${Array.from({ length: JOURNAL_REFS_MAX }, (_, i) => `J${i}`).join(',')}&bill=B1`)).status).toBe(400);
+    expect((await ask('je=JE-1', [])).status).toBe(403);
   });
 });

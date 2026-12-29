@@ -55,14 +55,14 @@ export const PNL_SERIES: ChartBarSeries[] = [
   { key: 'cost', label: 'Cost of sales', color: REPORT_CHART_COLORS.gold },
   { key: 'opex', label: 'Operating expenses', color: REPORT_CHART_COLORS.grey },
 ];
-/** A month of the P&L's bars; the margin worked here, once. */
-export function pnlBars(a: { salesSen: number; costOfSalesSen: number; expensesSen: number; netProfitSen: number }): Omit<ChartMonth, 'month'> {
+/** A month of the P&L's bars; the margin worked here, once, of the sales every % is of (`baseSen`). */
+export function pnlBars(a: { salesSen: number; costOfSalesSen: number; expensesSen: number; netProfitSen: number }, baseSen: number): Omit<ChartMonth, 'month'> {
   const loss = a.netProfitSen < 0;
   return {
     values: { revenue: a.salesSen, cost: a.costOfSalesSen, opex: a.expensesSen },
     bottom: [
       { label: 'Net profit', value: fmtSenPlain(a.netProfitSen), loss },
-      { label: 'Net margin', value: a.salesSen ? `${((a.netProfitSen / a.salesSen) * 100).toFixed(1)}%` : '—', loss },
+      { label: 'Net margin', value: baseSen ? `${((a.netProfitSen / baseSen) * 100).toFixed(1)}%` : '—', loss },
     ],
     under: { text: thousands(a.netProfitSen), loss },
   };

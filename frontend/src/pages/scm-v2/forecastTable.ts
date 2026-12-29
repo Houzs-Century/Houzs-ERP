@@ -6,7 +6,8 @@
 // one department as its page on the Department P&L does (departmentRows: a department
 // the others pay has what they pay it on top, 「G&A income不是应该在上面吗」). A view
 // gives its lines their own dress; every group, total and month together is added up
-// here. Every % is of the company's sales of its months. Pure.
+// here, each month as the layout prints it (forecastPrinted.ts). Every % is of the
+// company's sales of its months. Pure.
 // ----------------------------------------------------------------------------
 
 import type { ReactNode } from 'react';
@@ -14,11 +15,12 @@ import type { GridColumn, GridRow, GridValue } from './reports/FinanceGrid';
 import { pctOf } from '../../vendor/scm/lib/report-layout';
 import { splitByWeights, type ForecastAccount, type ForecastBlockKey, type ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import { CHARGES_WORDS, departmentBlockWords, departmentRows, spanText, type Mode } from './departmentPnlParts';
-import { betweenRows, betweenSen, type MonthView } from './forecastPerformanceView';
+import { betweenRows, betweenSen } from './forecastPerformanceView';
+import type { PrintedMonth } from './forecastPrinted';
 import { COMPANY_BLOCKS, type ForecastBlock } from './forecastRows';
 import { monthName } from './reports/statementColumns';
 
-export type MonthViews = Readonly<Record<string, MonthView | undefined>>;
+export type MonthViews = Readonly<Record<string, PrintedMonth | undefined>>;
 /** The months each column adds up. */
 export type Scopes = ReadonlyMap<string, readonly string[]>;
 /** The key of the column that adds the months up. */
@@ -71,9 +73,9 @@ const tiersOf = (rows: readonly GridRow[]): number => rows.reduce((n, r) => Math
 export const levelsOf = (rows: readonly GridRow[]): number => Math.max(0, ...rows.map((r) => tiersOf(r.kids ?? [])));
 
 type Detail = GridRow['detail'];
-/** What a view gives the table: the department shown (null: All departments), its months over the columns, its accounts laid
-    on the P&L's layout, which of them show and how each reads (`line`), the rows of a block that are no account's (`apart`,
-    before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of) and their part
+/** What a view gives the table: the department shown (null: All departments), its months over the columns, its accounts and
+    figures laid on the P&L's layout, which accounts show and how each reads (`line`), a figure's row (`figure`; null where it
+    does not show), the rows of a block that are on no layout (`apart`, before and after them), G&A's teams with a payroll account's average there (`usual`, what they are part of) and their part
     of a column's month (`parts`), the block the sales come from (`source`: over the page of whoever sells, under the profit of
     the others), what a 3-month average says on hover, and what a group's or a charge's figure opens. A column's month need not
     be the forecast's: Actual beside it (forecastCompare.ts) is a month of its own to the table. */
@@ -85,6 +87,7 @@ export type ForecastTablePart = {
   showCodes: boolean;
   shows: (code: string) => boolean;
   line: (a: ForecastAccount) => Omit<GridRow, 'id' | 'label'>;
+  figure: (id: string) => GridRow | null;
   apart: (block: ForecastBlockKey) => { first: GridRow[]; last: GridRow[] };
   teams: { list: readonly ForecastTeam[]; usual: (code: string) => number; detail: (team: string, label: string) => Detail; parts: (month: string) => Record<string, number> };
   source: GridRow | null;
@@ -93,15 +96,17 @@ export type ForecastTablePart = {
   chargeDetail: (id: string, title: string) => Detail;
 };
 
-const lineSen = (v: MonthView | undefined, code: string): number => v?.lines.find((l) => l.code === code)?.amountSen ?? 0;
+const lineSen = (v: PrintedMonth | undefined, code: string): number =>
+  (v?.lines.find((l) => l.code === code) ?? v?.figures.find((x) => x.id === code))?.amountSen ?? 0;
 
-/** Whether a department sells: it has a figure in its sales or its cost of sales in some month. */
-export const sellsIn = (views: ReadonlyArray<MonthView | undefined>): boolean =>
-  views.some((v) => [...(v?.lines ?? []), ...(v?.fairs ?? [])].some((x) => (x.block === 'tradingIncome' || x.block === 'costOfSales') && (x.amountSen !== 0 || x.typed !== null)));
+const hasSales = (views: ReadonlyArray<PrintedMonth | undefined>, at: 'home' | 'block'): boolean =>
+  views.some((v) => [...(v?.lines ?? []), ...(v?.fairs ?? []), ...(v?.figures ?? [])].some((x) => (x[at] === 'tradingIncome' || x[at] === 'costOfSales') && (x.amountSen !== 0 || x.typed !== null)));
+/** Whether a department sells: it has a figure of its sales or its cost of sales in some month, wherever that stands. */
+export const sellsIn = (views: ReadonlyArray<PrintedMonth | undefined>): boolean => hasSales(views, 'home');
 
 /** The HQ teams' part of a month's payroll in G&A, by team: every payroll account's figure shared by the teams' averages, what
     no team is named on left out (`''`; a sen a team is the averages' own rounding, and no part). */
-export function teamParts(list: readonly ForecastTeam[], usual: (code: string) => number, view: MonthView | undefined): Record<string, number> {
+export function teamParts(list: readonly ForecastTeam[], usual: (code: string) => number, view: PrintedMonth | undefined): Record<string, number> {
   const out: Record<string, number> = {};
   for (const code of new Set(list.map((t) => t.code))) {
     const named = Object.fromEntries(list.filter((t) => t.code === code).map((t) => [t.key, t.averageSen] as const));
@@ -115,7 +120,7 @@ export function teamParts(list: readonly ForecastTeam[], usual: (code: string) =
 export function forecastTableRows(p: ForecastTablePart): GridRow[] {
   const salesOf = (m: string): number => p.views[m]?.salesSen ?? 0;
   const figures = (sen: (m: string) => number): Figures => figuresOver(p.scopes, sen, salesOf);
-  const total = (key: keyof MonthView['totals']): Figures => figures((m) => p.views[m]?.totals[key] ?? 0);
+  const total = (key: keyof PrintedMonth['totals']): Figures => figures((m) => p.views[m]?.totals[key] ?? 0);
   const months = [...new Set([...p.scopes.values()].flat())];
   const views = months.map((m) => p.views[m]);
 
@@ -134,9 +139,16 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
     const top: GridRow[] = [];
     const open = [{ depth: 0, kids: top }];
     let payroll: GridRow[] | null = null;
+    const figureRow = new Map(b.rows.filter((r) => r.kind === 'figure').map((r) => [r.id, p.figure(r.id)] as const));
+    const shows = (code: string): boolean => (figureRow.has(code) ? figureRow.get(code) !== null : p.shows(code));
     for (const r of b.rows) {
       while (open.at(-1)!.depth >= r.depth) open.pop();
       const { kids } = open.at(-1)!;
+      if (r.kind === 'figure') {
+        const row = figureRow.get(r.id);
+        if (row) kids.push(row);
+        continue;
+      }
       if (r.kind === 'account') {
         const { code, name } = r.account;
         if (!p.shows(code)) continue;
@@ -144,7 +156,7 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
         if (!payroll && p.teams.list.some((t) => t.code === code)) payroll = kids;
         continue;
       }
-      if (!r.codes.some(p.shows)) continue;
+      if (!r.codes.some(shows)) continue;
       const kidsOfGroup: GridRow[] = [];
       kids.push({
         id: `${b.key}:${r.id}`, label: r.label, kids: kidsOfGroup, ...figures((m) => r.codes.reduce((s, c) => s + lineSen(p.views[m], c), 0)), detail: p.groupDetail(b.key, r.label, r.codes),
@@ -155,19 +167,25 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
     const { first, last } = p.apart(b.key);
     return oneRowNoTotal([...first, ...top, ...last]);
   };
-  const block = (key: ForecastBlockKey, words: { label: string; totalLabel: string }): GridRow => {
+  const elsewhere = new Set(p.blocks.flatMap((b) => b.rows.flatMap((r) => {
+    if (r.kind === 'category' || r.home === b.key) return [];
+    return (r.kind === 'account' ? p.shows(r.account.code) : p.figure(r.id) !== null) ? [r.home] : [];
+  })));
+  const block = (key: ForecastBlockKey, words: { label: string; totalLabel: string }): GridRow | null => {
     const b = p.blocks.find((x) => x.key === key);
-    return { id: key, ...words, kind: 'block', kids: b ? laid(b) : [], ...total(COMPANY_BLOCKS[key].sum), detail: p.groupDetail(key, words.totalLabel, null) };
+    const kids = b ? laid(b) : [];
+    if (kids.length === 0 && !elsewhere.has(key)) return null;
+    return { id: key, ...words, kind: 'block', kids, ...total(COMPANY_BLOCKS[key].sum), detail: p.groupDetail(key, words.totalLabel, null) };
   };
-  const profit = (id: string, label: string, key: keyof MonthView['totals'], kind: 'strong' | 'final'): GridRow => ({ id, label, kind, ...total(key) });
+  const profit = (id: string, label: string, key: keyof PrintedMonth['totals'], kind: 'strong' | 'final'): GridRow => ({ id, label, kind, ...total(key) });
 
   if (p.dept === null) {
-    const at = (key: ForecastBlockKey): GridRow => block(key, { label: COMPANY_BLOCKS[key].title, totalLabel: COMPANY_BLOCKS[key].total });
+    const at = (key: ForecastBlockKey): GridRow | null => block(key, { label: COMPANY_BLOCKS[key].title, totalLabel: COMPANY_BLOCKS[key].total });
     const taxation = at('taxation');
     return [
       p.source, at('tradingIncome'), at('costOfSales'), profit('gross', 'GROSS PROFIT', 'grossProfitSen', 'strong'), at('otherIncome'), at('expenses'),
-      ...(taxation.kids!.length > 0 ? [profit('before-tax', 'PROFIT BEFORE TAX', 'profitBeforeTaxSen', 'strong'), taxation] : []), profit('net', 'NET PROFIT', 'netProfitSen', 'final'),
-    ].filter((r): r is GridRow => r !== null && (!r.kids || r.kids.length > 0));
+      ...(taxation ? [profit('before-tax', 'PROFIT BEFORE TAX', 'profitBeforeTaxSen', 'strong'), taxation] : []), profit('net', 'NET PROFIT', 'netProfitSen', 'final'),
+    ].filter((r): r is GridRow => r !== null);
   }
   const { name, selling } = p.dept;
   const words = departmentBlockWords(name);
@@ -175,17 +193,15 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
   const averagedIn = (key: string, id: string): boolean => (p.scopes.get(key) ?? []).some((m) => p.views[m]?.between.some((b) => b.id === id && b.averaged));
   const averaged = (cells: Record<string, number>, id: string): Record<string, GridValue> =>
     Object.fromEntries(Object.entries(cells).map(([k, sen]) => [k, averagedIn(k, id) ? { sen, look: 'average', title: sen !== 0 ? p.averaged : null, boxes: null } : sen]));
+  const charges = betweenRows(views).map((x): GridRow => {
+    const { cells, pct } = figures((m) => betweenSen(p.views[m], x.id));
+    return { id: `between:${x.id}`, label: x.label, cells: x.averaged ? averaged(cells, x.id) : cells, pct, detail: p.chargeDetail(x.id, x.label) };
+  });
   const page = departmentRows({
     tradingIncome: block('tradingIncome', words.tradingIncome),
     costOfSales: block('costOfSales', words.costOfSales),
-    gross: sells ? profit('gross', 'GROSS PROFIT', 'grossProfitSen', 'strong') : null,
-    between: {
-      id: 'between', ...CHARGES_WORDS, kind: 'block', ...total('betweenSen'),
-      kids: betweenRows(views).map((x): GridRow => {
-        const { cells, pct } = figures((m) => betweenSen(p.views[m], x.id));
-        return { id: `between:${x.id}`, label: x.label, cells: x.averaged ? averaged(cells, x.id) : cells, pct, detail: p.chargeDetail(x.id, x.label) };
-      }),
-    },
+    gross: sells || hasSales(views, 'block') ? profit('gross', 'GROSS PROFIT', 'grossProfitSen', 'strong') : null,
+    between: charges.length > 0 ? { id: 'between', ...CHARGES_WORDS, kind: 'block', ...total('betweenSen'), kids: charges } : null,
     otherIncome: block('otherIncome', words.otherIncome),
     expenses: block('expenses', words.expenses),
     taxation: block('taxation', words.taxation),

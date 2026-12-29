@@ -38,6 +38,7 @@ import { isUndatedBalance,
   type SendMessageKind,
 } from '../lib/delivery-planning-queries';
 import { groupTimeSlot, phoneKey, planDriverInfoGroup, type DriverGroupPlan } from '../lib/driver-info-send';
+import { messageDocLabel } from '../lib/dp-message';
 import { useNotify } from './NotifyDialog';
 import styles from '../../../pages/scm-v2/Suppliers.module.css';
 
@@ -155,6 +156,11 @@ export const SKIP_LABEL: Record<string, string> = {
   case_closed: 'case is closed',
   not_assr: 'not a Service Case job',
   assr_only: 'Service Case jobs only',
+  so_only: 'Sales Orders only',
+  dp_not_delivery: 'not a customer delivery',
+  dp_cancelled: 'DP order is cancelled',
+  dp_no_number: 'no DP number yet, assign a lorry first',
+  dp_no_date: 'set the delivery date first',
   not_east: 'not an East Malaysia order',
   eastmy_shipment_fields_required: 'set Consignment No. + ETA on the row first',
 };
@@ -193,12 +199,13 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
   const groups = new Map<string, PlanningOrder[]>();
   const noPhone: PlanningOrder[] = [];
+  const noDpNumber = rows.filter((r) => r.row_type === 'dp' && !r.dp_no);
   const twoDates = docsOnTwoDates(rows);
   const needsDate = (r: PlanningOrder) => kind !== 'postage' && isUndatedBalance(r);
   const undatedDocs = uniqDocs(rows.filter(needsDate));
   for (const r of rows) {
     if (needsDate(r)) continue;
-    if (twoDates.has(r.so_doc_no)) continue;
+    if (twoDates.has(r.so_doc_no) || noDpNumber.includes(r)) continue;
     const key = phoneKey(r.phone) && (r.row_type === 'assr' ? r.so_doc_no : phoneKey(r.phone));
     if (!key) { noPhone.push(r); continue; }
     const arr = groups.get(key) ?? [];
@@ -206,7 +213,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
     groups.set(key, arr);
   }
   const sendable = [...groups.values()].flat();
-  const sendableDocs = uniqDocs(sendable);
+  const sendableSoDocs = uniqDocs(sendable.filter((r) => r.row_type === 'so'));
 
   // Co-delivery safeguard (owner 2026-12-03): for the plain delivery follow-up,
   // pull in the customer's OTHER same-day orders that were not ticked, listed
@@ -214,7 +221,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   // The operator may untick one to leave it out; an unticked sibling rides in
   // excludeDocNos so the server's backstop also leaves it out.
   const isDelivery = kind === 'delivery';
-  const siblingQuery = useCoDeliverySiblings(sendableDocs, doIdsOfRows(sendable), isDelivery);
+  const siblingQuery = useCoDeliverySiblings(sendableSoDocs, doIdsOfRows(sendable), isDelivery);
   const [excludedSiblings, setExcludedSiblings] = useState<Record<string, boolean>>({});
   const siblingsByPhone = new Map<string, CoDeliverySibling[]>();
   if (isDelivery) {
@@ -258,13 +265,15 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   const finish = (res: SendResult) => {
     const sentDocs = new Set(res.sent.flatMap((s) => s.docNos));
     onSent?.(rows.filter((r) => sentDocs.has(r.so_doc_no)));
-    const notMoved = statusNotMovedNote(res.statusNotMoved);
+    const dpLabels = new Map(rows.filter((r) => r.row_type === 'dp').map((r) => [r.so_doc_no, messageDocLabel(r)]));
+    const labelOf = (docNo: string) => dpLabels.get(docNo) ?? docNo;
+    const notMoved = statusNotMovedNote(res.statusNotMoved?.map((n) => ({ ...n, docNo: labelOf(n.docNo) })));
     const failed = failedNote(res.failed);
     const parts: string[] = [];
     if (res.sent.length) parts.push(`Sent ${res.sent.length} message${res.sent.length === 1 ? '' : 's'}${isAssrSend ? '.' : ` (${res.sent.reduce((n, s) => n + s.docNos.length, 0)} orders).`}`);
     if (res.autoIncluded?.length) parts.push(`Also included ${res.autoIncluded.length} same-day order${res.autoIncluded.length === 1 ? '' : 's'} not shown on the board.`);
     if (failed) parts.push(failed);
-    if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((s) => `${s.docNo} (${SKIP_LABEL[s.reason] ?? s.reason})`).join(', ')}.`);
+    if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((s) => `${labelOf(s.docNo)} (${SKIP_LABEL[s.reason] ?? s.reason})`).join(', ')}.`);
     if (notMoved) parts.push(notMoved);
     void notify({
       title: res.failed.length ? 'Send finished with failures' : 'Messages sent',
@@ -410,7 +419,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
 
                 {list.map((r) => (
                   <div key={rowRefOf(r)} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-12)', padding: '2px 0' }}>
-                    <span>{r.row_type === 'assr' ? `${r.ref} · ${assrJobKindLabel(r.job_kind)}` : r.so_doc_no}{r.split_part === 'balance' ? ' · Balance' : r.split_part === 'do' ? ` · ${r.delivery_orders[0]?.do_number ?? ''}` : ''}{r.branding ? ` · ${r.branding}` : ''}</span>
+                    <span>{r.row_type === 'assr' ? `${r.ref} · ${assrJobKindLabel(r.job_kind)}` : messageDocLabel(r)}{r.split_part === 'balance' ? ' · Balance' : r.split_part === 'do' ? ` · ${r.delivery_orders[0]?.do_number ?? ''}` : ''}{r.branding ? ` · ${r.branding}` : ''}</span>
                     <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{effectiveDate(r)}</span>
                   </div>
                 ))}
@@ -451,9 +460,15 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
             </div>
           )}
 
+          {noDpNumber.length > 0 && (
+            <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-burnt)', fontSize: 'var(--fs-12)' }}>
+              Not sent, no DP number yet: {noDpNumber.map(messageDocLabel).join(', ')}. Assign a lorry first.
+            </div>
+          )}
+
           {noPhone.length > 0 && (
             <div style={{ padding: 'var(--space-3)', border: '1px dashed var(--line)', borderRadius: 'var(--radius-md)', color: 'var(--c-muted, var(--hz-c-ink-muted))', fontSize: 'var(--fs-12)' }}>
-              Skipped — no usable phone: {noPhone.map((r) => (r.row_type === 'assr' ? r.ref : r.so_doc_no)).join(', ')}
+              Skipped — no usable phone: {noPhone.map((r) => (r.row_type === 'assr' ? r.ref : messageDocLabel(r))).join(', ')}
             </div>
           )}
         </div>

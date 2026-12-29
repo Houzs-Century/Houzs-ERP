@@ -31,9 +31,10 @@ import {
   FAIR_COST_KEYS, fairCostsOfMonth, measureCollection, ratesOf, typedSalesMonths,
   type CollectionPlan, type FairCostKey, type FairCostPlan, type MeasuredCollection, type TypedRates,
 } from '../../acc/cashflow-collection';
+import { newOrdersIn } from '../shared/forecast-auto';
 import { isSalesAccount, ownOf } from '../shared/forecast-pnl';
 import { buildReceiptsPayments, loadDocTotals, rpDbSources } from './accounting-rp';
-import { loadTyped } from './accounting-forecast-performance';
+import { loadTyped } from '../lib/forecast-typed';
 import type { CountedForecast } from './accounting-forecast';
 
 type Sb = Parameters<typeof loadDocTotals>[0];
@@ -129,13 +130,13 @@ export async function loadCollectionPlan(env: Env | null, sb: Sb, companyId: num
   if (got.measured === null || !auto.ok) return { ok: true, plan: null, measured: null, typed: typed.months, fairs: false, reason: got.reason ?? 'no worked-out figures' };
   const measured = got.measured;
 
-  const performance = (m: string): number => Math.max(auto.inputs.newOrders[m] ?? 0, 0);
+  const performance = (m: string): number => newOrdersIn(auto.inputs, a.counted.stored.autoFill, m);
   const typedOrders = (m: string): number | null => ownOf(a.counted.stored.drivers, m)?.newOrdersSen ?? null;
   const newOrders = Object.fromEntries(auto.inputs.horizon.map((m) => [m, typedOrders(m) ?? performance(m)] as const));
-  const salesAsOrders = auto.inputs.newOrdersFrom === 'average'
+  const salesAsOrders = auto.inputs.newOrdersFrom !== 'performance'
     ? typedSalesMonths({
       horizon: auto.inputs.horizon, typed: a.counted.stored.grid, departments: a.counted.stored.departments,
-      salesCodes: new Set(a.counted.accounts.filter(isSalesAccount).map((x) => x.code)), newOrdersTyped: (m) => typedOrders(m) !== null,
+      salesCodes: new Set(a.counted.accounts.filter(isSalesAccount).map((x) => x.code)), newOrdersTyped: (m) => typedOrders(m) !== null || ownOf(auto.inputs.typedSales, m) !== undefined,
     })
     : new Set<string>();
 

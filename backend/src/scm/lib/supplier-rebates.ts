@@ -21,7 +21,7 @@
 // ----------------------------------------------------------------------------
 
 import { fmtMoneySen } from '../shared/format';
-import { ofBp, tierBp, type RebateKind, type RebateTerms, type RebateTier } from '../shared/forecast-rebates';
+import { ofBp, rebateKey, tierBp, type RebateKind, type RebateTerms, type RebateTier } from '../shared/forecast-rebates';
 
 /** One supplier's terms as Finance typed them. `namedWords`: the products the sponsor rebate
     leaves out, by a word of their name. `accessoryWords`: an accessory on a bill line that
@@ -175,17 +175,18 @@ export type RebateFigure = { id: string; label: string; cells: Record<string, nu
 /** Every kind of line a rule can add. */
 export const REBATE_KINDS: readonly RebateKind[] = ['sponsor', 'sales', 'display'];
 
-/** The keys the lines go by — what a figure opened sends back. */
-export const rebateKey = (supplierCode: string, kind: RebateKind): string => `rebate:${supplierCode}:${kind}`;
+const KIND_NAME: Record<RebateKind, string> = { sponsor: 'sponsor rebate (estimate)', sales: 'sales rebate (estimate)', display: 'display discount (estimate)' };
+/** What a rule's line is called without its terms: on the P&L's layout, and on the lines a figure opens. */
+export const rebateName = (rule: Pick<SupplierRebateRule, 'label'>, kind: RebateKind): string => `${rule.label} ${KIND_NAME[kind]}`;
 
 /** The lines a rule's terms add, each under its key and name. */
 export function rebateLines(rule: SupplierRebateRule): Array<{ id: string; kind: RebateKind; label: string }> {
   const tiers = rule.salesTiers.map((t) => `${bpWords(t.bp)} from ${(t.fromSen / 100).toLocaleString('en-US')}`).join(', ');
-  const line = (kind: RebateKind, label: string) => ({ id: rebateKey(rule.supplierCode, kind), kind, label: `${rule.label} ${label}` });
+  const line = (kind: RebateKind, terms: string) => ({ id: rebateKey(rule.supplierCode, kind), kind, label: `${rebateName(rule, kind)} — ${terms}` });
   return [
-    ...(rule.sponsorBp > 0 ? [line('sponsor', `sponsor rebate (estimate) — ${bpWords(rule.sponsorBp)} of purchases, less ${rule.namedWords.length > 0 ? `${rule.namedWords.join(', ')} and ` : ''}accessories`)] : []),
-    ...(rule.salesTiers.length > 0 ? [line('sales', `sales rebate (estimate) — ${tiers} of purchases less display sets`)] : []),
-    ...(rule.displayDiscountBp > 0 ? [line('display', `display discount (estimate) — ${bpWords(rule.displayDiscountBp)} off the display sets on the month's POs`)] : []),
+    ...(rule.sponsorBp > 0 ? [line('sponsor', `${bpWords(rule.sponsorBp)} of purchases, less ${rule.namedWords.length > 0 ? `${rule.namedWords.join(', ')} and ` : ''}accessories`)] : []),
+    ...(rule.salesTiers.length > 0 ? [line('sales', `${tiers} of purchases less display sets`)] : []),
+    ...(rule.displayDiscountBp > 0 ? [line('display', `${bpWords(rule.displayDiscountBp)} off the display sets on the month's POs`)] : []),
   ];
 }
 

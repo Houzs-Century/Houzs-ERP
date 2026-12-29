@@ -1,17 +1,26 @@
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { fmtPct, folderOpen, foldsChildren, nameWithoutCode, totalsBelow } from '../../../vendor/scm/lib/report-layout';
 import { headCells } from '../../../vendor/scm/lib/report-sheet';
+import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { AccountLinesRow } from '../AccountLinesRow';
 import { AccountCell } from '../JournalEntryCards';
 import type { Level, ReportTree } from '../ReportLayoutTree';
+import { DragRows, NOT_LAID } from './DragRows';
+import { heldRow, laidRows } from './layoutDrop';
 import { columnsSpan, headingWords, headingsOver, type StatementColumn, type StatementLine } from './statementColumns';
 import { useStatementWidths, type WidthGroup } from './statementWidths';
+import { dropId, statementRows } from './tableRows';
+import type { TableDrag } from './useLayoutMoves';
 import s from './Statement.module.css';
 
 const ALL = '*';
+
+const padOf = (depth: number): number => 12 + 16 * Math.max(0, depth - 1);
+const FOLD_BUTTON = 22;
+const nameAt = (depth: number): number => padOf(depth) + (depth > 0 ? FOLD_BUTTON : 0);
 
 /** An account line's name without the code printed before it. */
 export const nameOf = (l: Pick<StatementLine, 'label' | 'code'>): string => nameWithoutCode(l.label, l.code);
@@ -62,16 +71,17 @@ export type StatementTableProps = {
   onOpenRow?: (line: StatementLine) => void;
   accountCell?: boolean;
   estimateOf?: (line: StatementLine, column: StatementColumn) => string | null;
+  drag: TableDrag | null;
 };
 
 export function StatementTable({
   widthsKey, head, columns, lines, shown, level, tree, showPct, showCodes, fmt = fmtSenPlain,
   finalId, strongIds, onCategoryFigure, noteAfter, note, drillKey, ariaLabel, drillRows = 'accounts', renderLines,
-  figureOpens, onOpenRow, accountCell = false, estimateOf,
+  figureOpens, onOpenRow, accountCell = false, estimateOf, drag,
 }: StatementTableProps) {
   const w = useStatementWidths(widthsKey);
-  const [drill, setDrill] = useState<Record<string, string>>({});
-  useEffect(() => { setDrill({}); }, [drillKey]);
+  const [drill, setDrill] = useReturnState<Record<string, string>>(`drill:${widthsKey}`, {});
+  useWhenChanged(drillKey, () => setDrill({}));
   const toggleDrill = (id: string, key: string) => setDrill((d) => {
     const next = { ...d };
     if (next[id] === key) delete next[id]; else next[id] = key;
@@ -81,15 +91,20 @@ export function StatementTable({
   const wrapRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLTableCellElement>(null);
   const [room, setRoom] = useState<{ visible: number; name: number } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrapRef.current;
     const name = nameRef.current;
-    if (!el || !name || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setRoom({ visible: el.clientWidth, name: name.offsetWidth }));
+    if (!el || !name) return undefined;
+    const measure = () => setRoom({ visible: el.clientWidth, name: name.offsetWidth });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     ro.observe(name);
     return () => ro.disconnect();
   }, []);
+
+  const laid = useMemo(() => (drag ? laidRows(drag.report, statementRows(lines), drag.moves.layout, drag.chart) : NOT_LAID), [drag, lines]);
 
   const span = columnsSpan(columns);
   const groupOf = (c: StatementColumn): WidthGroup => (c.kind === 'total' ? 'total' : 'period');
@@ -144,11 +159,12 @@ export function StatementTable({
     />
   );
 
-  return (
+  const table = (
     <div className={s.card}>
       <div
         className={s.scroll}
         ref={wrapRef}
+        {...returnBox(widthsKey)}
         style={room ? ({ '--st-visible': `${room.visible}px`, '--st-name': `${room.name}px` } as React.CSSProperties) : undefined}
       >
         <table className={[s.table, grouped ? s.tableGrouped : '', w.widths.acc ? s.tableWrapNames : ''].join(' ')} aria-label={ariaLabel}>
@@ -219,16 +235,17 @@ export function StatementTable({
               const account = l.kind === 'row' && (drillRows === 'figures' || Boolean(l.code));
               const opensElsewhere = Boolean(onOpenRow) && account;
               const drillable = !onOpenRow && !l.bare && (account || (drillRows === 'figures' && (sub || l.kind === 'category' || l.kind === 'unassigned' || l.drill === true)));
-              const drilled = drillable ? drill[own.id] : undefined;
+              const drilled = drillable && room ? drill[own.id] : undefined;
               const drillCol = drilled && drilled !== ALL ? columns.find((c) => c.key === drilled) : undefined;
-              const depthPad = 12 + 16 * Math.max(0, l.depth - 1);
               const name = nameOf(l);
+              const moves = !sub && heldRow(laid, l.id) !== null;
               const spans = l.kind === 'block' || l.bare ? undefined : l.spans;
               const covered = coveredBy(columns, spans);
               return (
                 <Fragment key={l.id}>
-                  <tr data-kind={l.kind} data-depth={l.depth} className={rowClass(l)} onDoubleClick={opensElsewhere ? () => onOpenRow?.(l) : undefined}>
-                    <th scope="row" className={s.name} style={{ paddingLeft: depthPad }} title={l.hint}>
+                  <tr data-row={dropId(l)} data-kind={l.kind} data-depth={l.depth} className={rowClass(l)} onDoubleClick={opensElsewhere ? () => onOpenRow?.(l) : undefined}>
+                    <th scope="row" className={moves ? `${s.name} ${s.moves}` : s.name} style={{ paddingLeft: padOf(l.depth) }} title={l.hint} draggable={moves || undefined}>
+                      {moves && <span className={s.grip} aria-hidden><GripVertical size={12} strokeWidth={2} /></span>}
                       <span className={s.nameInner}>
                         {folder ? (
                           <button type="button" className={s.chev} aria-label={`${open ? 'Collapse' : 'Expand'} ${l.label}`} aria-expanded={open}
@@ -307,13 +324,18 @@ export function StatementTable({
           </tbody>
         </table>
       </div>
-      {(note || w.custom) && (
+      {(note || drag || w.custom) && (
         <div className={s.foot}>
-          <span className={s.footNote}>{note}</span>
+          <span className={s.footNote}>{drag && <span className={s.dragHint}>{drag.hint}</span>}{note}</span>
           {w.custom && <button type="button" className={s.resetLink} onClick={w.resetAll}>Reset column widths</button>}
         </div>
       )}
     </div>
+  );
+  return (
+    <DragRows drag={drag} laid={laid} open={(id, depth) => folderOpen({ id, depth }, level, tree.open)} nameAt={nameAt}>
+      {table}
+    </DragRows>
   );
 }
 

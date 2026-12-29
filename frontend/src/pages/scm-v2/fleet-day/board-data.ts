@@ -6,8 +6,9 @@ import { condenseWindow } from '../../../vendor/scm/lib/fleet-day-cards';
 import { platekey, type FleetDocRow, type LorryRun } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
 
 export {
-  platekey, latestLiveDoId, toFleetDocRow, buildRuns, buildLorryCards,
+  platekey, toFleetDocRow, buildRuns, buildLorryCards,
 } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
+export { latestLiveDoId } from '../../../../../shared/src/lib/fleet-day/row-target';
 export type { DayClock, FleetDocRow, LorryRun, LorryMaster } from '../../../../../shared/src/lib/fleet-day/lorry-cards';
 
 /** An ISO instant as a Malaysian-time clock "8:42 AM" (null-safe). Time only —

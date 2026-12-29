@@ -74,7 +74,7 @@ export async function itAlertRecipients(env: Env): Promise<number[]> {
 
 export async function runJobFailureAlerts(env: Env, nowMs: number): Promise<{ critical: number; alerted: string[] }> {
   const db = getDb(env);
-  const [jobs, lastOk, lastAlert] = await Promise.all([readJobs(db, nowMs), readLastOk(db), readLastAlerts(env)]);
+  const [jobs, lastOk, lastAlert] = await Promise.all([readJobs(db, env, nowMs), readLastOk(db), readLastAlerts(env)]);
   const due = pickJobAlerts(jobs, lastOk, lastAlert, nowMs);
   if (due.length) {
     const userIds = await itAlertRecipients(env);

@@ -3,15 +3,15 @@
 // receipt & Payment 版式 … 做; named Cash Flow on 2026-09-18 — 我认为 cash flow
 // 其实就等于我的 R&P), in the owner's Claude Design (batch 6, step 4).
 // AutoCount's shape: RECEIPTS above PAYMENTS, opening and closing per column.
-// The Total column covers EVERY bank and cash account and is what shows by
-// default (owner 2026-09-18: default 看 total); the Accounts picker adds an
-// account's own column beside it, on paper as on the screen. Rows in the
+// Columns: Total, By month (one read of the same endpoint per month, Total
+// leftmost) or Settlement / Deposit, which is what the page opens on (owner
+// 2026-12-28 「我希望cash flow 我打开都是settleement/deposit 先」). The Total column
+// covers EVERY bank and cash account; in the Total view the Accounts picker adds
+// an account's own column beside it, on paper as on the screen. Rows in the
 // owner's own accounts (a supplier payment read through what it settled, rule
-// A), or by debtor / creditor. Columns: Total, or By month (one read of the
-// same endpoint per month, Total leftmost). A figure opens the entries behind
-// it right under its row; Excel, PDF and Print carry the table AS SHOWN — the
-// columns, the lines at the level chosen (owner 2026-09-19: 我这页显示什么就要
-// export 什么).
+// A), or by debtor / creditor. A figure opens the entries behind it right under
+// its row; Excel, PDF and Print carry the table AS SHOWN — the columns, the
+// lines at the level chosen (owner 2026-09-19: 我这页显示什么就要 export 什么).
 // The rows sit on the report's LAYOUT (docs/bugs/0912; the Cash Flow tree since
 // 2026-09-18): every top category is In or Out and prints as a section with
 // its own subtotal name, a running subtotal is a bold line, the unassigned
@@ -44,14 +44,19 @@
 // Collection rates (owner 2026-12-22): a button beside them opens the Deposit % and
 // Settlement % the P&L forecast brings the customers' money in by from the current
 // month on, measured and typed (reports/CollectionRatesDialog).
+// A section, a group or a line is dragged by its name (owner 2026-12-28: 「我希望houzs的
+// 报表特别是cash flow， pnl都要能拖」; reports/useLayoutMoves): the page lays every
+// report it has read again, its forecasts' too, and reads none of them again.
 // ----------------------------------------------------------------------------
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BookOpen, Check, ChevronDown, X } from 'lucide-react';
 import { useQueries } from '@tanstack/react-query';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { useAccounts } from '../../vendor/scm/lib/accounting-queries';
 import { AUTOCOUNT_LINE_ID, AUTOCOUNT_LINE_LABEL, balanceParts, CARD_COLUMN, rpReportPath, useRpReport, withAutoCountLine, type RpEntry, type RpReport } from '../../vendor/scm/lib/rp-report-queries';
+import { useJournalRefs, type JournalDocument, type JournalRefs } from '../../vendor/scm/lib/journal-refs';
 import { DataTable, type Column } from '../../components/DataTable';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { mergeColumns, rpLines } from '../../vendor/scm/lib/report-monthly';
@@ -59,6 +64,7 @@ import { cashFlowSheet, fmtRp } from '../../vendor/scm/lib/rp-report-pdf';
 import { flattenLaid, leafKeys, linesVisible, pctOf, type LaidNode } from '../../vendor/scm/lib/report-layout';
 import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { fmtDate, fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
+import { DocumentsUnread, JournalDocLink, orderDocument } from './finance/JournalDocLink';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
 import { FinanceDateRange } from './reports/FinanceDateRange';
@@ -72,6 +78,8 @@ import { MONTH_COUNTS, columnsSpan, headingWords, monthColumns, monthName, type 
 import { docTotalsLine, splitColumns, splitLines, splitPctBase } from './reports/cashFlowSplit';
 import { forecastColumns, forecastLegend, forecastNote, isForecastKey, isMonthTotalKey, partiesInOrder, rollForecast } from './reports/cashFlowForecast';
 import { ColumnLegend } from './reports/ColumnLegend';
+import { cashFlowOn, cashForecastOn } from './reports/laidAgain';
+import { dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { CapexFinancingDialog } from './reports/CapexFinancingDialog';
 import { TradeFinanceDialog } from './reports/TradeFinanceDialog';
@@ -120,50 +128,54 @@ const SOURCE_WORD: Partial<Record<string, string>> = {
 };
 
 type DrillEntry = RpEntry & { idx: number };
-const docText = (e: RpEntry): string =>
-  `${SOURCE_WORD[String(e.sourceType ?? '').replace(/_REVERSAL$/, '')] ?? e.sourceType ?? '—'}${e.sourceDocNo ? ` ${e.sourceDocNo}` : ''}`;
-const DRILL_COLUMNS: Column<DrillEntry>[] = [
-  { key: 'date', label: 'Date', render: (e) => fmtDateOrDash(e.entryDate), getValue: (e) => e.entryDate, exportFormat: 'date' },
-  { key: 'journal', label: 'Journal', render: (e) => e.jeNo, getValue: (e) => e.jeNo },
-  { key: 'document', label: 'Document', render: docText, getValue: docText },
-  { key: 'party', label: 'Party', render: (e) => e.party ?? '—', getValue: (e) => e.party ?? '' },
-  { key: 'account', label: 'Account', render: (e) => e.column, getValue: (e) => e.column },
-  {
-    key: 'amount', label: 'Amount', align: 'right', render: (e) => fmtRp(e.sen),
-    getValue: (e) => e.sen, exportValue: (e) => e.sen / 100, exportFormat: 'money',
-  },
-];
-const forecastFrom = (e: DrillEntry, month: (ym: string) => string): string => {
-  const doc = e.sourceDocNo ?? '';
-  if (e.sourceType === 'FORECAST_INPUT') return 'Capex & financing';
-  if (e.sourceType === 'FORECAST_ORDER') return `Order ${doc}`;
-  if (e.sourceType === 'FORECAST_BILL') return `Bill ${doc}`;
-  if (e.sourceType === 'FORECAST_TF') return 'Trade finance';
-  if (e.sourceType === 'FORECAST_BOOKS') return `Payroll ${month(doc)} (books)`;
-  return `Forecast P&L ${month(doc)}`;
+type Filed = { word: string; number: string | null; document: JournalDocument | null };
+const baseOf = (e: RpEntry): string => String(e.sourceType ?? '').replace(/_REVERSAL$/, '');
+const PAYMENTS = new Set(['SOPAY', 'SIPAY']);
+const WITH_DOCUMENT = new Set([...PAYMENTS, 'PV', 'RCT', 'ODR']);
+const filedOf = (e: RpEntry, refs: JournalRefs): Filed => {
+  const document = e.orderNo ? orderDocument(e.orderNo) : refs.entries[e.jeNo]?.document ?? null;
+  return { word: SOURCE_WORD[baseOf(e)] ?? e.sourceType ?? '—', number: document?.number ?? (PAYMENTS.has(baseOf(e)) ? null : e.sourceDocNo), document };
 };
-const FORECAST_DRILL_COLUMNS: Column<DrillEntry>[] = [
-  { key: 'from', label: 'From', render: (e) => forecastFrom(e, (ym) => monthName(`${ym}-01`)), getValue: (e) => forecastFrom(e, (ym) => ym) },
-  { key: 'party', label: 'Who', render: (e) => e.party ?? '—', getValue: (e) => e.party ?? '' },
-  { key: 'note', label: 'How it is timed', render: (e) => e.narration ?? '—', getValue: (e) => e.narration ?? '' },
-  {
-    key: 'amount', label: 'Amount', align: 'right', render: (e) => fmtRp(e.sen),
-    getValue: (e) => e.sen, exportValue: (e) => e.sen / 100, exportFormat: 'money',
-  },
-];
+const forecastFrom = (e: RpEntry, refs: JournalRefs, month: (ym: string) => string): Filed => {
+  const doc = e.sourceDocNo ?? '';
+  const says = (word: string): Filed => ({ word, number: null, document: null });
+  if (e.sourceType === 'FORECAST_INPUT') return says('Capex & financing');
+  if (e.sourceType === 'FORECAST_ORDER') return { word: 'Order', number: doc, document: e.orderNo ? orderDocument(e.orderNo) : null };
+  if (e.sourceType === 'FORECAST_BILL') return { word: 'Bill', number: doc, document: refs.bills[doc] ?? null };
+  if (e.sourceType === 'FORECAST_TF') return says('Trade finance');
+  if (e.sourceType === 'FORECAST_BOOKS') return says(`Payroll ${month(doc)} (books)`);
+  return says(`Forecast P&L ${month(doc)}`);
+};
+const filedText = (f: Filed): string => (f.number ? `${f.word} ${f.number}` : f.word);
+const filedCell = (f: Filed): ReactNode => (f.document ? <>{f.word} <JournalDocLink doc={f.document} /></> : filedText(f));
 const STILL_TO_COME = 'Still to come';
 const moved = (e: DrillEntry): boolean => !String(e.sourceType ?? '').startsWith('FORECAST');
-const MONTH_TOTAL_DRILL_COLUMNS: Column<DrillEntry>[] = [
-  { key: 'date', label: 'Date', render: (e) => (moved(e) ? fmtDateOrDash(e.entryDate) : STILL_TO_COME), getValue: (e) => (moved(e) ? e.entryDate : STILL_TO_COME) },
-  {
-    key: 'from', label: 'From', render: (e) => (moved(e) ? docText(e) : forecastFrom(e, (ym) => monthName(`${ym}-01`))),
-    getValue: (e) => (moved(e) ? docText(e) : forecastFrom(e, (ym) => ym)),
-  },
-  ...FORECAST_DRILL_COLUMNS.slice(1),
-];
-const drillColumnsOf = (col: StatementColumn | null): Column<DrillEntry>[] => {
-  if (col == null || !isForecastKey(col.key)) return DRILL_COLUMNS;
-  return isMonthTotalKey(col.key) ? MONTH_TOTAL_DRILL_COLUMNS : FORECAST_DRILL_COLUMNS;
+const AMOUNT_COLUMN: Column<DrillEntry> = {
+  key: 'amount', label: 'Amount', align: 'right', render: (e) => fmtRp(e.sen),
+  getValue: (e) => e.sen, exportValue: (e) => e.sen / 100, exportFormat: 'money',
+};
+const drillColumnsOf = (col: StatementColumn | null, refs: JournalRefs): Column<DrillEntry>[] => {
+  if (col == null || !isForecastKey(col.key)) {
+    return [
+      { key: 'date', label: 'Date', render: (e) => fmtDateOrDash(e.entryDate), getValue: (e) => e.entryDate, exportFormat: 'date' },
+      { key: 'journal', label: 'Journal', render: (e) => e.jeNo, getValue: (e) => e.jeNo },
+      { key: 'document', label: 'Document', render: (e) => filedCell(filedOf(e, refs)), getValue: (e) => filedText(filedOf(e, refs)) },
+      { key: 'party', label: 'Party', render: (e) => e.party ?? '—', getValue: (e) => e.party ?? '' },
+      { key: 'account', label: 'Account', render: (e) => e.column, getValue: (e) => e.column },
+      AMOUNT_COLUMN,
+    ];
+  }
+  const whole = isMonthTotalKey(col.key);
+  const from = (e: DrillEntry, month: (ym: string) => string): Filed => (whole && moved(e) ? filedOf(e, refs) : forecastFrom(e, refs, month));
+  return [
+    ...(whole ? [{
+      key: 'date', label: 'Date', render: (e: DrillEntry) => (moved(e) ? fmtDateOrDash(e.entryDate) : STILL_TO_COME), getValue: (e: DrillEntry) => (moved(e) ? e.entryDate : STILL_TO_COME),
+    }] : []),
+    { key: 'from', label: 'From', render: (e) => filedCell(from(e, (ym) => monthName(`${ym}-01`))), getValue: (e) => filedText(from(e, (ym) => ym)) },
+    { key: 'party', label: 'Who', render: (e) => e.party ?? '—', getValue: (e) => e.party ?? '' },
+    { key: 'note', label: 'How it is timed', render: (e) => e.narration ?? '—', getValue: (e) => e.narration ?? '' },
+    AMOUNT_COLUMN,
+  ];
 };
 
 
@@ -219,19 +231,19 @@ export function cashFlowMonthLines(columns: StatementColumn[], byKey: Partial<Re
 
 export const ReceiptsPaymentsTab = () => {
   const r = useReportRange();
-  const [view, setView] = useState<CashView>('total');
-  const [byParty, setByParty] = useState(false);
-  const [forecast, setForecast] = useState(false);
+  const [view, setView] = useReturnState<CashView>('view', 'split');
+  const [byParty, setByParty] = useReturnState('byParty', false);
+  const [forecast, setForecast] = useReturnState('forecast', false);
   const [inputsOpen, setInputsOpen] = useState(false);
   const [tfOpen, setTfOpen] = useState(false);
   const [ratesOpen, setRatesOpen] = useState(false);
   const [openingOpen, setOpeningOpen] = useState(false);
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [showCodes, setShowCodes] = useShowCodes();
   const [editing, setEditing] = useState(false);
-  const [ticked, setTicked] = useState<string[]>([]);
+  const [ticked, setTicked] = useReturnState<string[]>('ticked', []);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
   const canPlan = can('scm.payment_voucher.write');
@@ -253,15 +265,20 @@ export const ReceiptsPaymentsTab = () => {
       };
     }),
   });
-  const byKey: Partial<Record<string, RpReport>> = {};
-  columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = d; });
   const forecastOn = forecast && monthly;
   const periodKeys = columns.filter((c) => c.kind === 'period').map((c) => c.key);
   const fq = useCashFlowForecast(forecastOn ? (periodKeys[periodKeys.length - 1] ?? '') : '', forecastOn ? (periodKeys[0] ?? '') : '', byParty);
+  const forecastReports = fq.data ? [...fq.data.months, ...(fq.data.docs?.months ?? [])].map((m) => m.report) : [];
+  const drag = useReportDrag('rp', [q.data, ...monthReads.map((x) => x.data), fq.data?.current?.upcoming, ...forecastReports].map((x) => x?.layout.asOf), {
+    parties: byParty, paused: editing, hint: DRAG_HINT, shownBy: null,
+  });
+  const onLayout = (x: RpReport): RpReport => cashFlowOn(x, drag.later(x.layout.asOf));
+  const byKey: Partial<Record<string, RpReport>> = {};
+  columns.forEach((c, i) => { const d = monthReads[i]?.data; if (d) byKey[c.key] = onLayout(d); });
   const fcColumns = useMemo(() => (forecastOn && fq.data ? forecastColumns(columns, fq.data) : null), [forecastOn, fq.data, columns]);
-  const allByKey: Partial<Record<string, RpReport>> = forecastOn && fq.data ? { ...byKey, ...rollForecast(fq.data, byKey) } : byKey;
+  const allByKey: Partial<Record<string, RpReport>> = forecastOn && fq.data ? { ...byKey, ...rollForecast(cashForecastOn(fq.data, drag.later), byKey) } : byKey;
 
-  const report = q.data;
+  const report = q.data && onLayout(q.data);
   const codes = useMemo(() => (report ? report.columns.map((c) => c.code).filter((c) => ticked.includes(c)) : []), [report, ticked]);
   const totalColumns: StatementColumn[] = useMemo(() => [
     ...codes.map((code): StatementColumn => ({ key: code, label: code, sub: report?.columns.find((c) => c.code === code)?.name ?? '', kind: 'period', from: r.from, to: r.to, pct: false })),
@@ -272,7 +289,7 @@ export const ReceiptsPaymentsTab = () => {
   const shownColumns = view === 'total' ? totalColumns : view === 'split' ? splitCols : monthCols;
   const docsLine = view === 'split' ? docTotalsLine(columns, byKey) : null;
   const monthLines = (): StatementLine[] => {
-    const merged = cashFlowMonthLines(monthCols, allByKey);
+    const merged = drag.ordered(cashFlowMonthLines(monthCols, allByKey));
     return byParty ? partiesInOrder(merged) : merged;
   };
   const lines = view === 'total'
@@ -283,6 +300,7 @@ export const ReceiptsPaymentsTab = () => {
   const loading = view === 'total' ? q.isLoading : monthReads.some((x) => x.isLoading) || (forecastOn && fq.isLoading);
   const failures = (view === 'total' ? [q] : monthReads).flatMap((x) => (x.isError ? [x.error.message] : []));
   const head = view === 'total' ? report : byKey.total;
+  const noAccounts = head?.columns.length === 0;
   const span = columnsSpan(monthly ? columns : shownColumns);
   const rowsWord = byParty ? 'by debtor / creditor' : 'by account';
   const periodText = monthly ? `${monthName(span.from)} – ${monthName(span.to)} · ${months} months` : `${fmtDate(r.from)} – ${fmtDate(r.to)}`;
@@ -390,13 +408,13 @@ export const ReceiptsPaymentsTab = () => {
         </ReportMessage>
       )}
       {r.usable && loading && <StatementSkeleton label="Working the period out" />}
-      {r.usable && view === 'total' && report && report.columns.length === 0 && (
+      {r.usable && !loading && noAccounts && (
         <ReportMessage>This company has no active bank or cash account.</ReportMessage>
       )}
       {r.usable && !loading && lines.length > 0 && forecastOn && fq.data && (
         <ColumnLegend items={forecastLegend(monthCols)} />
       )}
-      {r.usable && !loading && lines.length > 0 && (monthly || (report && report.columns.length > 0)) && (
+      {r.usable && !loading && lines.length > 0 && !noAccounts && (
         <StatementTable
           widthsKey={view === 'total' ? 'cf-total' : `cf-${view}${withForecast}`}
           head="Account"
@@ -414,7 +432,7 @@ export const ReceiptsPaymentsTab = () => {
           figureOpens={view === 'split' ? (_l, col, across) => !col.group || across : undefined}
           renderLines={(l, col, close, colSpan) => {
             const { entries, label } = entriesFor(l, col);
-            return <EntriesRow key={`e:${l.id}`} title={l.label} sub={label} entries={entries} columns={drillColumnsOf(col)} colSpan={colSpan} onClose={close} />;
+            return <EntriesRow key={`e:${l.id}`} title={l.label} sub={label} entries={entries} column={col} colSpan={colSpan} onClose={close} />;
           }}
           note={[
             view === 'split' ? SPLIT_NOTE : '',
@@ -423,6 +441,7 @@ export const ReceiptsPaymentsTab = () => {
           ].filter(Boolean).join(' ')}
           drillKey={`${view}|${r.from}|${r.to}|${byParty}|${months}|${codes.join(',')}|${forecastOn}`}
           ariaLabel="Cash flow"
+          drag={drag.table}
         />
       )}
     </>
@@ -430,10 +449,17 @@ export const ReceiptsPaymentsTab = () => {
 };
 
 const STRONG = new Set(['net:surplus']);
+const DRAG_HINT = dragHint('a section, a group or a line by its name to move it', 'every company',
+  'In another group a line takes that group’s Settlement / Deposit split, unless it has one of its own. New groups, names and what each company shows are under Layout.');
 const SPLIT_NOTE = 'Each month in Settlement and Deposit as the layout splits each group or line (Layout); a customer’s payment is the Settlement when it completes the order on a later day than the first payment, else a Deposit. A line not split prints one figure across its month. Each % is of its month’s side total, as By month (a receipt of Total Cash In, a payment of the payments), so a line’s Settlement % and Deposit % add up to its By month %. Click a Total, or a figure across a month, for the entries behind it.';
 const PCT_NOTE = '% beside each receipt is of the receipts, beside each payment of the payments; the surplus’s is of the receipts. Click a figure for the entries behind it.';
 
-function EntriesRow({ title, sub, entries, columns, colSpan, onClose }: { title: string; sub: string; entries: DrillEntry[]; columns: Column<DrillEntry>[]; colSpan: number; onClose: () => void }) {
+function EntriesRow({ title, sub, entries, column, colSpan, onClose }: { title: string; sub: string; entries: DrillEntry[]; column: StatementColumn | null; colSpan: number; onClose: () => void }) {
+  const { refs, failed } = useJournalRefs(
+    entries.filter((e) => e.jeNo && !e.orderNo && WITH_DOCUMENT.has(baseOf(e))).map((e) => e.jeNo),
+    entries.flatMap((e) => (e.sourceType === 'FORECAST_BILL' && e.sourceDocNo ? [e.sourceDocNo] : [])),
+  );
+  const columns = useMemo(() => drillColumnsOf(column, refs), [column, refs]);
   return (
     <tr className={st.linesRow}>
       <td colSpan={colSpan}>
@@ -457,6 +483,7 @@ function EntriesRow({ title, sub, entries, columns, colSpan, onClose }: { title:
             emptyLabel="No entry behind this figure."
             getRowKey={(e) => e.idx}
           />
+          {failed && <DocumentsUnread />}
         </div>
       </td>
     </tr>

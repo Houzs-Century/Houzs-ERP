@@ -115,12 +115,16 @@ describe("leaveFilesRefusal", () => {
 
 describe("claimPayrollPeriod", () => {
   it("pays in the approval month", () => {
-    expect(claimPayrollPeriod("2026-12-17", new Set())).toBe("2026-12");
+    expect(claimPayrollPeriod("2026-12-17", new Set(), null)).toBe("2026-12");
   });
 
   it("moves past months whose payslip is already approved or paid", () => {
-    expect(claimPayrollPeriod("2026-12-17", new Set(["2026-12"]))).toBe("2027-01");
-    expect(claimPayrollPeriod("2026-11-30", new Set(["2026-11", "2026-12"]))).toBe("2027-01");
+    expect(claimPayrollPeriod("2026-12-17", new Set(["2026-12"]), "2026-03")).toBe("2027-01");
+    expect(claimPayrollPeriod("2026-11-30", new Set(["2026-11", "2026-12"]), null)).toBe("2027-01");
+  });
+
+  it("waits for the first payroll month of someone who joined after the cycle ended", () => {
+    expect(claimPayrollPeriod("2026-12-29", new Set(), "2027-01")).toBe("2027-01");
   });
 });
 

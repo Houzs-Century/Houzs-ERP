@@ -5,11 +5,13 @@
      • a column per ticked showroom then their Total; one ticked is one column, named; by month the
        Total then each month, the newest leftmost, each split by showroom when asked;
      • the ticked showrooms' figures alone, adding up to the whole Showroom's with all ticked;
-     • a row none of the ticked showrooms has is left out; what Others holds while not ticked. */
+     • a row none of the ticked showrooms has is left out; what Others holds while not ticked;
+     • its own sales, and what Others holds, wherever the layout has their lines (owner 2026-12-29). */
 
 import { describe, expect, test } from 'vitest';
 import { OTHERS, unitMonth, type DepartmentView, type DeptNode } from '../../vendor/scm/lib/department-queries';
 import fixture from './DepartmentPnlShowrooms.fixture.json';
+import { PNL_READS, eachPnlBlock, senIn, type PnlBlock, type PnlLaid } from '../../vendor/shared/report-laying';
 import { monthsIn, namesOf, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam } from './departmentPnlPage';
 
 const page = fixture.showroom as unknown as DepartmentView;
@@ -97,6 +99,21 @@ describe('the figures', () => {
   test('an estimate counts as the page\'s only when a ticked showroom holds it', () => {
     const estimated = { ...page, showrooms: { ...rooms, estimated: { '900-A001': { [unitMonth('11', '2026-10')]: 7_000 } } } };
     expect([[EAST], [WEST]].map((ticked) => pageFigures(estimated, estimated.showrooms, ticked).anyEstimate)).toEqual([false, true]);
+  });
+
+  test("its own sales and what Others holds are the same with their lines in another block, and a block's rows follow", () => {
+    const into = (n: DeptNode, from: PnlBlock, to: PnlBlock): DeptNode => ({
+      ...n, amountSen: senIn(n.amountSen, from, to), cells: Object.fromEntries(Object.entries(n.cells ?? {}).map(([k, sen]) => [k, senIn(sen, from, to)])),
+      ...(n.children.length > 0 ? { children: n.children.map((k) => into(k, from, to)) } : { home: from }),
+    });
+    const salesAndExpensesMoved = (tree: PnlLaid): PnlLaid => eachPnlBlock((b) => (b === 'tradingIncome' || b === 'expenses' ? []
+      : [...tree[b], ...(b === 'otherIncome' ? tree.tradingIncome.map((n) => into(n, 'tradingIncome', b)) : b === 'costOfSales' ? tree.expenses.map((n) => into(n, 'expenses', b)) : [])]));
+    const there = { ...rooms, tree: salesAndExpensesMoved(rooms.tree) };
+    expect([PNL_READS.tradingIncome, PNL_READS.expenses]).toEqual([PNL_READS.otherIncome, PNL_READS.costOfSales]);
+    expect(pageFigures({ ...page, tree: salesAndExpensesMoved(page.tree) }, null, []).sales).toEqual(pageFigures(page, null, []).sales);
+    expect(pageFigures(page, there, [WEST]).sales).toEqual(pageFigures(page, rooms, [WEST]).sales);
+    expect(leaves(pageFigures(page, there, [WEST]).tree.costOfSales).map((n) => n.code ?? n.key).filter((k) => k?.startsWith('900-'))).toEqual(['900-A001', '900-T009', '900-U001']);
+    expect(othersLeftOut(there, [EAST])).toEqual(othersLeftOut(rooms, [EAST]));
   });
 
   test('what Others holds is said while it is not ticked, and only then', () => {

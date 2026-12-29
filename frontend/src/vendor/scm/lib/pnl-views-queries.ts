@@ -12,21 +12,19 @@
 import { useQueries } from '@tanstack/react-query';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { authedFetch } from './authed-fetch';
-import type { LaidNode } from './report-layout';
+import type { PnlLaid, PnlTotals } from '../../shared/report-laying';
 
 /** One view on the P&L's tree — what report-monthly's pnlLines prints from. */
 export type PnlViewSide = {
-  layout: { baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
+  layout: { baseSen: number | null } & PnlLaid;
   taxation: Array<{ code: string; name: string; amountSen: number }>;
-  totals: {
-    tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
-    expensesSen: number; profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
-  };
+  totals: PnlTotals;
 };
 
 export type PnlViewsPayload = {
   from: string; to: string;
   months: string[];
+  layoutAsOf?: string;
   actual: PnlViewSide;
   estimates?: Array<{ code: string; name: string; ym: string; sen: number; fromYm: string; partly: boolean; release: { standIn: string[] } | null }>;
   performance: PnlViewSide;

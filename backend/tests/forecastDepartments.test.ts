@@ -70,6 +70,7 @@ const DEPTS: ForecastDepartments = {
   ],
   salesShares: {},
   rebates: [],
+  places: null,
 };
 /* Salary keyed: it wins over its average and is split by it (3:5:2); a new line keyed with no
    average goes to its own department; tax keyed as a % of the month's sales. */

@@ -1,5 +1,6 @@
 
 import { absorbSessionPass } from "./authToken";
+import { endIfRefused } from "./sessionHold";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
 
@@ -47,6 +48,7 @@ export function correlateError(error: unknown, requestId: unknown): Error {
   return correlated;
 }
 
+const TMS_CALL = /\/api\/tms\//;
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
 type End = () => void;
 let requestStarted: (() => End) | null = null;
@@ -67,16 +69,18 @@ export function countAsRequest(): End {
   return () => { beforeTheMeter.delete(request); request.end?.(); };
 }
 
-/** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
+/** Fetch one physical attempt. Call it again for a retry to mint a fresh id. A 401 from the TMS ends no session: `tmsClient` renews the pass first. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
-  const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : countAsRequest();
+  const url = String(input instanceof Request ? input.url : input);
+  const ended = OWN_REPORT.test(url) ? undefined : countAsRequest();
   try {
     const response = await fetch(input, { ...init, headers });
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
+    if (response.status === 401 && !TMS_CALL.test(url)) await endIfRefused(response, headers.get("Authorization"));
     return response;
   } catch (error) {
     throw correlateError(error, clientRequestId);

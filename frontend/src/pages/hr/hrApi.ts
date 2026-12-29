@@ -5,6 +5,7 @@ import { useQuery, type QueryState } from "../../hooks/useQuery";
 import type { EmployeeInput } from "../../vendor/shared/hr-employee";
 import type { PayRuleVersion, PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
 import type { AttendanceStatus } from "../../vendor/shared/hr-attendance";
+import type { OtDayDetail } from "./otDetail";
 import type { TripAmounts, TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
 import type { KpiRating, KpiRole } from "../../vendor/shared/hr-kpi";
 
@@ -186,7 +187,7 @@ export type LaborCostResponse = {
   byEmployee: (LaborLine & { employeeId: number; empNo: string; name: string; departmentName: string; days: number; payMode: "MONTHLY" | "DAILY"; salaryMissing: boolean })[];
   canManage: boolean;
 };
-export type HourDeduction = { id: number; employeeId: number; empNo: string; name: string; workDate: string; hours: number; source: "AUTO" | "MANUAL"; note: string | null };
+export type HourDeduction = { id: number; employeeId: number; empNo: string; name: string; workDate: string; hours: number; source: "AUTO" | "MANUAL"; note: string | null; cancelledAt: string | null };
 
 export const useWorkingHours = (from: string, to: string): QueryState<WorkingHoursResponse> =>
   useQuery(`${HR}/working-hours`, () => api.get<WorkingHoursResponse>(`${HR}/working-hours?from=${from}&to=${to}`), [from, to]);
@@ -231,6 +232,7 @@ export type Payslip = {
   epfEmployerSen: number;
   socsoEmployeeSen: number;
   socsoEmployerSen: number;
+  skbbkEmployeeSen: number;
   eisEmployeeSen: number;
   eisEmployerSen: number;
   pcbSen: number;
@@ -243,9 +245,12 @@ export type Payslip = {
   bankName: string | null;
   bankAccount: string | null;
   detail: {
+    payPeriod?: { from: string; to: string };
     absentDates: string[];
+    daysAfterCycle?: number;
+    daysAfterCyclePaySen?: number;
     paidLeaveDates?: string[];
-    otDays: { date: string; hours: number; kind: string }[];
+    otDays: OtDayDetail[];
     advanceDates: string[];
     pcbNote: string;
     allowances?: { kind: AllowanceKind; label: string; amountSen: number; note: string | null }[];
@@ -362,7 +367,9 @@ export type KpiReview = {
 };
 export type KpiReviewRow = KpiReview & { empNo: string; name: string };
 export type KpiReviewResponse = { review: KpiReview | null; locked: boolean; canManage: boolean };
-export type KpiReviewsResponse = { period: string; reviews: KpiReviewRow[]; locked: boolean; canManage: boolean };
+/** Someone on the month's payroll. A leaver's slip pays `share` of a monthly allowance; null pays it in full. */
+export type KpiPerson = { employeeId: number; share: { days: number; of: number } | null };
+export type KpiReviewsResponse = { period: string; people: KpiPerson[]; reviews: KpiReviewRow[]; locked: boolean; canManage: boolean };
 
 export const useKpiConfig = (): QueryState<KpiConfigResponse> => useQuery(`${HR}/kpi/config`, () => api.get<KpiConfigResponse>(`${HR}/kpi/config`));
 export const useKpiReviews = (period: string): QueryState<KpiReviewsResponse> =>

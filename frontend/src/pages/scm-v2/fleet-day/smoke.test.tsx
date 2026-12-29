@@ -36,6 +36,13 @@ function wrap(ui: ReactElement) {
 
 const ZERO_STATS: DayStats = { lorries: 0, drops: 0, delivered: 0, onTheWay: 0, late: 0, totalSen: 0, withPod: 0, podRatePct: null };
 
+const freeCrew = (load: DayLoad, leaveLoad: DayLoad, onRetry: () => void, onRetryLeave: () => void) => (
+  <AvailableList
+    data={{ idlePlates: ['OWN 1'], freeDrivers: ['Driver Two'], onLeave: leaveLoad === 'ready' ? [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] : [] }}
+    load={load} onRetry={onRetry} leaveLoad={leaveLoad} onRetryLeave={onRetryLeave}
+  />
+);
+
 describe('Last Mile board — render smoke', () => {
   test('stat strip mounts', () => {
     const { getByText } = wrap(<FleetDayStats stats={ZERO_STATS} live={null} atRisk={null} />);
@@ -105,12 +112,51 @@ describe('Last Mile board — render smoke', () => {
   test('free lorries and crew panel lists idle plates, free drivers and leave', () => {
     const { getByText } = wrap(
       <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
-        <AvailableList data={{ idlePlates: ['OWN 1'], freeDrivers: [], onLeave: [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] }} />
+        <AvailableList data={{ idlePlates: ['OWN 1'], freeDrivers: [], onLeave: [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] }} load="ready" onRetry={vi.fn()} leaveLoad="ready" onRetryLeave={vi.fn()} />
       </BoardPanel>,
     );
     expect(getByText('OWN 1')).toBeTruthy();
     expect(getByText('Every driver is on a trip.')).toBeTruthy();
     expect(getByText('on leave — MC')).toBeTruthy();
+  });
+
+  test("when the day's jobs did not load, no lorry and no driver is called free, and the crew on leave still show", () => {
+    const onRetry = vi.fn();
+    const { getByText, getByRole, queryByText, container } = wrap(freeCrew('failed', 'ready', onRetry, vi.fn()));
+    expect(getByRole('alert').textContent).toContain("Couldn't load this day's jobs. Some lorries may be busy.");
+    expect(getByText('Not known until the jobs load.')).toBeTruthy();
+    for (const free of ['OWN 1', 'Driver Two', 'Every own lorry has a job.', 'Every driver is on a trip.']) expect(queryByText(free)).toBeNull();
+    expect(container.textContent).toContain('Lorries with no job · —');
+    expect(container.textContent).toContain('Drivers free · —');
+    expect(getByText('on leave — MC')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  test('when the leave list did not load, nobody is said to be in, and its own retry is offered', () => {
+    const onRetryLeave = vi.fn();
+    const { getByText, getByRole, queryByText, container } = wrap(freeCrew('ready', 'failed', vi.fn(), onRetryLeave));
+    expect(getByRole('alert').textContent).toContain("Couldn't load who is on leave. Some drivers above may be on leave.");
+    expect(queryByText('Nobody is on leave.')).toBeNull();
+    expect(container.textContent).toContain('On leave · —');
+    expect(getByText('Driver Two')).toBeTruthy();
+    fireEvent.click(getByRole('button', { name: 'Try again' }));
+    expect(onRetryLeave).toHaveBeenCalledTimes(1);
+  });
+
+  test('when both did not load, the leave line does not point at drivers that are not shown', () => {
+    const { getAllByRole } = wrap(freeCrew('failed', 'failed', vi.fn(), vi.fn()));
+    expect(getAllByRole('alert').map((a) => a.textContent)).toEqual([
+      "Couldn't load this day's jobs. Some lorries may be busy.Try again",
+      "Couldn't load who is on leave.Try again",
+    ]);
+  });
+
+  test('while they are still loading, nothing is called free and nobody is said to be in', () => {
+    const { queryByRole, queryByText, getByText } = wrap(freeCrew('loading', 'loading', vi.fn(), vi.fn()));
+    expect(getByText('Loading the day…')).toBeTruthy();
+    expect(queryByRole('alert')).toBeNull();
+    for (const free of ['OWN 1', 'Driver Two', 'Nobody is on leave.']) expect(queryByText(free)).toBeNull();
   });
 
   test('filter row mounts', () => {

@@ -38,6 +38,8 @@ export type PayRulesConfig = {
   sundayOtMultiplier: number;
   holidayOtTier1Hours: number;
   holidayOtTier1Multiplier: number;
+  holidayOtTier2Hours: number;
+  holidayOtTier2Multiplier: number;
   holidayOtMultiplier: number;
   restDayOtNeedsApproval: boolean;
   absenceGraceWorkingDays: number;
@@ -45,10 +47,13 @@ export type PayRulesConfig = {
   brokenPunchCreditsFullDay: boolean;
   epfEmployeePct: number;
   epfEmployerPct: number;
-  socsoEmployeeSen: number;
-  socsoEmployerSen: number;
-  eisEmployeeSen: number;
-  eisEmployerSen: number;
+  epfEmployerHighPct: number;
+  socsoEmployeePct: number;
+  socsoEmployerPct: number;
+  skbbkEmployeePct: number;
+  eisEmployeePct: number;
+  eisEmployerPct: number;
+  socsoWageCeilingSen: number;
 };
 
 export type PayRuleVersion = {
@@ -77,6 +82,8 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   sundayOtMultiplier: 2,
   holidayOtTier1Hours: 8,
   holidayOtTier1Multiplier: 2,
+  holidayOtTier2Hours: 0,
+  holidayOtTier2Multiplier: 3,
   holidayOtMultiplier: 3,
   restDayOtNeedsApproval: true,
   absenceGraceWorkingDays: 2,
@@ -84,10 +91,13 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   brokenPunchCreditsFullDay: true,
   epfEmployeePct: 11,
   epfEmployerPct: 13,
-  socsoEmployeeSen: 745,
-  socsoEmployerSen: 2615,
-  eisEmployeeSen: 390,
-  eisEmployerSen: 390,
+  epfEmployerHighPct: 12,
+  socsoEmployeePct: 0.5,
+  socsoEmployerPct: 1.75,
+  skbbkEmployeePct: 0.75,
+  eisEmployeePct: 0.2,
+  eisEmployerPct: 0.2,
+  socsoWageCeilingSen: 600_000,
 };
 
 /** Coerce a half-trusted stored object onto the defaults, field by field, so
@@ -122,6 +132,8 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     sundayOtMultiplier: num("sundayOtMultiplier"),
     holidayOtTier1Hours: band("holidayOtTier1Hours"),
     holidayOtTier1Multiplier: num("holidayOtTier1Multiplier"),
+    holidayOtTier2Hours: band("holidayOtTier2Hours"),
+    holidayOtTier2Multiplier: num("holidayOtTier2Multiplier"),
     holidayOtMultiplier: num("holidayOtMultiplier"),
     restDayOtNeedsApproval: r.restDayOtNeedsApproval === true,
     absenceGraceWorkingDays: num("absenceGraceWorkingDays"),
@@ -129,10 +141,13 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     brokenPunchCreditsFullDay: r.brokenPunchCreditsFullDay !== false,
     epfEmployeePct: num("epfEmployeePct"),
     epfEmployerPct: num("epfEmployerPct"),
-    socsoEmployeeSen: num("socsoEmployeeSen"),
-    socsoEmployerSen: num("socsoEmployerSen"),
-    eisEmployeeSen: num("eisEmployeeSen"),
-    eisEmployerSen: num("eisEmployerSen"),
+    epfEmployerHighPct: num("epfEmployerHighPct"),
+    socsoEmployeePct: num("socsoEmployeePct"),
+    socsoEmployerPct: num("socsoEmployerPct"),
+    skbbkEmployeePct: num("skbbkEmployeePct"),
+    eisEmployeePct: num("eisEmployeePct"),
+    eisEmployerPct: num("eisEmployerPct"),
+    socsoWageCeilingSen: Math.round(num("socsoWageCeilingSen")),
   };
 }
 
@@ -141,7 +156,9 @@ export function payRulesProblem(rules: PayRulesConfig): string | null {
   if (rules.shiftStartMin >= 24 * 60 || rules.shiftEndMin > 24 * 60) return "Shift times must be within the day (00:00 to 24:00).";
   if (rules.shiftEndMin <= rules.shiftStartMin) return "Shift end must be after shift start.";
   if (rules.shiftEndMin - rules.shiftStartMin <= rules.lunchMin) return "Lunch cannot take up the whole shift.";
-  if (rules.epfEmployeePct > 100 || rules.epfEmployerPct > 100) return "EPF is a percentage: 0 to 100.";
+  if (rules.epfEmployeePct > 100 || rules.epfEmployerPct > 100 || rules.epfEmployerHighPct > 100) return "EPF is a percentage: 0 to 100.";
+  if ([rules.socsoEmployeePct, rules.socsoEmployerPct, rules.skbbkEmployeePct, rules.eisEmployeePct, rules.eisEmployerPct].some((p) => p > 100)) return "SOCSO, SKBBK and EIS are percentages: 0 to 100.";
+  if (rules.socsoWageCeilingSen < 10_000 || rules.socsoWageCeilingSen % 10_000 !== 0) return "The SOCSO / EIS wage ceiling must be a multiple of RM 100.";
   if (!Number.isInteger(rules.variablePayCutoffDay) || rules.variablePayCutoffDay > 27) return "Pay cycle cut-off day must be 0 (calendar month) or a day from 1 to 27.";
   return null;
 }
@@ -155,6 +172,8 @@ export type RestDayOtRules = Pick<
   | "sundayOtMultiplier"
   | "holidayOtTier1Hours"
   | "holidayOtTier1Multiplier"
+  | "holidayOtTier2Hours"
+  | "holidayOtTier2Multiplier"
   | "holidayOtMultiplier"
 >;
 
@@ -162,25 +181,30 @@ export type RestDayOtRules = Pick<
  *  multiplier of the band it falls in, past the last band at the flat multiplier
  *  (owner 2026-12-19: Sunday first 4h x1.0, 4 to 8h x1.5, past 8h x2.0; holiday
  *  first 8h x2.0, past 8h x3.0). A band of 0 hours is unused. */
-export function restDayOtUnits(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): number {
+export function restDayOtBands(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): { hours: number; multiplier: number }[] {
   const bands =
     kind === "SUNDAY"
       ? [
           { upTo: cfg.sundayOtTier1Hours, x: cfg.sundayOtTier1Multiplier },
           { upTo: cfg.sundayOtTier2Hours, x: cfg.sundayOtTier2Multiplier },
         ]
-      : [{ upTo: cfg.holidayOtTier1Hours, x: cfg.holidayOtTier1Multiplier }];
+      : [
+          { upTo: cfg.holidayOtTier1Hours, x: cfg.holidayOtTier1Multiplier },
+          { upTo: cfg.holidayOtTier2Hours, x: cfg.holidayOtTier2Multiplier },
+        ];
   const top = kind === "SUNDAY" ? cfg.sundayOtMultiplier : cfg.holidayOtMultiplier;
-  let units = 0;
+  const out: { hours: number; multiplier: number }[] = [];
   let from = 0;
-  for (const b of bands) {
-    if (b.upTo <= from) continue;
-    units += Math.max(0, Math.min(hours, b.upTo) - from) * b.x;
+  for (const b of [...bands, { upTo: Number.POSITIVE_INFINITY, x: top }]) {
+    if (b.upTo <= from || hours <= from) continue;
+    out.push({ hours: Math.min(hours, b.upTo) - from, multiplier: b.x });
     from = b.upTo;
-    if (hours <= from) return units;
   }
-  return units + Math.max(0, hours - from) * top;
+  return out;
 }
+
+/** The same hours as one figure: each band's hours times its multiplier. */
+export const restDayOtUnits = (hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): number => restDayOtBands(hours, kind, cfg).reduce((s, b) => s + b.hours * b.multiplier, 0);
 
 /** The rules in force on dateYmd (YYYY-MM-DD). Versions may arrive unsorted. */
 export function resolvePayRulesAsOf(

@@ -41,11 +41,11 @@ export const CHARGES_WORDS = { label: 'CHARGES BETWEEN DEPARTMENTS', totalLabel:
 
 /** A department's page in the order it is read: one the others pay has the charges between departments first, as the income
     they are (owner 2026-12-07: 「应该是income - 那些expense」; 2026-12-21, the forecast: 「G&A income不是应该在上面吗」), the one
-    that pays them has them under its expenses. A block with nothing in it is left out. */
-export function departmentRows(at: Record<DeptBlock, GridRow> & { gross: GridRow | null; between: GridRow; net: GridRow; paidByOthers: boolean }): GridRow[] {
+    that pays them has them under its expenses. Null for a row the page does not show. */
+export function departmentRows(at: Record<DeptBlock, GridRow | null> & { gross: GridRow | null; between: GridRow | null; net: GridRow; paidByOthers: boolean }): GridRow[] {
   return [
     at.tradingIncome, at.costOfSales, at.gross, at.paidByOthers ? at.between : null, at.otherIncome, at.expenses, at.paidByOthers ? null : at.between, at.taxation, at.net,
-  ].filter((r): r is GridRow => r !== null && (!r.kids || r.kids.length > 0));
+  ].filter((r): r is GridRow => r !== null);
 }
 
 /** A department's figures over its page: its own sales and gross profit where it sells, else the sales its charges are worked

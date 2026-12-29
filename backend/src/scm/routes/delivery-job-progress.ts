@@ -15,6 +15,7 @@ import { saveAttachment, logActivity, patchAssrCase, transitionStage } from '../
 import { setChecklistStatus, getUserPhasesOnProject } from '../../services/projects';
 import { signalServiceCase } from '../../services/assrConnectSignals';
 import { todayMyt } from '../lib/my-time';
+import { dpContact } from '../lib/dp-contact';
 import { paginateAll } from '../lib/paginate-all';
 import { formatCaseAddress, type CaseAddressParts } from '../shared/assr-case-address';
 
@@ -193,7 +194,7 @@ async function contextFor(c: Ctx, sourceType: SourceType, leg: string, row: Reco
   }
   const base = {
     kind: leg, title: row.party_name, ref: row.dp_no,
-    contact_name: row.contact_name, contact_phone: row.contact_phone,
+    ...dpContact(row),
     address: [row.address1, row.address2, row.address3, row.address4, row.postcode, row.city].filter(Boolean).join(', '),
     state: row.state, date: row.requested_date, remark: row.remark,
     stock_transfer_id: row.stock_transfer_id, lorry_id: row.lorry_id, work_order_id: row.work_order_id,

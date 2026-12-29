@@ -75,7 +75,7 @@ import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './fleet-day/Panels';
 import { attentionRowsOf, availabilityOf, boardMapHeight, fleetSplitOf, progressRowsOf } from './fleet-day/control-room';
-import { useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
+import { loadOf, useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
 const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
@@ -575,7 +575,7 @@ export function FleetDay() {
               />
             </BoardPanel>
             <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
-              <AvailableList data={availability} />
+              <AvailableList data={availability} load={load} onRetry={reload} leaveLoad={loadOf(leave)} onRetryLeave={() => void leave.refetch()} />
             </BoardPanel>
           </div>
 

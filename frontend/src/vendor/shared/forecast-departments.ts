@@ -81,7 +81,9 @@ export function monthWithDepartments({ typed, cells, suppliers, worked, accounts
     department's page is that department's alone and counts in the company's). A department's typed figure stands in place
     of its part of the line, worked out or typed on All departments; the others keep theirs. A department that types a
     sales line has its typed sales alone, as a typed sales line does for the company, and the lines that move with the
-    sales follow. A line with a supplier typed that month stays its suppliers' sum. A month with none typed is untouched. */
+    sales follow. In a month that takes its worked-out sales alone (`salesOnly`) they stand until a department types a sales
+    line: then what is typed counts. A line with a supplier typed that month stays its suppliers' sum. A month with none
+    typed is untouched. */
 export function withDepartments(
   base: EffectiveForecast, typed: ForecastGrid, departments: DepartmentGrid, suppliers: SupplierGrid, inputs: AutoInputs | null, accounts: ForecastAccount[],
   purchases: SupplierPurchases, d: DepartmentShares,
@@ -89,15 +91,18 @@ export function withDepartments(
   const out: DepartmentForecast = { ...base, grid: { ...base.grid }, timedSales: { ...base.timedSales }, rebates: { ...base.rebates }, usual: {} };
   for (const [month, cells] of Object.entries(departments)) {
     if (Object.keys(cells).length === 0) continue;
+    const salesByHand = base.salesOnly.includes(month) && accounts.some((a) => isSalesAccount(a) && ownOf(cells, a.code) !== undefined);
+    const kept = base.salesOnly.includes(month) && !salesByHand;
     const revenue = base.autoMonths.includes(month) ? base.revenue?.months.find((r) => r.month === month) : undefined;
     const got = monthWithDepartments({
-      typed: ownOf(typed, month) ?? {}, cells, suppliers: ownOf(suppliers, month) ?? {},
+      typed: ownOf(kept ? base.grid : typed, month) ?? {}, cells, suppliers: ownOf(suppliers, month) ?? {},
       worked: revenue && inputs ? { salesSen: revenue.revenueSen, profile: inputs.profile } : null, accounts, purchases, d,
     });
     out.grid[month] = got.lines;
     out.usual[month] = got.usual;
     if (got.rebates.length > 0) out.rebates[month] = got.rebates;
-    if (got.salesReplaced) delete out.timedSales[month];
+    if (got.salesReplaced || salesByHand) delete out.timedSales[month];
+    if (salesByHand) out.salesOnly = out.salesOnly.filter((m) => m !== month);
   }
   return out;
 }
@@ -132,5 +137,5 @@ export function actualDepartmentMonth(
     const whole = wholeOf(parts, sumOf(Object.values(system)), l.basisSen);
     return { ...l, bp: whole.bp, typed: whole.typed, systemSen: whole.systemSen };
   });
-  return { total: { ...company, lines: all, fairs: [], figures: [], events: 0, estimated: 0 }, departments: close(d.between, baseSen), baseSen };
+  return { total: { ...company, lines: all, fairs: [], figures: [], events: 0, estimated: 0 }, departments: close(d.between, () => baseSen), baseSen, ownSales: {} };
 }

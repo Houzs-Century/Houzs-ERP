@@ -139,7 +139,8 @@ describe("MobileRacks screen", () => {
     const refused = Object.assign(new Error("Forbidden"), { status: 403 });
     authedFetch.mockRejectedValue(refused);
     wrap();
-    expect(await screen.findByText(/Could not load the racks/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't load the racks.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByText(/No racks in any warehouse/)).toBeNull();
   });
 

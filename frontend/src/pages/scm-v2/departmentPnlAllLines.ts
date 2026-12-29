@@ -7,8 +7,10 @@
 // server adds the departments up, this lays the lines out.
 // ----------------------------------------------------------------------------
 
-import type { MonthlyCell, MonthlyLine } from '../../vendor/scm/lib/report-monthly';
+import { putBehind, type MonthlyCell, type MonthlyLine } from '../../vendor/scm/lib/report-monthly';
 import type { AllTotals, DepartmentsAll, DeptBlock, DeptNode } from '../../vendor/scm/lib/department-queries';
+import { blockShows, pctOf } from '../../vendor/scm/lib/report-layout';
+import { ownSum } from '../../vendor/shared/report-laying';
 
 /** The Total's key among All's figures. */
 export const ALL_TOTAL = 'total';
@@ -29,15 +31,13 @@ const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.
 const comesToNothing = (n: DeptNode): boolean => (n.kind === 'account'
   ? !n.cells?.[ALL_TOTAL] && Object.values(n.cells ?? {}).some((v) => v !== 0)
   : n.children.length > 0 && n.children.every(comesToNothing));
-const pctOf = (sen: number, base: number): number | null => (base === 0 ? null : Math.round((sen / base) * 1000) / 10);
-
 /** Whether a reply has All's shape (an older server sends each department's summary instead). */
 export const isAllLaidOut = (p: Partial<DepartmentsAll>): boolean => Array.isArray(p.columns) && p.blocks != null && p.totals != null;
 
 /** All's lines: the Total's figure in each line's cell, an empty one left out; a % of the
     company's sales beside. */
 export function allLines(p: DepartmentsAll): AllLaidOut {
-  const base = p.totals[ALL_TOTAL]?.tradingIncomeSen ?? 0;
+  const base = ownSum(p.blocks, 'tradingIncome', ALL_TOTAL);
   const cellsOf = (v: number | undefined): Partial<Record<string, MonthlyCell>> =>
     (v ? { [ALL_TOTAL]: { amountSen: v, pct: pctOf(v, base) } } : {});
   const totalOf = (sum: keyof AllTotals) => cellsOf(p.totals[ALL_TOTAL]?.[sum]);
@@ -55,6 +55,7 @@ export function allLines(p: DepartmentsAll): AllLaidOut {
         cells: cellsOf(n.cells?.[ALL_TOTAL]),
         ...(n.code ? { code: n.code } : {}),
         ...(n.totalLabel ? { totalLabel: n.totalLabel } : {}),
+        ...(n.home ? { home: n.home } : {}),
       });
       of.set(id, { block, keys: leafKeys(n) });
       tree(block, n.children, depth + 1);
@@ -72,7 +73,7 @@ export function allLines(p: DepartmentsAll): AllLaidOut {
   fixed('net:gross', 'GROSS PROFIT', 'net', totalOf('grossProfitSen'));
   block(BLOCKS[2]!);
   block(BLOCKS[3]!);
-  if (p.blocks.taxation.length > 0) {
+  if (blockShows(p.blocks, 'taxation')) {
     fixed('net:pbt', 'PROFIT BEFORE TAX', 'net', totalOf('profitBeforeTaxSen'));
     block(BLOCKS[4]!);
   }
@@ -96,8 +97,7 @@ export function allLinesBy(reads: ReadonlyArray<{ key: string; p: DepartmentsAll
       if (!line) {
         line = { ...l, cells: {} };
         at.set(l.id, line);
-        const after = prev === null ? -1 : lines.findIndex((x) => x.id === prev);
-        lines.splice(after + 1, 0, line);
+        putBehind(lines, prev, line);
       }
       const cell = l.cells[ALL_TOTAL];
       if (cell) line.cells[key] = cell;

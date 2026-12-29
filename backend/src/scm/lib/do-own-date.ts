@@ -2,6 +2,7 @@ import { isPostageDo, lorryDosOnly } from './delivery-type';
 import { effectiveSoDelivery } from '../shared';
 import { doHasArrived } from '../shared/do-shipped-states';
 import { scopeToAllowedCompanies, type CompanyScopeCtx } from './companyScope';
+import { doOnSoDate } from './delivery-board-split';
 import { myDayOf } from './own-fleet-load';
 import { paginateAll } from './paginate-all';
 import { advanceSoGeneration, type SoGenerationResult } from './so-generation';
@@ -31,6 +32,22 @@ export async function soDateOf(c: CompanyScopeCtx, sb: Sb, soDocNo: string): Pro
   const { data, error } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date, customer_delivery_date').eq('doc_no', soDocNo), c).maybeSingle();
   if (error) throw new Error(error.message);
   return data ? effectiveSoDelivery(data as { amended_delivery_date: string | null; customer_delivery_date: string | null }) : null;
+}
+
+/** The Delivery Date the order's row (or its Balance row) shows by now, null when it has none, undefined when the
+ *  order is not in the caller's granted companies. Saving the order's date would replace it. */
+export async function plannedDateOf(c: CompanyScopeCtx, sb: Sb, soDocNo: string, balanceOnly: boolean): Promise<string | null | undefined> {
+  const [so, live] = await Promise.all([
+    scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('amended_delivery_date, customer_delivery_date').eq('doc_no', soDocNo), c).maybeSingle(),
+    liveDosOfSo(c, sb, soDocNo, 'lorry'),
+  ]);
+  if (so.error) throw new Error(so.error.message);
+  if (!so.data) return undefined;
+  const order = so.data as { amended_delivery_date: string | null; customer_delivery_date: string | null };
+  if (!balanceOnly) return order.amended_delivery_date ?? (live.length === 1 ? live[0]!.amended_delivery_date : null);
+  const soDate = effectiveSoDelivery(order);
+  const taken = soDate && live.some((d) => doOnSoDate({ ownDate: d.amended_delivery_date, status: d.status, deliveredAt: d.delivered_at, doDate: d.do_date }, soDate));
+  return taken ? null : order.amended_delivery_date;
 }
 
 async function setOwnDate(c: CompanyScopeCtx, sb: Sb, id: string, date: string | null): Promise<void> {

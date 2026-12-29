@@ -61,6 +61,9 @@ export interface PackResult {
   unassigned: { ref: string; zone: string; reason: string }[];
 }
 
+/** The owner's usual limit for a lorry that has none of its own: 10 sets and RM30,000. */
+export const DEFAULT_CAPACITY = { defaultMaxSets: 10, defaultMaxRevenueSen: 3_000_000 };
+
 const KV_GROUP = 'KLANG_VALLEY';
 const DEFAULT_MAX_DAYS = 60;
 
@@ -70,12 +73,13 @@ export function addDays(iso: string, n: number): string {
   return new Date(base + n * 86_400_000).toISOString().slice(0, 10);
 }
 
-interface Ceilings {
+export interface Ceilings {
   sets: number | null;
   revenueSen: number | null;
 }
 
-function ceilingsFor(lorry: PackLorry, cfg: PackConfig): Ceilings {
+/** What one lorry may carry in a day; null = that measure does not limit it. */
+export function ceilingsFor(lorry: Pick<PackLorry, 'maxSets' | 'maxRevenueSen' | 'layer'>, cfg: Pick<PackConfig, 'defaultMaxSets' | 'defaultMaxRevenueSen'>): Ceilings {
   const sets = lorry.maxSets ?? cfg.defaultMaxSets;
   const rev = lorry.maxRevenueSen ?? cfg.defaultMaxRevenueSen;
   switch (lorry.layer) {

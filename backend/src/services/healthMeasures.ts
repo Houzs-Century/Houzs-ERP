@@ -1,6 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { DB } from "../db/client";
-import { JOB_CADENCE_MIN, RETIRED_JOBS, RUN_LIMIT_MIN, classifyJob, classifyQueue, type Verdict } from "./jobHealth";
+import type { Env } from "../types";
+import { isAutoCountSyncDisabled } from "./autocount";
+import { AUTOCOUNT_SYNC_JOBS, JOB_CADENCE_MIN, RETIRED_JOBS, RUN_LIMIT_MIN, classifyJob, classifyQueue, type Verdict } from "./jobHealth";
 
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -18,8 +20,9 @@ export interface JobRow {
   reason: string;
 }
 
-/** Last run and verdict for every catalogued job and every job that has run, retired ones left out. */
-export async function readJobs(db: DB, nowMs: number): Promise<JobRow[]> {
+/** Last run and verdict for every catalogued job and every job that has run. Left out: retired jobs, and the AutoCount jobs
+ *  while their switch is off. */
+export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">, nowMs: number): Promise<JobRow[]> {
   const rows = await db.execute<{
     job: string;
     started_at: string;
@@ -50,7 +53,9 @@ export async function readJobs(db: DB, nowMs: number): Promise<JobRow[]> {
       FROM last l LEFT JOIN d24 USING (job) LEFT JOIN d7 USING (job)`);
 
   const byJob = new Map(rows.map((r) => [r.job, r]));
-  const names = [...new Set([...Object.keys(JOB_CADENCE_MIN), ...byJob.keys()])].filter((job) => !RETIRED_JOBS.has(job)).sort();
+  const syncOff = isAutoCountSyncDisabled(env);
+  const hidden = (job: string) => RETIRED_JOBS.has(job) || (syncOff && AUTOCOUNT_SYNC_JOBS.has(job));
+  const names = [...new Set([...Object.keys(JOB_CADENCE_MIN), ...byJob.keys()])].filter((job) => !hidden(job)).sort();
   return names.map((job) => {
     const r = byJob.get(job);
     const cadenceMin = JOB_CADENCE_MIN[job] ?? null;
@@ -199,4 +204,21 @@ export function aiServiceQuery(cutoffIso: string): SQL {
         count(*) FILTER (WHERE created_at >= ${cutoffIso})::int AS attempts_24h,
         count(*) FILTER (WHERE NOT ok AND created_at >= ${cutoffIso})::int AS failures_24h
       FROM public.ai_usage_events`;
+}
+
+/** The "WhatsApp (Seampify)" row of GET /services: the newest success, the newest
+ *  failure and the last 24 hours, each read from an index and not from the whole log. */
+export function whatsappServiceQuery(cutoffIso: string): SQL {
+  // company-scope: system-wide IT health aggregates plus one scrubbed error string
+  return sql`SELECT
+        (SELECT created_at FROM scm.wa_message_log WHERE success
+          ORDER BY created_at DESC LIMIT 1) AS last_success_at,
+        (SELECT created_at FROM scm.wa_message_log WHERE NOT success
+          ORDER BY created_at DESC LIMIT 1) AS last_failure_at,
+        (SELECT coalesce(error, 'HTTP ' || http_code::text) FROM scm.wa_message_log
+          WHERE NOT success ORDER BY created_at DESC LIMIT 1) AS last_error,
+        count(*)::int AS attempts_24h,
+        (count(*) FILTER (WHERE NOT success))::int AS failures_24h
+      FROM scm.wa_message_log
+      WHERE created_at >= ${cutoffIso}`;
 }

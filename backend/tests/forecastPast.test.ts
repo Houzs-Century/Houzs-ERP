@@ -63,7 +63,7 @@ const AUTO: AutoInputs = {
     revenueByOrderMonth: [{ month: '2026-08', orderMonth: '2026-08', sen: 50 }], ordersByMonth: { '2026-08': 100 }, poolOwedAtStart: {}, lagSen: {},
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
-  newOrders: { [OCT]: 2_469_134 }, newOrdersFrom: 'average',
+  newOrders: { [OCT]: 2_469_134 }, newOrdersFrom: 'average', typedSales: {},
   profile: {
     salesWeights: { '500-0001': 1_000, '503-0000': 50, '511-0000': -30 }, bp: { '601-0001': 3921.5, '900-C001': 980.4 },
     averageSen: { '590-0000': 20_000, '900-S001': 100_000, '950-0000': 7_003 },
@@ -252,6 +252,14 @@ function harness(sb = world()) {
 const stored = (sb: { tables: Record<string, Row[]> }) => sb.tables.acc_forecast_past!
   .filter((r) => r.company_id === CO).map((r) => [r.month, r.lines, r.suppliers, r.departments]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1));
 const NOTHING = { months: {}, suppliers: {}, departments: {} };
+
+describe('the P&L views side by side', () => {
+  test('they say when the layout they are laid on was saved (owner 2026-12-28)', async () => {
+    const tree = { version: 1, blocks: { tradingIncome: [], costOfSales: [], otherIncome: [], expenses: [], taxation: [] } };
+    const { views } = harness(world({ acc_report_layouts: [{ report: 'pnl', tree, updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' }] }));
+    expect((await views('2026-10-01', '2026-10-31')).layoutAsOf).toBe('2026-09-14T10:00:00Z');
+  });
+});
 
 describe('the doors', () => {
   beforeEach(() => { clearAutoCache(); clearDashboardCache(); vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-12-23T04:00:00Z')); });

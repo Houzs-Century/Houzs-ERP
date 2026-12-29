@@ -6,6 +6,8 @@
      • the Total's figure alone in each line, no department's; the charges between departments come
        out even in the Total, so they are no line of it;
      • PROFIT BEFORE TAX and Taxation only when something is taxed;
+     • a line the layout has in another block says whose it is, and every % stays of the company's own sales (owner
+       2026-12-29: 「PNL 大组拖着大组分类可以做了」);
      • by month (owner 2026-12-08: 「为什么all department 没有by month?」): each read's Total in a column of
        its own, each % of its own column's sales, a line only some months hold placed where they put it. */
 
@@ -58,6 +60,20 @@ describe('allLines', () => {
     expect(allLines(actual).lines.some((l) => l.id === 'net:pbt')).toBe(false);
   });
 
+  test("a line the layout has in another block stands there and says whose it is, and every % stays of the company's own sales; a tax among the expenses keeps Taxation shown, to take it back", () => {
+    const [bedframe, ...others] = performance.blocks.tradingIncome;
+    const cost: DeptNode = { kind: 'account', id: 'acc:900-Z001', label: '900-Z001 · MOVED', code: '900-Z001', key: '900-Z001', amountSen: -43_000, pct: null, cells: { total: -43_000 }, children: [], home: 'expenses' };
+    const { lines, of } = allLines({
+      ...performance, blocks: { ...performance.blocks, tradingIncome: others, otherIncome: [...performance.blocks.otherIncome, cost, { ...bedframe!, home: 'tradingIncome' }] },
+    });
+    expect(lines.find((l) => l.id === 'otherIncome|acc:900-Z001')).toMatchObject({ home: 'expenses', cells: { total: { amountSen: -43_000, pct: -1 } } });
+    expect(of.get('tot:otherIncome')!.keys.slice(-2)).toEqual(['900-Z001', 'order:bedframe']);
+    expect(lines.find((l) => l.id === 'net:net')).toEqual(allLines(performance).lines.find((l) => l.id === 'net:net'));
+    const tax: DeptNode = { ...cost, id: 'acc:950-0000', code: '950-0000', key: '950-0000', home: 'taxation' };
+    const taxed = allLines({ ...actual, blocks: { ...actual.blocks, expenses: [...actual.blocks.expenses, tax] } });
+    expect(taxed.lines.filter((l) => l.depth === 0).map((l) => l.id).slice(-5)).toEqual(['tot:expenses', 'net:pbt', 'blk:taxation', 'tot:taxation', 'net:net']);
+  });
+
   test("owner 2026-12-16 (fairs told apart from the showrooms): departments' parts that come to nothing are no row of the Total, nor a category left with none", () => {
     const moved: DeptNode = { kind: 'account', id: 'acc:900-Z001', label: '900-Z001 · MOVED', code: '900-Z001', key: '900-Z001', amountSen: 0, pct: null, cells: { exhibition: 5_000, ga: -5_000, total: 0 }, children: [] };
     const empty: DeptNode = { kind: 'category', id: 'cat:moved', label: 'MOVED ONES', amountSen: 0, pct: null, cells: { total: 0 }, children: [{ ...moved, id: 'acc:900-Z002', code: '900-Z002', key: '900-Z002' }] };
@@ -106,5 +122,14 @@ describe('allLinesBy', () => {
     expect(ids.slice(ids.indexOf('blk:expenses'), ids.indexOf('tot:expenses') + 1)).toEqual(['blk:expenses', 'expenses|acc:900-B003', 'expenses|acc:900-Z001', 'tot:expenses']);
     expect(ids.filter((id) => id === 'expenses|acc:900-Z001')).toHaveLength(1);
     expect(laid.of.get('expenses|acc:900-Z001')).toEqual({ block: 'expenses', keys: ['acc:900-Z001'] });
+  });
+
+  test('a group one month alone has goes behind the group before it, not into it', () => {
+    const group = (id: string, children: DeptNode[]): DeptNode => ({ kind: 'category', id, label: id, amountSen: 0, pct: null, cells: { total: 1 }, children });
+    const months = allLinesBy([
+      { key: 'total', p: read(1, [group('pay', [booth(1), account('acc:900-S001', 'SALARY', 2)])]) },
+      { key: '2026-10', p: read(1, [group('pay', [booth(1)]), group('office', [fix(3)])]) },
+    ]);
+    expect(months.lines.filter((l) => l.id.startsWith('expenses|')).map((l) => `${l.depth} ${l.id.slice('expenses|'.length)}`)).toEqual(['1 pay', '2 acc:900-B003', '2 acc:900-S001', '1 office', '2 acc:900-Z001']);
   });
 });

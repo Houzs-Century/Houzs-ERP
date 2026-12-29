@@ -123,6 +123,7 @@ export function DpBoardLab() {
                     onToggleAll={(keys, all) => setSel((p) => { const n = new Set(p); for (const k of keys) { if (all) n.delete(k); else n.add(k); } return n; })}
                     onClearSelection={() => setSel(new Set())}
                     onRowsSaved={null}
+                    dateSuggestions={null}
                     sched={sched}
                     drivers={[]}
                     lorries={[]}

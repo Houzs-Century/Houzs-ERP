@@ -34,8 +34,9 @@
 // WhatsApp number, and 2990's delivery messages are sent from that same number
 // (services/connect.ts), so a Sales Order tap resolves HOUZS or 2990 and
 // REFUSES any other company's doc_no. Until HC-0200 it resolved HOUZS only, so
-// every 2990 Confirm / Amend 404'd and the board never moved. Service Case taps
-// stay HOUZS-only. A future separate 2990 number gets its own key.
+// every 2990 Confirm / Amend 404'd and the board never moved. A Service Case
+// tap (HC-0171) resolves among the same companies and is recorded under the
+// company of the case. A future separate 2990 number gets its own key.
 //
 // PAYLOAD (chat's `Call REST API` body):
 //   What it WRITES on the SO: only the request columns the board shows
@@ -66,6 +67,7 @@ import { blastPhone } from "../scm/routes/delivery-messages";
 import { ChatTapLogFailed, recordChatTap, type ChatTapResult } from "../lib/chat-callback-record";
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
 import { parseLegKey } from "../scm/lib/assr-extra-legs";
+import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-message";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -189,8 +191,9 @@ app.post("/", async (c) => {
   if (missing) {
     return c.json({ error: "misconfigured", reason: `no companies row for code ${missing}` }, 500);
   }
-  const company = keyCompanies[0];
-  const orderCompanyIds = keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []));
+  const orderCompanyIds = keyCompanies.every((k) => k.master)
+    ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
+    : [];
 
   if (!DOC_REF_RE.test(ref)) {
     return c.json({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
@@ -206,9 +209,9 @@ app.post("/", async (c) => {
     }
     try {
       const tap = await recordAssrChatTap(c.env, sb, {
-        companyId: company.id, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
+        companyIds: orderCompanyIds.length ? orderCompanyIds : null, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
       });
-      if (!tap) return c.json({ error: "unknown_ref", reason: `no ${CHAT_KEY_COMPANIES[0]} service case ${ref}` }, 404);
+      if (!tap) return c.json({ error: "unknown_ref", reason: `no service case ${ref}` }, 404);
       return c.json({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });
     } catch (e) {
       if (e instanceof AssrTapFailed) return c.json({ error: "log_failed", reason: e.message }, 500);
@@ -231,24 +234,32 @@ app.post("/", async (c) => {
   const hits = (soRows ?? []) as SoHit[];
   const resolve = (r: string): SoHit | null =>
     hits.find((h) => h.doc_no === r) ?? hits.find((h) => h.linked_ac_docno === r) ?? null;
-  const primaryDoc = resolve(ref)?.doc_no;
+  const dp = await findDpTapTargets(sb, refs.filter((r) => !resolve(r)), orderCompanyIds);
+  if (dp.error) return c.json({ error: "load_failed", reason: dp.error }, 500);
+  const resolveDp = (r: string) => dp.targets.find((t) => t.dpNo === r) ?? null;
+  const primaryDoc = resolve(ref)?.doc_no ?? resolveDp(ref)?.docNo;
   if (!primaryDoc) {
     return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
-  const targets: Array<{ customerRef: string; docNo: string; companyId: number | null }> = [];
+  const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {
     const hit = resolve(r);
-    if (!hit) { unknown.push(r); continue; }
+    if (!hit) {
+      const job = resolveDp(r);
+      if (job) targets.push({ customerRef: r, docNo: job.docNo, companyId: job.companyId, record: recordDpChatTap });
+      else unknown.push(r);
+      continue;
+    }
     if (!targets.some((t) => t.docNo === hit.doc_no)) {
-      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null });
+      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null, record: recordChatTap });
     }
   }
 
   const results: ChatTapResult[] = [];
   for (const t of targets) {
     try {
-      results.push(await recordChatTap(sb, {
+      results.push(await t.record(sb, {
         companyId: t.companyId,
         docNo: t.docNo,
         customerRef: t.customerRef,

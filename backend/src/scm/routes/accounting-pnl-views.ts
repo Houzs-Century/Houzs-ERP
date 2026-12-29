@@ -37,6 +37,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export type PnlViewsPayload = {
   from: string; to: string;
   months: string[];
+  layoutAsOf: string;
   actual: PnlViewSide;
   estimates: PnlEstimate[];
   performance: PnlViewSide;
@@ -96,7 +97,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   const nameOf = (code: string): string => names.get(code) ?? code;
   const forecastMonths = sortedMonths(counted.grid).filter((m) => months.includes(m));
   const payload: PnlViewsPayload = {
-    from, to, months,
+    from, to, months, layoutAsOf: laid.asOf,
     actual: { layout: actual.report.layout, taxation: actual.report.taxation, totals: actual.report.totals },
     estimates: actual.report.estimates,
     performance: performanceOnPnl(perf.report, laid.layout, companyId, salesAccountOfGroup(bindings.data ?? []), nameOf),

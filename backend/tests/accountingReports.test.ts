@@ -303,6 +303,13 @@ describe('GET /accounting/reports/balance-sheet', () => {
     expect(flat(b.layout.liabilities)).toEqual([['CURRENT LIABILITIES', 60_000, 59.4, [['400-0000 · 400-0000', 60_000, 59.4]]]]);
     expect(b.layout.equity).toEqual([]);
   });
+
+  test('says when the layout it is laid on was saved (owner 2026-12-28)', async () => {
+    const { app, sb } = harness(WORLD);
+    sb.tables.acc_report_layouts!.push({ report: 'balance_sheet', tree: { version: 1, blocks: { assets: [], liabilities: [], equity: [] } }, updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' });
+    const b = await (await app.request('/accounting/reports/balance-sheet?asOf=2026-08-31')).json() as { layout: { stored: boolean; asOf: string } };
+    expect(b.layout).toMatchObject({ stored: true, asOf: '2026-09-14T10:00:00Z' });
+  });
 });
 
 /* The books start on 1 September; the opening (dated 31 August, flagged) is

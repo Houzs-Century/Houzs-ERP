@@ -37,6 +37,11 @@ export type EmployeeRow = {
   tax_residency: string | null;
   tax_category: string | null;
   tax_child_relief_sen: number | null;
+  tax_ytd_through: string | null;
+  tax_ytd_wages_sen: number | null;
+  tax_ytd_epf_sen: number | null;
+  tax_ytd_pcb_sen: number | null;
+  tax_ytd_relief_sen: number | null;
   trip_names: string | null;
   updated_at: string;
 };
@@ -48,6 +53,8 @@ export type EmployeeOut = EmployeeInput & {
   departmentName: string | null;
   updatedAt: string;
 };
+
+const senOrNull = (v: number | null): number | null => (v == null ? null : Number(v));
 
 export function rowToEmployee(
   r: EmployeeRow,
@@ -89,7 +96,12 @@ export function rowToEmployee(
     pcbEnabled: r.pcb_enabled,
     taxResidency: r.tax_residency as TaxResidency | null,
     taxCategory: r.tax_category as TaxCategory | null,
-    taxChildReliefSen: r.tax_child_relief_sen == null ? null : Number(r.tax_child_relief_sen),
+    taxChildReliefSen: senOrNull(r.tax_child_relief_sen),
+    taxYtdThrough: r.tax_ytd_through,
+    taxYtdWagesSen: senOrNull(r.tax_ytd_wages_sen),
+    taxYtdEpfSen: senOrNull(r.tax_ytd_epf_sen),
+    taxYtdPcbSen: senOrNull(r.tax_ytd_pcb_sen),
+    taxYtdReliefSen: senOrNull(r.tax_ytd_relief_sen),
     tripNames: r.trip_names ?? "",
     updatedAt: r.updated_at,
   };
@@ -130,6 +142,11 @@ export function employeeColumns(e: EmployeeInput) {
     tax_residency: e.taxResidency,
     tax_category: e.taxCategory,
     tax_child_relief_sen: e.taxChildReliefSen,
+    tax_ytd_through: e.taxYtdThrough,
+    tax_ytd_wages_sen: e.taxYtdWagesSen,
+    tax_ytd_epf_sen: e.taxYtdEpfSen,
+    tax_ytd_pcb_sen: e.taxYtdPcbSen,
+    tax_ytd_relief_sen: e.taxYtdReliefSen,
     trip_names: blank(e.tripNames),
   };
 }

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { allowedCompanyIds } from "../scm/lib/companyScope";
 import { getDb, type DB } from "../db/client";
+import { crewNamesOfUser } from "../services/crewNames";
 import {
   project_activity,
   project_reads,
@@ -49,14 +50,12 @@ export const PROJECT_DESK_PERMISSION = "projects.manage";
  */
 export function alertProjectsCondition(user: {
   id: number;
-  name?: string | null;
+  crewNames: readonly string[];
   permissions: ReadonlyArray<string>;
 }): SQL | null {
   if (user.permissions.includes(PROJECT_DESK_PERMISSION)) return null;
-  const crew = (user.name ?? "").trim().toLowerCase();
-  const byName = crew
-    ? sql` OR lower(COALESCE(setup_crew, '')) LIKE ${`%"${crew}"%`} OR lower(COALESCE(dismantle_crew, '')) LIKE ${`%"${crew}"%`}`
-    : sql``;
+  const byName = sql.join(user.crewNames.map((crew) =>
+    sql` OR lower(COALESCE(setup_crew, '')) LIKE ${`%"${crew}"%`} OR lower(COALESCE(dismantle_crew, '')) LIKE ${`%"${crew}"%`}`), sql``);
   // company-scope: only narrows `projects`, which every caller has already held to the companies this person may open.
   return sql`${projects.id} IN (
     SELECT id FROM projects
@@ -73,11 +72,16 @@ export function alertProjectsCondition(user: {
   )`;
 }
 
+/** The names {@link alertProjectsCondition} matches; the project desk hears every project, so it needs none. */
+export async function alertCrewNames(env: Env, user: { id: number; name: string | null; permissions: ReadonlyArray<string> }): Promise<string[]> {
+  return user.permissions.includes(PROJECT_DESK_PERMISSION) ? [] : crewNamesOfUser(env, user.id, user.name);
+}
+
 /** The ids behind {@link alertProjectsCondition}; `null` = every project. */
-export async function alertProjectIds(db: DB, user: Parameters<typeof alertProjectsCondition>[0], companies: number[] | undefined): Promise<number[] | null> {
-  const on = alertProjectsCondition(user);
+export async function alertProjectIds(env: Env, user: Parameters<typeof alertCrewNames>[1], companies: number[] | undefined): Promise<number[] | null> {
+  const on = alertProjectsCondition({ id: user.id, permissions: user.permissions, crewNames: await alertCrewNames(env, user) });
   if (on === null) return null;
-  const rows = await db.select({ id: projects.id }).from(projects)
+  const rows = await getDb(env).select({ id: projects.id }).from(projects)
     .where(and(isNull(projects.archived_at), companies ? (companies.length > 0 ? inArray(projects.company_id, companies) : sql`1=0`) : undefined, on));
   return rows.map((r) => r.id);
 }
@@ -145,7 +149,7 @@ app.get("/", async (c) => {
     )!,
     ...scopeConds,
   ];
-  const mineCond = alertProjectsCondition(user);
+  const mineCond = alertProjectsCondition({ id: user.id, permissions: user.permissions, crewNames: await alertCrewNames(c.env, user) });
   const alertConds: SQL[] = mineCond ? [mineCond] : [];
 
   if (since) feedConds.push(gt(project_activity.created_at, since));

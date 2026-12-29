@@ -36,6 +36,10 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
   fills it (the page warns).
 - `trip_ref` (the DP trip id, or `project:<id>:<phase>:<lorry>`) and `venue_key`
   (`P<project id>`) drive the 2nd-trip rule.
+- Who a crew seat is (`seatResolver`): the stored employee id, else the name on the seat;
+  a name two people share is nobody. HR changing a name stores the employee it finds.
+  Attendance reads the same crew (`tripCrewDays`) for the delivery-day shift, for no auto
+  overtime on an outstation day, and for the late clock-out window.
 - `hr_edited`: set by any HR edit. A read never overwrites such a row. A Planning row from
   before the redesign whose `updated_at` is later than `created_at` counts as edited.
 - Removing a Planning row sets `removed_at` (kept, hidden, paid nothing) so no read adds
@@ -48,7 +52,9 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
 - Stops of our own lorry runs in the month (outsourced and cancelled runs, cancelled DOs
   left out); crew from the DO's crew record, else the run's; crew matched to employees
   by user id, else by name (`trip_names`, then the full name, then the same words in
-  another order when that fits one employee only; a different spelling stays unmatched).
+  another order when that fits one employee only, then the short or full name on the
+  employee's own Fleet driver / helper row; a name two Fleet rows of different logins
+  carry, or a different spelling, stays unmatched).
 - Delivery orders (`deliveryOrderRows`): SO deliveries reach Last Mile through the DO
   crew record, not trip stops, so each DO our own lorries ran is a Delivery order row
   (`source_ref` `do:<id>`): date = the day Last Mile shows it on the lorry (`doRunDate`:

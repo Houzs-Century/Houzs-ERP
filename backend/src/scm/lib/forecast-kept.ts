@@ -93,7 +93,8 @@ export function monthAsShown(
   const figures = actualDepartmentMonth(
     counted.grid[month] ?? {}, typed.suppliers[month] ?? {}, typed.departments[month] ?? {}, counted.usual[month] ?? {}, accounts, purchases, shares,
   );
-  const revenue = base.autoMonths.includes(month) ? base.revenue?.months.find((r) => r.month === month) ?? null : null;
+  const worked = [...base.autoMonths, ...base.salesOnly].includes(month);
+  const revenue = worked ? base.revenue?.months.find((r) => r.month === month) ?? null : null;
   return { figures, revenue };
 }
 

@@ -117,31 +117,49 @@ export function AttentionList({ rows, load, onRetry, onOpen }: {
   );
 }
 
-function Chips({ label, items, empty }: { label: string; items: string[]; empty: string }) {
+function FreeGroup({ label, count, children }: { label: string; count: number | '—'; children: ReactNode }) {
   return (
     <div>
-      <div className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted">{label} · {items.length}</div>
-      {items.length === 0 ? (
-        <p className="text-[12px] text-ink-muted">{empty}</p>
-      ) : (
-        <div className="flex flex-wrap gap-1.5">
-          {items.map((t) => <span key={t} className="rounded-md border border-border bg-surface-2 px-2 py-1 text-[12px] font-semibold text-ink">{t}</span>)}
-        </div>
-      )}
+      <div className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted">{label} · {count}</div>
+      {children}
     </div>
   );
 }
 
-/** What is still free for the day: own lorries with no job, drivers on no trip, and the crew on leave. */
-export function AvailableList({ data }: { data: Availability }) {
+function Chips({ items, empty }: { items: string[]; empty: string }) {
+  if (items.length === 0) return <p className="text-[12px] text-ink-muted">{empty}</p>;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((t) => <span key={t} className="rounded-md border border-border bg-surface-2 px-2 py-1 text-[12px] font-semibold text-ink">{t}</span>)}
+    </div>
+  );
+}
+
+const Waiting = ({ text }: { text: string }) => <p className="text-[12px] text-ink-muted">{text}</p>;
+
+/** What is still free for the day: own lorries with no job, drivers on no trip, and the crew on leave.
+ *  Nobody is listed as free, and nobody as not on leave, until that list has loaded. */
+export function AvailableList({ data, load, onRetry, leaveLoad, onRetryLeave }: {
+  data: Availability; load: DayLoad; onRetry: () => void; leaveLoad: DayLoad; onRetryLeave: () => void;
+}) {
+  const known = load === 'ready';
   return (
     <div className="space-y-3.5 p-1">
-      <Chips label="Lorries with no job" items={data.idlePlates} empty="Every own lorry has a job." />
-      <Chips label="Drivers free" items={data.freeDrivers} empty="Every driver is on a trip." />
-      <div>
-        <div className="mb-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-brand text-ink-muted">On leave · {data.onLeave.length}</div>
-        {data.onLeave.length === 0 ? (
-          <p className="text-[12px] text-ink-muted">Nobody is on leave.</p>
+      <FreeGroup label="Lorries with no job" count={known ? data.idlePlates.length : '—'}>
+        {load === 'failed' ? <LoadFailed text="Couldn't load this day's jobs. Some lorries may be busy." onRetry={onRetry} />
+          : known ? <Chips items={data.idlePlates} empty="Every own lorry has a job." />
+            : <Waiting text="Loading the day…" />}
+      </FreeGroup>
+      <FreeGroup label="Drivers free" count={known ? data.freeDrivers.length : '—'}>
+        {known ? <Chips items={data.freeDrivers} empty="Every driver is on a trip." /> : <Waiting text="Not known until the jobs load." />}
+      </FreeGroup>
+      <FreeGroup label="On leave" count={leaveLoad === 'ready' ? data.onLeave.length : '—'}>
+        {leaveLoad === 'failed' ? (
+          <LoadFailed text={known ? "Couldn't load who is on leave. Some drivers above may be on leave." : "Couldn't load who is on leave."} onRetry={onRetryLeave} />
+        ) : leaveLoad === 'loading' ? (
+          <Waiting text="Loading…" />
+        ) : data.onLeave.length === 0 ? (
+          <Waiting text="Nobody is on leave." />
         ) : (
           <ul className="space-y-1">
             {data.onLeave.map((c) => (
@@ -152,7 +170,7 @@ export function AvailableList({ data }: { data: Availability }) {
             ))}
           </ul>
         )}
-      </div>
+      </FreeGroup>
     </div>
   );
 }

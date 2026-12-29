@@ -20,6 +20,7 @@ import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
 import { soExemptionExpiryOf } from '../../lib/so-exemption-expiry';
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
 import { DeliverBeforeText } from '../../vendor/scm/components/DeliverBeforeText';
+import { soCardPayment, type SoCardPayment } from '../../vendor/scm/lib/so-card-status';
 import { soListStatusWord } from '../../vendor/scm/lib/so-line-export-columns';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
 
@@ -28,22 +29,21 @@ const STORAGE_KEY = 'so-detail-listing-grid.v2.houzs';
 const rowMoney = (centi: number | null | undefined, currency: string | null | undefined): string =>
   !currency || currency === 'MYR' ? fmtSen(centi) : fmtMoneySen(centi, currency);
 
-type PayState = 'Checked' | 'Unchecked' | 'Pending';
-const PAY_BADGE: Record<PayState, { bg: string; fg: string }> = {
-  Checked:   { bg: 'rgba(47, 93, 79, 0.12)',  fg: 'var(--c-secondary-a, #2F5D4F)' },
-  Pending:   { bg: 'rgba(199, 127, 62, 0.16)', fg: 'var(--c-festive-a, #C77F3E)' },
-  Unchecked: { bg: 'rgba(34, 31, 32, 0.08)',  fg: 'var(--fg-muted)' },
+const PAY_BADGE: Record<SoCardPayment['kind'], { label: string; bg: string; fg: string }> = {
+  paid:    { label: 'Paid',        bg: 'rgba(47, 93, 79, 0.12)',  fg: 'var(--c-secondary-a, #2F5D4F)' },
+  partial: { label: 'Partly paid', bg: 'rgba(199, 127, 62, 0.16)', fg: 'var(--c-festive-a, #C77F3E)' },
+  unpaid:  { label: 'Unpaid',      bg: 'rgba(34, 31, 32, 0.08)',  fg: 'var(--fg-muted)' },
 };
-const payStateFor = (raw: string | null | undefined): PayState => {
-  if (!raw) return 'Unchecked';
-  const v = String(raw).toLowerCase();
-  if (v === 'checked' || v === 'paid' || v === 'cleared') return 'Checked';
-  if (v === 'pending' || v === 'partial') return 'Pending';
-  return 'Unchecked';
+const payBadge = (r: SoDetailListingRow) => {
+  const payment = soCardPayment(r.status, r.local_total_sen, r.paid_total_sen);
+  return payment ? PAY_BADGE[payment.kind] : null;
 };
-const PaymentPill = ({ raw }: { raw: string | null | undefined }) => {
-  const state = payStateFor(raw);
-  const spec = PAY_BADGE[state];
+const owedSen = (r: SoDetailListingRow): number =>
+  soCardPayment(r.status, r.local_total_sen, r.paid_total_sen) ? Math.max(r.local_total_sen - r.paid_total_sen, 0) : 0;
+const payLabel = (r: SoDetailListingRow): string => payBadge(r)?.label ?? '';
+const PaymentPill = ({ row }: { row: SoDetailListingRow }) => {
+  const spec = payBadge(row);
+  if (!spec) return <span className={styles.muted}>—</span>;
   return (
     <span style={{
       display: 'inline-flex', padding: '1px 8px',
@@ -51,7 +51,7 @@ const PaymentPill = ({ raw }: { raw: string | null | undefined }) => {
       fontFamily: 'var(--font-button)', fontSize: 'var(--fs-10)', fontWeight: 700,
       letterSpacing: '0.06em', textTransform: 'uppercase',
       background: spec.bg, color: spec.fg,
-    }}>{state}</span>
+    }}>{spec.label}</span>
   );
 };
 
@@ -233,17 +233,18 @@ const buildColumns = (canFinance: boolean): GridColumn<SoDetailListingRow>[] => 
     ] as GridColumn<SoDetailListingRow>[]) : []),
  {
       key: 'balance', label: 'Balance', width: 110, align: 'right', sortable: true,
-      accessor: (r) => rowMoney(r.balance_sen ?? 0, r.currency),
-      exportValue: (r) => r.balance_sen / 100,
+      accessor: (r) => (r.balance_sen == null ? <span className={styles.muted} title="Shown on the order's first line">—</span> : rowMoney(r.balance_sen, r.currency)),
+      exportValue: (r) => (r.balance_sen == null ? '' : r.balance_sen / 100),
       exportFormat: 'money',
-      searchValue: (r) => rowMoney(r.balance_sen ?? 0, r.currency),
+      searchValue: (r) => (r.balance_sen == null ? '' : rowMoney(r.balance_sen, r.currency)),
       sortFn: (a, b) => (a.balance_sen ?? 0) - (b.balance_sen ?? 0),
     },
  {
-      key: 'payment', label: 'Payment', width: 100, sortable: true, groupable: true,
-      accessor: (r) => <PaymentPill raw={opt(r, 'payment_status')} />,
-      searchValue: (r) => payStateFor(opt(r, 'payment_status')),
-      groupValue: (r) => payStateFor(opt(r, 'payment_status')),
+      key: 'payment', label: 'Payment', width: 120, sortable: true, groupable: true,
+      accessor: (r) => <PaymentPill row={r} />,
+      exportValue: payLabel,
+      searchValue: payLabel,
+      groupValue: (r) => payLabel(r) || '(none)',
     },
  {
       key: 'venue', label: 'Venue', width: 160, sortable: true, groupable: true,
@@ -474,7 +475,7 @@ export const SalesOrderDetailListing = () => {
 
   const baseRows = useMemo<SoDetailListingRow[]>(() => {
     if (!outstandingOnly) return rawRows;
-    return rawRows.filter((r) => (r.local_total_sen ?? 0) - (r.paid_total_sen ?? 0) > 0);
+    return rawRows.filter((r) => owedSen(r) > 0);
   }, [rawRows, outstandingOnly]);
 
   const [visibleRows, setVisibleRows] = useState<SoDetailListingRow[]>(baseRows);
@@ -489,11 +490,7 @@ export const SalesOrderDetailListing = () => {
       uniqueDocs.add(r.doc_no);
       revenue += r.total_sen ?? 0;
       if (canFinance) cost += r.line_cost_sen ?? 0;
-      if (!outstandingByDoc.has(r.doc_no)) {
-        const ltc = r.local_total_sen ?? 0;
-        const ptc = r.paid_total_sen ?? 0;
-        outstandingByDoc.set(r.doc_no, Math.max(ltc - ptc, 0));
-      }
+      if (!outstandingByDoc.has(r.doc_no)) outstandingByDoc.set(r.doc_no, owedSen(r));
     }
     const outstanding = [...outstandingByDoc.values()].reduce((s, v) => s + v, 0);
     const margin = revenue - cost;

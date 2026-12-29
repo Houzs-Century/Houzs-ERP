@@ -78,6 +78,13 @@ describe('GET /accounting/forecast', () => {
     expect(Object.keys(b.layout.blocks).sort()).toEqual(['costOfSales', 'expenses', 'otherIncome', 'taxation', 'tradingIncome']);
   });
 
+  test('says as of when the layout it gives is: when the saved one was saved, now for the chart\'s own', async () => {
+    const layoutOf = async (extra: Record<string, Row[]>) => ((await (await harness(undefined, [], [], extra).app.request('/accounting/forecast')).json()) as { layout: { stored: boolean; asOf: string } }).layout;
+    expect(await layoutOf({})).toMatchObject({ stored: false, asOf: '2026-10-05T04:00:00.000Z' });
+    const tree = { version: 1, blocks: { tradingIncome: [], costOfSales: [], otherIncome: [], taxation: [], expenses: [{ kind: 'account', code: '900-T003' }] } };
+    expect(await layoutOf({ acc_report_layouts: [{ report: 'pnl', tree, updated_at: '2026-09-14T10:00:00Z', updated_by: 'Finance' }] })).toMatchObject({ stored: true, asOf: '2026-09-14T10:00:00Z' });
+  });
+
   test('reading needs the statements\' key', async () => {
     const { app } = harness(['scm.payment_voucher.write']);
     expect((await app.request('/accounting/forecast')).status).toBe(403);

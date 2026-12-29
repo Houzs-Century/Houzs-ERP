@@ -64,6 +64,7 @@ function Harness({ initialState, orders }: { initialState: string; orders: Plann
     activeRegion: "ALL",
     onRegionChange: () => {},
     stateTabs: { activeState, postageCount: null, onStateChange: setActiveState },
+    dateSuggestions: null,
     selectedKeys,
     onToggle: () => {},
     onToggleAll: () => {},
