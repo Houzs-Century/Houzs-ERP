@@ -9,7 +9,7 @@ import { activeCompanyId } from './companyScope';
 import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
 import { toFollowInvoicesOf, type FollowedOn } from './gifts-to-follow';
-import { chunkIn } from './paginate-all';
+import { chunkIn, type PageResult } from './paginate-all';
 
 const PC_BATCH = /(?:^|-)PC[OR]-/i;
 
@@ -99,10 +99,11 @@ export async function buildDoListRows(
   const mrpRun: { p: Promise<ListMrp> | null } = { p: null };
   const loadMrp = () => listMrpResult(mrpRun.p ??= resolveListMrp(sb, c, refreshMrp));
   if (rows.length > 0) {
-    const lineRead = await chunkIn<ChainDoLine & { si: { doc_no: string | null } | null }>(rows.map((r) => r.id), (batch, from, to) => sb
+    type ListedLine = ChainDoLine & { si: { doc_no: string | null } | null };
+    const lineRead = await chunkIn<ListedLine>(rows.map((r) => r.id), (batch, from, to) => sb
       .from('delivery_order_items')
       .select('id, delivery_order_id, item_code, item_group, variants, so_item_id, si:mfg_sales_order_items!so_item_id(doc_no)')
-      .in('delivery_order_id', batch).order('id').range(from, to) as never);
+      .in('delivery_order_id', batch).order('id').range(from, to) as unknown as PromiseLike<PageResult<ListedLine>>);
     if (lineRead.error) throw new Error(`delivery_order_items: ${lineRead.error.message}`);
     const lines = lineRead.data;
     for (const l of lines) {
