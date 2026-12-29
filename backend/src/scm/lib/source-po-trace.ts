@@ -535,29 +535,18 @@ export function unionLineTraces(
 
 export async function resolveDoHeaderSources(
   sb: any,
-  doIds: Array<string | null | undefined>,
+  doLines: ReadonlyArray<{ delivery_order_id: string; item_code: string | null; item_group: string | null; variants: unknown }>,
 ): Promise<Map<string, BucketTrace>> {
-  const ids = [...new Set(doIds.filter((x): x is string => Boolean(x)))];
+  const ids = [...new Set(doLines.map((l) => l.delivery_order_id))];
   if (ids.length === 0) return new Map();
   try {
-    type DoLine = {
-      delivery_order_id: string; so_item_id: string | null; item_code: string | null;
-      item_group: string | null; variants: VariantAttrs | null;
-    };
-    const doLines: DoLine[] = [];
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data } = await sb.from('delivery_order_items')
-        .select('delivery_order_id, so_item_id, item_code, item_group, variants')
-        .in('delivery_order_id', ids.slice(i, i + CHUNK));
-      for (const r of (data ?? []) as DoLine[]) doLines.push(r);
-    }
     const { byBucket } = await traceDoShipmentSources(sb, ids);
     return unionLineTraces(byBucket, doLines.map((l) => ({
       docKey: l.delivery_order_id,
       bucketDoId: l.delivery_order_id,
       itemCode: l.item_code,
       itemGroup: l.item_group,
-      variants: l.variants,
+      variants: l.variants as VariantAttrs | null,
     })));
   } catch {
     return new Map();
@@ -1057,71 +1046,4 @@ export async function tracePoDeliveredLedger(
     }
   } catch { }
   return { qtyByPoDo, qtyByPoDoCode, bucketsByPo, doIds };
-}
-
-/* The SOs a Delivery Order's LINES actually draw on — not the label on its
- * header.
- *
- * WHY. Owner, 2026-08-04, looking at two DOs both showing 2990-SO-2606-019 in
- * "From SO": "为什么一张SO可以开两张DO？？". The read-only split check answered it:
- * that SO's six lines are covered exactly once, by ONE delivery order. The other
- * DO merely DISPLAYS the number.
- *
- * `delivery_orders.so_doc_no` is a header label, and `from-sos` sets it to the
- * FIRST pick's SO — so a DO merging lines from several SOs shows one of them and
- * hides the rest. Two DOs then appear to ship the same Sales Order when neither
- * line-level quantity overlaps at all. The screen looks like double-shipping
- * precisely when the data is right, which is the worst way for a screen to be
- * wrong: it invites a hunt for a bug that is not there.
- *
- * This is the same correction `resolveDoHeaderSources` already applied to the
- * Source PO column — "Header ≡ ∪(lines) by construction". One idea, applied to
- * the other anchor.
- *
- * Ad-hoc lines carry no so_item_id and contribute nothing; a DO made only of
- * them returns an empty list, and the caller falls back to the header label
- * rather than showing a blank cell.
- */
-export async function resolveDoSourceSos(
-  sb: any,
-  doIds: Array<string | null | undefined>,
-): Promise<Map<string, string[]>> {
-  const ids = [...new Set(doIds.filter((x): x is string => Boolean(x)))];
-  const out = new Map<string, string[]>();
-  if (ids.length === 0) return out;
-  try {
-    const { data: rows } = await chunkIn<{ delivery_order_id: string; so_item_id: string | null }>(ids, (batch, from, to) => sb
-      .from('delivery_order_items')
-      .select('delivery_order_id, so_item_id')
-      .in('delivery_order_id', batch)
-      .order('id')
-      .range(from, to));
-    const soItemIds = [...new Set(rows.map((r) => r.so_item_id).filter((x): x is string => Boolean(x)))];
-    if (soItemIds.length === 0) return out;
-
-    const { data: soItems } = await chunkIn<{ id: string; doc_no: string | null }>(soItemIds, (batch, from, to) => sb
-      .from('mfg_sales_order_items')
-      .select('id, doc_no')
-      .in('id', batch)
-      .order('id')
-      .range(from, to));
-    const docByItem = new Map<string, string>(
-      soItems
-        .filter((r) => r.doc_no)
-        .map((r) => [r.id, r.doc_no as string]),
-    );
-
-    const byDo = new Map<string, Set<string>>();
-    for (const r of rows) {
-      if (!r.so_item_id) continue;
-      const doc = docByItem.get(r.so_item_id);
-      if (!doc) continue;
-      if (!byDo.has(r.delivery_order_id)) byDo.set(r.delivery_order_id, new Set());
-      byDo.get(r.delivery_order_id)!.add(doc);
-    }
-    for (const [doId, set] of byDo) out.set(doId, [...set].sort());
-    return out;
-  } catch {
-    return out;
-  }
 }
