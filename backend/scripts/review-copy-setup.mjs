@@ -171,7 +171,7 @@ async function report(send, sql) {
 
 async function survey(send) {
   const found = await report(send, surveyTransaction());
-  say(`  earlier content already moved: ${found.moved ? 'yes' : 'no'}`);
+  say(`  earlier content already moved: ${found.moved ? 'yes (STEP=check repeats the closing checks)' : 'no'}`);
   say(`  tables per schema: ${found.tables.join(', ') || 'none'}`);
   say(`  extensions: ${found.extensions.join(', ')}`);
   say(`  other roles with their own grant, which would lose it: ${found.others.join(', ') || 'none'}`);
@@ -247,8 +247,8 @@ async function movedAfter(send, err) {
 }
 
 const firstLine = (err) => scrub(err.message, hidden).split('\n')[0];
-const UNKNOWN = 'UNKNOWN whether it happened: the database could not be read afterwards. Run MODE=plan and read the "already moved" line before anything else.';
-const STILL_RUNNING = 'If the answer was only lost it may still be running: wait a few minutes and run MODE=plan again before anything else.';
+const UNKNOWN = 'UNKNOWN whether it happened: the database could not be read afterwards. Run MODE=plan and read the "already moved" line before anything else. If it says yes after a move, run STEP=check to finish the checks.';
+const STILL_RUNNING = 'If the answer was only lost it may still be running: wait a few minutes and run MODE=plan again before anything else. If the plan of a move then says "already moved: yes", run STEP=check to finish the checks.';
 
 /* The closing checks on a moved database. `counts` is null when there is nothing to compare with. */
 async function checkMoved(send, target, pooler, password, counts) {

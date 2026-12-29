@@ -60,7 +60,7 @@ The Cloudflare account for the `wrangler pages` commands is the `account_id` of 
 The pooler host is read from the project's pooler settings; if that fails, set `REVIEW_POOLER_HOST` to the session pooler host shown under Connect in the Supabase dashboard.
 
 ## When a step does not answer
-- The move or the put-back that gets no proper answer is read back, and the script says which it is: it happened (the closing checks run), it did not (yet), or unknown. After a lost answer the statement may still be running: wait a few minutes and run the plan again.
+- The move or the put-back that gets no proper answer is read back, and the script says which it is: it happened (the closing checks run), it did not (yet), or unknown. After a lost answer the statement may still be running: wait a few minutes and run the plan again. If a plan of the move then says `already moved: yes`, run `STEP=check`: the closing checks have not run.
 - `MOVED BUT NOT CHECKED`: `STEP=check` (read-only, no phrase) repeats the entry check and the `review_app` sign-in.
 
 ## Undo
