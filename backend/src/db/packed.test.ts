@@ -1,4 +1,3 @@
-// @vitest-project workers
 import { describe, expect, it, vi } from 'vitest';
 import { isPackingOn, readPacked } from './packed';
 
