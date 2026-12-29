@@ -447,8 +447,8 @@
     },
     {
       "check": "D1",
-      "key": "A,B,C|backend/src/scm/routes/inventory.ts frontend/src/pages/scm-v2/Inventory.tsx",
-      "why": "THE ABC INVENTORY CLASSES. A three-letter vocabulary fixed by the method, computed on the backend and rendered on the frontend."
+      "key": "A,B,C|backend/src/scm/routes/inventory.ts frontend/src/lib/code128.ts frontend/src/pages/scm-v2/Inventory.tsx",
+      "why": "THE ABC INVENTORY CLASSES. A three-letter vocabulary fixed by the method, computed on the backend and rendered on the frontend. code128.ts shares only the letters: there they are the three character sets of the Code 128 barcode standard, which has nothing to do with inventory classes."
     },
     {
       "check": "D1",
