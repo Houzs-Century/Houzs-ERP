@@ -19,7 +19,7 @@
 
 import { useIsMobile } from '../../../mobile/useIsMobile';
 import { FinanceGridPhone } from './FinanceGridPhone';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, GripVertical, Info } from 'lucide-react';
 import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
@@ -183,10 +183,13 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setVisible(el.clientWidth));
+    if (!el) return undefined;
+    const measure = () => setVisible(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -429,7 +432,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
       );
     });
     body.push(<tr key={rowKey(`${r.id}|${at}`)} className={rowClass(kind)} data-row={isTitle ? r.id : `total:${r.id}`} data-screen={r.screenOnly ? '' : undefined}>{cells}</tr>);
-    if (drill?.row === r.id && drill.at === at && r.detail) {
+    if (visible !== null && drill?.row === r.id && drill.at === at && r.detail) {
       const d = r.detail(drill.col, closeDrill);
       if (d != null) body.push(<tr key={rowKey(`${r.id}|${at}|detail`)} className={s.detailRow}><td colSpan={colCount}><div className={s.detail}>{d}</div></td></tr>);
     }

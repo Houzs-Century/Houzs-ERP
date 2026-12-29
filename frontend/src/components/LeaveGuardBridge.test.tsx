@@ -1,16 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { BrowserRouter, Link, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { DialogProvider } from "../hooks/useDialog";
 import { useFormTouched, useLeaveGuard } from "../hooks/useLeaveGuard";
 import { FormTouchScope } from "./FormTouchScope";
 import { LeaveGuardBridge } from "./LeaveGuardBridge";
 import { allowNextUnload, leaveGuardActive, listenForBackFirst, resetLeaveGuardForTests } from "../lib/leaveGuard";
 import { hasUnsavedWork } from "../lib/unsavedWork";
+import { markWorkspaceOpenIntent, recordWorkspaceVisit, resetWorkspaceTabsForTests } from "../lib/workspaceTabs";
+import { returnToWorkspaceOpener } from "../lib/useWorkspaceOpener";
 
 function NewOrderForm() {
   const navigate = useNavigate();
@@ -86,6 +88,44 @@ beforeEach(() => resetLeaveGuardForTests());
 afterEach(() => {
   cleanup();
   resetLeaveGuardForTests();
+  vi.useRealTimers();
+});
+
+function Report() {
+  useLeaveGuard(true, null);
+  return <Link to="/orders/7" onClick={() => markWorkspaceOpenIntent(true)}>Order 7</Link>;
+}
+function Visits() {
+  const { pathname, search } = useLocation();
+  useEffect(() => recordWorkspaceVisit(pathname, search), [pathname, search]);
+  return null;
+}
+
+describe("a document opened from a page with unsaved typing", () => {
+  it("has a tab of its own however long the question stood, and its Back returns to that page (owner 2026-12-29: 退回也是退回从哪里打开)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T03:00:00Z") });
+    sessionStorage.clear();
+    resetWorkspaceTabsForTests();
+    window.history.replaceState(null, "", "/report?view=month");
+    render(
+      <BrowserRouter>
+        <DialogProvider>
+          <Visits />
+          <Routes>
+            <Route path="/report" element={<Report />} />
+            <Route path="/orders/:id" element={<h1>Order page</h1>} />
+          </Routes>
+          <LeaveGuardBridge />
+        </DialogProvider>
+      </BrowserRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Order 7" }));
+    await waitFor(() => expect(dialogTitle()).toBeTruthy());
+    vi.setSystemTime(new Date("2026-12-29T03:00:20Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Leave and discard" }));
+    await waitFor(() => expect(screen.getByText("Order page")).toBeTruthy());
+    expect(returnToWorkspaceOpener()).toBe("/report?view=month");
+  });
 });
 
 describe("leaving a form with unsaved typing", () => {

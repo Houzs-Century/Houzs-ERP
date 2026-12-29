@@ -1,13 +1,17 @@
 
+import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-const ledger = vi.hoisted(() => ({ calls: [] as Array<{ from: string; to: string; accounts?: string[] }> }));
+const ledger = vi.hoisted(() => ({ calls: [] as Array<{ from: string; to: string; accounts?: string[] }>, boxAtFirst: [] as string[] }));
 vi.mock('../../../vendor/scm/lib/ledger-queries', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useLedger: (p: { from: string; to: string; accounts?: string[] }) => {
     ledger.calls.push(p);
+    useLayoutEffect(() => {
+      ledger.boxAtFirst.push(document.querySelector<HTMLElement>('[style*="--st-visible"]')?.style.getPropertyValue('--st-visible') ?? 'not measured');
+    }, []);
     return {
       isLoading: false, isError: false,
       data: {
@@ -176,6 +180,19 @@ describe('the statement table', () => {
     render(<Table />);
     expect(screen.getByText('ADVERT')).toBeTruthy();
     expect(screen.queryByRole('region', { name: /^Lines of/ })).toBeNull();
+  });
+
+  test("a figure's lines are drawn into a box already measured, so on the way back their columns are as wide as they were (owner 2026-12-29: 退回也是退回从哪里打开)", () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
+    const page = render(<Table />);
+    fireEvent.click(screen.getByRole('button', { name: '900-A001 · ADVERT · Oct 2026' }));
+    fireEvent.click(screen.getByRole('link', { name: 'PV-1' }));
+    page.unmount();
+    ledger.boxAtFirst = [];
+    render(<Table />);
+    expect(screen.getByRole('link', { name: 'PV-1' })).toBeTruthy();
+    expect(ledger.boxAtFirst).toEqual(['900px']);
+    width.mockRestore();
   });
 
   test('a category folds by its chevron or its name; its figure hands its accounts to the General ledger', () => {

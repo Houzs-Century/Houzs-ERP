@@ -6,10 +6,10 @@ import { RETURN_STATE_KEY, noteReturn, returnBox, useReturnPlace, useReturnState
 
 const at = (href: string) => window.history.replaceState(null, "", href);
 
-function Report({ period = "2026-12", late = true }: { period?: string; late?: boolean }) {
+function Report({ period = "2026-12", late = true, page = "rp" }: { period?: string; late?: boolean; page?: string }) {
   const [view, setView] = useReturnState<"split" | "month">("view", "split");
   const [closed, setClosed] = useReturnState<ReadonlySet<string>>("closed", new Set());
-  useReturnPlace();
+  useReturnPlace(page);
   return (
     <main>
       <button type="button" onClick={() => { setView("month"); setClosed(new Set(["900", "901"])); }}>change</button>
@@ -116,6 +116,38 @@ describe("where it was scrolled", () => {
     back.rerender(<Report />);
     await frames(3);
     expect([screen.getByTestId("box").scrollTop, screen.getByTestId("box").scrollLeft]).toEqual([310, 25]);
+  });
+
+  it("the document opened starts at its top; a page left by the menu is not touched", () => {
+    const frame = document.body.appendChild(document.createElement("main"));
+    const Shown = () => { useReturnPlace("rp"); return null; };
+    const first = render(<Shown />);
+    frame.scrollTop = 940;
+    noteReturn();
+    first.unmount();
+    expect(frame.scrollTop).toBe(0);
+
+    at("/scm/accounting?tab=bs");
+    const next = render(<Shown />);
+    frame.scrollTop = 500;
+    next.unmount();
+    expect(frame.scrollTop).toBe(500);
+    frame.remove();
+  });
+
+  it("the General ledger, opened in the same frame, starts at its top; Back finds the report where it was", async () => {
+    const shown = render(<Report />);
+    main().scrollTop = 940;
+    noteReturn();
+    at("/scm/accounting?tab=gl");
+    shown.rerender(<Report page="gl" />);
+    expect(main().scrollTop).toBe(0);
+    main().scrollTop = 60;
+
+    at("/scm/accounting?tab=rp");
+    shown.rerender(<Report page="rp" />);
+    await frames(3);
+    expect(main().scrollTop).toBe(940);
   });
 
   it("the reader's own scroll wins", async () => {

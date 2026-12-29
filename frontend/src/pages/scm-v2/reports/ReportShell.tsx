@@ -35,7 +35,7 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
   useEffect(() => {
     if (item.gate) writeLastReport(item.navTo);
   }, [item]);
-  useReturnPlace();
+  useReturnPlace(report);
   const reports = useVisibleReports();
   const [pinned, setPinned] = useRailPinned();
   const [params] = useSearchParams();

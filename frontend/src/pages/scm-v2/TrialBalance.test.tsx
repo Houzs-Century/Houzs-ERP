@@ -106,6 +106,8 @@ describe('the Trial balance page', () => {
     const page = at(TB);
     fireEvent.click(screen.getByRole('switch', { name: 'Accounts with nothing posted' }));
     fireEvent.doubleClick(screen.getByText('ADVERT').closest('tr')!);
+    const heads = within(screen.getByRole('dialog', { name: 'Lines of 900-A001 ADVERT' })).getAllByRole('columnheader').map((h) => h.textContent!.trim());
+    expect(heads.slice(0, 3)).toEqual(['Date', 'Ref. 1', 'Ref. 2']);
     const link = within(screen.getByRole('dialog', { name: 'Lines of 900-A001 ADVERT' })).getByRole('link', { name: 'API-1' });
     expect(link.getAttribute('href')).toBe('/scm/ap-invoices/api-id-1');
     fireEvent.click(link);

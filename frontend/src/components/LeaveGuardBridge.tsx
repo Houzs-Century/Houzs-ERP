@@ -10,6 +10,7 @@ import {
   shouldBlockUnload,
 } from "../lib/leaveGuard";
 import { historyIndex, leavesPlace } from "../lib/leaveGuardPlace";
+import { holdWorkspaceOpenIntent } from "../lib/workspaceTabs";
 
 /**
  * Mounted once, inside the router and the dialog provider. Asks before any way
@@ -50,8 +51,11 @@ export function LeaveGuardBridge() {
           go(...args);
           return;
         }
+        const markOpenAgain = holdWorkspaceOpenIntent();
         void confirmLeaving().then((leave) => {
-          if (leave) go(...args);
+          if (!leave) return;
+          markOpenAgain();
+          go(...args);
         });
       };
     nav.push = guarded(push);

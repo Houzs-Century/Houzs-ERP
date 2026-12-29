@@ -11,7 +11,7 @@
 // sessionStorage, per browser tab, like returnScroll.ts. Registered in
 // lib/browserStorageRegistry.ts.
 
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 export const RETURN_STATE_KEY = "houzs.returnState.v1";
 const FRESH_MS = 30 * 60 * 1000;
@@ -112,9 +112,12 @@ function boxesShown(): Map<string, HTMLElement> {
 
 const spotOf = (el: HTMLElement | null): Spot => ({ left: el?.scrollLeft ?? 0, top: el?.scrollTop ?? 0 });
 
+let leaving = false;
+
 /** Note how the page stands, under its address — called as a document link is clicked, before the route changes. */
 export function noteReturn(): void {
   const main = scroller();
+  leaving = true;
   const boxes = [...boxesShown()].map(([name, el]) => [name, spotOf(el)] as const).filter(([, at]) => at.left !== 0 || at.top !== 0);
   const values = [...live].map(([name, read]) => {
     const v = read();
@@ -124,15 +127,22 @@ export function noteReturn(): void {
 }
 
 /** Puts the page, and each box marked in it, back where it was scrolled. Its figures and their lines can still be
-    arriving, so the place is given again as the page grows, until the reader moves it. */
-export function useReturnPlace(): void {
-  const taken = useRef<Place | null | undefined>(undefined);
+    arriving, so the place is given again as the page grows, until the reader moves it. The document opened from it
+    shares the page's scroller, and starts at its own top. `page` names the report shown: the General ledger opens
+    in the same frame. */
+export function useReturnPlace(page: string): void {
+  const taken = useRef<{ page: string; place: Place | null } | null>(null);
+  useLayoutEffect(() => () => {
+    const main = scroller();
+    if (leaving && main) main.scrollTop = 0;
+    leaving = false;
+  }, [page]);
   useEffect(() => {
-    if (taken.current === undefined) {
-      taken.current = entryHere()?.place ?? null;
+    if (taken.current?.page !== page) {
+      taken.current = { page, place: entryHere()?.place ?? null };
       forget((e) => ({ ...e, place: null }));
     }
-    const place = taken.current;
+    const place = taken.current.place;
     const main = scroller();
     if (!place || !main) return undefined;
     const put = (el: HTMLElement | undefined, at: Spot): void => {
@@ -161,11 +171,11 @@ export function useReturnPlace(): void {
       for (const t of MOVED_BY_HAND) window.removeEventListener(t, stop, true);
     };
     const stop = (): void => {
-      taken.current = null;
+      taken.current = { page, place: null };
       end();
     };
     for (const t of MOVED_BY_HAND) window.addEventListener(t, stop, { capture: true, passive: true });
     again();
     return end;
-  }, []);
+  }, [page]);
 }

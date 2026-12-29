@@ -154,11 +154,11 @@ export const TrialBalanceTab = () => {
 
 const DRILL_COLUMNS: Column<LedgerLine>[] = [
   { key: 'date', label: 'Date', width: '96px', getValue: (l) => l.date, render: (l) => fmtDate(l.date) },
+  REF_COLUMNS.ref1,
+  REF_COLUMNS.ref2,
   { key: 'entry', label: 'Entry', getValue: (l) => l.jeNo, render: (l) => l.jeNo },
   { key: 'description', label: 'Description', getValue: (l) => l.description ?? '', render: (l) => l.description ?? '—' },
   { key: 'other', label: 'Other side', getValue: (l) => counterLabel(l.counter), render: (l) => counterLabel(l.counter) || '—' },
-  REF_COLUMNS.ref1,
-  { ...REF_COLUMNS.ref2, defaultHidden: true },
   { key: 'debit', label: 'Debit', align: 'right', getValue: (l) => l.debitSen / 100, render: (l) => fmtSide(l.debitSen), total: (rows) => fmtLedger(rows.reduce((t, l) => t + l.debitSen, 0)) },
   { key: 'credit', label: 'Credit', align: 'right', getValue: (l) => l.creditSen / 100, render: (l) => fmtSide(l.creditSen), total: (rows) => fmtLedger(rows.reduce((t, l) => t + l.creditSen, 0)) },
   { key: 'balance', label: 'Balance', align: 'right', getValue: (l) => l.balanceSen / 100, render: (l) => fmtLedger(l.balanceSen) },
