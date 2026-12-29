@@ -316,6 +316,12 @@ export function canManageCourier(user: AuthUser | null | undefined): boolean {
   return (user?.position_capabilities ?? []).includes("scm.do.courier_manage");
 }
 
+/** May this user scan AWBs? Mirrors the TMS: the Load tick (scm.do.load) or Courier manage, never Sales staff. */
+export function canScanAwb(user: AuthUser | null | undefined): boolean {
+  if (canManageCourier(user)) return true;
+  return !isSalesStaff(user) && (user?.position_capabilities ?? []).includes("scm.do.load");
+}
+
 /**
  * May this user ACKNOWLEDGE a stock transfer (confirm the goods arrived at the
  * receiving warehouse)? Mirrors the server gate (scm/lib/transfer-acknowledge.ts).

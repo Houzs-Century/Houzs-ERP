@@ -183,6 +183,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/do-load",
   "/scm/driver-problems",
   "/scm/courier-shipment",
+  "/scm/awb-scan",
   "/scm/delivery-to-invoice",
   "/scm/sales-invoices",
   "/scm/sales-invoices/new",

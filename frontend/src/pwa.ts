@@ -1,5 +1,6 @@
 
 let deferredPrompt: any = null;
+let otherIconShown = false;
 const installListeners = new Set<(canInstall: boolean) => void>();
 const onlineListeners = new Set<(online: boolean) => void>();
 
@@ -69,6 +70,7 @@ export function registerPwa() {
   }
 
   window.addEventListener("beforeinstallprompt", (e: any) => {
+    if (otherIconShown) return;
     e.preventDefault();
     deferredPrompt = e;
     notifyInstall(true);
@@ -81,6 +83,15 @@ export function registerPwa() {
 
   window.addEventListener("online", () => notifyOnline(true));
   window.addEventListener("offline", () => notifyOnline(false));
+}
+
+/** While a page offers its own home screen icon, the browser would install that one: the ERP's install card stays away.
+ *  Returns the undo. */
+export function holdErpInstall(): () => void {
+  otherIconShown = true;
+  deferredPrompt = null;
+  notifyInstall(false);
+  return () => { otherIconShown = false; };
 }
 
 function notifyInstall(canInstall: boolean) {
