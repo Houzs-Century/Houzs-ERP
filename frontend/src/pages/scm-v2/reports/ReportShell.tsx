@@ -45,7 +45,8 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
   const [ownSubtitle, setSubtitle] = useState<string | null>(null);
   const [inPlaceHost, setInPlaceHost] = useState<HTMLElement | null>(null);
   const [inPlace, setInPlace] = useState(false);
-  const slots = useMemo<ShellSlots>(() => ({ actionsHost, setSubtitle, inPlaceHost, setInPlace }), [actionsHost, inPlaceHost]);
+  const [viewsHost, setViewsHost] = useState<HTMLElement | null>(null);
+  const slots = useMemo<ShellSlots>(() => ({ actionsHost, setSubtitle, inPlaceHost, setInPlace, viewsHost }), [actionsHost, inPlaceHost, viewsHost]);
   const entries = useMemo(() => reportListEntries(reports), [reports]);
   const showRail = entries.length > 1;
   const family = pnlFamilyOf(report);
@@ -58,6 +59,7 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
     [sideBySide, views, choices, pnlNow],
   );
 
+  const viewsSlot = <div ref={setViewsHost} className={s.viewsSlot} />;
   return (
     <div className={`${tokens.root} ${s.shell} ${!showRail ? s.shellBare : pinned ? s.shellPinned : ''}`} data-report={report}>
       {showRail && (
@@ -77,9 +79,11 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
                 </div>
               )}
             />
-            {family && choices.length > 1 && (pnlNow || sideBySide) && (
+            {family && (
               <div className={inPlace ? s.asideNow : s.inPlace}>
-                <PnlPicker family={family} current={pnlNow} selected={selected} choices={choices} range={carried} />
+                {choices.length > 1 && (pnlNow || sideBySide)
+                  ? <PnlPicker family={family} current={pnlNow} selected={selected} choices={choices} range={carried}>{viewsSlot}</PnlPicker>
+                  : viewsSlot}
               </div>
             )}
             <div ref={setInPlaceHost} className={s.inPlace} />

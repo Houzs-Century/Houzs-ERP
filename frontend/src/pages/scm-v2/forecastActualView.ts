@@ -3,14 +3,17 @@
 // department (owner 2026-12-21: 「然后actual P&L 也要有department P&L，总之forecast
 // performance P&L有的actual这里也要有哦」): All departments, the company — the
 // departments added up — or one department's part of every line; what its two
-// boxes hold and what they say on hover, a line's and its suppliers'. Pure; the
-// arithmetic is vendor/shared/forecast-departments.ts, the server's copy byte
-// for byte.
+// boxes hold and what they say on hover, a line's and its suppliers'. A company
+// that sells in its showrooms has them among its departments, each month told
+// apart its own way (owner 2026-12-29: 「Actual forecast 没有each showroom」,
+// vendor/shared/forecast-place-sold.ts). Pure; the arithmetic is
+// vendor/shared/forecast-departments.ts, the server's copy byte for byte.
 // ----------------------------------------------------------------------------
 
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { autoLines, salesHome, splitSales, type AutoInputs, type EffectiveForecast, type LineProfile, type MonthRebate } from '../../vendor/shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../../vendor/shared/forecast-departments';
+import { sharesByMonth, type ActualPlaces } from '../../vendor/shared/forecast-place-sold';
 import { keptInputs, type PastAt } from '../../vendor/shared/forecast-past';
 import {
   boughtFrom, isAmountCell, isSalesAccount, monthFigures, ownOf,
@@ -18,6 +21,7 @@ import {
 } from '../../vendor/shared/forecast-pnl';
 import type { ForecastDraft } from './forecastDraft';
 import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
+import { isPlace } from './forecastShowrooms';
 import { fmtPctBeside } from './reports/FinanceGrid';
 import { monthName } from './reports/statementColumns';
 
@@ -31,9 +35,10 @@ export function actualByDepartment(
   months: readonly string[], base: EffectiveForecast, typed: Typed, inputs: AutoInputs | null, accounts: ForecastAccount[], purchases: SupplierPurchases, shares: DepartmentShares,
 ): { months: Record<string, DepartmentMonth> } & Pick<EffectiveForecast, 'timedSales' | 'rebates'> {
   const counted = withDepartments(base, typed.grid, typed.departments, typed.sup, inputs, accounts, purchases, shares);
+  const sharesOf = sharesByMonth(shares, base, inputs, accounts);
   return {
     months: Object.fromEntries(months.map((m) => [m, actualDepartmentMonth(
-      ownOf(counted.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, ownOf(typed.departments, m) ?? {}, ownOf(counted.usual, m) ?? {}, accounts, purchases, shares,
+      ownOf(counted.grid, m) ?? {}, ownOf(typed.sup, m) ?? {}, ownOf(typed.departments, m) ?? {}, ownOf(counted.usual, m) ?? {}, accounts, purchases, sharesOf(m),
     )] as const)),
     timedSales: counted.timedSales, rebates: counted.rebates,
   };
@@ -108,12 +113,29 @@ export function workedSales(revenueSen: number, placed: Readonly<Record<string, 
   return (a) => (isSalesAccount(a) ? { sen: ownOf(sales, a.code) ?? 0, how: "Its part of the sales worked out above, by the products' sales typed on Performance." } : null);
 }
 
+/** A forecast kept before the showrooms had their own pages, on theirs. */
+export const keptAsOne = (over: string): string => `The forecast kept has the showrooms and Exhibition as one: each has its usual share of it here, as over ${over}.`;
+
+type Columns = DepartmentShares['columns'];
+const typedFor = (columns: Columns, cells: TypedLine): string => `Typed for ${columns.filter((c) => c.key in cells).map((c) => c.label).join(', ')}`;
+const averagedOn = (lines: DepartmentShares['lines'] | undefined, code: string): boolean => Object.values(ownOf(lines, code) ?? {}).some((v) => v !== 0);
+const placeSays = (places: ActualPlaces, a: ForecastAccount, bySales: boolean, over: string): string => {
+  if (isSalesAccount(a) && bySales && places.sold) {
+    return 'by its own orders: the deposits of its new ones, as typed for it on Performance or at their 3-month average, and what its earlier ones still owe';
+  }
+  if (a.basis && a.basis.length > 0) return 'by its own sales of the product';
+  return averagedOn(places.lines, a.code)
+    ? `by what each place had of the line over ${over}`
+    : `as nothing was booked on it for any place over ${over}: it goes to the showroom Finance keeps the account to, else to Others`;
+};
+
 /** What a line's figure says on hover: typed, for whom and what stands there otherwise; not typed, where it comes from.
-    `cell` and `cells`: what is typed on the line for the company and for single departments; `companySen`: the company's
-    figure the department has its part of; `worked`: the month's worked-out figure for it, null in a month that takes none. */
+    `cell` and `cells`: what is typed on the line for the company and for single departments, `columns` their names; `companySen`:
+    the company's figure the department has its part of; `worked`: the month's worked-out figure for it, null in a month that takes
+    none; `bySales`: whether the month's sales are worked out from the orders. */
 export function lineTitle(p: {
-  line: ActualLine | undefined; account: ForecastAccount; dept: string; cell: ForecastCell | null; cells: TypedLine; companySen: number;
-  worked: WorkedOut | null; shares: DepartmentShares | null; canType: boolean;
+  line: ActualLine | undefined; account: ForecastAccount; dept: string; cell: ForecastCell | null; cells: TypedLine; columns: Columns; companySen: number;
+  worked: WorkedOut | null; bySales: boolean; shares: DepartmentShares | null; canType: boolean;
 }): string | null {
   if (!p.line) return null;
   const { typed, systemSen } = p.line;
@@ -123,12 +145,14 @@ export function lineTitle(p: {
   if (p.dept !== ALL_DEPARTMENTS) {
     if (typed) return say(`Typed. Its part of the company's figure is ${fmtSenPlain(systemSen)}.`, ifTyping(goBack));
     const over = windowName(p.shares?.months ?? []);
-    return Object.values(ownOf(p.shares?.lines, p.account.code) ?? {}).some((v) => v !== 0)
+    const places = p.shares?.places ?? null;
+    if (isPlace(places, p.dept)) return `Its part of the company's ${fmtSenPlain(p.companySen)}, ${placeSays(places, p.account, p.bySales, over)}.`;
+    return averagedOn(p.shares?.lines, p.account.code)
       ? `Its part of the company's ${fmtSenPlain(p.companySen)}, as the Department P&L's Actual split the line over ${over}.`
       : `All of the company's: nothing was booked on the line over ${over}, so it goes to its own department.`;
   }
   if (typed) {
-    const whose = `Typed for ${(p.shares?.columns ?? []).filter((c) => c.key in p.cells).map((c) => c.label).join(', ')}`;
+    const whose = typedFor(p.columns, p.cells);
     if (p.cell) return say(`${whose}, over the ${fmtSenPlain(systemSen)} typed for the company.`, ifTyping('Empty the box to take both off.'));
     return p.worked ? say(`${whose}. The system's figure is ${fmtSenPlain(systemSen)}.`, ifTyping(goBack)) : say(`${whose}.`, ifTyping('Empty the box to take it off.'));
   }
@@ -181,17 +205,24 @@ export const typedOver = (what: string, sen: number, canType: boolean): string =
 };
 
 /** What a line's figure in a month gone by says on hover (owner 2026-12-23), where a forecast was kept for it: how that came to
-    be (`how`), its part of the company's, moved by the sales typed, or typed and what it goes back to. `cell` and `cells` as
-    in lineTitle; `keptSen` the line as kept, `backSen` with nothing typed on it (keptAt). */
+    be (`how`), its part of the company's, moved by the sales typed, or typed and what it goes back to. `cell`, `cells` and
+    `columns` as in lineTitle; `keptSen` the line as kept, `backSen` with nothing typed on it (keptAt); `apart`: whether it was
+    kept with the places as the one department they are. */
 export function pastTitle(p: {
-  line: ActualLine | undefined; dept: string; cell: ForecastCell | null; cells: TypedLine; companySen: number; shares: DepartmentShares | null;
-  keptSen: number; backSen: number; how: string; canType: boolean;
+  line: ActualLine | undefined; dept: string; cell: ForecastCell | null; cells: TypedLine; columns: Columns; companySen: number; shares: DepartmentShares | null;
+  keptSen: number; backSen: number; how: string; apart: boolean; canType: boolean;
 }): string | null {
   if (!p.line) return null;
   const { typed, systemSen } = p.line;
-  if (p.dept !== ALL_DEPARTMENTS) return typed ? typedOver('Typed', systemSen, p.canType) : `Its part of the company's ${fmtSenPlain(p.companySen)}, split as in the forecast kept.`;
+  if (p.dept !== ALL_DEPARTMENTS) {
+    if (typed) return typedOver('Typed', systemSen, p.canType);
+    const part = `Its part of the company's ${fmtSenPlain(p.companySen)}`;
+    return p.apart && isPlace(p.shares?.places ?? null, p.dept)
+      ? `${part}. ${keptAsOne(windowName(p.shares?.months ?? []))}`
+      : `${part}, split as in the forecast kept.`;
+  }
   if (typed) {
-    const whose = `Typed for ${(p.shares?.columns ?? []).filter((c) => c.key in p.cells).map((c) => c.label).join(', ')}`;
+    const whose = typedFor(p.columns, p.cells);
     if (!p.cell) return typedOver(whose, systemSen, p.canType);
     return `${whose}, over the ${fmtSenPlain(systemSen)} typed for the company.${p.canType ? ' Empty the box to take both off.' : ''}`;
   }

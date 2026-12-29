@@ -171,7 +171,7 @@ describe('the Showroom split into its showrooms', () => {
       tradingIncome: [], costOfSales: [], otherIncome: [], taxation: [],
       expenses: [...legsOf].map(([code, legs]) => ({ code, name: chart.get(code)!.account_name ?? '', amountSen: legs.reduce((a, l) => a + l.debitSen - l.creditSen, 0) })),
     },
-    chart, payroll: new Set(), mixed: new Set(), legsOf, plan: SHOP, place,
+    chart, payroll: new Set(), mixed: new Set(), legsOf, plan: SHOP, place, trade: false,
   });
   const est = splitEstimates({
     estimates: [{ code: '900-R001', sen: 5_000 }], chart, payroll: new Set(), mixed: new Set(), legsOf: new Map([['900-R001', rentCopy]]), plan: SHOP, place,

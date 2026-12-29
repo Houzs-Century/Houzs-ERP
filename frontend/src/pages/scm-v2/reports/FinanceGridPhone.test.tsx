@@ -19,10 +19,21 @@ describe('a finance table on a phone', () => {
     expect(screen.getByText('10.00')).toBeTruthy();
   });
 
-  it('keeps a typed box', () => {
-    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
-      rows={[{ id: 'fc', label: 'Forecast', cells: { jan: { sen: 100, look: 'typed', title: null, boxes: <input aria-label="January forecast" /> } } }]} />);
+  it('sets the rows under a line in from its name, further where an arrow stands before it', () => {
+    const under = (id: string) => [{ id, label: `Under ${id}`, cells: { all: 100 } }];
+    const { container } = render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
+      rows={[{ id: 'a', label: 'A', cells: { all: 100 }, under: under('a1') }, { id: 'b', label: 'B', cells: { all: 100 }, lead: <button type="button">open</button>, under: under('b1') }]} />);
+    expect([...container.querySelectorAll('li')].map((li) => [li.dataset.row, li.style.paddingLeft, li.querySelector('div')!.classList.contains('pl-9')]))
+      .toEqual([['a', '0px', false], ['a1', '12px', false], ['b', '0px', false], ['b1', '12px', true]]);
+    expect(screen.getByRole('button', { name: 'open' })).toBeTruthy();
+  });
+
+  it('keeps a typed box, its % its own and not said again', () => {
+    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct isOpen={() => false} toggle={() => {}}
+      rows={[{ id: 'fc', label: 'Forecast', pct: { jan: 12.5, all: 20 }, cells: { jan: { sen: 100, look: 'typed', title: null, boxes: <input aria-label="January forecast" /> }, all: 100 } }]} />);
     fireEvent.click(screen.getByRole('button', { name: /Forecast/ }));
     expect(screen.getByLabelText('January forecast')).toBeTruthy();
+    expect(screen.queryByText('12.5%')).toBeNull();
+    expect(screen.getByText('20.0%')).toBeTruthy();
   });
 });

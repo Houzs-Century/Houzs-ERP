@@ -38,7 +38,7 @@ const SHARES: DepartmentShares = {
   months: ['2026-07', '2026-08', '2026-09'],
   columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'logistics', label: 'Logistics' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
   selling: 'exhibition',
-  service: ['503-0000'],
+  service: ['503-0000'], places: null,
   lines: {
     '500-0001': { exhibition: 900_000, ga: 100_000 }, '503-0000': { exhibition: 50_000 }, '511-0000': { exhibition: -30_000 },
     '601-0001': { exhibition: 400_000 }, '590-0000': { operation: 30_000, ga: -10_000 }, '900-C001': { exhibition: 70_000, ga: 30_000 },
@@ -236,8 +236,9 @@ function harness(sb = world()) {
   app.get('/accounting/forecast', forecastGetHandler as never);
   app.put('/accounting/forecast', forecastPutHandler as never);
   app.get('/accounting/reports/pnl-views', pnlViewsReport as never);
+  const noProjects = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } };
   const put = async (body: unknown) => {
-    const res = await app.request('/accounting/forecast', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const res = await app.request('/accounting/forecast', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, noProjects);
     return { status: res.status, body: await res.json() as Record<string, unknown> };
   };
   const read = async () => ((await (await app.request('/accounting/forecast')).json()) as { past: unknown }).past;

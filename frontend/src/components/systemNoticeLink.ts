@@ -49,13 +49,13 @@ export function systemNoticeLink(source: string | null | undefined): SystemNotic
   return { to: id ? `/scm/payment-vouchers/${id}` : '/scm/payment-vouchers?status=CHECKED', companyId };
 }
 
-export type HrRequestNotice = { kind: 'leave' | 'punch' | 'ot'; side: 'do' | 'mine'; id: number; month: string; companyId: number };
+export type HrRequestNotice = { kind: 'leave' | 'punch' | 'ot'; side: 'do' | 'mine'; id: number; companyId: number };
 
 /** `hr_request:<company>:<kind>:<do|mine>:<request id>:<YYYY-MM>`: `do` is for who decides it, `mine` the answer to who filed it. */
 export function hrRequestNotice(source: string | null | undefined): HrRequestNotice | null {
-  const m = /^hr_request:(\d{1,9}):(leave|punch|ot):(do|mine):(\d{1,12}):(\d{4}-\d{2})$/.exec(String(source ?? ''));
+  const m = /^hr_request:(\d{1,9}):(leave|punch|ot):(do|mine):(\d{1,12}):\d{4}-\d{2}$/.exec(String(source ?? ''));
   if (!m) return null;
-  return { companyId: Number(m[1]), kind: m[2] as HrRequestNotice['kind'], side: m[3] as HrRequestNotice['side'], id: Number(m[4]), month: m[5] };
+  return { companyId: Number(m[1]), kind: m[2] as HrRequestNotice['kind'], side: m[3] as HrRequestNotice['side'], id: Number(m[4]) };
 }
 
 const HR_TAB = { leave: 'leave', punch: 'punch-fix', ot: 'ot-requests' } as const;
@@ -65,7 +65,7 @@ function hrRequestLink(source: string | null | undefined): SystemNoticeLink | nu
   if (!r) return null;
   const to = r.side === 'mine'
     ? `/my-requests?kind=${r.kind}&request=${r.id}`
-    : `/hr/employees?tab=${HR_TAB[r.kind]}${r.kind === 'ot' ? `&period=${r.month}` : ''}&request=${r.id}`;
+    : `/hr/employees?tab=${HR_TAB[r.kind]}&request=${r.id}`;
   return { to, companyId: r.companyId };
 }
 

@@ -45,14 +45,15 @@ import { PNL_BY_MONTH, PNL_CHOICES, pnlViewsOf, type SideBySideView } from './re
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import { useVisibleReports } from './reports/ReportRail';
 import {
-  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTool, ReportToolbar, Segmented, useReportSubtitle,
+  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportToolbar, Segmented, useReportSubtitle,
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable } from './reports/StatementTable';
 import { ESTIMATE_NOTE, deptEstimateText, estimateText } from './reports/pnlEstimates';
 import { monthName, monthsSpanned, type ColumnTint, type StatementColumn, type StatementLine } from './reports/statementColumns';
-import { ColumnLegend, type LegendItem } from './reports/ColumnLegend';
+import type { LegendItem } from './reports/ColumnLegend';
 import { viewsOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
+import { AboutFigures, DisplayTools } from './reports/ToolbarPop';
 import { ACROSS_BLOCKS, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useReportRange } from './reports/useReportRange';
 
@@ -101,8 +102,8 @@ export function monthPeriods(from: string, to: string, today: string): SideBySid
   return [{ key: 'total', label: 'Total', sub: `${n} months`, from: months[n - 1]!, to: monthEnd(months[0]!) }, ...each];
 }
 
-/** The legend above the table while two views or more stand side by side: each view's colour and what it counts; `on`: what
- *  the Forecast's Performance view is made on. */
+/** What each column is while two views or more stand side by side: each view's colour and what it counts; `on`: what the
+ *  Forecast's Performance view is made on. */
 export function sideBySideLegend(views: readonly SideBySideView[], on: PerformanceOn): LegendItem[] {
   if (views.length < 2) return [];
   const items = views.map((v): LegendItem => { const look = lookOf(v, views, on); return { tint: look.tint, label: look.label, says: look.sub }; });
@@ -264,10 +265,13 @@ export const PnlSideBySideTab = () => {
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange label="Months" />
-        <ReportTool label="Show"><Segmented options={SHOW} value={show} onChange={setShow} label="Whole range or by month" /></ReportTool>
-        <LevelTool depth={monthlyDepth(lines)} level={level} onLevel={setLevel} />
-        <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
-        <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        <Segmented options={SHOW} value={show} onChange={setShow} label="Whole range or by month" />
+        <DisplayTools>
+          <LevelTool depth={monthlyDepth(lines)} level={level} onLevel={setLevel} />
+          <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
+          <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        </DisplayTools>
+        <AboutFigures says={lines.length > 0 ? legend.map((x) => `${x.label}: ${x.says}.`) : []} />
       </ReportToolbar>
       {!enough && <ReportMessage>Turn on the Forecast with Actual or Performance above to see them side by side.</ReportMessage>}
       {error != null && (
@@ -282,7 +286,6 @@ export const PnlSideBySideTab = () => {
           No forecast for {noForecastText} — {perfMode && on === 'fairs' ? 'no fair starts then and ' : ''}the Forecast P&amp;L has none for {noForecast.length === 1 && monthsRead.length > 1 ? 'that month' : 'these months'}.
         </ReportMessage>
       )}
-      {lines.length > 0 && legend.length > 0 && <ColumnLegend items={legend} />}
       {lines.length > 0 && (
         <StatementTable
           widthsKey={show === 'month' ? 'pnl-views-month' : 'pnl-views'}

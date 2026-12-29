@@ -77,7 +77,7 @@ const COLUMNS = [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label:
 const HOMES = { '500-0003': 'exhibition', '599-0001': 'exhibition', '900-S001': 'ga', '900-S002': 'ga', '900-U001': 'ga', '900-A001': 'ga', '900-W001': 'ga', '900-Z001': 'ga' };
 const LINES = { '900-S001': { ga: 1_000_000 }, '900-S002': { ga: 200_000 }, '900-U001': { ga: 300_000 }, '900-A001': { ga: 400_000 }, '599-0001': { exhibition: 50_000 } };
 const AVERAGED = ['2026-09', '2026-10', '2026-11'];
-const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [] } };
+const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [], places: null } };
 const PERFORMANCE: ForecastDepartmentsResponse = {
   departments: {
     months: AVERAGED, columns: COLUMNS, selling: 'exhibition', setupDismantle: null, lines: LINES, homes: HOMES, figures: [], between: [], salesShares: {}, places: null,
@@ -233,7 +233,8 @@ describe('a row dragged on the table', () => {
 
   test('what is typed and not saved stays, and so do the lines with no figure once shown', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     typeIn('2026-12 900-U001 amount', '4500');
     await drag('acc:900-Z001', 'acc:900-S001', 0.8);
     expect(boxOf('2026-12 900-U001 amount').value).toBe('4,500.00');

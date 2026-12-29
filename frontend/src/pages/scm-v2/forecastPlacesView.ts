@@ -8,20 +8,27 @@
 // ----------------------------------------------------------------------------
 
 import { isSalesAccount, ownOf, type ForecastAccount, type ForecastDepartments, type ForecastPlaces, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import type { ShowroomUnit } from '../../vendor/scm/lib/department-queries';
+import { namesOf } from './departmentPnlPage';
 import { typedOver, type ActualLine } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentHint } from './forecastPerformanceView';
+import { isPlace } from './forecastShowrooms';
 import { monthName } from './reports/statementColumns';
 
 const byProduct = (a: ForecastAccount): boolean => a.basis !== undefined && a.basis.length > 0;
 
 /** Whether a line may be typed for a column (or All departments): the sales, on a product's line (`products`) for a place that
-    sells; any other line anywhere. */
+    sells; any other line anywhere but on showrooms added up, where it is typed for each. */
 export const mayType = (a: ForecastAccount, on: string, places: ForecastPlaces, products: ReadonlySet<string>): boolean =>
-  !isSalesAccount(a) || (products.has(a.code) && places.sell.includes(on));
+  on !== places.department && (!isSalesAccount(a) || (products.has(a.code) && places.sell.includes(on)));
+
+type Where = Pick<ForecastPlaces, 'sell' | 'others' | 'department'>;
+/** Whether a column's % is of its own sales: a place's that sells, or showrooms' added up; any other's is of the company's. */
+export const onItsSales = (on: string, places: Where): boolean => places.sell.includes(on) || on === places.department;
 
 /** What a % on a line is of, where that is not the company's sales. */
 export function pctOfWhat(a: ForecastAccount, on: string, places: ForecastPlaces): string | null {
-  const here = places.sell.includes(on);
+  const here = onItsSales(on, places);
   if (byProduct(a)) return `% of ${here ? 'the sales of the product here' : "the product's sales"}: ${a.basis!.join(' + ')}`;
   return here ? '% of its own sales' : on === ALL_DEPARTMENTS ? null : "% of the company's sales";
 }
@@ -66,11 +73,34 @@ export function placeSays(p: {
   return `Its part of what is keyed on Actual, by ${byProduct(account) ? "each place's sales of the product" : `each one's usual share over ${over}`}.`;
 }
 
+/** What a figure of showrooms added up says on hover: of these (`of`), whose is typed. */
+export function addedSay(of: readonly ShowroomUnit[], typed: (key: string) => boolean): string {
+  const own = of.filter((u) => typed(u.key));
+  const added = `${namesOf(of, ' + ')}, added up`;
+  return own.length === 0 ? `${added}.` : `${added}: as typed for ${namesOf(own, ', ')}${own.length === of.length ? '' : '; any other as it stands'}.`;
+}
+/** The same on this view, whose sales are the orders' averages where none are typed (`typedAt`: the places with any typed). */
+export function showroomsSay({ account, of, cells, typedAt, over }: { account: ForecastAccount; of: readonly ShowroomUnit[]; cells: TypedLine; typedAt: ReadonlySet<string>; over: string }): string {
+  if (!isSalesAccount(account)) return addedSay(of, (key) => key in cells);
+  const own = of.filter((u) => typedAt.has(u.key));
+  const added = `${namesOf(of, ' + ')}, added up`;
+  if (own.length === 0) return `${added}: the orders taken at each, averaged over ${over}.`;
+  return `${added}: as typed for ${namesOf(own, ', ')}${own.length === of.length ? '' : `; the orders taken at any other, averaged over ${over}`}.`;
+}
+
 /** Whether a figure not typed stands at a 3-month average. */
 export const isAveraged = (line: ActualLine | undefined, cells: TypedLine): boolean => line?.keyed === 'average' && ownOf(cells, ALL_DEPARTMENTS) === undefined;
 
+/** What the department bar says of the choice on Actual, where a place has its part of the company's figures (owner 2026-12-29). */
+export function actualHint(on: string, places: Where | null, canType: boolean): string {
+  if (!isPlace(places, on)) return departmentHint(on, canType);
+  if (!places.sell.includes(on)) return placeHint(on, places, canType);
+  const its = "Its part of the company's figures: its sales follow the orders typed for it on Performance, and every % is of its own sales.";
+  return canType ? `Typed for this place only. ${its}` : its;
+}
+
 /** What the department bar says of the choice. */
-export function placeHint(on: string, places: ForecastPlaces, canType: boolean): string {
+export function placeHint(on: string, places: Where, canType: boolean): string {
   if (on === ALL_DEPARTMENTS) {
     return canType
       ? "All departments is the places and departments added up. Type each place's sales under the product's line; any other figure typed here is the company's, given out to them."
@@ -80,6 +110,9 @@ export function placeHint(on: string, places: ForecastPlaces, canType: boolean):
     return canType
       ? 'Typed for this place only: it sells what is typed here, or its 3-month average while nothing is. Every % is of its own sales.'
       : 'Its own sales, its part of every line and what it pays the other departments. Every % is of its own sales.';
+  }
+  if (on === places.department) {
+    return `The showrooms ticked, added up.${canType ? ' Type each one’s figures on its own row, under the line; tick one alone for its page.' : ''} A showroom’s % is of its own sales.`;
   }
   if (on === places.others) return `What names no place.${canType ? ' Typed for it only.' : ''} Every % is of the company's sales.`;
   return departmentHint(on, canType);

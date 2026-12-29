@@ -53,7 +53,7 @@ import { printingOf, type PrintedLine, type PrintedLines, type PrintedMonth } fr
 import type { ForecastBlock, ForecastFigure } from './forecastRows';
 import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
-import { ReportMessage } from './reports/reportParts';
+import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
@@ -83,6 +83,7 @@ const noteOf = (avgWindow: string | null, selling: string | null): string =>
   + 'Nothing here posts to the books.';
 
 const WORDS = "the fairs' forecasts and Finance's other lines";
+const ABOUT = "The fairs' forecasts, with Finance's other lines, else their 3-month average.";
 const KEYED = 'As keyed on Actual.';
 const FAIR_HOW: Record<'actual' | 'forecast' | 'last_event', string> = {
   actual: "The fair's own figure.", forecast: "The fair's typed forecast.", last_event: "The actual of the last fair with the same organiser, venue and brand.",
@@ -131,7 +132,8 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
     [months, actual, accounts, purchases, q.data, replaced, depts, typed],
   );
   const choices = useMemo(() => departmentChoices(Object.values(byMonth), []), [byMonth]);
-  const { dept, label: deptLabel, choose } = useForecastDepartment(choices);
+  const chosen = useForecastDepartment(choices, null);
+  const { dept, label: deptLabel } = chosen;
   const all = dept === ALL_DEPARTMENTS;
   const views = useMemo<Record<string, PrintedMonth | undefined>>(
     () => Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, printing.month(viewOf(x, dept))])),
@@ -227,7 +229,7 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
     return figureRow({
       id, name, at: (m) => lineAt(m, a.code), averaged: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, from: () => KEYED,
       detail: panel(name, partsRows(id, name, (_m, x) => (x.keyed === 'average' ? averaged : KEYED), (d) => d.lines.find((l) => l.code === a.code)), (m) => hasFigure(lineAt(m, a.code)),
-        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, home: usual.home, key: a.code, months: depts.months, places: null }) : null),
+        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, home: usual.home, key: a.code, months: depts.months, parts: null, ticked: [] }) : null),
     });
   };
   const costOf = (m: string): number => fairAt(m, 'cogs_matt_sofa')?.amountSen ?? 0;
@@ -248,7 +250,7 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
       ...figureRow({
         id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
         detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-          linesBehind({ basis: 'performance', dept, block: printing.at(id) ?? home, home, key: own, months: depts.months, places: null })),
+          linesBehind({ basis: 'performance', dept, block: printing.at(id) ?? home, home, key: own, months: depts.months, parts: null, ticked: [] })),
       }),
     };
   };
@@ -276,10 +278,10 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
   return (
     <ForecastSheet
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange} blocks={blocks}
-      department={{ dept, label: deptLabel, selling, choices, choose, hint: departmentHint(dept, canType) }}
-      every={months} months={shown} views={views} columns={columns} rows={rows} split={depts}
+      department={{ ...chosen, selling, choices, hint: departmentHint(dept, canType) }}
+      every={months} months={shown} views={views} columns={columns} rows={rows} split={depts} leftOut={null}
       note={noteOf(depts.months.length > 0 ? windowName(depts.months) : null, depts.columns.find((c) => c.key === depts.selling)?.label ?? null)}
-      extra={canType ? <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button> : null}
+      about={[ABOUT]} save={null} extra={null} display={canType ? <ReportSwitch on={showEmpty} onChange={setShowEmpty}>Empty lines</ReportSwitch> : null}
       bar={canType && tools.mode === 'single' && shown.length > 1 ? <p className={f.empty}>Whole range only shows: pick By month to type.</p> : null}
       instead={months.length === 0 ? <p className={f.empty}>No fair starts from {monthName(range.from)} to {monthName(range.to)}, and no month is on the grid.</p> : null}
     />
