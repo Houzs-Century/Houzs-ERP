@@ -21,10 +21,11 @@ export const CLOSED = [
 
 export const isClosed = (path: string): boolean => CLOSED.some((p) => path === p || path.startsWith(`${p}/`));
 
-function names(segment: string | undefined, id: number | null): boolean {
+function namesByEitherReading(segment: string | undefined, id: number | null): boolean {
   if (segment === undefined || id === null) return false;
   try {
-    return Number.parseInt(decodeURIComponent(segment), 10) === id;
+    const text = decodeURIComponent(segment);
+    return Number.parseInt(text, 10) === id || Number(text) === id;
   } catch {
     return true;
   }
@@ -38,17 +39,17 @@ export function changesReviewAccount(method: string, path: string, account: Revi
     case "auth":
       return target === "me" || target === "reset" || target === "accept-invite";
     case "users":
-      return target === "me" || names(target, account.id);
+      return target === "me" || namesByEitherReading(target, account.id);
     case "field-pin":
-      return names(target, account.id);
+      return namesByEitherReading(target, account.id);
     case "roles":
-      return names(target, account.roleId);
+      return namesByEitherReading(target, account.roleId);
     case "positions":
     case "position-capabilities":
     case "position-policy":
-      return names(target, account.positionId);
+      return namesByEitherReading(target, account.positionId);
     case "departments":
-      return names(target, account.departmentId);
+      return namesByEitherReading(target, account.departmentId);
     default:
       return false;
   }

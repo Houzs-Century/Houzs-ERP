@@ -2,7 +2,7 @@ import { getSql } from "../db/pg";
 import type { ReviewBindings } from "./env";
 
 export const REVIEW_LOGIN = "review_app";
-/** One row, one column `id`. The copy's build creates it in `public` and lets `service_role` read it. */
+/** Exactly one row, `id` and `archive_schema`. The copy's build creates it in `public` and lets `service_role` read it. */
 export const MARKER_TABLE = "review_copy_marker";
 /** Schemas holding earlier content start with this. */
 export const ARCHIVE_PREFIX = "archive_";
@@ -19,8 +19,8 @@ export type Query = (sql: string, params: string[]) => Promise<Record<string, un
 const refused = (...problems: string[]): Proof => ({ account: null, problems });
 const idOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
 
-/** Proves the database login, then that the REST API reaches the same database. */
-export async function proveDatabase(query: Query, restMarker: () => Promise<string>, email: string): Promise<Proof> {
+/** No archive schema at all would pass the open-archive check, so the one the marker records has to exist. Proves the database login, then that the REST API reaches the same database. */
+export async function proveDatabase(query: Query, restMarker: () => Promise<Marker | null>, email: string): Promise<Proof> {
   const me = (await query(
     `SELECT current_user::text AS who,
             (SELECT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)::int
@@ -42,16 +42,27 @@ export async function proveDatabase(query: Query, restMarker: () => Promise<stri
   );
   if (open.length) return refused(`earlier content is open to ${[...new Set(open.map((r) => String(r.role)))].join(", ")}`);
 
-  const marks = await query(`SELECT id::text AS id FROM public.${MARKER_TABLE} LIMIT 2`, []);
-  const mark = marks.length === 1 ? String(marks[0]?.id ?? "") : "";
+  const mark = markerOf(await query(`SELECT id::text AS id, archive_schema::text AS archive_schema FROM public.${MARKER_TABLE} LIMIT 2`, []));
   if (!mark) return refused("the review marker is missing");
-  if ((await restMarker()) !== mark) return refused("the REST API does not reach the same database");
+  const archived = mark.archive.startsWith(ARCHIVE_PREFIX)
+    ? await query(`SELECT 1 AS found FROM pg_namespace WHERE nspname = $1`, [mark.archive])
+    : [];
+  if (!archived.length) return refused("the schema holding the earlier content is not there");
+  const rest = await restMarker();
+  if (rest?.id !== mark.id || rest.archive !== mark.archive) return refused("the REST API does not reach the same database");
 
   const account = (await query(
     `SELECT id, role_id, position_id, department_id FROM public.users WHERE lower(email) = $1`,
     [email.trim().toLowerCase()],
   )).at(0);
   if (!account) return refused("the review account is not in the copy");
+  const held = await query(
+    `SELECT 1 AS held FROM public.review_copy_guard g
+      WHERE g.user_id = $1::int AND EXISTS (SELECT 1 FROM pg_trigger t
+             WHERE t.tgrelid = 'public.users'::regclass AND t.tgname = 'review_copy_guard' AND t.tgenabled <> 'D')`,
+    [String(account.id)],
+  );
+  if (!held.length) return refused("the database does not hold the review account still");
   return {
     problems: [],
     account: {
@@ -63,14 +74,22 @@ export async function proveDatabase(query: Query, restMarker: () => Promise<stri
   };
 }
 
-async function restMarkerOf(url: string, key: string): Promise<string> {
-  const res = await fetch(`${url}/rest/v1/${MARKER_TABLE}?select=id&limit=2`, {
+type Marker = { id: string; archive: string };
+
+function markerOf(rows: ReadonlyArray<Record<string, unknown>>): Marker | null {
+  const row = rows.length === 1 ? rows[0] : undefined;
+  const id = String(row?.id ?? "");
+  const archive = String(row?.archive_schema ?? "");
+  return id && archive ? { id, archive } : null;
+}
+
+async function restMarkerOf(url: string, key: string): Promise<Marker | null> {
+  const res = await fetch(`${url}/rest/v1/${MARKER_TABLE}?select=id,archive_schema&limit=2`, {
     headers: { apikey: key, authorization: `Bearer ${key}`, "accept-profile": "public" },
     signal: AbortSignal.timeout(REST_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`the REST API answered ${res.status}`);
-  const rows = (await res.json()) as Array<{ id?: unknown }>;
-  return rows.length === 1 ? String(rows[0]?.id ?? "") : "";
+  return markerOf((await res.json()) as Array<Record<string, unknown>>);
 }
 
 export async function readProof(env: ReviewBindings): Promise<Proof> {

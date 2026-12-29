@@ -15,7 +15,7 @@ const made: string[] = [];
 const prove = () =>
   proveDatabase(
     async (text, params) => (await sql.unsafe(text, params)) as unknown as Record<string, unknown>[],
-    async () => 'mark-1',
+    async () => ({ id: 'mark-1', archive: 'archive_earlier' }),
     'reviewer@example.test',
   );
 const asReviewApp = () => sql.unsafe('SET ROLE review_app');
@@ -38,11 +38,15 @@ describePg('the review database proof on real Postgres', () => {
     sql = postgres(parsed.toString(), { max: 1, onnotice: () => {} });
     await sql.unsafe(`
       CREATE SCHEMA archive_earlier;
-      CREATE TABLE public.review_copy_marker (id text PRIMARY KEY);
-      INSERT INTO public.review_copy_marker VALUES ('mark-1');
+      CREATE TABLE public.review_copy_marker (id text PRIMARY KEY, archive_schema text NOT NULL);
+      INSERT INTO public.review_copy_marker VALUES ('mark-1', 'archive_earlier');
       CREATE TABLE public.users (id int, email text, role_id int, position_id int, department_id int);
       INSERT INTO public.users VALUES (7, 'Reviewer@example.test', 3, 4, NULL);
-      GRANT SELECT ON public.review_copy_marker, public.users TO review_app;
+      CREATE TABLE public.review_copy_guard (user_id int PRIMARY KEY);
+      INSERT INTO public.review_copy_guard VALUES (7);
+      CREATE FUNCTION public.noop() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+      CREATE TRIGGER review_copy_guard BEFORE UPDATE ON public.users FOR EACH ROW EXECUTE FUNCTION public.noop();
+      GRANT SELECT ON public.review_copy_marker, public.review_copy_guard, public.users TO review_app;
     `);
   });
   afterAll(async () => {
@@ -59,6 +63,22 @@ describePg('the review database proof on real Postgres', () => {
   test('the restricted login passes and finds the account', async () => {
     await asReviewApp();
     expect(await prove()).toEqual({ account: { id: 7, roleId: 3, positionId: 4, departmentId: null }, problems: [] });
+  });
+
+  test('a missing archive schema is refused', async () => {
+    await sql.unsafe('ALTER SCHEMA archive_earlier RENAME TO kept_elsewhere');
+    await asReviewApp();
+    const got = await prove();
+    await sql.unsafe('RESET ROLE; ALTER SCHEMA kept_elsewhere RENAME TO archive_earlier');
+    expect(got.problems).toEqual(['the schema holding the earlier content is not there']);
+  });
+
+  test('a switched-off account guard is refused', async () => {
+    await sql.unsafe('ALTER TABLE public.users DISABLE TRIGGER review_copy_guard');
+    await asReviewApp();
+    const got = await prove();
+    await sql.unsafe('RESET ROLE; ALTER TABLE public.users ENABLE TRIGGER review_copy_guard');
+    expect(got.problems).toEqual(['the database does not hold the review account still']);
   });
 
   test('the administrator login is refused', async () => {

@@ -176,22 +176,42 @@ describe('no other way out of the Worker', () => {
     expect(holding(/new (WebSocket|EventSource)\b|\.channel\(/)).toEqual([]);
   });
 
+  test('every place that makes a session is one whose answer the copy marks or closes', () => {
+    const makes = /(?<!function )\b(createSession|createFieldSession)\(|INSERT INTO sessions|\b(signIn|useLink|changePassword)\(c\.get/g;
+    const found = Object.fromEntries(
+      sources.filter(([name]) => name.startsWith('routes/') || name.startsWith('scm/routes/'))
+        .map(([name, text]) => [name, text.match(makes)?.length ?? 0] as const)
+        .filter(([, n]) => n > 0),
+    );
+    // A new one: add its address to ANSWERS_WITH_SESSION (review/session.ts) or CLOSED, then raise the count.
+    expect(found).toEqual({
+      'routes/auth.ts': 4, // /api/auth/*
+      'routes/fieldPinLogin.ts': 1, // /api/auth/pin-login
+      'routes/pos.ts': 3, // /api/pos is closed
+      'routes/threeplPortal.ts': 3, // /api/threepl/auth/*
+      'routes/users.ts': 2, // /api/users/<id>/impersonate
+    });
+  });
+
   test('no module keeps its own reference to fetch', () => {
-    expect(holding(/^(export )?(const|let|var) [\w$]+(\s*:[^=\n]+)?\s*=\s*(globalThis\.)?fetch\b/m)).toEqual([]);
+    // outside-calls.ts takes its copy inside a request, after the guard is in place, so it holds the guarded one.
+    expect(holding(/^\s*(export )?(const|let|var) [\w$]+(\s*:[^=\n]+)?\s*=\s*(globalThis\.)?fetch\b(?!\s*\()/m)).toEqual(['lib/outside-calls.ts']);
     expect(holding(/\bfetch\.bind\(/)).toEqual(['review/install-guard.ts']);
   });
 });
 
 describe('the database proof', () => {
   const good = { who: 'review_app', powerful: 0, memberships: 0 };
-  const run = (over: { me?: object; open?: object[]; marks?: object[]; users?: object[]; rest?: string } = {}) => {
+  const run = (over: { me?: object; open?: object[]; marks?: object[]; users?: object[]; rest?: string; archived?: object[]; held?: object[] } = {}) => {
     const query: Query = async (text) => {
       if (text.includes('current_user::text')) return [{ ...good, ...over.me }];
       if (text.includes('has_schema_privilege')) return (over.open ?? []) as Record<string, unknown>[];
-      if (text.includes('review_copy_marker')) return (over.marks ?? [{ id: 'm1' }]) as Record<string, unknown>[];
+      if (text.includes('review_copy_marker')) return (over.marks ?? [{ id: 'm1', archive_schema: 'archive_old' }]) as Record<string, unknown>[];
+      if (text.includes('FROM pg_namespace WHERE nspname')) return (over.archived ?? [{ found: 1 }]) as Record<string, unknown>[];
+      if (text.includes('review_copy_guard')) return (over.held ?? [{ held: 1 }]) as Record<string, unknown>[];
       return (over.users ?? [{ id: 7, role_id: 3, position_id: 4, department_id: 5 }]) as Record<string, unknown>[];
     };
-    return proveDatabase(query, async () => over.rest ?? 'm1', 'Reviewer@Example.Test');
+    return proveDatabase(query, async () => ({ id: over.rest ?? 'm1', archive: 'archive_old' }), 'Reviewer@Example.Test');
   };
 
   test('a restricted login on the marked database names the review account', async () => {
@@ -204,6 +224,10 @@ describe('the database proof', () => {
     ['a login in another role', { me: { memberships: 1 } }],
     ['earlier content left open', { open: [{ role: 'service_role' }] }],
     ['no marker', { marks: [] }],
+    ['a marker naming no archive', { marks: [{ id: 'm1' }] }],
+    ['a marker naming a schema that is not an archive', { marks: [{ id: 'm1', archive_schema: 'public' }] }],
+    ['no archive schema at all', { archived: [] }],
+    ['an account the database does not hold still', { held: [] }],
     ['a REST API on another database', { rest: 'm2' }],
     ['no review account', { users: [] }],
   ])('%s is refused', async (_name, over) => {
@@ -222,7 +246,7 @@ describe('the handler', () => {
   const ctx = {} as ExecutionContext;
   const call = async (path: string, init: RequestInit = {}, env = settings(), prove = proved) =>
     (await make(prove))(new Request(`https://erp.example.test${path}`, init), env, ctx);
-  const signedIn = { authorization: 'Bearer rv_abc', cookie: 'hz_review=1; other=2' };
+  const signedIn = { authorization: 'Bearer rv1.abc', cookie: 'hz_review=1; other=2' };
   const realFetch = globalThis.fetch;
   const realCaches = Reflect.get(globalThis, 'caches') as unknown;
   afterAll(() => {
@@ -284,8 +308,22 @@ describe('the handler', () => {
   test.each(['/api/auth/login', '/api/auth/pin-login', '/api/auth/me/anything'])('a token in the answer of %s is marked', async (path) => {
     answer.mockReturnValueOnce(Response.json({ token: 'fresh', user_id: 7 }));
     const res = await call(path, { method: 'GET' });
-    expect(await res.json()).toEqual({ token: 'rv_fresh', user_id: 7 });
+    expect(await res.json()).toEqual({ token: 'rv1.fresh', user_id: 7 });
     expect(res.headers.get('set-cookie')).toContain('hz_review=1;');
+  });
+
+  test.each([
+    '/api/users/9/impersonate', '/api/threepl/auth/login', '/api/threepl/auth/link/use', '/api/threepl/auth/password',
+  ])('the session token %s answers with is marked', async (path) => {
+    answer.mockReturnValueOnce(Response.json({ token: 'fresh' }));
+    const res = await call(path, { method: 'POST', headers: signedIn });
+    expect(await res.json()).toEqual({ token: 'rv1.fresh' });
+  });
+
+  test('a share link token is not a session token and is left as it is', async () => {
+    answer.mockReturnValueOnce(Response.json({ token: 'portal' }));
+    const res = await call('/api/assr/1/portal-link', { method: 'POST', headers: signedIn });
+    expect(await res.json()).toEqual({ token: 'portal' });
   });
 
   test.each([
@@ -302,7 +340,8 @@ describe('the handler', () => {
   test.each([
     ['POST', '/api/auth/me/password'], ['PATCH', '/api/auth/me'], ['POST', '/api/auth/reset/tok'], ['POST', '/api/auth/accept-invite'],
     ['PATCH', '/api/users/7'], ['DELETE', '/api/users/7'], ['POST', '/api/users/07/reset-password'], ['PUT', '/api/users/%37/companies'],
-    ['PUT', '/api/users/me/profile-pic'], ['DELETE', '/api/field-pin/7'], ['PATCH', '/api/roles/3/page-access'],
+    ['PUT', '/api/users/me/profile-pic'], ['DELETE', '/api/field-pin/0x7'], ['PUT', '/api/users/0x7/full-access-granter'],
+    ['PUT', '/api/users/70e-1/full-access-granter'], ['DELETE', '/api/field-pin/70e-1'], ['DELETE', '/api/field-pin/7'], ['PATCH', '/api/roles/3/page-access'],
     ['DELETE', '/api/positions/4'], ['PUT', '/api/position-policy/4'], ['PUT', '/api/position-capabilities/4'], ['DELETE', '/api/departments/5'],
   ])('%s %s is refused', async (method, path) => {
     seen.length = 0;

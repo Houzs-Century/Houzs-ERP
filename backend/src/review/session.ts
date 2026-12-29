@@ -1,9 +1,12 @@
-/** Every session token the copy hands out carries this, and only marked tokens are read. */
-export const TOKEN_MARK = "rv_";
+/** Every session token the copy hands out carries this, and only marked tokens are read.
+ *  The dot cannot occur in a real token. */
+export const TOKEN_MARK = "rv1.";
 /** Lets the proxy send a request with no token (a picture, a preview) to the copy. It grants nothing. */
 export const REVIEW_COOKIE = "hz_review";
 const COOKIE_SECONDS = 12 * 60 * 60;
-const SIGN_OUT = new Set(["/api/auth/logout", "/api/auth/logout-all"]);
+const SIGN_OUT = new Set(["/api/auth/logout", "/api/auth/logout-all", "/api/threepl/auth/logout"]);
+/** Every address whose answer can carry a session token. A test holds this against the routes that make one. */
+export const ANSWERS_WITH_SESSION = [/^\/api\/auth\//, /^\/api\/threepl\/auth\//, /^\/api\/users\/[^/]+\/impersonate$/];
 
 const bearerOf = (headers: Headers): string => {
   const header = headers.get("authorization") ?? "";
@@ -34,7 +37,7 @@ async function markedBody(response: Response): Promise<string | null> {
 
 /** The app's answer with its token marked and the review cookie set, renewed or cleared. */
 export async function marked(path: string, request: Request, response: Response): Promise<Response> {
-  const body = path.startsWith("/api/auth/") ? await markedBody(response) : null;
+  const body = ANSWERS_WITH_SESSION.some((re) => re.test(path)) ? await markedBody(response) : null;
   const over = response.status === 401 || SIGN_OUT.has(path);
   const signedIn = body !== null || (response.status < 400 && carriesReviewToken(request));
   if (body === null && !over && !signedIn) return response;

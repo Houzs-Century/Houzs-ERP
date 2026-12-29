@@ -73,20 +73,49 @@ export function appPasswordHash(password, salt = randomBytes(16)) {
   return `${salt.toString('base64')}$${pbkdf2Sync(password, salt, 100_000, 32, 'sha256').toString('base64')}`;
 }
 
-/** The project's service key out of the CLI's JSON; never one of another project. */
-export function serviceKeyFor(json, ref) {
+/**
+ * The project's service key out of the CLI's JSON; never one of another project.
+ * An older key is a token that names its project. A newer one (sb_secret_...)
+ * names nothing, so it is accepted only when the project's own REST address
+ * takes it and refuses a made-up one.
+ */
+export async function serviceKeyFor(json, ref, send = fetch) {
   const rows = JSON.parse(json);
   const keys = Array.isArray(rows) ? rows : (rows.keys ?? []);
-  const key = keys.find((k) => k.name === 'service_role')?.api_key;
-  if (!key) throw new Error('the CLI did not list a service_role key');
-  let claims;
-  try {
-    claims = JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString('utf8'));
-  } catch {
-    throw new Error('the service key is not in a form whose project can be checked');
+  const older = keys.find((k) => k.name === 'service_role')?.api_key;
+  if (older) {
+    let claims;
+    try {
+      claims = JSON.parse(Buffer.from(older.split('.')[1], 'base64url').toString('utf8'));
+    } catch {
+      throw new Error('the service_role key listed is not in a form whose project can be checked; nothing was stored');
+    }
+    if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('the key listed is not the service key of this project');
+    return older;
   }
-  if (claims.ref !== ref || claims.role !== 'service_role') throw new Error('the key listed is not the service key of this project');
-  return key;
+  const newer = keys.map((k) => String(k.api_key ?? '')).find((k) => k.startsWith('sb_secret_'));
+  if (!newer) throw new Error('the CLI did not list a service_role key or a secret key');
+  if (!/^sb_secret_[A-Za-z0-9_-]{16,}$/.test(newer)) {
+    throw new Error('the CLI listed the secret key only in masked form, so it cannot be used; nothing was stored');
+  }
+  const status = async (key) => {
+    const res = await send(`https://${ref}.supabase.co/rest/v1/`, {
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(15_000),
+    });
+    return res.status;
+  };
+  let answers;
+  try {
+    answers = [await status(newer), await status(`sb_secret_${newKey().replace(/[^A-Za-z0-9]/g, '')}`)];
+  } catch {
+    answers = [0, 0];
+  }
+  if (answers[0] !== 200 || answers[1] !== 401) {
+    throw new Error(`cannot prove the secret key belongs to this project (its REST address answered ${answers[0]} to it and ${answers[1]} to a made-up key); nothing was stored`);
+  }
+  return newer;
 }
 
 /** Another program's words, with addresses and the given values taken out. */

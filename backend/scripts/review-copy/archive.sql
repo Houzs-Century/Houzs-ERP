@@ -1,6 +1,11 @@
 -- Moves the review database's earlier content into its own schema and shuts it,
 -- then makes the review copy's login and empty schemas. Nothing is deleted.
 --
+-- Extensions go to the admin-owned schema "extensions". The review copy owns
+-- public and scm and rebuilds them by dropping them, and a drop takes everything
+-- that depends on what is dropped, wherever it is. So nothing the earlier
+-- content uses may live in a schema the copy owns.
+--
 -- Run by backend/scripts/review-copy-setup.mjs (STEP=archive) as the project's
 -- admin, inside ONE transaction: it lands whole or not at all. Never a migration.
 -- By hand:  psql -1 -v ON_ERROR_STOP=1 -c "SET review.verifier = '<SCRAM verifier>'" -f archive.sql
@@ -49,9 +54,7 @@ BEGIN
   CREATE SCHEMA review_copy;
   CREATE TABLE review_copy.restore (seq serial PRIMARY KEY, statement text NOT NULL);
   CREATE TABLE review_copy.moved_schema (original text PRIMARY KEY, archived text NOT NULL);
-  CREATE TABLE review_copy.moved_extension (name text PRIMARY KEY);
-  CREATE TABLE review_copy.marker (note text NOT NULL);
-  INSERT INTO review_copy.marker VALUES ('houzs store-review copy');
+  CREATE TABLE review_copy.moved_extension (name text PRIMARY KEY, original text NOT NULL);
 
   FOR i IN 1 .. array_length(moves, 1) LOOP
     src := moves[i][1];
@@ -66,7 +69,9 @@ BEGIN
                   CASE a.grantee WHEN 0 THEN 'PUBLIC' ELSE quote_ident(pg_get_userbyid(a.grantee)) END,
                   CASE WHEN a.is_grantable THEN ' WITH GRANT OPTION' ELSE '' END)
       FROM pg_namespace n, aclexplode(coalesce(n.nspacl, acldefault('n', n.nspowner))) a
-     WHERE n.oid = ns AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) = ANY (shut_roles));
+     WHERE n.oid = ns AND (a.grantee = 0 OR pg_get_userbyid(a.grantee) = ANY (shut_roles)
+            OR (a.grantee <> n.nspowner AND pg_get_userbyid(a.grantee) <> current_user
+                AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = a.grantee)));
 
     INSERT INTO review_copy.restore (statement)
     SELECT format('GRANT %s ON %s %I.%I TO %s%s', a.privilege_type,
@@ -101,6 +106,15 @@ BEGIN
 
     -- 3. Shut it, object by object (extension members move out again below).
     EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC, anon, authenticated, service_role, authenticator', dst);
+    -- Any other login granted its own way in loses it too (recorded above).
+    FOR r IN
+      SELECT DISTINCT pg_get_userbyid(a.grantee) AS other FROM pg_namespace n, aclexplode(n.nspacl) a
+       WHERE n.oid = ns AND a.grantee <> 0 AND a.grantee <> n.nspowner AND pg_get_userbyid(a.grantee) <> current_user
+         AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = a.grantee)
+    LOOP
+      EXECUTE format('REVOKE ALL ON SCHEMA %I FROM %I', dst, r.other);
+      RAISE NOTICE 'role % can no longer enter %', r.other, dst;
+    END LOOP;
     FOR r IN
       SELECT c.oid, c.relname, c.relkind FROM pg_class c
        WHERE c.relnamespace = ns AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
@@ -150,18 +164,20 @@ BEGIN
   CREATE SCHEMA IF NOT EXISTS scm AUTHORIZATION review_app;
   GRANT USAGE ON SCHEMA public, scm TO service_role;
   REVOKE ALL ON SCHEMA review_copy FROM PUBLIC, anon, authenticated, service_role, authenticator;
-  GRANT USAGE ON SCHEMA review_copy TO review_app;
-  GRANT SELECT ON review_copy.marker TO review_app;
 
-  -- Extensions that sat in public went along with the rename; bring them back.
-  -- A login that may not move one gets an error here, which undoes the whole file.
+  -- Extensions that sat in a moved schema went along with the rename; move them
+  -- to "extensions". A login that may not move one gets an error here, which
+  -- undoes the whole file.
+  CREATE SCHEMA IF NOT EXISTS extensions;
+  GRANT USAGE ON SCHEMA extensions TO review_app, service_role;
+  ALTER ROLE review_app SET search_path = "$user", public, extensions;
   FOR r IN
-    SELECT e.extname, e.extrelocatable FROM pg_extension e
-     WHERE e.extnamespace = to_regnamespace('archive_houzs_20260612')
+    SELECT e.extname, e.extrelocatable, m.original
+      FROM review_copy.moved_schema m JOIN pg_extension e ON e.extnamespace = to_regnamespace(m.archived)
   LOOP
     IF r.extrelocatable THEN
-      EXECUTE format('ALTER EXTENSION %I SET SCHEMA public', r.extname);
-      INSERT INTO review_copy.moved_extension VALUES (r.extname);
+      EXECUTE format('ALTER EXTENSION %I SET SCHEMA extensions', r.extname);
+      INSERT INTO review_copy.moved_extension VALUES (r.extname, r.original);
     ELSE
       RAISE NOTICE 'extension % cannot be relocated and stays with the earlier content', r.extname;
     END IF;
@@ -177,6 +193,11 @@ BEGIN
   ALTER ROLE authenticator SET pgrst.db_schemas = 'public, scm';
 
   -- 6. Prove it shut before committing.
+  IF (SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname = 'extensions') = 'review_app'
+     OR NOT has_schema_privilege('review_app', 'extensions', 'USAGE')
+     OR NOT has_schema_privilege('service_role', 'extensions', 'USAGE') THEN
+    RAISE EXCEPTION 'schema extensions is not usable as the admin-owned home of extensions; nothing was changed';
+  END IF;
   FOR r IN SELECT archived FROM review_copy.moved_schema LOOP
     FOREACH who IN ARRAY (shut_roles || ARRAY['public', 'review_app']) LOOP
       IF has_schema_privilege(who, r.archived, 'USAGE') OR has_schema_privilege(who, r.archived, 'CREATE') THEN
@@ -199,6 +220,40 @@ BEGIN
         RAISE EXCEPTION 'view % reads the earlier content and % can read it; nothing was changed', r.name, who;
       END IF;
     END LOOP;
+  END LOOP;
+
+  -- A SECURITY DEFINER routine elsewhere does the same: one bound to a moved
+  -- object follows it, and one that names an archived schema looks there.
+  FOR r IN
+    SELECT p.oid, p.oid::regprocedure::text AS name, p.pronamespace
+      FROM pg_proc p
+     WHERE p.prosecdef
+       AND p.pronamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+       AND (EXISTS (SELECT 1 FROM review_copy.moved_schema m WHERE position(m.archived IN lower(p.prosrc)) > 0)
+         OR EXISTS (
+           SELECT 1 FROM pg_depend d, review_copy.moved_schema m
+            WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
+              AND to_regnamespace(m.archived) = CASE d.refclassid
+                    WHEN 'pg_class'::regclass THEN (SELECT relnamespace FROM pg_class WHERE oid = d.refobjid)
+                    WHEN 'pg_proc'::regclass THEN (SELECT pronamespace FROM pg_proc WHERE oid = d.refobjid)
+                    WHEN 'pg_type'::regclass THEN (SELECT typnamespace FROM pg_type WHERE oid = d.refobjid)
+                    WHEN 'pg_namespace'::regclass THEN d.refobjid
+                  END))
+  LOOP
+    FOREACH who IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'review_app'] LOOP
+      IF has_schema_privilege(who, r.pronamespace, 'USAGE') AND has_function_privilege(who, r.oid, 'EXECUTE') THEN
+        RAISE EXCEPTION 'SECURITY DEFINER routine % reads the earlier content and % can run it; nothing was changed', r.name, who;
+      END IF;
+    END LOOP;
+  END LOOP;
+  -- No login of its own may still hold a way in (superusers and this admin aside).
+  FOR r IN
+    SELECT DISTINCT pg_get_userbyid(a.grantee) AS other, n.nspname
+      FROM review_copy.moved_schema m JOIN pg_namespace n ON n.nspname = m.archived, aclexplode(n.nspacl) a
+     WHERE a.grantee <> 0 AND a.grantee <> n.nspowner AND pg_get_userbyid(a.grantee) <> current_user
+       AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = a.grantee)
+  LOOP
+    RAISE EXCEPTION 'role % still has a grant on %; nothing was changed', r.other, r.nspname;
   END LOOP;
 
   NOTIFY pgrst, 'reload config';

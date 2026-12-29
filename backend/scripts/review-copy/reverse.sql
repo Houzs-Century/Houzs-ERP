@@ -5,10 +5,11 @@
 --   psql -1 -v ON_ERROR_STOP=1 -f reverse.sql
 --
 -- What it does, in order:
---   1. moved extensions go back with the earlier content;
---   2. the review copy's public and scm are renamed aside (review_retired_*),
+--   1. the review copy's public and scm are renamed aside (review_retired_*),
 --      not dropped;
---   3. the archived schemas get their original names back;
+--   2. the archived schemas get their original names back;
+--   3. moved extensions go back to the schema they came from (one that is no
+--      longer installed is reported and skipped);
 --   4. every grant and the REST schema list recorded in review_copy are restored;
 --   5. the review_app login is switched off.
 -- Nothing is deleted except the review_copy bookkeeping schema itself.
@@ -28,10 +29,6 @@ BEGIN
     RAISE EXCEPTION 'there is no record of a move to reverse';
   END IF;
 
-  FOR r IN SELECT name FROM review_copy.moved_extension LOOP
-    EXECUTE format('ALTER EXTENSION %I SET SCHEMA archive_houzs_20260612', r.name);
-  END LOOP;
-
   FOR r IN SELECT nspname FROM pg_namespace WHERE nspname IN ('public', 'scm')
               AND nspowner = 'review_app'::regrole LOOP
     aside := 'review_retired_' || r.nspname || '_' || stamp;
@@ -41,6 +38,14 @@ BEGIN
 
   FOR r IN SELECT original, archived FROM review_copy.moved_schema LOOP
     EXECUTE format('ALTER SCHEMA %I RENAME TO %I', r.archived, r.original);
+  END LOOP;
+
+  FOR r IN SELECT name, original FROM review_copy.moved_extension LOOP
+    IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = r.name) THEN
+      EXECUTE format('ALTER EXTENSION %I SET SCHEMA %I', r.name, r.original);
+    ELSE
+      RAISE NOTICE 'extension % is no longer installed; nothing to move back', r.name;
+    END IF;
   END LOOP;
 
   FOR r IN SELECT statement FROM review_copy.restore ORDER BY seq LOOP
