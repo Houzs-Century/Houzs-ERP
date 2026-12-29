@@ -51,6 +51,19 @@ describe("side requests wait for the first screen", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  it("says a request is beside the screen only while it is being started", async () => {
+    const seen: boolean[] = [];
+    side.holdSideRequests();
+    const answer = side.afterTheScreen(() => { seen.push(side.isSideRequest()); return Promise.resolve("bell"); });
+    expect(side.isSideRequest()).toBe(false);
+    await vi.advanceTimersByTimeAsync(400);
+    await expect(answer).resolves.toBe("bell");
+    expect(seen).toEqual([true]);
+    expect(side.isSideRequest()).toBe(false);
+    await expect(side.afterTheScreen(() => { throw new Error("broken"); })).rejects.toThrow("broken");
+    expect(side.isSideRequest()).toBe(false);
+  });
+
   it("asks at once after the first screen, and passes a failure on", async () => {
     side.holdSideRequests();
     asked();

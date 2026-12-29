@@ -1,7 +1,7 @@
 
 import { absorbSessionPass } from "./authToken";
 import { endIfRefused } from "./sessionHold";
-import { countForTheScreen } from "./sideRequests";
+import { countForTheScreen, isSideRequest } from "./sideRequests";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
 
@@ -63,6 +63,7 @@ export function onRequestStarted(listener: () => End): void {
 
 /** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over. */
 export function countAsRequest(): End {
+  if (isSideRequest()) return () => {};
   const answered = countForTheScreen();
   if (requestStarted) {
     const measured = requestStarted();
