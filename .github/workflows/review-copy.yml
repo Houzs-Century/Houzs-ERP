@@ -1,0 +1,72 @@
+name: Store review copy (rebuild)
+
+# Rebuilds the database behind the app-store review copy: production's public and
+# scm as structure only, loaded as review_app, then invented records.
+# backend/scripts/review-copy/build.mjs says what each mode does.
+#
+# Production is only read. No artifact is kept, and the log carries no address,
+# key or row.
+#
+# Secrets: DATABASE_URL (production, read), REVIEW_DATABASE_URL,
+# REVIEW_PASSWORD_HASH, STORE_REVIEW_COPY_EMAIL (the same address as the Pages
+# setting of that name).
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "plan checks and changes nothing; apply rebuilds the copy"
+        required: true
+        default: plan
+        type: choice
+        options:
+          - plan
+          - apply
+      confirm:
+        description: "For apply, type: REBUILD THE REVIEW COPY"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-copy
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+
+      # The runner's pg_dump is older than the hosted server, and pg_dump refuses a newer one.
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Rebuild the review copy
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+          PG_DUMP: /usr/lib/postgresql/17/bin/pg_dump
+          PRODUCTION_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REVIEW_DATABASE_URL: ${{ secrets.REVIEW_DATABASE_URL }}
+          REVIEW_PASSWORD_HASH: ${{ secrets.REVIEW_PASSWORD_HASH }}
+          STORE_REVIEW_COPY_EMAIL: ${{ secrets.STORE_REVIEW_COPY_EMAIL }}
+        run: node scripts/review-copy/build.mjs
