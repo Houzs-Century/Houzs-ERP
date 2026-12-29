@@ -7,14 +7,16 @@
      • the showrooms add up to the Showroom, each pays G&A on its own sales, every figure opens to lines adding up to it;
      • the orders behind the books are read for the company and the months asked, and a failed read is an error;
      • the Forecast P&L's Actual is split as those columns were over the 3 months before, each showroom's part and what its
-       worked-out sales are made from beside the Showroom's (the arithmetic: forecastActualPlaces.test.ts). */
+       worked-out sales are made from beside the Showroom's (the arithmetic: forecastActualPlaces.test.ts);
+     • the month the job keeps has each place in it, by what the page is given, and none is kept on a failed read. */
 
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { BookedOrders } from '../src/scm/lib/department-booked';
 import type { OrderAt } from '../src/scm/lib/department-showrooms';
-import { clearAutoCache } from '../src/scm/lib/forecast-auto';
+import { clearAutoCache, loadAutoInputs } from '../src/scm/lib/forecast-auto';
+import { monthAsShown, monthNow } from '../src/scm/lib/forecast-kept';
 import { departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsPlanHandler } from '../src/scm/routes/acc-departments';
 import { forecastActualDepartmentsHandler, loadForecastAccounts } from '../src/scm/routes/accounting-forecast';
 import { pnlReport } from '../src/scm/routes/accounting-reports';
@@ -33,6 +35,13 @@ const books = vi.hoisted(() => ({ asked: [] as unknown[], orders: [] as Array<[u
 vi.mock('../src/db/client', async (real) => ({ ...(await real<object>()), getDb: () => ({}) }));
 vi.mock('../src/scm/lib/forecast-auto-read', async (real) => ({
   ...(await real<object>()),
+  readAutoHistory: async () => ({
+    ok: true, drByAccount: { '500-0003': -900_000, '900-R001': 90_000 },
+    history: {
+      revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 2_400 }], ordersByMonth: { '2026-09': 3_000, '2026-10': 600 }, poolOwedAtStart: {}, lagSen: { 1: 1 },
+      openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
+    },
+  }),
   orderBooksBy: async (_db: unknown, ask: unknown, at: (o: OrderAt | null) => string) => {
     books.asked.push(ask);
     if (books.down) throw new Error('no answer');
@@ -373,6 +382,30 @@ describe("the Forecast P&L's Actual by showroom (owner 2026-12-29: 「Actual for
       companyId: CO, salesCodes: ['500-0001', '500-0003', '503-0000', '509-0000', '520-0000'], window: ['2026-09', '2026-10', '2026-11'], current: '2026-12', today: '2026-12-10', asAt: null,
     }]);
     expect(read.asked).toEqual([{ companyId: CO, from: '2026-09-01', to: '2026-11-30', stock: false }]);
+  });
+
+  test('the month the job keeps has each place in it, by what the page is given; on a failed read none is kept', async () => {
+    const sb = forecasting({
+      acc_forecast_performance: [typed('2026-12', '10', 'acc:500-0003', 80_000)],
+      acc_forecast_pnl: [{ company_id: CO, month: '2026-12', lines: { '900-P001': { amtSen: 700 } }, suppliers: {}, drivers: {}, auto_fill: true, departments: { '900-R001': { 11: { amtSen: 1_200 } } } }],
+      suppliers: [], lorries: [], delivery_orders: [], delivery_order_crew: [], acc_logistics_trip_marks: [], acc_logistics_area_rates: [], acc_logistics_spreads: [],
+    });
+    const keep = () => monthNow({ DB: projectsDb() } as never, sb as never, CO, '2026-12-10');
+    const got = await keep();
+    if (!got.ok) throw new Error(got.reason);
+    expect(got.figures.departments.map((x) => x.key)).toEqual(['exhibition', '10', '11', 'others', 'ga', 'none']);
+    const salesOf = (key: string) => got.figures.departments.find((x) => x.key === key)!.totals.tradingIncomeSen;
+    expect(salesOf('10')).toBeGreaterThan(salesOf('exhibition'));
+    expect(got.figures.departments.find((x) => x.key === '11')!.lines.find((l) => l.code === '900-R001')!.amountSen).toBe(1_200);
+    const accs = await loadForecastAccounts(sb, CO);
+    if (!accs.ok) throw new Error(accs.reason);
+    const inputs = await loadAutoInputs({ DB: projectsDb() } as never, sb as never, CO, accs.accounts, '2026-12-10');
+    if (!inputs.ok) throw new Error(inputs.reason);
+    const page = { grid: { '2026-12': { '900-P001': { amtSen: 700 } } }, suppliers: {}, drivers: {}, autoFill: { '2026-12': true }, departments: { '2026-12': { '900-R001': { 11: { amtSen: 1_200 } } } } };
+    expect(got.figures).toEqual(monthAsShown('2026-12', accs.accounts, page, inputs.inputs, await sharesIn(sb), NO_PURCHASES).figures);
+    clearAutoCache();
+    books.down = true;
+    expect(await keep()).toEqual({ ok: false, reason: "the showrooms: the places' books: no answer" });
   });
 
   test('no Showroom project: the Showroom stays one, nothing read by place; a read that fails is an error', async () => {
