@@ -56,7 +56,8 @@ async function packedFetch(input: RequestInfo | URL, init?: RequestInit): Promis
   headers.set("accept", `${PACKED}, application/json;q=0.9`);
   const res = await retryingFetch(input, { ...init, headers });
   if (!res.ok) {
-    const error: unknown = await res.clone().json().catch(() => null);
+    const isJson = res.headers.get("content-type")?.includes("json");
+    const error: unknown = isJson ? await res.clone().json() : null;
     if (!isMissingPacker(error)) return res;
     console.warn(`[packed] served plain: ${res.status} ${JSON.stringify(error).slice(0, 160)}`);
     return retryingFetch(input, init);
