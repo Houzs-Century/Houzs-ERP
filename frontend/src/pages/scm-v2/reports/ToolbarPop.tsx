@@ -40,11 +40,13 @@ export function ToolbarPop({ label, look, button, children }: { label: string; l
       if (under && pop.current) setAt(placePopover(under, pop.current.offsetWidth, pop.current.offsetHeight, window.innerWidth, window.innerHeight));
     };
     place();
-    pop.current?.focus({ preventScroll: true });
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => { window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true); };
   }, [open]);
+
+  const placed = at !== null;
+  useLayoutEffect(() => { if (placed) pop.current?.focus({ preventScroll: true }); }, [placed]);
 
   const inside = typeof children === 'function' ? children(() => setOpen(false)) : children;
   if (small) return <>{inside}</>;

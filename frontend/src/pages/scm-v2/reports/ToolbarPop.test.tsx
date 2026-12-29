@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { AboutFigures, DisplayTools, ToolbarPop } from './ToolbarPop';
 import { ReportSwitch } from './reportParts';
 
@@ -43,6 +43,16 @@ describe('what a toolbar button opens', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(pop()).toBeNull();
     expect(document.activeElement).toBe(button('Display'));
+  });
+
+  test('the keyboard goes into it once it is seen: a browser gives nothing hidden the focus', () => {
+    const seen: string[] = [];
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement) { seen.push(`${this.getAttribute('role')} ${this.style.visibility}`.trim()); });
+    render(<Tools />);
+    fireEvent.click(button('Display'));
+    fireEvent.scroll(window);
+    focus.mockRestore();
+    expect(seen).toEqual(['dialog']);
   });
 
   test('what is done once closes it by itself', () => {
