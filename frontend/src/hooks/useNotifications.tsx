@@ -10,6 +10,7 @@ import {
 } from "react";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { afterTheScreen } from "../lib/sideRequests";
 
 
 export interface NotificationItem {
@@ -117,9 +118,9 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }
     inFlightRef.current = true;
     try {
-      const r = await api.get<NotificationsPayload>(
+      const r = await afterTheScreen(() => api.get<NotificationsPayload>(
         "/api/notifications?unread=1&limit=20"
-      );
+      ));
       const sig = JSON.stringify([
         r.feed,
         r.unread_by_project,

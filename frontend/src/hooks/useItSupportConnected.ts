@@ -1,4 +1,5 @@
 import { api } from "../api/client";
+import { afterTheScreen } from "../lib/sideRequests";
 import { useQuery } from "./useQuery";
 
 /**
@@ -13,7 +14,7 @@ import { useQuery } from "./useQuery";
 export function useItSupportConnected(): boolean {
   const q = useQuery<{ connected: boolean }>(
     "/api/it-support/status",
-    () => api.get<{ connected: boolean }>("/api/it-support/status"),
+    () => afterTheScreen(() => api.get<{ connected: boolean }>("/api/it-support/status")),
     [],
     { staleTime: 5 * 60_000 },
   );
