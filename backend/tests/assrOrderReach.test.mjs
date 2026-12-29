@@ -98,3 +98,69 @@ describe("Service Case order items", () => {
     expect(body.items).toEqual([]);
   });
 });
+
+const CASE_ROW = {
+  id: 41, assr_no: "ASSR-41", doc_no: "HC-SO-9", stage: "triage", status: "open", priority: "high",
+  complaint_issue: "ZZTEST complaint text", issue_category: "others", complained_date: "2026-12-01",
+  created_at: "2026-12-01", item_code: "ZZ-1", created_by_name: "ZZTEST Colleague", customer_name: "ZZTEST Customer",
+};
+
+async function warnings(user, { myOrder = false, myCase = false } = {}) {
+  const DB = {
+    prepare(sql) {
+      const self = {
+        bind() { return self; },
+        async all() { return { results: /FROM assr_cases c/.test(sql) ? [{ ...CASE_ROW }] : [] }; },
+        async first() {
+          if (/SELECT 1 AS ok FROM scm\."mfg_sales_orders" o/.test(sql)) return myOrder ? { ok: 1 } : null;
+          if (/SELECT 1 AS ok FROM assr_cases/.test(sql)) return myCase ? { ok: 1 } : null;
+          return null;
+        },
+        async run() { return {}; },
+      };
+      return self;
+    },
+  };
+  const app = new Hono();
+  app.use("*", async (c, next) => {
+    c.set("user", { id: 7101, permissions: [], permissions_set: new Set(), ...user });
+    c.set("companies", COMPANIES);
+    c.set("companyId", 1);
+    c.set("allowedCompanyIds", [1]);
+    await next();
+  });
+  app.route("/", assrApp);
+  const list = await app.request("/so-cases/HC-SO-9", {}, { DB });
+  const create = await app.request("/", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ doc_no: "HC-SO-9", complaint_issue: "x", issue_category: "others", item_code: "ZZ-1" }),
+  }, { DB });
+  return { list: await list.json(), createStatus: create.status, create: await create.json() };
+}
+
+describe("the warning that a case is already open on an order", () => {
+  test("stays for a salesperson outside the order, without the complaint or the customer", async () => {
+    const { list, createStatus, create } = await warnings(REP);
+    expect(list.cases).toEqual([{
+      id: 41, assr_no: "ASSR-41", doc_no: "HC-SO-9", stage: "triage", status: "open",
+      complained_date: "2026-12-01", created_at: "2026-12-01",
+    }]);
+    expect(createStatus).toBe(409);
+    expect(create.error).toBe("duplicate_open_case");
+    expect(create.message).toContain("#41");
+    expect(create.existing).toEqual([expect.objectContaining({ id: 41, customerName: null })]);
+    expect(JSON.stringify([list, create])).not.toMatch(/ZZTEST/);
+  });
+
+  test.each([
+    ["the salesperson whose order it is", REP, { myOrder: true }],
+    ["a salesperson whose own case it is", REP, { myCase: true }],
+    ["service staff", SERVICE_STAFF, {}],
+    ["a sales director", { position_name: "Sales Director" }, {}],
+  ])("%s still reads the details", async (_who, user, reach) => {
+    const { list, create } = await warnings(user, reach);
+    expect(list.cases[0].complaint_issue).toBe("ZZTEST complaint text");
+    expect(create.existing[0].customerName).toBe("ZZTEST Customer");
+  });
+});
