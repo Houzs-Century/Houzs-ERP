@@ -157,7 +157,7 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   set moves from ONE batch: a set standing on batch X (destination stock or its
   PO) only from X, else the whole set from one batch; never part of a set, never
   un-batched or SA / STK numbers. Picked units come out of Proceed PO, earliest
-  delivery first (`shared/mrp-transfer-cover.ts`). The list is stored until the next MRP refresh or approval; **Show no-date** is live (`lib/mrp-transfer-store.ts`). Approve re-checks everything
+  delivery first (`shared/mrp-transfer-cover.ts`). The list is reused only while no table it is built from has changed (`TRANSFER_PLAN_TABLES`, `lib/mrp-transfer-store.ts`); **Show no-date** is live. Approve re-checks everything
   on a fresh read inside a per-company lock (a second approval gets 409
   `approval_in_progress`; a changed plan 409 `plan_changed`, nothing written) and
   creates one POSTED transfer per route through `createStockTransfer`; each line
