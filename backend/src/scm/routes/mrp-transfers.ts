@@ -2,7 +2,8 @@
 // /mrp/transfer-suggestions — MRP suggests a stock transfer instead of a PO
 // (owner 2026-12-03; company 1 = Houzs only, 2990 sees nothing).
 //
-//   GET  /            the suggestions for every short row (planner:
+//   GET  /            the suggestions for every short row, stored between MRP
+//                     refreshes (lib/mrp-transfer-store.ts; planner:
 //                     lib/mrp-transfer-plan.ts, inputs: lib/mrp-transfer-load.ts)
 //   POST /approve     re-checks every picked move against a fresh read and, when
 //                     all still hold, creates one POSTED stock transfer per route
@@ -31,6 +32,7 @@ import {
   type LotTake, type TransferLine,
 } from '../lib/mrp-transfer-plan';
 import { coverShortLines } from '../shared/mrp-transfer-cover';
+import { dropTransferPlan, readTransferPlan, storeTransferPlan } from '../lib/mrp-transfer-store';
 import { heldForByBatch, loadTransferRacks, stockRowsOf, type TransferRacks } from '../lib/mrp-transfer-stock';
 import type { Env, Variables } from '../env';
 
@@ -107,9 +109,15 @@ mrpTransfers.get('/', async (c) => {
   catch (e) { return c.json({ error: 'bad_request', reason: e instanceof Error ? e.message : String(e) }, 400); }
   try {
     const sb = c.get('supabase');
+    const bucket = c.env.POD_BUCKET;
+    const stored = includeUndated ? null : await readTransferPlan(sb, bucket, companyId!, Date.now);
+    if (stored) return c.json(stored);
+    const startedAt = new Date().toISOString();
     const ctx = await loadTransferContext(sb, companyId!, await loadLeadBuffers(c.env.DB), includeUndated);
     const racks = await loadTransferRacks(sb, ctx.lots.filter((l) => l.free > 0));
-    return c.json({ ...suggestionsResponse(ctx, racks), computedAt: ctx.mrp.asOf });
+    const plan = { ...suggestionsResponse(ctx, racks), computedAt: ctx.mrp.asOf };
+    if (!includeUndated) await storeTransferPlan(bucket, companyId!, plan, startedAt);
+    return c.json(plan);
   } catch (e) {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
@@ -224,10 +232,16 @@ mrpTransfers.post('/approve', scmAreaGuard('scm.warehouse.transfers'), async (c)
   const lock = rpcApprovalLock(sb, companyId, crypto.randomUUID(), APPROVAL_LOCK_TTL_SECONDS);
   let run: Awaited<ReturnType<typeof withApprovalLock<ApproveOutcome>>>;
   try {
-    run = await withApprovalLock(lock, async () => approveLocked({
-      load: async () => loadTransferContext(sb, companyId, await loadLeadBuffers(c.env.DB), true),
-      create: (body) => createStockTransfer(c, body),
-    }, req));
+    run = await withApprovalLock(lock, async () => {
+      try {
+        return await approveLocked({
+          load: async () => loadTransferContext(sb, companyId, await loadLeadBuffers(c.env.DB), true),
+          create: (body) => createStockTransfer(c, body),
+        }, req);
+      } finally {
+        await dropTransferPlan(c.env.POD_BUCKET, companyId, Date.now);
+      }
+    });
   } catch (e) {
     return c.json({ error: 'approve_failed', message: `Nothing was checked: ${e instanceof Error ? e.message : String(e)}` }, 500);
   }
