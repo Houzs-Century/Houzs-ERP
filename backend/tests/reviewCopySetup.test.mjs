@@ -1,20 +1,22 @@
-/* backend/scripts/review-copy-setup.mjs over the signed-in CLI, with fake CLIs.
+/* backend/scripts/review-copy-setup.mjs over the Management API, with a fake API and fake CLIs.
    The real thing against a real server: tests-pg/reviewCopyArchive.pg.test.ts. */
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, test } from 'vitest';
 import {
-  SUPABASE_CLI, cliTarget, deniedRefs, linkedPoolerHost, listedProject, poolerAddress, queryRows,
+  SUPABASE_API, accountIdFrom, deniedRefs, listedProject, namedTarget, poolerAddress, projectPoolerHost, queryRows, supabaseApi,
 } from '../scripts/lib/review-copy-target.mjs';
 import { archiveTransaction, reverseTransaction, surveyTransaction } from '../scripts/lib/review-copy-sql.mjs';
 
 const REF = 'abcdefghijklmnopqrst';
 const HOST = 'aws-0-ap-southeast-1.pooler.supabase.com';
 const EMAIL = 'reviewer@example.test';
+const TOKEN = `sbp_${'0123456789'.repeat(4)}`;
+const ACCOUNT = /^account_id = "([0-9a-f]{32})"/m.exec(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8'))[1];
 const SERVICE_KEY = `h.${Buffer.from(JSON.stringify({ ref: REF, role: 'service_role' })).toString('base64url')}.s`;
 const script = fileURLToPath(new URL('../scripts/review-copy-setup.mjs', import.meta.url));
 
@@ -22,52 +24,56 @@ let dir;
 let log;
 let fake;
 
-/* One fake for supabase, wrangler and gh. It keeps what each was given; FAKE_* make it fail. */
+/* Preloaded into the script: the Management API. It keeps each request; FAKE_* make it fail. */
+const FAKE_API = `
+  import fs from 'node:fs';
+  const note = (seen) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(seen) + '\\n');
+  const moved = () => fs.existsSync(process.env.FAKE_STATE + '.moved');
+  const reply = (status, value) => new Response(JSON.stringify(value), { status });
+  globalThis.fetch = async (address, init) => {
+    const url = new URL(address);
+    const sql = init.body ? JSON.parse(init.body).query : undefined;
+    note({ words: 'api ' + init.method + ' ' + url.pathname + url.search, origin: url.origin, sql,
+      token: init.headers.authorization === 'Bearer ${TOKEN}' });
+    if (process.env.FAKE_BAD_TOKEN) return reply(401, { message: 'JWT could not be decoded' });
+    if (url.pathname === '/v1/projects') return reply(200, [{ id: '${REF}', ref: '${REF}', name: 'store review demo' }]);
+    if (url.pathname.endsWith('/api-keys')) return reply(200, [{ name: 'service_role', api_key: '${SERVICE_KEY}' }]);
+    if (url.pathname.endsWith('/pooler')) return reply(200, [{ database_type: 'PRIMARY', db_user: 'postgres.${REF}', db_host: '${HOST}' }]);
+    const fail = (message) => reply(400, { message: 'Failed to run sql query: ERROR: ' + message + ' ' + sql });
+    if (sql.includes('SELECT 1/0')) return fail('division by zero');
+    const answer = (report) => reply(201, [{ report: JSON.stringify(report) }]);
+    if (sql.includes('review.verifier')) {
+      if (process.env.FAKE_SQL_FAILS) return fail(process.env.FAKE_SQL_FAILS);
+      const lost = process.env.FAKE_LOSES;
+      if (sql.endsWith('COMMIT;\\n') && lost !== 'before') fs.writeFileSync(process.env.FAKE_STATE + '.moved', '');
+      if (lost) return reply(504, { message: 'upstream timed out' });
+      return answer({ counts: { 'public.users': '3' }, stayed: [] });
+    }
+    if (sql.includes('DO $reverse$')) {
+      fs.rmSync(process.env.FAKE_STATE + '.moved', { force: true });
+      if (process.env.FAKE_LOSES) return reply(504, { message: 'upstream timed out' });
+      return answer({ counts: { 'public.users': '3' }, stayed: [] });
+    }
+    if (sql.includes("'cron'")) return answer({ moved: moved(), tables: ['public 2'], extensions: ['citext (public)'], others: [], cron: false });
+    if (sql.includes("'left'")) {
+      if (process.env.FAKE_UNREADABLE && moved()) throw new TypeError('fetch failed');
+      return answer({ moved: moved(), login: null, left: process.env.FAKE_LEAKS ? ['review_probe_x'] : [] });
+    }
+    if (sql.includes("'entry'")) return answer({ entry: [], there: moved(), counts: { 'public.users': '3' } });
+    if (sql.includes("'gone'")) return answer({ gone: !moved(), login: false, counts: { 'public.users': '3' } });
+    return reply(201, []);
+  };
+`;
+
+/* One fake for wrangler and gh. */
 const FAKE = `
   const fs = require('node:fs');
   const args = process.argv.slice(2);
   const words = args.join(' ');
-  const at = (name) => args[args.indexOf(name) + 1];
   const state = process.env.FAKE_STATE;
-  const seen = { words };
-  const note = () => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(seen) + '\\n');
-  if (args[0] === 'projects' || args[0] === 'db' || args[0] === 'link') {
-    if (process.env.FAKE_SIGNED_OUT) {
-      note();
-      console.error('Access token not provided. Supply an access token by running supabase login');
-      process.exit(1);
-    }
-  }
-  if (args[0] === 'db') {
-    const file = at('--file');
-    seen.sql = fs.readFileSync(file, 'utf8');
-    seen.mode = fs.statSync(file).mode & 0o777;
-    note();
-    const sql = seen.sql;
-    const fail = (message) => { console.error('failed to execute query: ' + message + ' ' + sql); process.exit(1); };
-    if (sql.includes('SELECT 1/0')) fail('ERROR: division by zero');
-    if (process.env.FAKE_SQL_FAILS && sql.includes('review.verifier')) fail('ERROR: ' + process.env.FAKE_SQL_FAILS);
-    const answer = (report) => console.log(JSON.stringify([{ report: JSON.stringify(report) }]));
-    if (sql.includes("'cron'")) answer({ moved: false, tables: ['public 2'], extensions: ['citext (public)'], others: [], cron: false });
-    else if (sql.includes('review.verifier')) answer({ counts: { 'public.users': '3' }, stayed: [] });
-    else if (sql.includes("'left'")) answer({ moved: false, login: null, left: process.env.FAKE_LEAKS ? ['review_probe_x'] : [] });
-    else console.log('[]');
-    process.exit(0);
-  }
-  if (args[0] === 'projects' && args[1] === 'list') {
-    note();
-    console.log(JSON.stringify([{ id: ${JSON.stringify(REF)}, ref: ${JSON.stringify(REF)}, name: 'store review demo' }]));
-    process.exit(0);
-  }
-  if (args[0] === 'projects') { note(); console.log(JSON.stringify([{ name: 'service_role', api_key: ${JSON.stringify(SERVICE_KEY)} }])); process.exit(0); }
-  if (args[0] === 'link') {
-    note();
-    fs.mkdirSync(at('--workdir') + '/supabase/.temp', { recursive: true });
-    fs.writeFileSync(at('--workdir') + '/supabase/.temp/pooler-url', 'postgresql://postgres.' + at('--project-ref') + ':[YOUR-PASSWORD]@${HOST}:5432/postgres');
-    process.exit(0);
-  }
+  const seen = { words, account: process.env.CLOUDFLARE_ACCOUNT_ID, hasToken: 'SUPABASE_ACCESS_TOKEN' in process.env };
   seen.input = / list/.test(words) ? '' : fs.readFileSync(0, 'utf8');
-  note();
+  fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(seen) + '\\n');
   if (process.env.FAKE_FAILS && words.startsWith(process.env.FAKE_FAILS)) {
     console.error(words + ' ' + seen.input);
     process.exit(1);
@@ -85,17 +91,20 @@ beforeAll(() => {
   log = join(dir, 'calls');
   fake = join(dir, 'fake.cjs');
   writeFileSync(fake, FAKE);
+  writeFileSync(join(dir, 'api.mjs'), FAKE_API);
   mkdirSync(join(dir, 'pages'));
 });
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 function go(env = {}) {
   writeFileSync(log, '');
-  const done = spawnSync(process.execPath, [script], {
+  rmSync(join(dir, 'switch.moved'), { force: true });
+  if (env.FAKE_MOVED) writeFileSync(join(dir, 'switch.moved'), '');
+  const done = spawnSync(process.execPath, ['--import', pathToFileURL(join(dir, 'api.mjs')).href, script], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH, REVIEW_PROJECT_REF: REF, REVIEW_PRIVATE_DIR: join(dir, 'private'), REVIEW_PAGES_DIR: join(dir, 'pages'),
-      REVIEW_SUPABASE_CLI: fake, REVIEW_WRANGLER_CLI: fake, REVIEW_GH: fake, FAKE_LOG: log, FAKE_STATE: join(dir, 'switch'), ...env,
+      SUPABASE_ACCESS_TOKEN: TOKEN, REVIEW_WRANGLER_CLI: fake, REVIEW_GH: fake, FAKE_LOG: log, FAKE_STATE: join(dir, 'switch'), ...env,
     },
   });
   const calls = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
@@ -103,22 +112,41 @@ function go(env = {}) {
 }
 
 const clean = (out, extra = []) => {
-  for (const secret of ['SCRAM-SHA', 'postgres://', 'postgresql://', EMAIL, SERVICE_KEY, ...extra]) assert.ok(!out.includes(secret), `printed ${secret.slice(0, 6)}`);
+  for (const secret of ['SCRAM-SHA', 'postgres://', 'postgresql://', EMAIL, SERVICE_KEY, TOKEN, ...extra]) assert.ok(!out.includes(secret), `printed ${secret.slice(0, 6)}`);
 };
 
-test('the CLI is pinned, and only a named project that is neither production nor staging is taken', () => {
-  assert.equal(SUPABASE_CLI, 'supabase@2.122.1');
+test('only a named project that is neither production nor staging is taken', () => {
   const denied = deniedRefs();
-  for (const bad of denied) assert.throws(() => cliTarget(bad, denied), /production or staging/);
-  assert.throws(() => cliTarget('', denied), /REVIEW_PROJECT_REF/);
-  assert.throws(() => cliTarget('local', denied), /not a project ref/);
+  for (const bad of denied) assert.throws(() => namedTarget(bad, denied), /production or staging/);
+  assert.throws(() => namedTarget('', denied), /REVIEW_PROJECT_REF/);
+  assert.throws(() => namedTarget('local', denied), /not a project ref/);
   assert.throws(() => listedProject('[]', REF), /does not list/);
-  assert.deepEqual(listedProject(`notice\n[{"id":"${REF}","name":"demo"}]`, REF), { ref: REF, name: 'demo' });
-  assert.deepEqual(queryRows('{"boundary":"b","rows":[{"a":1}]}'), [{ a: 1 }]);
+  assert.deepEqual(listedProject(`[{"id":"${REF}","name":"demo"}]`, REF), { ref: REF, name: 'demo' });
+  assert.deepEqual(queryRows('[{"a":1}]'), [{ a: 1 }]);
   assert.throws(() => queryRows('something else'), /JSON/);
   assert.equal(poolerAddress(HOST).port, '5432');
   assert.throws(() => poolerAddress('db.example.com'), /pooler host/);
-  assert.throws(() => linkedPoolerHost(`postgresql://postgres.${'z'.repeat(20)}:x@${HOST}:5432/postgres`, REF), /REVIEW_POOLER_HOST/);
+  const other = [{ database_type: 'PRIMARY', db_user: `postgres.${'z'.repeat(20)}`, db_host: HOST }];
+  assert.throws(() => projectPoolerHost(JSON.stringify(other), REF), /REVIEW_POOLER_HOST/);
+});
+
+test('the Cloudflare account is the top-level one, or nothing runs', () => {
+  assert.equal(accountIdFrom(`name = "x"\naccount_id = "${'a'.repeat(32)}"\n[env.b]\n`), 'a'.repeat(32));
+  for (const toml of ['name = "x"', `[env.b]\naccount_id = "${'a'.repeat(32)}"`, '# account_id = "' + 'a'.repeat(32) + '"']) {
+    assert.throws(() => accountIdFrom(toml), /account_id/);
+  }
+});
+
+test('the token goes to Supabase only, and only a database error counts as a refusal', async () => {
+  assert.equal(SUPABASE_API, 'https://api.supabase.com');
+  await assert.rejects(supabaseApi('', '/v1/projects'), /SUPABASE_ACCESS_TOKEN/);
+  const answers = (status, body) => async (address, init) => {
+    assert.equal(init.redirect, 'manual');
+    return new Response(body, { status });
+  };
+  await assert.rejects(supabaseApi(TOKEN, '/v1/x', null, answers(400, '{"message":"ERROR: no"}')), (e) => e.refused === true);
+  await assert.rejects(supabaseApi(TOKEN, '/v1/x', null, answers(504, 'upstream')), (e) => e.refused === false);
+  await assert.rejects(supabaseApi(TOKEN, '/v1/x', null, async () => { throw new TypeError('fetch failed'); }), (e) => !e.refused && /no answer/.test(e.message));
 });
 
 test('every file is one explicit transaction, and only a rehearsal ends in ROLLBACK', () => {
@@ -140,13 +168,13 @@ test('plan shows the project by name first and sends only read-only transactions
   const done = go();
   assert.equal(done.status, 0, done.out);
   assert.match(done.out, /project "store review demo" \(abcdefghijklmnopqrst\)/);
-  assert.ok(done.calls[0].words.startsWith('projects list'));
+  assert.equal(done.calls[0].words, 'api GET /v1/projects');
   assert.ok(done.sent.length > 0);
-  for (const { sql, mode, words } of done.sent) {
+  for (const { sql, words } of done.sent) {
     assert.match(sql, /^BEGIN READ ONLY;\n[\s\S]*;\nCOMMIT;\n$/);
-    assert.equal(mode, 0o600);
-    assert.match(words, new RegExp(`^db query --linked --project-ref ${REF} --file \\S+ -o json --agent no$`));
+    assert.equal(words, `api POST /v1/projects/${REF}/database/query`);
   }
+  assert.ok(done.calls.every((c) => c.origin === SUPABASE_API && c.token));
   clean(done.out);
 });
 
@@ -157,8 +185,6 @@ test('a rehearsal proves the transaction holds, runs the move and ends in ROLLBA
   const moved = done.sent.filter((c) => c.sql.includes('review.verifier'));
   assert.equal(moved.length, 1);
   assert.ok(moved[0].sql.endsWith('ROLLBACK;\n'));
-  assert.equal(moved[0].mode, 0o600);
-  assert.ok(done.sent.every((c) => !c.words.includes('SCRAM')));
   clean(done.out);
 
   const leaks = go({ MODE: 'rehearse', FAKE_LEAKS: '1' });
@@ -180,21 +206,66 @@ test('a failed SQL file stops the run and repeats no secret', () => {
   clean(go().out, [readFileSync(join(dir, 'private', 'database-password'), 'utf8').trim()]);
 });
 
-test('a wrong project or a signed-out CLI stops before any SQL', () => {
+test('a wrong project, no token or a refused one stops before any SQL', () => {
   for (const env of [{}, { MODE: 'apply', CONFIRM: 'MOVE EARLIER CONTENT ASIDE' }, { MODE: 'rehearse' }]) {
     const wrong = go({ ...env, REVIEW_PROJECT_REF: 'tsrqponmlkjihgfedcba' });
     assert.equal(wrong.status, 1);
     assert.match(wrong.out, /does not list/);
-    assert.equal(wrong.sent.length, 0);
-    const out = go({ ...env, FAKE_SIGNED_OUT: '1' });
-    assert.equal(out.status, 1);
-    assert.match(out.out, /not signed in: run `npx supabase@2\.122\.1 login`/);
-    assert.equal(out.sent.length, 0);
-    clean(wrong.out + out.out);
+    const none = go({ ...env, SUPABASE_ACCESS_TOKEN: '' });
+    assert.match(none.out, /set SUPABASE_ACCESS_TOKEN/);
+    assert.equal(none.calls.length, 0);
+    const bad = go({ ...env, FAKE_BAD_TOKEN: '1' });
+    assert.match(bad.out, /refused SUPABASE_ACCESS_TOKEN/);
+    for (const done of [wrong, none, bad]) {
+      assert.equal(done.status, 1);
+      assert.equal(done.sent.length, 0);
+      clean(done.out);
+    }
   }
 });
 
-test('secrets takes the pooler host from the CLI link and prints nothing secret', () => {
+const APPLY_MOVE = { MODE: 'apply', CONFIRM: 'MOVE EARLIER CONTENT ASIDE', REVIEW_POOLER_HOST: '127.0.0.1:1/x' };
+const APPLY_BACK = { STEP: 'reverse', MODE: 'apply', CONFIRM: 'PUT EARLIER CONTENT BACK' };
+
+test('a lost answer to the move is read back and said plainly', () => {
+  const moved = go({ ...APPLY_MOVE, FAKE_LOSES: 'after' });
+  assert.match(moved.out, /reads as MOVED; checking it/);
+  assert.match(moved.out, /tables counted before and after/);
+  assert.match(moved.out, /review_app could not sign in/);
+  assert.ok(moved.calls.some((c) => c.sql?.includes("'entry'")));
+
+  const not = go({ ...APPLY_MOVE, FAKE_LOSES: 'before' });
+  assert.match(not.out, /reads as NOT MOVED\. If the answer was only lost it may still be running/);
+
+  const unknown = go({ ...APPLY_MOVE, FAKE_LOSES: 'after', FAKE_UNREADABLE: '1' });
+  assert.match(unknown.out, /UNKNOWN whether it happened/);
+  for (const done of [moved, not, unknown]) {
+    assert.equal(done.status, 1);
+    clean(done.out);
+  }
+});
+
+test('a lost answer to putting back is read back too, and a refusal is not mistaken for it', () => {
+  const back = go({ ...APPLY_BACK, FAKE_MOVED: '1', FAKE_LOSES: '1' });
+  assert.equal(back.status, 0, back.out);
+  assert.match(back.out, /reads as PUT BACK; checking it/);
+  assert.match(back.out, /back under its own names/);
+  clean(back.out);
+});
+
+test('STEP=check only reads, and refuses when nothing was moved', () => {
+  const none = go({ STEP: 'check' });
+  assert.match(none.out, /nothing to check/);
+  const moved = go({ STEP: 'check', FAKE_MOVED: '1', REVIEW_POOLER_HOST: '127.0.0.1:1/x' });
+  assert.match(moved.out, /review_app could not sign in/);
+  for (const done of [none, moved]) {
+    assert.equal(done.status, 1);
+    assert.ok(done.sent.every((c) => c.sql.startsWith('BEGIN READ ONLY;')));
+    clean(done.out);
+  }
+});
+
+test('secrets takes the pooler host from the project and prints nothing secret', () => {
   mkdirSync(join(dir, 'private'), { recursive: true });
   writeFileSync(join(dir, 'private', 'database-password'), 'local-test-database-password\n');
   const env = { STEP: 'secrets', MODE: 'apply', CONFIRM: 'STORE THE REVIEW SECRETS', REVIEW_ACCOUNT_EMAIL: EMAIL };
@@ -204,9 +275,10 @@ test('secrets takes the pooler host from the CLI link and prints nothing secret'
   assert.ok(stored.input.includes(`review_app.${REF}:`) && stored.input.includes(`@${HOST}:5432/postgres`));
   assert.equal(done.calls.find((c) => c.words.startsWith('secret set STORE_REVIEW_COPY_EMAIL')).input, EMAIL);
   assert.ok(done.calls.every((c) => !c.words.includes(EMAIL)));
+  assert.ok(done.calls.every((c) => !c.hasToken));
   clean(done.out, ['local-test-database-password']);
 
-  const signedOut = go({ ...env, FAKE_SIGNED_OUT: '1' });
+  const signedOut = go({ ...env, FAKE_BAD_TOKEN: '1' });
   assert.equal(signedOut.status, 1);
   assert.equal(signedOut.calls.filter((c) => c.words.startsWith('secret set')).length, 0);
 });
@@ -230,6 +302,7 @@ test('switch-on needs the binding and its own phrase; switch-off removes the set
 
   const done = go(on);
   assert.equal(done.status, 0, done.out);
+  assert.ok(done.calls.length > 0 && done.calls.every((c) => c.account === ACCOUNT && !c.hasToken));
   const put = done.calls.find((c) => c.words.startsWith('pages secret put'));
   assert.equal(put.words, 'pages secret put STORE_REVIEW_COPY_EMAIL --project-name houzs-erp');
   assert.equal(put.input, EMAIL);
@@ -238,6 +311,7 @@ test('switch-on needs the binding and its own phrase; switch-off removes the set
   const off = { STEP: 'switch-off', MODE: 'apply', CONFIRM: 'SWITCH THE REVIEW COPY OFF' };
   const removed = go(off);
   assert.equal(removed.status, 0, removed.out);
+  assert.ok(removed.calls.every((c) => c.account === ACCOUNT));
   assert.ok(removed.calls.some((c) => c.words === 'pages secret delete STORE_REVIEW_COPY_EMAIL --project-name houzs-erp'));
   assert.match(go(off).out, /Already off/);
 });

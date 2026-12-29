@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -403,29 +404,33 @@ describePg('the review database archive', () => {
     }
   }, 120_000);
 
-  /* The CLI path: a fake `supabase` that runs each file it is given on this server, answering as the hosted one does. */
-  test('the same script over the CLI plans, rehearses, applies and reverses', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'review-cli-'));
+  /* The API path: a stand-in Management API that runs each query it is sent on this server. */
+  test('the same script over the API plans, rehearses, applies and reverses', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-api-'));
     const script = new URL('../scripts/review-copy-setup.mjs', import.meta.url).pathname;
-    const fake = join(dir, 'supabase.cjs');
+    const fake = join(dir, 'api.mjs');
     const ref = 'abcdefghijklmnopqrst';
     writeFileSync(fake, `
-      const postgres = require(${JSON.stringify(createRequire(import.meta.url).resolve('postgres'))});
-      const args = process.argv.slice(2);
-      if (args[0] === 'projects') { console.log(JSON.stringify([{ id: '${ref}', name: 'demo' }])); process.exit(0); }
-      const file = require('node:fs').readFileSync(args[args.indexOf('--file') + 1], 'utf8');
-      const db = postgres(process.env.FAKE_DSN, { max: 1, prepare: false, onnotice: () => {} });
-      db.unsafe(file).then((result) => {
-        const sets = Array.isArray(result[0]) ? result : [result];
-        console.log(JSON.stringify([...(sets.filter((r) => r.length).pop() ?? [])]));
-        return db.end();
-      }, (error) => { console.error('failed to execute query: ' + error.message); return db.end().then(() => process.exit(1)); });
+      import postgres from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('postgres')).href)};
+      globalThis.fetch = async (address, init) => {
+        if (new URL(address).pathname === '/v1/projects') return new Response(JSON.stringify([{ id: '${ref}', name: 'demo' }]));
+        const db = postgres(process.env.FAKE_DSN, { max: 1, prepare: false, onnotice: () => {} });
+        try {
+          const result = await db.unsafe(JSON.parse(init.body).query);
+          const sets = Array.isArray(result[0]) ? result : [result];
+          return new Response(JSON.stringify([...(sets.filter((r) => r.length).pop() ?? [])]), { status: 201 });
+        } catch (error) {
+          return new Response(JSON.stringify({ message: 'Failed to run sql query: ERROR: ' + error.message }), { status: 400 });
+        } finally {
+          await db.end();
+        }
+      };
     `);
     const port = new URL(url).port || '5432';
     const go = async (env: Record<string, string>) => {
-      const done = await promisify(execFile)(process.execPath, [script], {
+      const done = await promisify(execFile)(process.execPath, ['--import', pathToFileURL(fake).href, script], {
         env: {
-          PATH: process.env.PATH, REVIEW_PROJECT_REF: ref, REVIEW_SUPABASE_CLI: fake, FAKE_DSN: address(ADMIN, adminPassword),
+          PATH: process.env.PATH, REVIEW_PROJECT_REF: ref, SUPABASE_ACCESS_TOKEN: 'sbp_local-test-token', FAKE_DSN: address(ADMIN, adminPassword),
           REVIEW_POOLER_HOST: `127.0.0.1:${port}/${DB}`, REVIEW_PRIVATE_DIR: dir, ...env,
         },
       });
@@ -450,6 +455,7 @@ describePg('the review database archive', () => {
 
       const applied = await go({ MODE: 'apply', CONFIRM: 'MOVE EARLIER CONTENT ASIDE' });
       expect(applied).toContain('review_app signs in');
+      expect(await go({ STEP: 'check' })).toContain('Checked:');
       expect(await counts(admin, ARCHIVE, `${ARCHIVE}_scm`)).toEqual(countsBefore);
 
       const reversed = await go({ STEP: 'reverse', MODE: 'apply', CONFIRM: 'PUT EARLIER CONTENT BACK' });
