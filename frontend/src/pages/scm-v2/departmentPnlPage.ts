@@ -1,7 +1,8 @@
 // ----------------------------------------------------------------------------
 // departmentPnlPage — what one department's page adds up, and in which columns: its
 // figures by month or, on the Showroom showroom by showroom (owner 2026-12-16:
-// 「showroom PNL 我要可以单看一个showroom，或多个showroom」), the ticked showrooms' months.
+// 「showroom PNL 我要可以单看一个showroom，或多个showroom」, on both bases since 2026-12-29), the
+// ticked showrooms' months.
 // Whole range: a column per ticked showroom, then their Total; by month: the Total, then
 // each month, the newest leftmost, each split by showroom when asked. Pure.
 // ----------------------------------------------------------------------------
@@ -99,7 +100,7 @@ export function pageFigures(p: DepartmentView, rooms: ShowroomsView | null, tick
     };
   }
   const shown = new Set(ticked.flatMap((u) => p.months.map((m) => unitMonth(u.key, m))));
-  const counted = ticked.map((u) => rooms.orders[u.key] ?? { counted: 0, notDelivered: 0 });
+  const counted = p.orders ? ticked.map((u) => rooms.orders[u.key] ?? { counted: 0, notDelivered: 0 }) : null;
   return {
     name: ticked.length === 1 ? ticked[0]!.label : p.label,
     tree: {
@@ -109,21 +110,25 @@ export function pageFigures(p: DepartmentView, rooms: ShowroomsView | null, tick
     between: kept(rooms.between, shown),
     estimated: rooms.estimated,
     anyEstimate: Object.values(rooms.estimated).some((cells) => Object.entries(cells ?? {}).some(([k, v]) => v !== 0 && shown.has(k))),
-    orders: { counted: counted.reduce((x, o) => x + o.counted, 0), notDelivered: counted.reduce((x, o) => x + o.notDelivered, 0) },
+    orders: counted && { counted: counted.reduce((x, o) => x + o.counted, 0), notDelivered: counted.reduce((x, o) => x + o.notDelivered, 0) },
     of: (f) => Object.fromEntries(rooms.perMonth.map((m) => [unitMonth(m.unit, m.month), f(m)])),
   };
 }
 
-/** What Others holds while it is not ticked, so the showrooms' profit is not read as the whole Showroom's; null when nothing. */
-export function othersLeftOut(rooms: ShowroomsView, ticked: readonly ShowroomUnit[]): { expensesSen: number; otherIncomeSen: number } | null {
-  if (ticked.some((u) => u.key === OTHERS)) return null;
-  const its = rooms.perMonth.filter((m) => m.unit === OTHERS);
-  const expensesSen = its.reduce((x, m) => x + m.expensesSen, 0);
-  const otherIncomeSen = its.reduce((x, m) => x + m.otherIncomeSen, 0);
-  return expensesSen === 0 && otherIncomeSen === 0 ? null : { expensesSen, otherIncomeSen };
+/** What Others holds while it is not ticked. */
+export type LeftOut = { salesSen: number; costOfSalesSen: number; expensesSen: number; otherIncomeSen: number };
+/** These added up; null when nothing. */
+export function leftOutOf(its: readonly LeftOut[]): LeftOut | null {
+  const sum = (key: keyof LeftOut): number => its.reduce((x, m) => x + m[key], 0);
+  const left: LeftOut = { salesSen: sum('salesSen'), costOfSalesSen: sum('costOfSalesSen'), expensesSen: sum('expensesSen'), otherIncomeSen: sum('otherIncomeSen') };
+  return Object.values(left).every((sen) => sen === 0) ? null : left;
 }
+/** What Others holds while it is not ticked, so the showrooms' profit is not read as the whole Showroom's; null when nothing. */
+export const othersLeftOut = (rooms: ShowroomsView, ticked: readonly ShowroomUnit[]): LeftOut | null =>
+  (ticked.some((u) => u.key === OTHERS) ? null : leftOutOf(rooms.perMonth.filter((m) => m.unit === OTHERS)));
 /** The same as words. */
-export function othersHold(left: { expensesSen: number; otherIncomeSen: number }): string {
-  const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
-  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
+export function othersHold(left: LeftOut): string {
+  const named: Array<[number, string]> = [[left.salesSen, 'sales'], [left.costOfSalesSen, 'cost of sales'], [left.expensesSen, 'expenses'], [left.otherIncomeSen, 'other income']];
+  const parts = named.filter(([sen]) => sen !== 0).map(([sen, what]) => `RM ${fmtMoney(sen)} of ${what}`);
+  return `${[parts.slice(0, -1).join(', '), parts.at(-1)].filter(Boolean).join(' and ')} with no showroom written on them`;
 }

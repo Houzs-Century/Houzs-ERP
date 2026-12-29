@@ -133,7 +133,7 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb({
 });
 
 
-/* A shop's Performance asks public.projects for its showrooms: here it has none (tests/departmentShowrooms.test.ts has). */
+/* A shop asks public.projects for its showrooms: here it has none (tests/departmentShowrooms.test.ts and departmentShowroomsActual.test.ts have). */
 const NO_PROJECTS = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) } };
 function harness(sb: ReturnType<typeof world>, perms: string[] = ['scm.payment_voucher.post'], env: object = {}) {
   const app = new Hono();
@@ -560,7 +560,7 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
   const cellOf = (n: any, m: string | null) => (m ? (n.cells?.[m] ?? 0) : months.reduce((x, k) => x + (n.cells?.[k] ?? 0), 0));
 
   test('a department as booked (the Showroom): every account, category and block, each month and the Total', async () => {
-    const h = harness(shop());
+    const h = harness(shop(), undefined, NO_PROJECTS);
     const dept = (await h.get(`/departments/dept?d=showroom&dbasis=actual${both}`)).body;
     expect(dept.basis).toBe('actual');
     let checked = 0;
@@ -1285,7 +1285,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
     ['a shop', SHOP, ['showroom', 'ga', 'none'], 'showroom'],
   ] as const) {
     test(`${who}: each column's lines over July to September over 3, to the sen, every account the forecast has a line for`, async () => {
-      const h = harness(make());
+      const h = harness(make(), undefined, NO_PROJECTS);
       const { status, body } = await h.get('/forecast/actual-departments');
       expect(status, JSON.stringify(body)).toBe(200);
       const d = body.departments;
@@ -1307,7 +1307,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
     });
 
     test(`${who}: a forecast month at the 3-month average gives each department its own Actual over those months, charges included, down to the profit`, async () => {
-      const h = harness(make(), FULL);
+      const h = harness(make(), FULL, NO_PROJECTS);
       const [all, overall] = [(await h.get(`/departments/all?dbasis=actual&${WINDOW}`)).body, (await h.get(`/accounting/reports/pnl?${WINDOW}`)).body];
       const lines = Object.fromEntries(BLOCKS.flatMap((b) => overall[b].map((l: any) => [l.code, { amtSen: third(l.amountSen) }] as const)).filter(([, x]) => x.amtSen !== 0));
       expect((await h.putAt('/forecast', { months: { '2026-12': lines }, autoFill: { '2026-12': false } })).status).toBe(200);

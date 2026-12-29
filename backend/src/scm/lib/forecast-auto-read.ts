@@ -2,6 +2,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import type { Env } from '../../types';
 import { LAG_KEYS, addMonths, type AutoHistory, type LagKey } from '../shared/forecast-auto';
+import { joinJournalOrder, journalOrderParts } from './journal-orders-sql';
 
 type Db = ReturnType<typeof getDb>;
 type Row = Record<string, unknown>;
@@ -34,23 +35,9 @@ async function revenueByOrderMonth(db: Db, a: HistoryAsk): Promise<AutoHistory['
         AND e.entry_date >= ${`${a.window[0]}-01`}::date AND ${upTo(sql`e.entry_date`, a)}
         AND l.account_code IN (${listOf(a.salesCodes)})
       GROUP BY 1, 2, 3, 4
-    ), di AS (
-      SELECT DISTINCT ON (d.je_no) d.je_no, d.so_doc_no FROM scm.acc_deposit_invoices d
-      WHERE d.company_id = ${co} AND d.je_no IS NOT NULL ORDER BY d.je_no
-    ), cn AS (
-      SELECT DISTINCT ON (n.je_no) n.je_no, COALESCE(n.so_doc_no, s.so_doc_no) AS so_doc_no
-      FROM scm.acc_credit_notes n LEFT JOIN scm.sales_invoices s ON s.company_id = ${co} AND s.id = n.sales_invoice_id
-      WHERE n.company_id = ${co} AND n.je_no IS NOT NULL ORDER BY n.je_no
-    ), si AS (
-      SELECT DISTINCT ON (s.invoice_number) s.invoice_number, s.so_doc_no FROM scm.sales_invoices s
-      WHERE s.company_id = ${co} ORDER BY s.invoice_number
-    )
+    ), ${journalOrderParts(co)}
     SELECT je.m AS month, to_char(o.so_date, 'YYYY-MM') AS order_month, SUM(je.cr)::bigint AS sen
-    FROM je
-    LEFT JOIN di ON di.je_no = je.je_no
-    LEFT JOIN cn ON cn.je_no = je.je_no
-    LEFT JOIN si ON je.source_type = 'SI' AND si.invoice_number = je.source_doc_no
-    LEFT JOIN scm.mfg_sales_orders o ON o.company_id = ${co} AND o.doc_no = COALESCE(di.so_doc_no, cn.so_doc_no, si.so_doc_no)
+    FROM je${joinJournalOrder(co)}
     GROUP BY 1, 2`);
   return rows.map((r) => ({ month: String(r.month), orderMonth: monthOrNull(r.order_month), sen: num(r.sen) }));
 }

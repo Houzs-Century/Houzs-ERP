@@ -63,6 +63,6 @@ test('who pays whom: the Showroom as one, but on a showroom’s own page', () =>
 
 test('what Others holds is told while it is not ticked', () => {
   const [north, others] = [PARTS.units[0]!, PARTS.units[2]!];
-  expect(othersNotTicked([month(), undefined, month()], [north])).toEqual({ expensesSen: 1_200_000, otherIncomeSen: 0 });
+  expect(othersNotTicked([month(), undefined, month()], [north])).toEqual({ salesSen: 0, costOfSalesSen: 0, expensesSen: 1_200_000, otherIncomeSen: 0 });
   expect([othersNotTicked([month()], [north, others]), othersNotTicked([], [north])]).toEqual([null, null]);
 });

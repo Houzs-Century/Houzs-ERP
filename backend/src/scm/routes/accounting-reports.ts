@@ -258,7 +258,8 @@ const STOCK_ROLE_NAMES: Partial<Record<AccountRole, string>> = {
   CLOSING_STOCK_CUSTOMER: 'STOCKS AT THE END OF YEAR - CUSTOMER', CLOSING_STOCK_DISPLAY: 'STOCKS AT THE END OF YEAR - DISPLAY', CLOSING_STOCK_SERVICE: 'STOCKS AT THE END OF YEAR - SERVICE',
   CLOSING_STOCK_SHOWROOM: 'STOCKS AT THE END OF YEAR - SHOWROOM', CLOSING_STOCK_OTHERS: 'STOCKS AT THE END OF YEAR - OTHERS',
 };
-const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
+/** Every code the ledger books stock on: the P&L reads the stock engine in their place. */
+export const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
   roles.INVENTORY, roles.CLOSING_STOCK,
   ...STOCK_BUCKETS.flatMap((b) => [roles[STOCK_BUCKET_ROLES[b].inventory], roles[STOCK_BUCKET_ROLES[b].opening], roles[STOCK_BUCKET_ROLES[b].closing]]),
 ]);

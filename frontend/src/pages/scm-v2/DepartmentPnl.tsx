@@ -21,9 +21,9 @@
 //     department the others pay reads income first — the charges between departments
 //     at the top, then its other income, then its expenses — the selling department
 //     keeps them under its expenses, as charges it pays. A company selling in its
-//     showrooms has them told apart in Performance (owner 2026-12-16: 「showroom PNL 我要
-//     可以单看一个showroom，或多个showroom」): tick boxes pick the showrooms, a column each
-//     beside their Total, its fairs a department of their own (departmentPnlPage.ts).
+//     showrooms has them told apart (owner 2026-12-16: 「showroom PNL 我要可以单看一个
+//     showroom，或多个showroom」; Actual too, 2026-12-29): tick boxes pick the showrooms, a
+//     column each beside their Total, its fairs a department of their own (departmentPnlPage.ts).
 // A line or a group is dragged by its name to where it should stand (owner 2026-12-28:
 // 「我希望houzs的报表特别是cash flow， pnl都要能拖」), on the P&L's one layout, whichever
 // department shows it (reports/useLayoutMoves).
@@ -260,10 +260,18 @@ function ratesSay(p: DepartmentView): string[] {
     : [];
 }
 
-const APART_WORDS: Partial<Record<DeptColumnKey, string>> = {
-  showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
-  exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
-  ga: "A line that names a showroom or a fair is on that one's page, not here.",
+const NAMED_ELSEWHERE = "A line that names a showroom or a fair is on that one's page, not here.";
+const APART_WORDS: Record<DeptBasis, Partial<Record<DeptColumnKey, string>>> = {
+  performance: {
+    showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
+  actual: {
+    showroom: "A showroom has what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these, such as display goods, stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
 };
 
 function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales: boolean; apart: boolean }): string {
@@ -278,7 +286,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   } else {
     words.push(`The books by journal date, month by month: the ${p.label} department's part of each account — the Chart of Accounts' Department column, a payroll line by the team it names, a recharge by its words.`);
   }
-  const apart = at.apart ? APART_WORDS[p.dept] : undefined;
+  const apart = at.apart ? APART_WORDS[p.basis][p.dept] : undefined;
   if (apart) words.push(apart);
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's. Its other income is what is billed for setup and dismantle: a bill line naming both.");

@@ -106,8 +106,8 @@ export type SplitPart<L extends SplitLeg = SplitLeg> = { dept: DeptKey; unit: st
 /** Where an amount counts: its department and, where the company's showrooms are told apart
     (owner 2026-12-16, department-showrooms.ts), which of the Showroom's (`unit`), else null. */
 export type Place = { dept: DeptKey; unit: string | null };
-/** Moves a line of other income, expenses or taxation from the department its account and words give
-    it to the place it was spent for: its account, the leg (null: what no leg explains), that department. */
+/** Moves a line from the department its account and words give it to the place it is for: its account,
+    the leg (null: what no leg explains), that department. */
 export type Placer<L> = (code: string, leg: L | null, natural: DeptKey) => Place;
 
 /**
@@ -162,7 +162,7 @@ export function splitPnlLineParts<L extends SplitLeg>(input: {
   legs: readonly L[] | undefined; plan: DepartmentPlan; itemize: boolean; place: Placer<L> | null;
 }): SplitPart<L>[] {
   const b = PNL_BLOCKS.find((x) => x.block === input.block)!;
-  const place = b.fallback === 'sales' ? null : input.place;
+  const { place } = input;
   return splitLineParts({
     amountSen: input.amountSen, sign: b.sign, account: input.chart.get(input.code), legs: input.legs,
     payroll: input.block === 'expenses' && input.payroll.has(input.code), recharge: b.recharge,
@@ -772,11 +772,11 @@ export function viewMonths(dl: DeptLines, months: readonly string[], base: Reado
   });
 }
 
-/** Actual's base, month by month: the selling department's sales as booked, less the service
-    group's sales accounts. */
-export function bookedSalesExService(split: readonly DeptMonthSplit[], service: ReadonlySet<string>, selling: DeptKey): Map<string, number> {
+/** Actual's base, month by month: the sales as booked, less the service group's sales accounts, of what sells
+    (`of`: its part of a line, the selling department's or one place's). */
+export function bookedSalesExService(split: readonly DeptMonthSplit[], service: ReadonlySet<string>, of: (l: SplitPnlLine) => number): Map<string, number> {
   return new Map(split.map((m) => [
-    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((sum, l) => sum + (l.cells[selling] ?? 0), 0),
+    m.month, m.blocks.tradingIncome.filter((l) => !service.has(l.code)).reduce((sum, l) => sum + of(l), 0),
   ] as const));
 }
 

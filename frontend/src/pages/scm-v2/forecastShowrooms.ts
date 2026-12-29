@@ -1,4 +1,5 @@
 import { OTHERS, type ShowroomUnit } from '../../vendor/scm/lib/department-queries';
+import { leftOutOf, type LeftOut } from './departmentPnlPage';
 import {
   ownOf, type DepartmentFigures, type DepartmentMonth, type DepartmentTotals, type ForecastDepartments, type ForecastPlaces, type TypedAs, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
@@ -74,10 +75,9 @@ export function chargesAsOne(d: Pick<ForecastDepartments, 'columns' | 'between'>
 }
 
 /** What Others holds over these months while it is not ticked beside the showrooms; null when nothing. */
-export function othersNotTicked(months: ReadonlyArray<DepartmentMonth | undefined>, ticked: readonly ShowroomUnit[]): { expensesSen: number; otherIncomeSen: number } | null {
+export function othersNotTicked(months: ReadonlyArray<DepartmentMonth | undefined>, ticked: readonly ShowroomUnit[]): LeftOut | null {
   if (ticked.some((u) => u.key === OTHERS)) return null;
-  const its = months.flatMap((m) => m?.departments.find((d) => d.key === OTHERS)?.totals ?? []);
-  const expensesSen = total(its, (t) => t.expensesSen);
-  const otherIncomeSen = total(its, (t) => t.otherIncomeSen);
-  return expensesSen === 0 && otherIncomeSen === 0 ? null : { expensesSen, otherIncomeSen };
+  return leftOutOf(months.flatMap((m) => m?.departments.find((d) => d.key === OTHERS)?.totals ?? []).map((t) => ({
+    salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, expensesSen: t.expensesSen, otherIncomeSen: t.otherIncomeSen,
+  })));
 }

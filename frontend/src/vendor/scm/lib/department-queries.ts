@@ -4,7 +4,7 @@
 // each department its own P&L on one basis — Actual, the sales invoices, or
 // Performance, the sales orders — the selling department paying the others; owner 2026-12-03:
 // All = the Overall P&L's accounts, a column per department, nothing spread; 2026-12-16:
-// in Performance a company selling in its showrooms, showroom by showroom). Server:
+// a company selling in its showrooms, showroom by showroom). Server:
 // backend/src/scm/routes/acc-departments.ts; which department an amount belongs
 // to: backend/src/scm/lib/department-rows.ts (the Chart of Accounts' Department
 // column and the salary journal's team lines). Money in sen.
@@ -27,8 +27,8 @@ export type DeptBasis = 'actual' | 'performance';
 /** A part of the Showroom (owner 2026-12-16): a Showroom project, by its id, or `others`, its money naming no showroom. */
 export type ShowroomUnit = { key: string; label: string };
 export const OTHERS = 'others';
-/** The company's departments and the view each opens; Logistics' branch after it. `showrooms`: in
-    Performance, a company selling in its showrooms has them told apart, Others last; else null. */
+/** The company's departments and the view each opens; Logistics' branch after it. `showrooms`: a
+    company selling in its showrooms has them told apart, Others last; else null. */
 export type DepartmentPlan = {
   departments: Array<{ key: Department; label: string; view: Exclude<DeptViewKind, 'setupDismantle'> }>;
   selling: Department;
@@ -163,7 +163,7 @@ export type ShowroomsView = {
 /** One column's own P&L month by month — any department, Setup & dismantle — the same figures All
     adds up for its column: its part of the books (on orders, the selling department's sales and
     cost), the charges between departments signed (+ paid to it, - paid by it), its profit.
-    `showrooms`: the Showroom in Performance, showroom by showroom; null on any other page. */
+    `showrooms`: the Showroom, showroom by showroom; null on any other page. */
 export type DepartmentView = {
   from: string; to: string; dept: DeptColumnKey; label: string; months: string[];
   layoutAsOf?: string;
@@ -203,10 +203,11 @@ export type SupplierRebateRule = {
     commission bill (the selling department's commission on orders, in the month the bill pays
     for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
     booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
-    `sen` in the figure's sign. */
+    `sen` in the figure's sign; `wholeSen` the whole ledger line's, there when only part of it is
+    this figure's. */
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
-  ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
+  ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number; wholeSen?: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };

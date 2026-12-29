@@ -24,7 +24,7 @@ import { levelWord } from './reports/statementTools';
 import { gridRows, withGrips } from './reports/tableRows';
 import { IN_ITS_BLOCK, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
 import { ForecastToolbar, type ForecastDepartment, type ForecastTools } from './ForecastTools';
-import { othersHold } from './departmentPnlPage';
+import { othersHold, type LeftOut } from './departmentPnlPage';
 import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
 import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
 import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
@@ -99,7 +99,7 @@ type SheetProps = {
   columns: GridColumn[];
   rows: GridRow[];
   split: Pick<ForecastDepartments, 'columns' | 'between'> | null;
-  leftOut: { expensesSen: number; otherIncomeSen: number } | null;
+  leftOut: LeftOut | null;
   note: string;
   about: readonly string[];
   save: ReactNode;

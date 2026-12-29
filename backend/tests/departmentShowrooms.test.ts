@@ -1,9 +1,10 @@
 /* A company that sells in its showrooms: its P&L by showroom, in Performance, through the
    handlers over the fake-PostgREST harness (owner 2026-12-16: 「showroom PNL 我要可以单看一个
    showroom，或多个showroom」, 「penang fair 算exhibition吧？」). The rules are
-   scm/lib/department-showrooms.test.ts; pinned here, with made-up figures and names:
-     • Performance has an Exhibition for the fairs, and the showrooms named; Actual, a company
-       selling at fairs and one with no Showroom project are as they were;
+   scm/lib/department-showrooms.test.ts, Actual departmentShowroomsActual.test.ts; pinned here, with
+   made-up figures and names:
+     • an Exhibition for the fairs, and the showrooms named; a company selling at fairs and one with
+       no Showroom project are as they were;
      • Exhibition, the Showroom and G&A add up to what the company made before they were told
        apart, the showrooms add up to the Showroom, each figure opens to lines adding up to it;
      • the rent account's showroom: Finance's right, checked, saved whole, read back;
@@ -18,7 +19,6 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import {
   departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsPlanHandler, saveShowroomAccountsHandler,
 } from '../src/scm/routes/acc-departments';
-import { pnlReport } from '../src/scm/routes/accounting-reports';
 import { forecastDepartmentsHandler } from '../src/scm/routes/accounting-forecast';
 import { forecastTypedPutHandler } from '../src/scm/routes/accounting-forecast-performance';
 import { placeMonthFigures } from '../src/scm/shared/forecast-places';
@@ -121,7 +121,6 @@ function harness(sb: ReturnType<typeof world>, db: unknown = projectsDb(), perms
   app.get('/dept', departmentViewHandler as never);
   app.get('/all', departmentsAllHandler as never);
   app.get('/lines', departmentLinesHandler as never);
-  app.get('/pnl', pnlReport as never);
   app.put('/showroom-accounts', saveShowroomAccountsHandler as never);
   app.get('/forecast/departments', forecastDepartmentsHandler as never);
   app.put('/forecast/performance', forecastTypedPutHandler as never);
@@ -150,17 +149,14 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('the departments of a company selling in its showrooms', () => {
-  test('Performance: Exhibition in front, the showrooms named; as stored without a basis and in Actual', async () => {
+  test('Exhibition in front, the showrooms named', async () => {
     const h = harness(world());
     const perf = (await h.get('/plan?dbasis=performance')).body;
     expect(perf.departments.map((d: any) => [d.key, d.label, d.view])).toEqual([['exhibition', 'Exhibition', 'dept'], ['showroom', 'Showroom', 'dept'], ['ga', 'G&A', 'ga']]);
     expect([perf.selling, perf.showrooms]).toEqual(['showroom', [{ key: '10', label: 'Store East' }, { key: '11', label: 'Store West' }, { key: 'others', label: 'Others' }]]);
-    for (const q of ['', '?dbasis=actual']) {
-      const plan = (await h.get(`/plan${q}`)).body;
-      expect([plan.departments.map((d: any) => d.key), plan.showrooms]).toEqual([['showroom', 'ga'], null]);
-    }
+    expect((await h.get('/plan')).body).toEqual(perf);
     expect((await h.get('/plan?dbasis=books')).body.error).toBe('bad_basis');
-    expect((await h.get(`/dept?d=exhibition&dbasis=actual${RANGE}`)).body.error).toBe('bad_department');
+    expect((await h.get(`/dept?d=logistics${RANGE}`)).body.error).toBe('bad_department');
   });
 
   test('a company with no Showroom project keeps one Showroom; the projects unreachable is an error', async () => {
@@ -170,14 +166,6 @@ describe('the departments of a company selling in its showrooms', () => {
     expect([page.showrooms, cellsOf(page.tree.expenses, '900-B001')]).toEqual([null, { '2026-10': 80_900 }]);
     const cut = await harness(world(), null).get(`/dept?d=showroom${RANGE}`);
     expect([cut.status, cut.body.message]).toEqual([500, 'The showrooms could not be read — try again.']);
-  });
-
-  test('Actual is as it was: one Showroom, the Total the Overall P&L', async () => {
-    const h = harness(world());
-    const actual = (await h.get(`/all?dbasis=actual${RANGE}`)).body;
-    expect(actual.columns.map((c: any) => c.key)).toEqual(['showroom', 'ga']);
-    expect(actual.totals.total.netProfitSen).toBe((await h.get(`/pnl?${RANGE.slice(1)}`)).body.totals.netProfitSen);
-    expect((await h.get(`/dept?d=showroom&dbasis=actual${RANGE}`)).body.showrooms).toBeNull();
   });
 });
 
