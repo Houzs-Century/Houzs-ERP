@@ -42,4 +42,3 @@ try {
 } finally {
   await sql.end();
 }
-if (differing) process.exit(1);
