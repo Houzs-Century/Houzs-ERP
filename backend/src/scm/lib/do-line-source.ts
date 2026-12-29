@@ -65,7 +65,7 @@ export async function resolveDoSourceChains(
   sb: any,
   companyId: number | null,
   lines: readonly ChainDoLine[],
-  loadMrp: (() => Promise<MrpResult>) | null,
+  loadMrp: (() => Promise<MrpResult | null>) | null,
 ): Promise<Map<string, SourceChain[]>> {
   if (companyId == null || lines.length === 0) return new Map();
   const own = await resolveDoLineSourceChains(sb, companyId, lines.map((l) => ({ ...l, so_item_id: null })));

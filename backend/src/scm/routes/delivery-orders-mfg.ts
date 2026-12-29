@@ -1,5 +1,4 @@
 
-import { isDsBatch, dsRackLabels } from '../lib/dead-stock-tags';
 import { soLineBindingKindsByIds } from '../lib/so-line-binding-kind';
 import { deliverableSoLines } from '../lib/deliverable-so-lines';
 import { pendingItemsNote } from '../lib/do-pending-note';
@@ -130,9 +129,8 @@ import { advanceSoGeneration } from '../lib/so-generation';
 import { recordEntityAudit, diffFields, compactChanges, fieldChange } from '../lib/entity-audit';
 import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
-import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
-import { resolveDoSourceChains } from '../lib/do-line-source';
-import { doDetailMrp } from '../lib/do-detail-plan';
+import { loadDoDetailSources, NO_LINE_SOURCES, type DoDetailHead } from '../lib/do-detail-sources';
+import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
@@ -1830,25 +1828,19 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   await stampDeliverBeforeFromSo(sb, c, [deliveryOrder]);
   const rawItems = i.data as unknown as Array<{ id: string; so_item_id?: string | null } & Record<string, unknown>>;
   const headerWh = (h.data as { warehouse_id?: string | null }).warehouse_id ?? null;
-  const chainLines = rawItems.map((it) => ({
-    id: it.id,
-    delivery_order_id: id,
-    item_code: (it.item_code as string | null) ?? null,
-    item_group: (it.item_group as string | null) ?? null,
-    variants: (it.variants as VariantAttrs | null) ?? null,
-    so_item_id: (it.so_item_id as string | null) ?? null,
-  }));
-  const doCompanyId = activeCompanyId(c) ?? null;
-  const [chainsByLine, downstreamMap] = await Promise.all([
-    resolveDoSourceChains(sb, doCompanyId, chainLines, () => doDetailMrp(sb, c, (h.data as { updated_at?: string | null }).updated_at ?? null, chainLines, Date.now)),
+  const sourcesLater = c.req.query('sources') === 'later';
+  let sourcesPending = false;
+  const head: DoDetailHead = { id, do_number: (h.data as { do_number?: string | null }).do_number ?? null, warehouse_id: headerWh };
+  const [sources, downstreamMap] = await Promise.all([
+    loadDoDetailSources(sb, c, head, rawItems, async () => {
+      if (!sourcesLater) return sharedLiveMrp(sb, c.env.DB, activeCompanyId(c) ?? null).result;
+      sourcesPending = true;
+      return null;
+    }),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
   ]);
-  const { lineWh, byLine: sourcesByLine } = await resolveWorkedOutSources(sb, [{
-    id,
-    do_number: (h.data as { do_number?: string | null }).do_number ?? null,
-    warehouse_id: headerWh,
-    company_id: activeCompanyId(c),
-  }], chainLines.map((l, n) => ({ ...l, rack_id: (rawItems[n]?.rack_id as string | null) ?? null })), () => scopeToCompany(sb.from('warehouse_rack_movements').select('source_doc_no, item_code, rack_label'), c), chainsByLine);
+  if (sources.error !== null) return c.json({ error: 'load_failed', reason: sources.error }, 500);
+  const { lineWh, byLine: sourcesByLine } = sources;
   const whLabels = await doWarehouseLabels(sb, c, [...lineWh.values(), headerWh]);
   (deliveryOrder as Record<string, unknown>).warehouse_code = headerWh ? (whLabels.get(headerWh)?.label ?? null) : null;
   (deliveryOrder as Record<string, unknown>).warehouse_name = headerWh ? (whLabels.get(headerWh)?.name ?? null) : null;
@@ -1876,37 +1868,17 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       }
     }
   }
-  const dsBySoItem = new Map<string, string>();
-  const dsRack = new Map<string, string | null>();
-  const doCo = activeCompanyId(c);
-  if (lineSoItemIds.length > 0 && doCo != null) {
-    const { data: dsRows, error: dsErr } = await scopeToCompany(sb.from('mfg_sales_order_items').select('id, allocated_batch_no').in('id', lineSoItemIds), c);
-    if (dsErr) return c.json({ error: 'load_failed', reason: dsErr.message }, 500);
-    for (const r of (dsRows ?? []) as Array<{ id: string; allocated_batch_no: string | null }>) {
-      if (r.allocated_batch_no && isDsBatch(r.allocated_batch_no)) dsBySoItem.set(r.id, r.allocated_batch_no);
-    }
-    for (const [k, v] of await dsRackLabels(sb, doCo, [...dsBySoItem.values()])) dsRack.set(k, v);
-  }
   const soFacts = await loadDoLineSoFacts(sb, c, lineSoItemIds);
   if (soFacts.error !== null) return c.json({ error: 'load_failed', reason: soFacts.error }, 500);
   const items = rawItems.map((it) => {
     const wid = lineWh.get(it.id) ?? null;
     const fromSo = it.so_item_id ? soFacts.bySoItem.get(it.so_item_id as string) : undefined;
-    const traced = sourcesByLine.get(it.id) ?? { source_pos: [], source_adj: false, racks: [], rack_suggested: false };
-    const ds = it.so_item_id ? dsBySoItem.get(it.so_item_id as string) ?? null : null;
-    const src = ds && !traced.source_pos.some((p) => isDsBatch(p))
-      ? { ...traced, source_pos: [ds], racks: dsRack.get(ds) ? [dsRack.get(ds) as string] : traced.racks, rack_suggested: dsRack.get(ds) ? false : traced.rack_suggested }
-      : traced;
     return {
       ...it,
       warehouse_id: wid,
       warehouse_code: wid ? (whLabels.get(wid)?.label ?? null) : null,
       downstream: downstreamMap.get(it.id) ?? [],
-      source_pos: src.source_pos,
-      source_adj: src.source_adj,
-      racks: src.racks,
-      source_chains: chainsByLine.get(it.id) ?? [],
-      rack_suggested: src.rack_suggested,
+      ...(sourcesByLine.get(it.id) ?? NO_LINE_SOURCES),
       so_remark: fromSo?.remark ?? null,
       so_po_numbers: fromSo?.poNumbers ?? [],
       so_doc_no: it.so_item_id ? (soDocBySoItem.get(it.so_item_id as string) ?? null) : null,
@@ -1924,7 +1896,34 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   // Stamp each line's supplier fabric code so the on-screen line reads
   // "BF-01 (PC151-01)" (owner 2026-07-24). ONE batched query; fail-soft.
   await enrichLinesWithFabricSupplierCode(sb, c, items);
-  return c.json({ deliveryOrder, items: withShippedFromStamp(items) });
+  return c.json({ deliveryOrder, items: withShippedFromStamp(items), sources_pending: sourcesPending });
+});
+
+deliveryOrdersMfg.get('/:id/sources', async (c) => {
+  const sb = c.get('supabase'); const id = c.req.param('id');
+  const { data: head, error } = await scopeToCompany(sb.from('delivery_orders').select('id, do_number, warehouse_id, salesperson_id'), c).eq('id', id).maybeSingle();
+  if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
+  if (!head) return c.json({ error: 'not_found' }, 404);
+  const h = head as unknown as DoDetailHead & { salesperson_id: number | string | null };
+  if (await salesDocOutOfScope(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c), h.salesperson_id)) return c.json({ error: 'not_found' }, 404);
+  const { data: rows, error: linesErr } = await sb.from('delivery_order_items')
+    .select('id, so_item_id, item_code, item_group, variants, rack_id, shipped_from').eq('delivery_order_id', id);
+  if (linesErr) return c.json(readFailure('do_lines', linesErr), 500);
+  const lines = (rows ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>;
+  let mrpError: string | null = null;
+  const sources = await loadDoDetailSources(sb, c, h, lines, async () => {
+    try {
+      return await sharedLiveMrp(sb, c.env.DB, activeCompanyId(c) ?? null, new Date().toISOString()).result;
+    } catch (e) {
+      mrpError = e instanceof Error ? e.message : String(e);
+      return null;
+    }
+  });
+  const reason = sources.error ?? mrpError;
+  if (sources.error !== null || reason !== null) return c.json({ error: 'load_failed', reason }, 500);
+  const stamped = withShippedFromStamp(lines.map((l) => ({ ...l, ...(sources.byLine.get(l.id) ?? NO_LINE_SOURCES) })));
+  return c.json({ sources: stamped.map(({ id: lineId, source_pos, source_adj, racks, rack_suggested, source_chains, source_state }) =>
+    ({ id: lineId, source_pos, source_adj, racks, rack_suggested, source_chains, source_state })) });
 });
 
 export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
