@@ -1035,7 +1035,6 @@ export type DeptEntry = {
   sen: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | (typeof FAIR_SOURCE)[keyof typeof FAIR_SOURCE];
 };
-/** A line before its journal's document is read: `doc` only where the line names it itself. */
 type LineRead = Omit<DeptEntry, 'document'>;
 const foldEstimates = (lines: LineRead[]): LineRead[] => {
   const out: LineRead[] = [];
@@ -1051,7 +1050,6 @@ const foldEstimates = (lines: LineRead[]): LineRead[] => {
   }
   return out.filter((l) => l.source !== 'estimate' || l.sen !== 0);
 };
-/** The answer: the lines in their order, each with the document its journal (one of `journals`) is filed under. */
 const linesBody = async (sb: any, companyId: number, raw: LineRead[], journals: readonly JournalRefSource[]): Promise<{ ok: true; body: { lines: DeptEntry[]; totalSen: number } } | { ok: false; reason: string }> => {
   const lines = foldEstimates(raw);
   const at = (l: LineRead): string => l.day ?? (l.source === 'estimate' || l.source === 'stand_in' ? `${l.month}-32` : '');
