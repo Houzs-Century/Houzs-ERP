@@ -1738,10 +1738,10 @@ function DataTableInner<T, L>({
   }, [scrollToRow?.nonce]);
   useEffect(() => {
     const body = tbodyRef.current;
-    if (effectiveLoading && !firstDrawDone.current && body) {
+    if (effectiveLoading && !firstDrawDone.current && !fit.fitWidth && body) {
       setWinRange({ start: 0, end: rowsToFillScreen(body.getBoundingClientRect().top) });
     }
-  }, [effectiveLoading]);
+  }, [effectiveLoading, fit.fitWidth]);
   useEffect(() => {
     if (!canVirtualize) return;
     let raf = 0;

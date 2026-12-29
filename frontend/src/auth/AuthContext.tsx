@@ -21,6 +21,7 @@ import { hasTypedWork } from "../lib/unsavedWork";
 import {
   bindBrowserStorageIdentity,
   clearBrowserStorageIdentity,
+  getBrowserStorageIdentity,
 } from "../lib/storageIdentity";
 import { clearAllScmHandoffs } from "../lib/scmHandoffStorage";
 import { writeRememberedEmail } from "../lib/rememberedEmail";
@@ -157,6 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const res = await ((attempt === 0 ? takePrimedMe() : null) ?? api.get<{ user: AuthUser }>("/api/auth/me"));
         const { user, ended } = now.current;
         if (user && user.id !== res.user.id) return "other";
+        if ((getBrowserStorageIdentity()?.userId ?? res.user.id) !== res.user.id) resetMemoryCaches();
         bindBrowserStorageIdentity(res.user.id);
         const stillCovered = ended && res.user.password_change_required ? ended : null;
         setState((prev) => ({ ...prev, user: res.user, loading: false, openFailed: false, ended: stillCovered }));

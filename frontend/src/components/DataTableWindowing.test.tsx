@@ -78,17 +78,21 @@ describe("DataTable row windowing", () => {
     expect(mounted()).toBeGreaterThan(25);
   });
 
-  it("first draws only the rows that fit below where the loading table stood", () => {
+  it.each([
+    ["at full size, only the rows that fit below where the loading table stood", false, 10],
+    ["shrunk to fit, a whole window of rows, as shrunk rows are shorter", true, 25],
+  ])("first draws, %s", (_, fitted, expected) => {
+    if (fitted) localStorage.setItem("dt:fit:win-below", JSON.stringify(true));
     const place = vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 470 } as DOMRect);
     let firstDraw = 0;
     const table = (rows: Row[] | null) => (
-      <DataTable tableId="win-below" columns={columns} rows={rows} loading={!rows} getRowKey={(r) => r.id}
+      <DataTable tableId="win-below" fitToWidth columns={columns} rows={rows} loading={!rows} getRowKey={(r) => r.id}
         onFilteredRowsChange={() => { firstDraw = mounted(); }} />
     );
     const view = render(table(null));
     view.rerender(table(ROWS));
     place.mockRestore();
-    expect(firstDraw).toBe(10);
+    expect(firstDraw).toBe(expected);
     expect(mounted()).toBeGreaterThan(25);
   });
 });
