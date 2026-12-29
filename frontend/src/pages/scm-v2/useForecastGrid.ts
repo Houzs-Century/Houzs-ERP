@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useReturnState } from '../../lib/returnState';
 import type { ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import { ownOf } from '../../vendor/shared/forecast-pnl';
 import { draftOf, hasFigures, sameDraft, type ForecastDraft } from './forecastDraft';
@@ -12,7 +11,6 @@ export function useForecastGrid(read: ForecastResponse | undefined) {
   const [saved, setSaved] = useState<ForecastDraft | null>(null);
   const [hideEmpty, setHideEmpty] = useState(true);
   const [openLines, setOpenLines] = useState<Readonly<Record<string, boolean>>>({});
-  const [openRooms, setOpenRooms] = useReturnState<Readonly<Record<string, boolean>>>('forecast-showrooms-open', {});
   const [added, setAdded] = useState<Readonly<Record<string, readonly string[]>>>({});
 
   const dirty = useMemo(() => draft !== null && saved !== null && !sameDraft(draft, saved), [draft, saved]);
@@ -30,7 +28,6 @@ export function useForecastGrid(read: ForecastResponse | undefined) {
     draft, saved, setSaved, dirty,
     change: (to: (d: ForecastDraft) => ForecastDraft) => setDraft((d) => d && to(d)),
     hideEmpty, setHideEmpty, openLines, openSuppliers, added,
-    openRooms, openShowrooms: (code: string, open: boolean) => setOpenRooms((all) => ({ ...all, [code]: open })),
     addSupplier: (code: string, id: string) => {
       setAdded((all) => ({ ...all, [code]: [...(ownOf(all, code) ?? []).filter((x) => x !== id), id] }));
       openSuppliers(code, true);

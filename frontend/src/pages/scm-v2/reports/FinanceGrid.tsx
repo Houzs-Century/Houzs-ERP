@@ -23,6 +23,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronDown, ChevronRight, GripVertical, Info } from 'lucide-react';
 import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
+import { headCells, headingsOf } from '../../../vendor/scm/lib/report-sheet';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
 import s from './FinanceGrid.module.css';
@@ -30,11 +31,15 @@ import type { ColumnTint } from './statementColumns';
 import { printFrameAs } from '../../../lib/printFrame';
 
 export type GridKind = 'money' | 'int' | 'pct' | 'text' | 'center';
+/** A column. `group`: the heading it shares with those beside it; `over`: the one above that, a month's over its showrooms
+    (owner 2026-12-29), whose name stays in sight while its columns go by. `noPct`: its figures are a % of nothing. */
 export type GridColumn = {
   key: string; label: string;
   sub?: string;
   group?: string;
+  over?: string;
   kind: GridKind;
+  noPct?: boolean;
   width: number;
   total?: boolean;
   edge?: boolean;
@@ -94,6 +99,7 @@ export const figureIn = (v: GridValue): number | null => (isDressed(v) ? v.sen :
 const typedInto = (r: GridRow): boolean => Object.values(r.cells).some((v) => isDressed(v) && v.boxes != null);
 const anyTypedInto = (rows: readonly GridRow[]): boolean => rows.some((r) => typedInto(r) || anyTypedInto(r.kids ?? []) || anyTypedInto(r.under ?? []));
 const isFigure = (k: GridKind) => k === 'money' || k === 'int' || k === 'pct';
+const columnName = (c: GridColumn): string => [...headingsOf(c), c.label].join(' · ');
 
 export const fmtMoney = (sen: number): string => {
   const text = (Math.abs(sen) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -398,7 +404,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         dress?.boxes != null ? s.typeCell : dress?.look === 'average' ? s.lookAverage : dress?.look === 'typed' ? s.lookTyped : '', fz.cls,
       ].join(' ');
       const estimate = withValues ? r.estimate?.[c.key] ?? null : null;
-      const column = c.group ? `${c.group} · ${c.label}` : c.label;
+      const column = columnName(c);
+      const pctHere = pctOn && isFigure(c.kind) && !c.noPct;
       const opens = withValues && r.detail != null && r.detail(c.key, closeDrill) != null;
       const pressed = drill?.row === r.id && drill.col === c.key && drill.at === at;
       const press = () => setDrill(pressed ? null : { row: r.id, col: c.key, at });
@@ -421,8 +428,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
         const shownFig = text != null && opens ? (
           <button type="button" className={s.figure} tabIndex={boxed ? -1 : undefined} aria-pressed={pressed} onClick={press}>{fig}</button>
         ) : fig;
-        const p = withValues && pctOn && isFigure(c.kind) ? r.pct?.[c.key] : undefined;
-        inner = pctOn && isFigure(c.kind) ? (
+        const p = withValues && pctHere ? r.pct?.[c.key] : undefined;
+        inner = pctHere ? (
           <span className={s.cv} data-fit><span>{shownFig}</span><span className={s.pct}>{p == null || text == null ? '' : fmtPctBeside(p)}</span></span>
         ) : <span className={s.inner} data-fit>{shownFig}</span>;
       }
@@ -454,7 +461,8 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   };
   walk(tree, 0);
 
-  const grouped = shown.some((c) => c.group);
+  const headings = shown.map(headingsOf);
+  const heads = headCells(headings);
   const headCell = (c: GridColumn, rowSpan?: number) => {
     const fz = frozenStyle(c.key);
     const cls = [s.head, c.kind === 'text' ? s.headText : '', c.total ? s.headTotal : '', c.edge ? s.colEdge : c.softEdge ? s.colSoftEdge : '', dropAt === c.key ? s.dropBefore : '', fz.cls].join(' ');
@@ -472,25 +480,18 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   const nameHead = nameColumn && (() => {
     const fz = frozenStyle(NAME);
     return (
-      <th key={NAME} data-col={NAME} rowSpan={grouped ? 2 : undefined} className={`${s.head} ${s.headText} ${fz.cls}`} style={{ ...fz.style, paddingLeft: 16 }} onContextMenu={openMenu(NAME)}>
+      <th key={NAME} data-col={NAME} rowSpan={heads.length > 1 ? heads.length : undefined} className={`${s.head} ${s.headText} ${fz.cls}`} style={{ ...fz.style, paddingLeft: 16 }} onContextMenu={openMenu(NAME)}>
         <span data-fit>{nameColumn.label}{sort?.key === NAME && <span className={s.sortMark}>{sort.dir === 1 ? '▲' : '▼'}</span>}</span>
         <span className={s.handle} aria-hidden onPointerDown={(e) => startResize(NAME, nameColumn.width, e)} onDoubleClick={() => autoFit([NAME])} />
       </th>
     );
   })();
-  const top: ReactNode[] = [];
-  const second: ReactNode[] = [];
-  if (grouped) {
-    for (let i = 0; i < shown.length;) {
-      const c = shown[i]!;
-      if (!c.group) { top.push(headCell(c, 2)); i += 1; continue; }
-      let j = i;
-      while (j < shown.length && shown[j]!.group === c.group) j += 1;
-      top.push(<th key={`g${i}`} colSpan={j - i} className={`${s.head} ${s.headGroup} ${s.colEdge}`}>{c.group}</th>);
-      for (let k = i; k < j; k += 1) second.push(headCell(shown[k]!));
-      i = j;
-    }
-  }
+  const heading = (i: number, level: number, across: number) => {
+    const last = shown[i + across - 1]!;
+    const text = headings[i]![level]!;
+    const cls = [s.head, s.headGroup, level === 0 || last.edge ? s.colEdge : s.colSoftEdge, level > 0 && last.total ? s.headTotal : null, last.over ? s.headWide : null].filter(Boolean).join(' ');
+    return <th key={`g${level}:${i}`} colSpan={across} className={cls}>{last.over ? <span>{text}</span> : text}</th>;
+  };
 
   const widths = [...(nameColumn ? [widthOf(NAME, nameColumn.width)] : []), ...shown.map((c) => widthOf(c.key, c.width))];
   const custom = Object.keys(layout.w).length > 0 || layout.order.length > 0 || layout.hidden.length > 0 || layout.freeze > 0;
@@ -506,27 +507,33 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     );
   }
 
+  const headStays = shown.some((c) => c.over);
+  const under = (
+    <div className={s.foot}>
+      {foot}
+      <span>Drag a header edge to set its width, drag a header to move it; right-click a header for print, columns, sort and freeze.</span>
+      {custom && <button type="button" className={s.reset} onClick={() => save(EMPTY)}>Reset layout</button>}
+    </div>
+  );
+
   return (
     <section className={s.card} aria-label={ariaLabel}>
-      <div className={s.scroll} ref={scrollRef} {...returnBox(layoutKey)} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
+      <div className={headStays ? `${s.scroll} ${s.headStays}` : s.scroll} ref={scrollRef} {...returnBox(layoutKey)} style={{ scrollPaddingLeft: frozenWidth + 8, '--fg-frozen': `${frozenWidth}px`, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
         <table ref={tableRef} className={`${s.table} ${typing ? s.typed : ''}`} style={{ width: widths.reduce((a, b) => a + b, 0) }} aria-label={ariaLabel}>
           <colgroup>{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
           <thead>
-            {grouped ? (
-              <>
-                <tr>{nameHead}{top}</tr>
-                <tr>{second}</tr>
-              </>
-            ) : <tr>{nameHead}{shown.map((c) => headCell(c))}</tr>}
+            {heads.map((cells, level) => (
+              <tr key={level}>
+                {level === 0 && nameHead}
+                {cells.map((cell, i) => cell && (cell.own ? headCell(shown[i]!, cell.down > 1 ? cell.down : undefined) : heading(i, level, cell.across)))}
+              </tr>
+            ))}
           </thead>
           <tbody>{body}</tbody>
         </table>
+        {headStays && under}
       </div>
-      <div className={s.foot}>
-        {foot}
-        <span>Drag a header edge to set its width, drag a header to move it; right-click a header for print, columns, sort and freeze.</span>
-        {custom && <button type="button" className={s.reset} onClick={() => save(EMPTY)}>Reset layout</button>}
-      </div>
+      {!headStays && under}
 
       {menu && (
         <div className={s.menu} role="menu" style={{ left: menu.x, top: menu.y }} aria-label="Column menu">
@@ -559,7 +566,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
               <label key={c.key} className={s.menuItem}>
                 <input type="checkbox" className={s.menuCheck} checked={on} disabled={on && shown.length <= 1}
                   onChange={() => save((l) => ({ ...l, hidden: on ? [...l.hidden, c.key] : l.hidden.filter((k) => k !== c.key) }))} />
-                {c.group ? `${c.group} · ${c.label}` : c.label}
+                {columnName(c)}
               </label>
             );
           })}
