@@ -231,6 +231,7 @@ export type Payslip = {
   epfEmployerSen: number;
   socsoEmployeeSen: number;
   socsoEmployerSen: number;
+  skbbkEmployeeSen: number;
   eisEmployeeSen: number;
   eisEmployerSen: number;
   pcbSen: number;

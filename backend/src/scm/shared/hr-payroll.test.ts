@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 
 const FLAT_PRE_BANDS_RULES = normalizePayRules({});
-import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
-import { residentPcbSen, resolvePcb } from "./hr-pcb";
+import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, perkesoContributionSen, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
+import { residentPcbSen, residentTaxSen, resolvePcb } from "./hr-pcb";
 
 const deepavali = new Set(["2026-10-20"]);
 const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, joinDate: "", resignedOn: "" };
@@ -302,28 +302,94 @@ describe("effectiveSalaryBetween", () => {
   });
 });
 
-describe("statutoryFor (Hookka flat rates)", () => {
-  test("EPF 11% / 13% of salary, SOCSO and EIS flat, only when on", () => {
-    expect(statutoryFor(260000, { epf: true, socso: true, eis: true }, DEFAULT_PAY_RULES)).toEqual({
-      epfEmployeeSen: 28600,
-      epfEmployerSen: 33800,
-      socsoEmployeeSen: 745,
-      socsoEmployerSen: 2615,
-      eisEmployeeSen: 390,
-      eisEmployerSen: 390,
+describe("statutoryFor (KWSP / PERKESO wage bands)", () => {
+  const ON = { epf: true, socso: true, eis: true };
+  const all = (sen: number) => statutoryFor({ epfSen: sen, socsoSen: sen }, ON, DEFAULT_PAY_RULES);
+
+  test("two December 2026 payslips of the outside payroll system, to the sen", () => {
+    expect(all(508954)).toEqual({
+      epfEmployeeSen: 56100,
+      epfEmployerSen: 61200,
+      socsoEmployeeSen: 2525,
+      socsoEmployerSen: 8835,
+      skbbkEmployeeSen: 3785,
+      eisEmployeeSen: 1010,
+      eisEmployerSen: 1010,
     });
-    expect(statutoryFor(260000, { epf: false, socso: false, eis: false }, DEFAULT_PAY_RULES).epfEmployeeSen).toBe(0);
+    expect(all(412541)).toEqual({
+      epfEmployeeSen: 45600,
+      epfEmployerSen: 53900,
+      socsoEmployeeSen: 2075,
+      socsoEmployerSen: 7265,
+      skbbkEmployeeSen: 3115,
+      eisEmployeeSen: 830,
+      eisEmployerSen: 830,
+    });
+  });
+
+  test("published PERKESO bands: RM2,900 to RM3,000, and the RM6,000 ceiling", () => {
+    expect(all(300000)).toMatchObject({ socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215, eisEmployeeSen: 590 });
+    expect(all(600000)).toMatchObject({ socsoEmployeeSen: 2975, socsoEmployerSen: 10415, skbbkEmployeeSen: 4465, eisEmployeeSen: 1190 });
+    expect(all(2500000)).toMatchObject({ socsoEmployeeSen: 2975, socsoEmployerSen: 10415, skbbkEmployeeSen: 4465, eisEmployeeSen: 1190 });
+  });
+
+  test("the bands under RM200 are narrower", () => {
+    const socso = (sen: number) => [1.75, 0.5].map((pct) => perkesoContributionSen(sen, pct, 600000));
+    expect([5000, 14000, 20000, 20001].map(socso)).toEqual([[70, 20], [210, 60], [295, 85], [435, 125]]);
+    expect(perkesoContributionSen(0, 0.5, 600000)).toBe(0);
+  });
+
+  test("EPF: RM20 bands to RM5,000, RM100 bands to RM20,000, the exact wage above; the employer rate drops above RM5,000", () => {
+    expect(epfContributionSen(1000, 11)).toBe(0);
+    expect(epfContributionSen(1001, 11)).toBe(300);
+    expect(epfContributionSen(260000, 11)).toBe(28600);
+    expect(epfContributionSen(260001, 11)).toBe(28900);
+    expect(all(500000)).toMatchObject({ epfEmployeeSen: 55000, epfEmployerSen: 65000 });
+    expect(all(500001)).toMatchObject({ epfEmployeeSen: 56100, epfEmployerSen: 61200 });
+    expect(epfContributionSen(2000001, 11)).toBe(220100);
+  });
+
+  test("each switch turns off its own deduction; SKBBK goes with SOCSO", () => {
+    const none = { epfEmployeeSen: 0, epfEmployerSen: 0, socsoEmployeeSen: 0, socsoEmployerSen: 0, skbbkEmployeeSen: 0, eisEmployeeSen: 0, eisEmployerSen: 0 };
+    const wages = { epfSen: 300000, socsoSen: 300000 };
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: false }, DEFAULT_PAY_RULES)).toEqual(none);
+    expect(statutoryFor(wages, { epf: false, socso: true, eis: false }, DEFAULT_PAY_RULES)).toEqual({ ...none, socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215 });
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: true }, DEFAULT_PAY_RULES)).toEqual({ ...none, eisEmployeeSen: 590, eisEmployerSen: 590 });
   });
 });
 
 describe("PCB", () => {
-  test("resident single RM6,000 in January: RM207.50", () => {
-    expect(residentPcbSen({ monthIndex: 1, currentRemunerationSen: 600000, currentEpfSen: 66000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, category: "SINGLE", childReliefSen: 0 })).toBe(20750);
+  const january = { year: 2026, monthIndex: 1, currentRemunerationSen: 600000, currentEpfSen: 66000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, otherReliefSen: 0, category: "SINGLE" as const, childReliefSen: 0 };
+  test("resident single RM6,000 in January: RM207.50 in 2026, RM180.00 with the YA 2027 relief", () => {
+    expect(residentPcbSen(january)).toBe(20750);
+    expect(residentPcbSen({ ...january, year: 2027 })).toBe(18000);
   });
   test("RM3,000 owes nothing once the rebate is applied", () => {
-    expect(residentPcbSen({ monthIndex: 1, currentRemunerationSen: 300000, currentEpfSen: 33000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, category: "SINGLE", childReliefSen: 0 })).toBe(0);
+    expect(residentPcbSen({ ...january, currentRemunerationSen: 300000, currentEpfSen: 33000 })).toBe(0);
   });
-  const base = { year: 2026, monthIndex: 10, currentEpfSen: 66000, ytdRemunerationSen: 5400000, ytdEpfSen: 594000, ytdPcbSen: 186750 };
+  const december = { ...january, monthIndex: 12, currentRemunerationSen: 500000, currentEpfSen: 55000, ytdRemunerationSen: 4800000, ytdEpfSen: 418000, ytdPcbSen: 10000 };
+  test("December settles the year: tax on the whole year less the PCB already paid; the rebate goes above RM35,000", () => {
+    expect(residentPcbSen(december)).toBe(90000 - 10000);
+    expect(residentPcbSen({ ...december, ytdRemunerationSen: 4300000 })).toBe(60000 - 40000 - 10000);
+  });
+  test("under RM10 nothing is deducted; other declared reliefs lower the tax", () => {
+    expect(residentPcbSen({ ...december, ytdPcbSen: 89001 })).toBe(0);
+    expect(residentPcbSen({ ...december, ytdPcbSen: 89000 })).toBe(1000);
+    expect(residentPcbSen({ ...december, ytdPcbSen: 88998 })).toBe(1005);
+    expect(residentPcbSen({ ...december, otherReliefSen: 100000 })).toBe(residentPcbSen(december) - 6000);
+  });
+  test("YA 2027 tax at the top of each band, as LHDN Table 1 prints it", () => {
+    expect([100, 150, 400, 600, 1000].map((k) => residentTaxSen(k * 100000, 2027))).toEqual([910000, 2110000, 8360000, 13560000, 24760000]);
+    expect(residentTaxSen(10000000, 2026)).toBe(940000);
+  });
+  const base = { year: 2026, monthIndex: 10, currentEpfSen: 66000, ytdRemunerationSen: 5400000, ytdEpfSen: 594000, ytdPcbSen: 186750, otherReliefSen: 0, ytdComplete: true };
+  test("a gap in the earlier months is UNKNOWN, never a guess; a non-resident does not need them", () => {
+    const resident = { ...base, ytdComplete: false, pcbEnabled: true, residency: "RESIDENT" as const, category: "SINGLE" as const, childReliefSen: 0 };
+    expect(resolvePcb({ ...resident, currentRemunerationSen: 600000 })).toMatchObject({ status: "UNKNOWN", pcbSen: 0, missing: ["yearToDate"] });
+    expect(resolvePcb({ ...resident, category: null, currentRemunerationSen: 100000 }).missing).toEqual(["taxCategory", "yearToDate"]);
+    expect(resolvePcb({ ...resident, residency: "NON_RESIDENT", currentRemunerationSen: 200000 }).status).toBe("COMPUTED");
+    expect(resolvePcb({ ...resident, year: 2028, currentRemunerationSen: 600000 }).missing).toEqual(["taxSchedule"]);
+  });
   test("a missing profile is UNKNOWN, not RM0, unless nil under every profile", () => {
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: null, category: null, childReliefSen: null, currentRemunerationSen: 600000 }).status).toBe("UNKNOWN");
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: "RESIDENT", category: null, childReliefSen: null, currentRemunerationSen: 600000 }).status).toBe("UNKNOWN");

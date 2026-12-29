@@ -72,7 +72,7 @@ export function PayrollTab() {
   const m = (sen: number, show: boolean) => mask(fmtSen(sen), show);
   const stats: HrStat[] = [
     { label: "Gross pay", value: (show) => m(gross, show), sub: `${slips.length} employees`, bar: "bg-primary" },
-    { label: "Deductions", value: (show) => m(deductions, show), sub: "EPF · SOCSO · EIS · advances · penalties", bar: "bg-err" },
+    { label: "Deductions", value: (show) => m(deductions, show), sub: "EPF · SOCSO · SKBBK · EIS · PCB · advances · penalties", bar: "bg-err" },
     { label: "Net pay", value: (show) => m(net, show), sub: "take-home", bar: "bg-synced" },
     { label: "Run status", value: () => (d?.projected ? "Estimate" : d?.status && d.status !== "MIXED" ? d.status.charAt(0) + d.status.slice(1).toLowerCase() : "Mixed"), sub: review > 0 ? `${review} items need review` : "all good", bar: "bg-time" },
   ];
@@ -167,6 +167,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Deductions</h3>
           {line("EPF", fmtSen(s.epfEmployeeSen))}
           {line("SOCSO", fmtSen(s.socsoEmployeeSen))}
+          {line("SKBBK (Lindung 24 Jam)", fmtSen(s.skbbkEmployeeSen))}
           {line("EIS", fmtSen(s.eisEmployeeSen))}
           {line("PCB", s.pcbStatus === "DISABLED" ? "not registered" : pcbHasFigure(s.pcbStatus) ? fmtSen(s.pcbSen) : "not computed")}
           {s.advanceSen > 0 && line(`Advance (${s.detail.advanceDates.map(formatDate).join(", ")})`, fmtSen(s.advanceSen))}

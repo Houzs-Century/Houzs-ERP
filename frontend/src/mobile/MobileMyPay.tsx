@@ -100,7 +100,7 @@ export function MyPayBody() {
             <Row key={`${a.label}-${i}`} label={a.label} value={fmtSen(a.amountSen)} />
           ))}
           <Row label="Gross" value={fmtSen(e.grossSen)} tone="bold" />
-          <Row label="EPF / SOCSO / EIS / tax" value={`-${fmtSen(e.statutoryEmployeeSen)}`} />
+          <Row label="EPF / SOCSO / SKBBK / EIS / tax" value={`-${fmtSen(e.statutoryEmployeeSen)}`} />
           {e.advanceSen > 0 && <Row label="Advance" value={`-${fmtSen(e.advanceSen)}`} />}
           {e.backpaySen > 0 && <Row label="Backpay (company advance)" value={`-${fmtSen(e.backpaySen)}`} />}
           {e.penaltySen > 0 && <Row label="Penalty" value={`-${fmtSen(e.penaltySen)}`} />}

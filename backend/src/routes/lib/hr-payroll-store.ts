@@ -28,7 +28,7 @@ import { payRulesResolver } from "./hr-attendance-store";
 import { dockedHours } from "./hr-labor-store";
 import { shiftRulesResolver } from "./hr-shift-store";
 import { attendanceAllowance, attendanceDayFraction, type AttendanceAllowanceDay } from "./hr-attendance-allowance";
-import { advancePayrollMonth, buildPayslip, onPayroll, type AllowanceKind, type PayslipFigures } from "./hr-payslip";
+import { advancePayrollMonth, buildPayslip, claimsSen, firstPayrollPeriod, onPayroll, taxYearSoFar, type AllowanceKind, type AllowanceLine, type PayslipFigures } from "./hr-payslip";
 import { loadTripMonth } from "./hr-trip-store";
 import { todayMyt } from "../../scm/lib/my-time";
 
@@ -84,13 +84,16 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
     db
       .select({
         employee_id: hr_payslips.employee_id,
-        rem: sql<string>`SUM(${hr_payslips.gross_sen} - ${hr_payslips.allowances_sen} - ${hr_payslips.trip_allowance_sen})`,
-        epf: sql<string>`SUM(${hr_payslips.epf_employee_sen})`,
-        pcb: sql<string>`SUM(${hr_payslips.pcb_sen})`,
+        period: hr_payslips.period,
+        status: hr_payslips.status,
+        gross: hr_payslips.gross_sen,
+        epf: hr_payslips.epf_employee_sen,
+        pcb: hr_payslips.pcb_sen,
+        pcb_status: hr_payslips.pcb_status,
+        detail: hr_payslips.detail,
       })
       .from(hr_payslips)
-      .where(and(eq(hr_payslips.company_id, companyId), gte(hr_payslips.period, `${year}-01`), lt(hr_payslips.period, period)))
-      .groupBy(hr_payslips.employee_id),
+      .where(and(eq(hr_payslips.company_id, companyId), gte(hr_payslips.period, `${year}-01`), lt(hr_payslips.period, period))),
     payRulesResolver(db, companyId),
     db
       .select({ employee_id: hr_allowances.employee_id, kind: hr_allowances.kind, amount: hr_allowances.amount_sen, note: hr_allowances.note })
@@ -186,7 +189,23 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
     });
   const dockBy = by(docks);
   const penBy = new Map(penalties.map((p) => [p.employee_id, Number(p.amount)]));
-  const ytdBy = new Map(ytd.map((y) => [y.employee_id, { remunerationSen: Number(y.rem), epfSen: Number(y.epf), pcbSen: Number(y.pcb) }]));
+  const ytdBy = by(ytd);
+  const taxYearOf = (e: (typeof employees)[number]["e"]) =>
+    taxYearSoFar(
+      period,
+      firstPayrollPeriod({ joinDate: e.join_date ?? "", resignedOn: e.resigned_on ?? "" }, cutoffDayOf),
+      e.tax_ytd_through === null
+        ? null
+        : { through: e.tax_ytd_through, remunerationSen: Number(e.tax_ytd_wages_sen), epfSen: Number(e.tax_ytd_epf_sen), pcbSen: Number(e.tax_ytd_pcb_sen), otherReliefSen: Number(e.tax_ytd_relief_sen) },
+      (ytdBy.get(e.id) ?? []).map((s) => ({
+        period: s.period,
+        status: s.status,
+        remunerationSen: Number(s.gross) - claimsSen((s.detail as { allowances?: AllowanceLine[] }).allowances ?? []),
+        epfSen: Number(s.epf),
+        pcbSen: Number(s.pcb),
+        pcbStatus: s.pcb_status,
+      })),
+    );
 
   return employees
     .map((r) => ({ ...r, dates: { joinDate: r.e.join_date ?? "", resignedOn: r.e.resigned_on ?? "" }, window: variablePayWindow(year, month, cutoffDay, r.e.resigned_on ?? "") }))
@@ -240,7 +259,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
           }
           return { kind: a.kind as AllowanceKind, amountSen: Number(a.amount), note: a.note };
         }),
-        ytd: ytdBy.get(e.id) ?? { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+        ytd: taxYearOf(e),
         confirmedOtHoursByDate: confirmedOtHoursFor(e.id),
       });
     });
@@ -283,6 +302,7 @@ export function payslipRow(companyId: number, period: string, s: PayslipFigures,
     epf_employer_sen: s.statutory.epfEmployerSen,
     socso_employee_sen: s.statutory.socsoEmployeeSen,
     socso_employer_sen: s.statutory.socsoEmployerSen,
+    skbbk_employee_sen: s.statutory.skbbkEmployeeSen,
     eis_employee_sen: s.statutory.eisEmployeeSen,
     eis_employer_sen: s.statutory.eisEmployerSen,
     pcb_sen: s.pcbSen,

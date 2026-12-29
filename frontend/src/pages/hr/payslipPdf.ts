@@ -88,6 +88,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const deductions: string[][] = [
     ["EPF (employee)", fmtRm(s.epfEmployeeSen)],
     ["SOCSO (employee)", fmtRm(s.socsoEmployeeSen)],
+    ["SKBBK (Lindung 24 Jam)", fmtRm(s.skbbkEmployeeSen)],
     ["EIS (employee)", fmtRm(s.eisEmployeeSen)],
     ["PCB (income tax)", s.pcbStatus === "DISABLED" ? "Not registered" : pcbFigure ? fmtRm(s.pcbSen) : "--"],
   ];

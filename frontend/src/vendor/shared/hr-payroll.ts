@@ -10,13 +10,13 @@
  *                   above the standard day x the employee's multiplier (15 min
  *                   minimum)
  *   gross         = basic earned + OT
- *   statutory     = EPF % of the basic actually paid, SOCSO / EIS flat (Pay Rules),
- *                   each only when the employee's toggle is on
+ *   statutory     = the KWSP / PERKESO wage bands at the Pay Rules rates, each only
+ *                   when the employee's toggle is on
  *   net           = gross - statutory - PCB - advances - penalties (may go below 0)
  *
- * Hookka's choices kept on purpose (the owner: "migrate first, then adjust";
- * Samuel 2026-10-22: statutory as Hookka for now):
- *   - EPF / SOCSO / EIS are flat rates, not the KWSP / PERKESO wage bands.
+ * Statutory follows the outside payroll system (owner 2026-12-29), replacing
+ * Hookka's flat rates. Hookka's choices kept on purpose (the owner: "migrate
+ * first, then adjust"):
  *   - No proration on joining: the cycle's working days before the join date
  *     count as absent (the unified salary / 26 rule). Days after a resignation
  *     dock too.
@@ -285,15 +285,53 @@ export function computeMonthlyPay(input: {
   };
 }
 
-export type Statutory = { epfEmployeeSen: number; epfEmployerSen: number; socsoEmployeeSen: number; socsoEmployerSen: number; eisEmployeeSen: number; eisEmployerSen: number };
+export type Statutory = {
+  epfEmployeeSen: number;
+  epfEmployerSen: number;
+  socsoEmployeeSen: number;
+  socsoEmployerSen: number;
+  skbbkEmployeeSen: number;
+  eisEmployeeSen: number;
+  eisEmployerSen: number;
+};
 
-export function statutoryFor(epfWagesSen: number, flags: { epf: boolean; socso: boolean; eis: boolean }, cfg: PayRulesConfig): Statutory {
+export const EPF_HIGH_WAGE_SEN = 500_000;
+const EPF_BAND_TOP_SEN = 2_000_000;
+const EPF_NIL_SEN = 1_000;
+const SOCSO_LOW_BANDS_SEN = [0, 3_000, 5_000, 7_000, 10_000, 14_000, 20_000] as const;
+const bps = (pct: number): number => Math.round(pct * 100);
+
+/** EPF Third Schedule: the rate on the top of the wage band (RM 20 wide to RM 5,000, RM 100 wide to RM 20,000, the exact wage above), up to the next ringgit. */
+export function epfContributionSen(wagesSen: number, pct: number): number {
+  if (wagesSen <= EPF_NIL_SEN) return 0;
+  const width = wagesSen <= EPF_HIGH_WAGE_SEN ? 2_000 : 10_000;
+  const top = wagesSen > EPF_BAND_TOP_SEN ? wagesSen : Math.ceil(wagesSen / width) * width;
+  return Math.ceil((top * bps(pct)) / 1_000_000) * 100;
+}
+
+/** PERKESO schedule (SOCSO, SKBBK, EIS): the rate on the middle of the wage band (RM 100 wide, narrower under RM 200, the last band at the ceiling), to 5 sen; a half goes to the figure ending in 5 sen, as the printed table does. */
+export function perkesoContributionSen(wagesSen: number, pct: number, ceilingSen: number): number {
+  if (wagesSen <= 0) return 0;
+  const w = Math.min(wagesSen, ceilingSen);
+  const low = SOCSO_LOW_BANDS_SEN.findIndex((top) => w <= top);
+  const mid = low > 0 ? (SOCSO_LOW_BANDS_SEN[low - 1] + SOCSO_LOW_BANDS_SEN[low]) / 2 : Math.ceil(w / 10_000) * 10_000 - 5_000;
+  const steps = (mid * bps(pct)) / 50_000;
+  const down = Math.floor(steps);
+  if (steps - down === 0.5) return (down % 2 === 1 ? down : down + 1) * 5;
+  return Math.round(steps) * 5;
+}
+
+/** SKBBK (Lindung 24 Jam) is the employee's alone and goes with the SOCSO switch. */
+export function statutoryFor(wages: { epfSen: number; socsoSen: number }, flags: { epf: boolean; socso: boolean; eis: boolean }, cfg: PayRulesConfig): Statutory {
+  const epf = (pct: number) => (flags.epf ? epfContributionSen(wages.epfSen, pct) : 0);
+  const perkeso = (on: boolean, pct: number) => (on ? perkesoContributionSen(wages.socsoSen, pct, cfg.socsoWageCeilingSen) : 0);
   return {
-    epfEmployeeSen: flags.epf ? Math.round((epfWagesSen * cfg.epfEmployeePct) / 100) : 0,
-    epfEmployerSen: flags.epf ? Math.round((epfWagesSen * cfg.epfEmployerPct) / 100) : 0,
-    socsoEmployeeSen: flags.socso ? cfg.socsoEmployeeSen : 0,
-    socsoEmployerSen: flags.socso ? cfg.socsoEmployerSen : 0,
-    eisEmployeeSen: flags.eis ? cfg.eisEmployeeSen : 0,
-    eisEmployerSen: flags.eis ? cfg.eisEmployerSen : 0,
+    epfEmployeeSen: epf(cfg.epfEmployeePct),
+    epfEmployerSen: epf(wages.epfSen > EPF_HIGH_WAGE_SEN ? cfg.epfEmployerHighPct : cfg.epfEmployerPct),
+    socsoEmployeeSen: perkeso(flags.socso, cfg.socsoEmployeePct),
+    socsoEmployerSen: perkeso(flags.socso, cfg.socsoEmployerPct),
+    skbbkEmployeeSen: perkeso(flags.socso, cfg.skbbkEmployeePct),
+    eisEmployeeSen: perkeso(flags.eis, cfg.eisEmployeePct),
+    eisEmployerSen: perkeso(flags.eis, cfg.eisEmployerPct),
   };
 }

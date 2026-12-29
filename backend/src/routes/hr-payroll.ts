@@ -89,6 +89,7 @@ export function slipOut(r: SlipRow) {
     epfEmployerSen: Number(r.epf_employer_sen),
     socsoEmployeeSen: Number(r.socso_employee_sen),
     socsoEmployerSen: Number(r.socso_employer_sen),
+    skbbkEmployeeSen: Number(r.skbbk_employee_sen),
     eisEmployeeSen: Number(r.eis_employee_sen),
     eisEmployerSen: Number(r.eis_employer_sen),
     pcbSen: Number(r.pcb_sen),
