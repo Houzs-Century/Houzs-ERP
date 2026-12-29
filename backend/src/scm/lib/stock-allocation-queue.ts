@@ -13,6 +13,8 @@
    is exactly one enqueue in this codebase and this is it; stock-allocation-job
    re-exports it so existing callers are unchanged. */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 const JOB_KEY = 'GLOBAL';
 
 /**
@@ -27,19 +29,39 @@ const JOB_KEY = 'GLOBAL';
  * counter on every new mutation and a permanently broken job could never reach
  * its terminal state. On first INSERT the column defaults apply; on conflict
  * only the columns named here are overwritten.
+ *
+ * Returns the row's new `request_token`, for `clearStockAllocationRecompute`.
  */
 export async function enqueueStockAllocationRecompute(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- moved verbatim from stock-allocation-job.ts, where this same parameter sat under that file's ceiling; typing it needs schema.pg.ts to cover the SCM tables (drizzle-kit pull), which is the upstream fix named in ci.yml's lint job
   sb: any,
   reason: string,
-): Promise<void> {
+): Promise<string> {
+  const token = crypto.randomUUID();
   const { error } = await sb.from('stock_allocation_recompute_queue').upsert({
     job_key: JOB_KEY,
-    request_token: crypto.randomUUID(),
+    request_token: token,
     requested_at: new Date().toISOString(),
     reason,
   }, { onConflict: 'job_key' });
   if (error) throw new Error(`Stock-allocation enqueue failed: ${error.message}`);
+  return token;
+}
+
+/**
+ * Removes the row `token` was queued with, after a sweep that finished. False when a newer request replaced it, or when it
+ * is parked for IT: it stays then.
+ */
+export async function clearStockAllocationRecompute(sb: Pick<SupabaseClient, 'from'>, token: string): Promise<boolean> {
+  const { data, error } = await sb.from('stock_allocation_recompute_queue')
+    .delete()
+    .eq('job_key', JOB_KEY)
+    .eq('request_token', token)
+    .neq('state', 'DEAD')
+    .select('job_key')
+    .maybeSingle();
+  if (error) throw new Error(`Stock-allocation queue clear failed: ${error.message}`);
+  return data !== null;
 }
 
 export const STOCK_ALLOCATION_JOB_KEY = JOB_KEY;
