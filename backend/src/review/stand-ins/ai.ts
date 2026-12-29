@@ -18,19 +18,43 @@ function translations({ text }: Ask): unknown {
   return { en: one, ms: one, zh: one, bn: one };
 }
 
+/** The values the app's own prompt allows under one heading, in its order. */
+function allowed({ text }: Ask, heading: string): string[] {
+  const block = text.split(`=== ${heading} (`)[1]?.split("\n\n")[0] ?? "";
+  // The first row is the rest of the heading line.
+  return block.split("\n").slice(1).filter((row) => row.includes(" | ")).map((row) => row.split(" | ")[0]!);
+}
+
+/** The payment row has no notes box: the label goes in the approval code, which the screen shows. */
+function paymentReceipt(ask: Ask): unknown {
+  const reason = `${DEMO}: nothing was read from the picture.`;
+  const match = (value: string | undefined) => (value ? { value, confidence: 0.5, reason } : null);
+  const methods = allowed(ask, "PAYMENT METHODS");
+  const method = methods.find((m) => m === "Merchant") ?? methods[0];
+  return {
+    paymentMethodMatch: match(method),
+    bankMatch: method === "Merchant" ? match(allowed(ask, "MERCHANT BANKS")[0]) : null,
+    onlineTypeMatch: null,
+    installmentPlanMatch: null,
+    approvalCode: DEMO.toUpperCase(),
+    amountRm: 100,
+    paidAt: today(),
+  };
+}
+
 /** `marker` is a phrase of the prompt the app sends; `answer` is the JSON (or text) its parser expects back. */
 export const AI_ANSWERS: ReadonlyArray<{ kind: string; marker: string; answer: (ask: Ask) => unknown }> = [
   {
     kind: "sales order learning",
     marker: "You are reviewing extraction sessions",
-    answer: () => "",
+    answer: () => `GENERAL:\n- ${DEMO}: nothing was learnt, this is a demonstration copy.`,
   },
   {
     kind: "sales order slip",
     marker: "HANDWRITTEN showroom sale-order slips",
     answer: () => ({
       customerName: `${DEMO} Customer`,
-      phone: "000-0000000",
+      phones: ["000-0000000"],
       deliveryDate: today(),
       totalRm: 1200,
       lines: [{ rawText: `${DEMO}: sample bedframe, queen`, qtyGuess: 1, priceRmGuess: 1200 }],
@@ -73,7 +97,7 @@ export const AI_ANSWERS: ReadonlyArray<{ kind: string; marker: string; answer: (
   {
     kind: "payment receipt",
     marker: "CARD-TERMINAL / payment receipt",
-    answer: () => ({ amountRm: 100, approvalCode: "DEMO00", receiptTxnDate: today(), notes: `${DEMO}: nothing was read from the picture.` }),
+    answer: paymentReceipt,
   },
   {
     kind: "workshop bill",
@@ -113,7 +137,8 @@ export const AI_ANSWERS: ReadonlyArray<{ kind: string; marker: string; answer: (
   {
     kind: "floor plan size",
     marker: "BOOTH FLOOR PLAN",
-    answer: () => ({ total_sqm: 36, method: "explicit_total", evidence: `${DEMO}: nothing was read from the plan.`, booth_count: null, confidence: "low" }),
+    // The screen shows the size and writes it to the project, with no place for a label: none is made up.
+    answer: () => ({ total_sqm: null, method: "none", evidence: `${DEMO}: nothing was read from the plan.`, booth_count: null, confidence: "low" }),
   },
   { kind: "translation", marker: "translator for an interior/exhibition", answer: translations },
   { kind: "assistant routing", marker: "router of an ERP assistant", answer: () => ({ ask: [] }) },

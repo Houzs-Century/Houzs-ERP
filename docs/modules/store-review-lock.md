@@ -192,4 +192,4 @@ The same ERP served as a second Worker on invented data. Not deployed yet; nothi
 - The app gets only the names in `KEPT` (`review/env.ts`). A new binding or setting the copy needs is added there.
 - Outside calls: the review project's `/rest/v1/` (schemas `scm`, `public`) and static files on our own host. Everything else throws, and the edge cache is off.
 - Tokens leave with `rv_` and lose it on the way in; unmarked tokens and all cookies are dropped. `hz_review` only routes; it grants nothing.
-- Closed: `CLOSED` in `review/refusals.ts` (connectors, point of sale, two-step set-up, machine routes). Refused: password changes, and edits to the review account, its role, position and department. An approval that runs inside the app does not pass that refusal.
+- Closed: `CLOSED` in `review/refusals.ts` (connectors, point of sale, two-step set-up, machine routes, public booking pages other than the copy's own: see `store-review-stand-ins.md`). Refused: password changes, and edits to the review account, its role, position and department. An approval that runs inside the app does not pass that refusal.

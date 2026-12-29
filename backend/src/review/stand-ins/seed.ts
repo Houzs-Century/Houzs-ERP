@@ -57,7 +57,7 @@ const CUSTOMER = "customer@example.invalid";
 export const STAND_IN_SEED: ReadonlyArray<{ table: string; sql: string }> = [
   { table: "scm.app_config", sql: flag("scm.autocount_writeback") },
   { table: "scm.app_config", sql: flag("scm.venture_portal_feed") },
-  { table: "scm.sync_config", sql: setting("vp.url", `${PORTAL_URL}/api/sync/sales-order`) },
+  { table: "scm.sync_config", sql: setting("vp.url", `${PORTAL_URL}/api/sync/sales-orders`) },
   { table: "scm.sync_config", sql: setting("vp.secret", STAND_IN_KEY) },
   { table: "scm.autocount_outbox", sql: outbox(1, "create_so", "SO", "DEMO-SO-0001", "sent", "1, NULL, 'DEMO-SO-0001', now()") },
   { table: "scm.autocount_outbox", sql: outbox(2, "create_po", "PO", "DEMO-PO-0001", "pending", "0, NULL, NULL, NULL") },
