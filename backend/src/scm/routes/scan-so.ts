@@ -792,7 +792,7 @@ type ExtractedSlip = {
 
 type Warning = { field: string; value: string; message: string; lineIdx?: number };
 
-function normalizeSlip(raw: unknown): ExtractedSlip {
+export function normalizeSlip(raw: unknown): ExtractedSlip {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const str = (v: unknown): string | null =>
     typeof v === 'string' && v.trim() !== '' ? v : null;
