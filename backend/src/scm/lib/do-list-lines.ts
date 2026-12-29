@@ -174,7 +174,7 @@ export async function attachDoLines(
   sbIn: unknown,
   c: CompanyScopeCtx,
   rows: HeaderFields[],
-  opts: { charges: boolean; followed?: FollowedByCompany },
+  opts: { charges: boolean; followed?: FollowedByCompany | Promise<FollowedByCompany> },
 ): Promise<{ error: string | null; lineCount: number }> {
   const sb = sbIn as Sb;
   const ids = [...new Set(rows.map((r) => r.id))];
@@ -235,9 +235,10 @@ export async function attachDoLines(
     invoiceNos.set(l.do_item_id, (invoiceNos.get(l.do_item_id) ?? new Set()).add(si.invoice_number));
   }
   const active = activeCompanyId(c) ?? null;
+  const alreadyFollowed = await opts.followed;
   for (const co of new Set(all.map((l) => Number(l.si?.company_id)).filter((n) => Number.isFinite(n) && n > 0))) {
     const own = all.filter((l) => Number(l.si?.company_id) === co);
-    let byDoItem = active === co ? opts.followed?.get(co) : undefined;
+    let byDoItem = active === co ? alreadyFollowed?.get(co) : undefined;
     if (!byDoItem) {
       // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
       const followed = await toFollowInvoicesOf(sb, co, own.map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
