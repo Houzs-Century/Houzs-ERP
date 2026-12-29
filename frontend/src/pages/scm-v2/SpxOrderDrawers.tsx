@@ -155,7 +155,7 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
               <td className={TD}><span className="font-mono font-semibold">{so.soNumber}</span><div className="text-[11.5px] text-ink-muted">{place}</div></td>
               <td className={TD}>{shipToReady(so)}</td><td className={TD}>{warehousesOf(lines).join(', ')}</td>
               <td className={TD}>{'problem' in m ? '-' : `${(m.weightG / 1000).toFixed(2)} kg`}</td><td className={TD}>{fmtSen(valueOf(lines))}</td>
-              <td className={cn(TD, fee.parcels[i]?.missing && 'text-err')}>{fee.parcels[i]?.text}</td>
+              <td className={TD}><span className={fee.parcels[i]?.missing ? 'text-err' : undefined}>{fee.parcels[i]?.text}</span></td>
             </tr>
           );
         })}
