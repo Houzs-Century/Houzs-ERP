@@ -147,7 +147,7 @@ describe("sidebar counts", () => {
     hubKnown = false;
     apiGet.mockResolvedValue({ counts: { "amendment-approvals": 2, "po-amendment-approvals": 0, "it-support-replies": 0, "meetings-unread": 1 } });
     const { result, rerender } = renderHook(() => useApprovalBadgeCounts(), { wrapper: wrap(client) });
-    await new Promise((r) => setTimeout(r, 20));
+    await act(async () => {});
     expect(apiGet).not.toHaveBeenCalled();
     hubKnown = true;
     hubConnected = true;

@@ -181,6 +181,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const sourcesParam = sources.join(",");
   const batchKey = [...BADGE_COUNTS_KEY, sourcesParam];
 
+  const ask = itKnown && sources.length > 0;
   const batch = useQuery({
     queryKey: batchKey,
     queryFn: async () => {
@@ -198,57 +199,21 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
       }
       return res;
     },
-    enabled: itKnown && sources.length > 0,
+    enabled: ask,
     staleTime: BADGE_POLL_MS,
     retry: false,
   });
-  useVisiblePoll(batchKey, BADGE_POLL_MS, itKnown && sources.length > 0);
+  useVisiblePoll(batchKey, BADGE_POLL_MS, ask);
 
   const batchSettled = batch.data !== undefined || batch.isError;
   const ownPoll = batch.isError ? BADGE_POLL_MS : false;
 
-  return {
-    "amendment-approvals": usePendingCount("amendment-approvals", wanted["amendment-approvals"] && batchSettled, ownPoll),
-    "po-amendment-approvals": usePendingCount(
-      "po-amendment-approvals",
-      wanted["po-amendment-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "payment-backdate-approvals": usePendingCount(
-      "payment-backdate-approvals",
-      wanted["payment-backdate-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "stock-take-approvals": usePendingCount(
-      "stock-take-approvals",
-      wanted["stock-take-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "transfer-acknowledgements": usePendingCount(
-      "transfer-acknowledgements",
-      wanted["transfer-acknowledgements"] && batchSettled,
-      ownPoll,
-    ),
-    "payment-requests-waiting": usePendingCount(
-      "payment-requests-waiting",
-      wanted["payment-requests-waiting"] && batchSettled,
-      ownPoll,
-    ),
-    "it-support-replies": usePendingCount("it-support-replies", wanted["it-support-replies"] && batchSettled, ownPoll),
-    "fair-links-to-settle": usePendingCount(
-      "fair-links-to-settle",
-      wanted["fair-links-to-settle"] && batchSettled,
-      ownPoll,
-    ),
-    "product-request-approvals": usePendingCount(
-      "product-request-approvals",
-      wanted["product-request-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "finance-todo": usePendingCount("finance-todo", wanted["finance-todo"] && batchSettled, ownPoll),
-    "mail-waiting": usePendingCount("mail-waiting", wanted["mail-waiting"] && batchSettled, ownPoll),
-    "meetings-unread": usePendingCount("meetings-unread", wanted["meetings-unread"] && batchSettled, ownPoll),
-  };
+  const counts = {} as Record<ApprovalBadgeSource, number>;
+  for (const s of SOURCE_ORDER) {
+    // eslint-disable-next-line react-hooks/rules-of-hooks -- SOURCE_ORDER is a constant list, so the hooks run in the same order every time
+    counts[s] = usePendingCount(s, wanted[s] && batchSettled, ownPoll);
+  }
+  return counts;
 }
 
 /** The IT Support count alone, for the phone, which has no sidebar. Shares the sidebar's query. */
