@@ -7,7 +7,7 @@ let pending: FrameRequestCallback[] = [];
 let now = 0;
 
 function Harness({ onDecoded }: { onDecoded: (v: string) => void }) {
-  const s = useQrScanner(onDecoded);
+  const s = useQrScanner(onDecoded, 'qr_code');
   return (
     <div>
       <video ref={s.videoRef} data-testid="v" />
@@ -106,7 +106,7 @@ describe('the camera keeps decoding', () => {
 });
 
 function StatusHarness() {
-  const s = useQrScanner(() => {});
+  const s = useQrScanner(() => {}, 'qr_code');
   return (
     <div>
       <video ref={s.videoRef} />

@@ -3,6 +3,7 @@ import { lazyPage } from "../lib/lazyPage";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
+import { openedFromScanIcon } from "../lib/scanIcon";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery, canOperateSalesInvoices, canOperateGoodsReceipts, canOperatePurchaseOrders, canViewFairReport, isSalesDirectorUser, canChangeProjectCreators, canManageCourier } from "../auth/salesAccess";
 import { mayManageMembers, memberEditFormFor, memberInviteFormFor } from "./member-invite-form";
@@ -101,6 +102,7 @@ const ScmSalesOrderMaintenance = lazyPage(() => import("../pages/scm-v2/SalesOrd
 const Scm2990Shell = lazyPage(() => import("../pages/scm-v2/Scm2990Shell"));
 const MobileStaffPage = lazyPage(() => import("./MobileStaffPage").then((m) => ({ default: m.MobileStaffPage })));
 const MobilePostagePlanning = lazyPage(() => import("./MobilePostagePlanning").then((m) => ({ default: m.MobilePostagePlanning })));
+const MobileAwbScan = lazyPage(() => import("./MobileAwbScan").then((m) => ({ default: m.MobileAwbScan })));
 const MobileCourierShipment = lazyPage(() => import("./MobileCourierShipment").then((m) => ({ default: m.MobileCourierShipment })));
 import "./mobile.css";
 import { LazySlot } from "../components/LazySlot";
@@ -125,6 +127,7 @@ type Screen =
   | { t: "change-log" }
   | { t: "driver-problems"; view?: "open" | "done"; focusId?: string; fromInbox?: true }
   | { t: "courier-shipment"; tab: CourierTab; job: string | null }
+  | { t: "awb-scan" }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
   | { t: "scan-pi" }
@@ -184,6 +187,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/change-log") return { t: "change-log" };
   if (path === "/scm/driver-problems") return { t: "driver-problems" };
   if (path === "/scm/courier-shipment") return { t: "courier-shipment", tab: "ready", job: null };
+  if (path === "/scm/awb-scan") return { t: "awb-scan" };
   if (path === "/scm/amendments") return { t: "amendments" };
   if (path === "/scm/po-amendments") return { t: "po-amendments" };
   if (path === "/assr") return { t: "service" };
@@ -435,6 +439,7 @@ export const MOBILE_MENU_GROUPS: { group: string; items: MobileMenuItem[] }[] = 
     { to: "/fleet-health", label: "Fleet Mileage" },
   ]},
   { group: "Warehouse", items: [
+    { to: "/scm/awb-scan", label: "Courier Packing" },
     { to: "/scm/warehouses", label: "Warehouse" },
     { to: "/scm/warehouses/racks", label: "Racks" },
     { to: "/scm/inventory", label: "Inventory" },
@@ -735,6 +740,7 @@ function MobileAppInner() {
   }
   else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} job={screen.job} canBook={canManageCourier(user)} canMoveBack={canOperateDeliveryOrders(user, can, pageAccess)} onView={(tab, job) => setScreen({ t: "courier-shipment", tab, job })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
+  else if (screen.t === "awb-scan") overlay = <MobileAwbScan onBack={openedFromScanIcon(address.search) ? null : back} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;

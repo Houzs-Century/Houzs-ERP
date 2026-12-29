@@ -86,6 +86,27 @@ describe("nav — Amendments for a sales rep (owner rule 2026-07-16)", () => {
   });
 });
 
+describe("nav — Courier Packing", () => {
+  const packer = (capability: string) =>
+    ctxFor(rep({ position_name: "Logistic Admin", department_name: "Operation", position_capabilities: [capability] }), {
+      "scm.sales": "partial",
+      "scm.sales.delivery": "edit",
+    });
+
+  it.each(["scm.do.courier_manage", "scm.do.load"])("shows on desktop AND phone with %s and no warehouse page", (capability) => {
+    const ctx = packer(capability);
+    expect(desktopPaths(ctx)).toContain("/scm/awb-scan");
+    expect(phoneAllows(ctx, "/scm/awb-scan")).toBe(true);
+    expect(desktopPaths(ctx)).not.toContain("/scm/inventory");
+  });
+
+  it("is hidden without either tick", () => {
+    const ctx = packer("scm.do.dispatch");
+    expect(desktopPaths(ctx)).not.toContain("/scm/awb-scan");
+    expect(phoneAllows(ctx, "/scm/awb-scan")).toBe(false);
+  });
+});
+
 describe("nav — the rep SCM trim stays trimmed", () => {
   const leaked = [
     "/scm/consignment-orders",

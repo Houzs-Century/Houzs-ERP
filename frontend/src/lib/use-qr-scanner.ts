@@ -32,15 +32,23 @@
 //      that cannot do it gives the closest it can rather than failing.
 //
 // ONE THING IS DELIBERATELY NOT COPIED. Hookka also lazily imports ZXing for
-// Code 128 barcodes. Nothing here prints a barcode — the delivery order and the
-// packing list both carry a QR — so jsQR alone is the fallback path and the
-// bundle stays ~40KB smaller.
+// Code 128 barcodes. Only the courier's AWB carries one here, so lib/code128.ts
+// reads that and the bundle stays ~40KB smaller.
 // ----------------------------------------------------------------------------
 import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
+import { readCode128, type Picture } from './code128';
 import { scanHitFeedback } from './scan-feedback';
 
 const DEDUP_MS = 1500;
+
+/** What the camera looks for: the QR on our own papers, or the Code 128 barcode on a courier's AWB. */
+export type ScanCode = 'qr_code' | 'code_128';
+
+const READERS: Record<ScanCode, (picture: Picture) => string | null> = {
+  qr_code: ({ data, width, height }) => jsQR(data, width, height, { inversionAttempts: 'attemptBoth' })?.data ?? null,
+  code_128: readCode128,
+};
 
 export type QrScannerState = {
   scanning: boolean;
@@ -61,7 +69,7 @@ export type QrScanner = QrScannerState & {
  *   held in a ref, so a caller may pass a fresh closure every render without
  *   restarting the camera — restarting the camera mid-pile is a dropped scan.
  */
-export function useQrScanner(onDecoded: (value: string) => void): QrScanner {
+export function useQrScanner(onDecoded: (value: string) => void, code: ScanCode): QrScanner {
   const [scanning, setScanning] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
@@ -178,7 +186,7 @@ export function useQrScanner(onDecoded: (value: string) => void): QrScanner {
     let nativeDetector: BarcodeDetectorLike | null = null;
     if (typeof window !== 'undefined' && window.BarcodeDetector) {
       try {
-        nativeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+        nativeDetector = new window.BarcodeDetector({ formats: [code] });
       } catch {
         nativeDetector = null;
       }
@@ -236,8 +244,7 @@ export function useQrScanner(onDecoded: (value: string) => void): QrScanner {
               imageData = null;
             }
             if (imageData) {
-              const code = jsQR(imageData.data, cw, ch, { inversionAttempts: 'attemptBoth' });
-              if (code?.data) hit = code.data;
+              hit = READERS[code](imageData);
             }
           }
         }
@@ -255,7 +262,7 @@ export function useQrScanner(onDecoded: (value: string) => void): QrScanner {
         rafRef.current = null;
       }
     };
-  }, [scanning]);
+  }, [scanning, code]);
 
   return { scanning, cameraError, torchSupported, torchOn, videoRef, start, stop, toggleTorch };
 }
