@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { test } from 'vitest';
 import { verifyPassword } from '../src/services/auth';
 import {
@@ -81,46 +81,56 @@ test('STEP=secrets prints no password, key or address, when it works and when a 
   const password = 'local-test-database-password';
   const serviceKey = `h.${Buffer.from(JSON.stringify({ ref: REVIEW, role: 'service_role' })).toString('base64url')}.s`;
   const log = join(dir, 'calls');
-  /* One fake for wrangler, gh and supabase. It records what it was given, and on the failing call echoes all of it. */
+  /* One fake for wrangler and gh. It records what it was given, and on the failing call echoes all of it. */
   const fake = join(dir, 'fake.cjs');
   writeFileSync(join(dir, 'database-password'), `${password}\n`);
   writeFileSync(fake, `
     const fs = require('node:fs');
     const args = process.argv.slice(2);
     const words = args.join(' ');
-    const input = args[0] === 'projects' || / list/.test(words) ? '' : fs.readFileSync(0, 'utf8');
+    const input = / list/.test(words) ? '' : fs.readFileSync(0, 'utf8');
     fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ words, input }) + '\\n');
     if (process.env.FAKE_FAILS && words.startsWith(process.env.FAKE_FAILS)) {
       console.log(words + ' ' + input);
       console.error(words + ' ' + input);
       process.exit(1);
     }
-    if (args[0] === 'projects') console.log(JSON.stringify([{ name: 'service_role', api_key: ${JSON.stringify(serviceKey)} }]));
-    else if (words === 'hyperdrive list') console.log('Listing Hyperdrive configs');
+    if (words === 'hyperdrive list') console.log('Listing Hyperdrive configs');
     else if (words.startsWith('secret list --env')) console.log('SUPABASE_SERVICE_ROLE_KEY SESSION_SIGNING_KEY TOTP_ENCRYPTION_KEY');
-    else if (words.startsWith('secret list')) console.log('REVIEW_DATABASE_URL REVIEW_PASSWORD_HASH');
+    else if (words.startsWith('secret list')) console.log('REVIEW_DATABASE_URL REVIEW_PASSWORD_HASH' + (process.env.FAKE_NO_EMAIL ? '' : ' STORE_REVIEW_COPY_EMAIL'));
+  `);
+  /* The key list, the one thing this step asks Supabase for over the admin address route. */
+  const api = join(dir, 'api.mjs');
+  writeFileSync(api, `
+    globalThis.fetch = async () => (process.env.FAKE_FAILS === 'api-keys'
+      ? new Response('{"message":"no"}', { status: 500 })
+      : new Response(JSON.stringify([{ name: 'service_role', api_key: ${JSON.stringify(serviceKey)} }])));
   `);
   const script = fileURLToPath(new URL('../scripts/review-copy-setup.mjs', import.meta.url));
-  const go = (fails) => spawnSync(process.execPath, [script], {
+  const address = 'reviewer@example.test';
+  const go = (fails, email = address) => spawnSync(process.execPath, ['--import', pathToFileURL(api).href, script], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH, MODE: 'apply', STEP: 'secrets', CONFIRM: 'STORE THE REVIEW SECRETS',
-      REVIEW_PROJECT_REF: REVIEW, REVIEW_ADMIN_DATABASE_URL: pooler(REVIEW).replace(':pw@', ':admin-test-password@'),
-      REVIEW_PRIVATE_DIR: dir, REVIEW_WRANGLER_CLI: fake, REVIEW_GH: fake, REVIEW_SUPABASE_CLI: fake, FAKE_FAILS: fails,
+      REVIEW_PROJECT_REF: REVIEW, REVIEW_ACCOUNT_EMAIL: email, FAKE_NO_EMAIL: email ? '' : '1', REVIEW_ADMIN_DATABASE_URL: pooler(REVIEW).replace(':pw@', ':admin-test-password@'),
+      REVIEW_PRIVATE_DIR: dir, REVIEW_WRANGLER_CLI: fake, REVIEW_GH: fake, SUPABASE_ACCESS_TOKEN: 'sbp_local-test-token', FAKE_FAILS: fails,
     },
   });
   try {
-    for (const fails of ['', 'projects', 'hyperdrive create', 'secret put SESSION_SIGNING_KEY', 'secret put SUPABASE', 'secret set REVIEW_DATABASE_URL', 'secret set REVIEW_PASSWORD_HASH']) {
+    for (const fails of ['', 'api-keys', 'hyperdrive create', 'secret put SESSION_SIGNING_KEY', 'secret put SUPABASE', 'secret set REVIEW_DATABASE_URL', 'secret set REVIEW_PASSWORD_HASH', 'secret set STORE_REVIEW_COPY_EMAIL']) {
       writeFileSync(log, '');
       const done = go(fails);
       const printed = done.stdout + done.stderr;
       assert.equal(done.status, fails ? 1 : 0, printed);
-      const inputs = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line).input).filter((v) => v.length > 20);
+      const inputs = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line).input).filter((v) => v.length > 20);
       const reviewer = existsSync(join(dir, 'reviewer-password')) ? readFileSync(join(dir, 'reviewer-password'), 'utf8').trim() : null;
-      for (const secret of [password, 'admin-test-password', 'postgres://', reviewer, ...inputs, ...(fails === 'projects' ? [] : [serviceKey])]) {
+      for (const secret of ['sbp_local-test-token', address, password, 'admin-test-password', 'postgres://', reviewer, ...inputs, ...(fails === 'api-keys' ? [] : [serviceKey])]) {
         if (secret) assert.ok(!printed.includes(secret), `${fails || 'success'} printed a secret`);
       }
     }
+    const unset = go('', '');
+    assert.equal(unset.status, 1);
+    assert.match(unset.stderr, /not listed after storing: STORE_REVIEW_COPY_EMAIL/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

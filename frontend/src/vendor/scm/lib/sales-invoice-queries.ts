@@ -22,12 +22,13 @@ export const useSalesInvoices = (status?: string) =>
 /** The paged list's cache key: every parameter it sends. */
 export const siPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['sales-invoices-paged'], usp);
 
-export function useSalesInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
+export function useSalesInvoicesPaged(params: { enabled?: boolean; from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; debtorNames?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
   const { page, pageSize, status, q, sort, debtorNames, currencies, from, to, cols } = params;
   const usp = siListParams({ status, q, sort, debtorNames, currencies, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
+    enabled: params.enabled ?? true,
     queryKey: siPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ salesInvoices: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; sent: number; partial: number; paid: number; cancelled: number } }>(`/sales-invoices?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,

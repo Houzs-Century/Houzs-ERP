@@ -23,7 +23,7 @@
    and the 30 s change poll keep them current like the old single board; a row
    that sits in two caches after a refresh is shown once. */
 import { useMemo } from 'react';
-import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { planningCountsFrom, type PlanningCounts, type PlanningOrder, type PlanningResponse } from './delivery-planning-queries';
 import { queryClient } from '../../../lib/queryClient';
@@ -146,6 +146,7 @@ export type BandedBoard = {
   firstLoading: boolean;
   loading: { band: BandNo; label: string } | null;
   failed: { band: BandNo; label: string; error: unknown; retry: () => void } | null;
+  firstWaiting: UseQueryResult<PlanningResponse> | null;
   complete: boolean;
   updatedAt: number;
   refetch: () => void;
@@ -178,6 +179,7 @@ export function useBandedBoard(opts: { state: BoardReadState; first: BandNo }): 
     firstLoading: !results[0]?.data && !results[0]?.isError,
     loading,
     failed,
+    firstWaiting: results[next] ?? null,
     complete: !loading && !failed,
     updatedAt: Math.max(0, ...results.map((r) => r.dataUpdatedAt)),
     refetch: () => { for (const r of results) void r.refetch(); },

@@ -12,13 +12,18 @@ import { useQuery } from "./useQuery";
  * reachable by its address either way.
  */
 export function useItSupportConnected(): boolean {
+  return useItSupportStatus().connected;
+}
+
+/** The same answer, and whether the server has given it yet (or failed to). */
+export function useItSupportStatus(): { connected: boolean; known: boolean } {
   const q = useQuery<{ connected: boolean }>(
     "/api/it-support/status",
     () => afterTheScreen(() => api.get<{ connected: boolean }>("/api/it-support/status")),
     [],
     { staleTime: 5 * 60_000 },
   );
-  return q.data?.connected === true;
+  return { connected: q.data?.connected === true, known: !q.loading };
 }
 
 /** Drops the IT Support and Meetings rows unless this environment is connected to the

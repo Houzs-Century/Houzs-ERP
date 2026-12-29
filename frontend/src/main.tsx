@@ -2,7 +2,8 @@ import React, { lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { AppRouter } from "./routing/AppRouter";
-import App, { preloadRouteChunks } from "./App";
+import App, { preloadRouteChunks, StaffRoutes } from "./App";
+import { setPageTable } from "./lib/pageTable";
 import "./index.css";
 import "./vendor/design-system/tokens.css";
 import "./theme.css";
@@ -36,6 +37,7 @@ import { canonicalRedirectUrl } from "./lib/canonicalHost";
 import { appSurfaceForPath, useAppSurface } from "./routing/appSurface";
 
 void import("./lib/theme").then((m) => m.initTheme());
+setPageTable({ StaffRoutes, chunks: () => import("./routing/pageChunks").then((m) => m.PAGE_CHUNKS) });
 
 // Canonical-domain guard (owner 2026-07: "我要全部看到 .houzscentury.com").
 // Production also answers on the Cloudflare Pages default host

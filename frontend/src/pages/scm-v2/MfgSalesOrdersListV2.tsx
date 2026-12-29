@@ -611,6 +611,7 @@ export function MfgSalesOrdersListV2() {
   const [selected, setSelected] = useState<SoRow | null>(null);
   const [sort, setSort] = useState<string | undefined>(undefined);
   const [sortReady, setSortReady] = useState(false);
+  const listReady = sortReady || view !== "table";
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
   const [showScan, setShowScan] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -638,7 +639,7 @@ export function MfgSalesOrdersListV2() {
     q: debouncedSearch,
     sort,
     filters: soFilters,
-    enabled: sortReady,
+    enabled: listReady,
     ...serverFunnels,
   });
   const searchTransition = useSearchResultTransition({
@@ -649,7 +650,7 @@ export function MfgSalesOrdersListV2() {
     hasData: data !== undefined,
     hasError: Boolean(error),
   });
-  const listLoading = isLoading || searchTransition.isSearching;
+  const listLoading = !listReady || isLoading || searchTransition.isSearching;
   const statsFailed = Boolean(error);
   const statsPending =
     isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale;

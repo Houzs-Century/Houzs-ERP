@@ -35,7 +35,7 @@
 import { Hono } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
-import { scopeToCompany } from '../lib/companyScope';
+import { startPoPageReads } from '../lib/po-page-reads';
 import { resolvePoSoCoverageForPos, resolveDeliveredDosForPos } from './po-so-coverage';
 import { resolveListMrp, wantsListMrpRefresh } from '../lib/list-mrp-source';
 export { LIST_MRP_ENRICHMENT_KEYS } from '../lib/list-mrp-enrichment-keys';
@@ -53,17 +53,16 @@ mfgPurchaseOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
   if (poIds.length === 0) return c.json({ enrichment: {} });
   const listMrp = resolveListMrp(sb, c, wantsListMrpRefresh(c));
 
-  const { data, error } = await scopeToCompany(
-    sb.from('purchase_orders').select('id'), c,
-  ).in('id', poIds);
+  const reads = startPoPageReads(sb, c, poIds);
+  const { data, error } = await reads.heads;
   if (error) return c.json({ error: 'enrichment_failed', reason: error.message }, 500);
 
-  const ids = ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
+  const ids = data.map((r) => r.id);
   if (ids.length === 0) return c.json({ enrichment: {}, mrp: (await listMrp).meta });
 
   const [assignedByPo, deliveredByPo] = await Promise.all([
-    resolvePoSoCoverageForPos(sb, c, ids, listMrp),
-    resolveDeliveredDosForPos(sb, c, ids),
+    resolvePoSoCoverageForPos(sb, c, ids, listMrp, reads),
+    resolveDeliveredDosForPos(sb, c, ids, reads),
   ]);
 
   const enrichment: Record<string, Record<string, unknown>> = {};
