@@ -928,6 +928,22 @@ export const FINANCE_SCREENS: ScreenPage[] = [
     detail: "basic",
   },
   {
+    path: "/scm/board-report",
+    title: "Board report",
+    purpose: "One finished month in eight A4 pages for the board: key figures, P&L, 12-month trend, balance sheet, cash flow, orders taken, who owes whom, purchasing, delivery and service cases. Every figure is read from its own report.",
+    sidebar: "Finance > Reports, then Board report",
+    gate: ACC,
+    keywords: ["board report", "monthly report", "management report", "董事会报告", "月报", "laporan lembaga"],
+    sections: ["Key figures", "Profit and loss", "Sales and profit, 12 months", "Balance sheet", "Cash flow", "Orders taken", "Who owes us, what we owe", "Purchasing, delivery and service"],
+    tabs: [],
+    actions: [
+      act("Month", "select", "Picks one of the last 12 finished months.", PAGE, "none"),
+      act("Read them again", "button", "Shown when a figure could not be read: reads those again.", PAGE, "none"),
+      act("Download PDF", "button", "Opens the browser's print, one A4 page per sheet.", PAGE, "none"),
+    ],
+    detail: "basic",
+  },
+  {
     path: "/scm/finance-dashboard",
     title: "Dashboard",
     purpose: "Finance charts: income statement, performance vs forecast by product group, cost structure, cash flow, balance sheet and financial ratios.",
