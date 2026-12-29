@@ -29,6 +29,7 @@ import { tokenStore } from "./api/client";
 import { restoreNativeSession } from "./lib/nativeSession";
 import { registerNativePush } from "./lib/nativePush";
 import { readAuthToken } from "./lib/authToken";
+import { holdSideRequests } from "./lib/sideRequests";
 import { canonicalRedirectUrl } from "./lib/canonicalHost";
 import { appSurfaceForPath, useAppSurface } from "./routing/appSurface";
 
@@ -78,6 +79,7 @@ function PublicFallback() {
 if (!canonicalTarget) registerPwa();
 
 installGlobalErrorReporting();
+holdSideRequests();
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
 listenForBackFirst();
