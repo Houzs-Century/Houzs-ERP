@@ -73,7 +73,7 @@ import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { wantsListMrpRefresh } from '../lib/list-mrp-source';
-import { attachDoLines } from '../lib/do-list-lines';
+import { attachDoLines, buildDoListHeads } from '../lib/do-list-lines';
 import {
   resolveDoLineSourcePosImpl,
   resolveDoSourcePosForDosImpl,
@@ -1673,9 +1673,6 @@ export async function soCurrentDocNo(
   return currentDocNoByKey(byKey);
 }
 
-
-
-
 deliveryOrdersMfg.get('/', async (c) => {
   const sb = c.get('supabase');
   const canViewAll = canViewAllSales(c);
@@ -1727,6 +1724,12 @@ deliveryOrdersMfg.get('/', async (c) => {
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (countError) return c.json({ error: 'status_counts_failed', reason: countError }, 500);
 
+  if (paginate && c.req.query('rest') === 'later') {
+    const heads = await buildDoListHeads(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS);
+    if (heads.error) return c.json({ error: 'load_failed', reason: heads.error }, 500);
+    await stampDeliverBeforeFromSo(sb, c, heads.rows);
+    return c.json({ deliveryOrders: heads.rows, total, page, pageSize, statusCounts, mrp: null });
+  }
   const { rows: deliveryOrders, mrp, followed } = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
   await stampDeliverBeforeFromSo(sb, c, deliveryOrders as unknown as Array<Record<string, unknown>>);
   if (paginate) {
