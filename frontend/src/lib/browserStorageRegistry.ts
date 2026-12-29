@@ -113,6 +113,7 @@ export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   { id: "fleet-day-hide-done", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "fleet-day.hide-done.v1", matches: exact("fleet-day.hide-done.v1") },
   { id: "meetings-color-by", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "meetings.colorBy", matches: exact("meetings.colorBy") },
   { id: "meetings-panel", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "meetings.panel (open / closed)", matches: exact("meetings.panel") },
+  { id: "awb-scan-warehouse", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "houzs.awbScanWarehouse.<company> (the warehouse this phone packs courier parcels in)", matches: prefix("houzs.awbScanWarehouse.") },
   { id: "finance-column-widths", classification: "DEVICE_PREF", storage: ["localStorage"], keyFamily: "fin-<grid>-cw | col-order-<grid>", matches: (key) => /^(fin-[a-z]+-cw|col-order-[a-z]+)$/.test(key) },
   {
     id: "grid-and-panel-layout",
@@ -207,4 +208,5 @@ export const PRODUCTION_STORAGE_CALLERS = [
   "pages/scm-v2/SupplierDetail.tsx",
   "pages/scm-v2/reports/reportPrefs.ts",
   "vendor/scm/components/dataGridLayoutStorage.ts",
+  "vendor/scm/lib/awb-scan.ts",
 ] as const;

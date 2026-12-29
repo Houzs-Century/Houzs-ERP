@@ -6,6 +6,7 @@ import {
   isSalesNonDirector,
   isDirectorUser,
   canViewFairReport,
+  canScanAwb,
 } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
 import { scmAreaEnforced } from "../auth/scmAreaEnforced";
@@ -90,6 +91,7 @@ export function makeNavVisible({ user, can, pageAccess }: NavFilterCtx) {
     }
     if (t.hidePerm && can(t.hidePerm)) return false;
     if (t.requireFinanceViewer && !user?.project_finance_viewer) return false;
+    if (t.requireAwbScan && !canScanAwb(user)) return false;
     if (t.requireFairReport && !canViewFairReport(user)) return false;
     return true;
   };

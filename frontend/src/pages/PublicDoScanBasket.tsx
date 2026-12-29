@@ -177,7 +177,7 @@ export function PublicDoScanBasket() {
     [addToken],
   );
 
-  const scanner = useQrScanner(onDecoded);
+  const scanner = useQrScanner(onDecoded, 'qr_code');
 
   const releaseIfEmpty = (remaining: number) => {
     if (remaining === 0) {

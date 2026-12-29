@@ -36,6 +36,7 @@ import {
   Bot,
   Boxes,
   Package,
+  ScanBarcode,
   Truck,
   PackageCheck,
   ReceiptText,
@@ -123,6 +124,7 @@ export interface NavTab {
   pageAccessFull?: string;
   requireFinanceViewer?: boolean;
   requireFairReport?: boolean;
+  requireAwbScan?: boolean;
   hideForSales?: boolean;
   showForSales?: boolean;
   showForSalesDirector?: boolean;
@@ -531,6 +533,7 @@ export const NAV_TABS: NavTab[] = [
           // load" queue (no prices). Same gate as Inventory (scm.warehouse.inventory,
           // the Storekeeper's grant) so the warehouse line sees it first.
           { to: "/scm/loading-list", label: "Loading List", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
+          { to: "/scm/awb-scan", label: "Courier Packing", icon: ScanBarcode, requireAwbScan: true },
           { to: "/scm/warehouses", label: "Warehouses", icon: Warehouse, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           // Racks & Bins (owner 2026-09-11) — promoted from a button on the
           // Warehouses page to its own nav item, sitting under Warehouses. Same

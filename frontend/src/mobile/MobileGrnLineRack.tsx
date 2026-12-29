@@ -213,7 +213,7 @@ function RackScanPanel({ racks, onRack, onClose }: {
     } else {
       setRefusal(rackScanRefusal(hit));
     }
-  });
+  }, 'qr_code');
   const { start, stop } = scanner;
   useEffect(() => {
     void start();
