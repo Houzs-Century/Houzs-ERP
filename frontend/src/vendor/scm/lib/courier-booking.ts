@@ -207,7 +207,7 @@ export function useCreateDrafts(book: Booking['book'], onCreated: () => void) {
 
 /**
  * The Create SPX Orders form of both screens. `question`: the SOs of one parcel have different addresses, and staff say
- * whether it is one place. A picked address is sent at once, and picks for other parcels stay. Back clears them all.
+ * whether it is one place. A picked address is sent at once, unless the picked slot is gone, and picks for other parcels stay. Back clears them all.
  */
 export function useCreateForm(sos: readonly ReadySo[], book: Booking['book'], onClose: () => void, onCreated: () => void) {
   const [plans, setPlans] = useState(() => plansFor(sos));
@@ -231,7 +231,8 @@ export function useCreateForm(sos: readonly ReadySo[], book: Booking['book'], on
     pickAddressOf: (soNumber: string) => {
       const now = withAddressOf(plans, question!.key, soNumber);
       setPlans(now);
-      send(now);
+      if (choice.pickedIsGone) forget();
+      else send(now);
     },
     notOnePlace: () => {
       forget();

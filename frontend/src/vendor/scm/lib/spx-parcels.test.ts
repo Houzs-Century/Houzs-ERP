@@ -100,9 +100,20 @@ describe('two SOs in one parcel', () => {
     const back = editPlans(plans, { t: 'move', soItemId: 'a', to: OWN_PARCEL });
     expect(back.map((p) => p.parcels.map((x) => x.lineIds))).toEqual([[['b'], ['c']], [['a']]]);
   });
+  it('still lists the parcel an item is in when goods from a second warehouse join it', () => {
+    const plans = editPlans(shared(), { t: 'move', soItemId: 'c', to: 0 });
+    expect(labels(plans, 1, 0)).toEqual(['Own parcel', 'With SO-2, parcel 1']);
+  });
+  it('asks the weight again when goods of another SO join or leave a parcel', () => {
+    const weighed = editPlans(start(), { t: 'measure', key: 0, to: { kg: '1.5', size: ['10', '10', '10'] } });
+    const joined = editPlans(weighed, { t: 'move', soItemId: 'a', to: 0 });
+    expect(joined[0]!.parcels[0]).toMatchObject({ lineIds: ['b', 'a'], kg: '', size: ['', '', ''] });
+    const left = editPlans(editPlans(joined, { t: 'measure', key: 0, to: { kg: '4.5' } }), { t: 'move', soItemId: 'a', to: OWN_PARCEL });
+    expect(left[0]!.parcels[0]).toMatchObject({ lineIds: ['b'], kg: '' });
+  });
   it('shows a parcel on the SO whose goods are left in it', () => {
     const plans = editPlans(editPlans(shared(), { t: 'measure', key: 0, to: { kg: '2' } }), { t: 'move', soItemId: 'b', to: 1 });
-    expect(plans.map((p) => p.parcels.map((x) => [x.lineIds, x.kg]))).toEqual([[[['c', 'b'], '']], [[['a'], '2']]]);
+    expect(plans.map((p) => p.parcels.map((x) => [x.lineIds, x.kg]))).toEqual([[[['c', 'b'], '']], [[['a'], '']]]);
   });
   it('uses the first SO of the parcel until staff pick one, and forgets the pick when the goods change', () => {
     const plans = shared();

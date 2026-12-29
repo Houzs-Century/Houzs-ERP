@@ -105,8 +105,10 @@ function moved(plans: readonly SoPlan[], soItemId: string, to: number): SoPlan[]
   const start = to === OWN_PARCEL ? withParcel(plans, own.so.soNumber, emptyParcel(target, [])) : plans;
   const changed = eachParcel(start, (p) => {
     const rest = p.lineIds.filter((id) => id !== soItemId);
-    if (p.key === target) return { ...p, lineIds: [...rest, soItemId], addressSo: null };
-    return rest.length === p.lineIds.length ? p : { ...p, lineIds: rest, addressSo: null };
+    if (p.key !== target && rest.length === p.lineIds.length) return p;
+    const lineIds = p.key === target ? [...rest, soItemId] : rest;
+    const isShared = [p.lineIds, lineIds].some((ids) => goodsIn(plans, { lineIds: ids }).length > 1);
+    return { ...p, ...(isShared ? EMPTY : {}), lineIds, addressSo: null };
   });
   const leftItsSo = own.parcels.every((p) => p.key !== target);
   return onAnSoInIt(leftItsSo ? changed.map((plan) => ({ ...plan, parcels: plan.parcels.filter((p) => p.lineIds.length > 0) })) : changed);
@@ -131,7 +133,7 @@ export function parcelChoices(plans: readonly SoPlan[], { so, parcels }: SoPlan,
   const shared = plans.filter((o) => o.so.soNumber !== so.soNumber && o.so.customer === so.customer).flatMap((o) => o.parcels.flatMap((p, i) => {
     const lines = linesIn(plans, p);
     const fits = line.warehouseId !== null && lines.length > 0 && lines.every((l) => l.warehouseId === line.warehouseId);
-    return fits ? [{ to: p.key, label: `With ${o.so.soNumber}, parcel ${i + 1}` }] : [];
+    return fits || p.lineIds.includes(line.soItemId) ? [{ to: p.key, label: `With ${o.so.soNumber}, parcel ${i + 1}` }] : [];
   }));
   return [...own, ...shared];
 }

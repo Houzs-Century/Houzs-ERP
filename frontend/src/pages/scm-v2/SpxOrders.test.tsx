@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,6 +34,7 @@ let created: () => Promise<unknown>;
 let refusedBack: Array<{ soNumber: string; message: string }>;
 
 const Where = () => { const at = useLocation(); return <output data-testid="where">{at.pathname}{at.search}</output>; };
+notifyManager.setScheduler(queueMicrotask);
 let client: QueryClient;
 const wrap = (node: React.ReactNode) => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -325,7 +326,7 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
   const addressOf = (soNumber: string, address1: string) => ({ soNumber, customerName: 'Tan Mei Ling', phone: '0123456789', address1, address2: null, city: 'Johor Bahru', state: 'Johor', postcode: '81300' });
   const askOnePlace = () => { throw Object.assign(new Error('The SOs in this parcel have different addresses.'), {
     transient: false, code: 'parcels_refused', answer: { addressesDiffer: { index: 0, addresses: [addressOf('SO-1', '12 Jalan ABC'), addressOf('SO-2', 'No 12 Jln ABC')] } } }); };
-  async function shareAndCreate() {
+  async function shareAndCreate(day: string | null = null) {
     ready = [so('SO-1', {}), so('SO-2', { address: 'No 12 Jln ABC', lines: [line('b', 'PG')] })];
     created = async () => askOnePlace();
     open();
@@ -337,6 +338,7 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     type('Weight of parcel 1 of SO-1 (kg)', '1.5');
     press('Next: pickup and fee');
     await screen.findByRole('option', { name: '10:00 - 13:00' });
+    if (day) fireEvent.change(screen.getByLabelText('Pickup date'), { target: { value: day } });
     press('Create SPX Orders (1)');
     await screen.findByText('Which address should the parcel use?');
   }
@@ -353,6 +355,18 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     expect(first![1].parcels[0]).not.toHaveProperty('addressSoNumber');
     expect(second![1].parcels[0].addressSoNumber).toBe('SO-2');
     expect(second![2].idempotencyKey).not.toBe(first![2].idempotencyKey);
+  });
+  it('sends nothing after the pick when the picked slot is gone, and says so', async () => {
+    await shareAndCreate('2026/12/30');
+    couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: SLOTS.slice(0, 1), problem: null }];
+    await act(async () => { await client.refetchQueries({ queryKey: ['couriers'] }); });
+    fireEvent.click(screen.getByLabelText('Use the address of SO-2'));
+    press('Same place, use this address');
+    expect(await screen.findByText(/SPX no longer offers the slot you picked\./)).toBeTruthy();
+    expect(sent('/parcels')).toHaveLength(1);
+    press('Create SPX Orders (1)');
+    await waitFor(() => expect(sent('/parcels')).toHaveLength(2));
+    expect(sent('/parcels')[1]![1].parcels[0].addressSoNumber).toBe('SO-2');
   });
   it('gives each SO its own parcel when it is not one place, and asks for the weights again', async () => {
     await shareAndCreate();
