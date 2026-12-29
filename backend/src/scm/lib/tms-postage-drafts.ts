@@ -55,7 +55,8 @@ export type PostageDraftResult = { ok: true; parcels: CreatedParcel[] } | Postag
 const LINES_PER_INSERT = 500;
 const CALLS_AT_ONCE = 6;
 
-const customerOf = (l: DeliverableLine): string => {
+/** Who a line is sold to. Goods with the same answer may share a parcel. */
+export const customerOf = (l: Pick<DeliverableLine, 'debtorCode' | 'debtorName'>): string => {
   const code = l.debtorCode?.trim();
   return code ? `code:${code.toUpperCase()}` : `name:${(l.debtorName ?? '').trim().toUpperCase()}`;
 };

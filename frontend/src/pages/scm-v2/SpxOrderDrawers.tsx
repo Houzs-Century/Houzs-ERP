@@ -4,13 +4,12 @@ import { ResizableDrawer } from '../../components/ResizableDrawer';
 import { cn } from '../../lib/utils';
 import { fmtSen } from '@2990s/shared';
 import { otherSos, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
-import { useCreateDrafts, useRetryDrafts, useSlotChoice, type Booking, type SlotChoice } from '../../vendor/scm/lib/courier-booking';
-import { FEE_HINT, FEE_TOTAL, useFeeEstimates } from '../../vendor/scm/lib/spx-fees';
+import { useCreateForm, useRetryDrafts, useSlotChoice, type Booking, type SlotChoice } from '../../vendor/scm/lib/courier-booking';
+import { FEE_HINT, FEE_TOTAL } from '../../vendor/scm/lib/spx-fees';
 import {
-  SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
-  slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
+  ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  slotsOn, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../../vendor/scm/lib/spx-parcels';
-import { serviceConfirm } from '../../vendor/scm/lib/dialog-service';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
 
 const LABEL = 'text-[10.5px] font-semibold uppercase tracking-wider text-ink-muted';
@@ -50,7 +49,7 @@ function MeasureInputs({ name, value, onChange, badWeight }: { name: string; val
   );
 }
 
-function SoCard({ plan, edit }: { plan: SoPlan; edit: (e: PlanEdit) => void }) {
+function SoCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[]; edit: (e: PlanEdit) => void }) {
   const { so, parcels } = plan;
   return (
     <section aria-label={so.soNumber} className="rounded-lg border border-border bg-surface p-4">
@@ -62,26 +61,28 @@ function SoCard({ plan, edit }: { plan: SoPlan; edit: (e: PlanEdit) => void }) {
         <label key={l.soItemId} className="flex items-center gap-2 py-1 text-[13px] text-ink">
           <span className="min-w-0 flex-1">{itemName(l)} x{l.qty} <span className="text-ink-muted">- {l.warehouseName}</span></span>
           <span className="text-[12px] text-ink-secondary">In parcel</span>
-          <select aria-label={`Parcel of ${itemName(l)}`} className={cn(INPUT, 'border-border')} value={parcels.find((p) => p.lineIds.includes(l.soItemId))?.key}
-            onChange={(e) => edit({ t: 'move', soNumber: so.soNumber, soItemId: l.soItemId, to: Number(e.target.value) })}>
-            {parcels.map((p, i) => <option key={p.key} value={p.key}>{i + 1}</option>)}
+          <select aria-label={`Parcel of ${itemName(l)}`} className={cn(INPUT, 'border-border')} value={parcelOf(plans, l.soItemId)}
+            onChange={(e) => edit({ t: 'move', soItemId: l.soItemId, to: Number(e.target.value) })}>
+            {parcelChoices(plans, plan, l).map(({ to, label }) => <option key={to} value={to}>{label}</option>)}
           </select>
         </label>
       ))}
       {parcels.map((p, i) => {
-        const problem = parcelProblem(so, p);
+        const problem = parcelProblem(plans, p);
         const name = `parcel ${i + 1} of ${so.soNumber}`;
         return (
           <div key={p.key} className="mt-2 flex flex-wrap items-end gap-3 border-t border-border-subtle pt-3">
-            <div className="min-w-[150px] flex-1 self-center text-[13px]"><b className="text-ink">Parcel {i + 1} of {parcels.length}</b><div className="text-[12px] text-ink-secondary">{itemsText(linesOf(so, p)) || 'No items'}</div></div>
-            <MeasureInputs name={name} value={p} badWeight={problem?.startsWith('Weight') === true} onChange={(to) => edit({ t: 'measure', soNumber: so.soNumber, key: p.key, to })} />
+            <div className="min-w-[150px] flex-1 self-center text-[13px]"><b className="text-ink">Parcel {i + 1} of {parcels.length}</b>{p.lineIds.length === 0 && <div className="text-[12px] text-ink-secondary">No items</div>}
+              {goodsIn(plans, p).map((g, _, all) => <div key={g.so.soNumber} className="text-[12px] text-ink-secondary">{all.length > 1 && `${g.so.soNumber}: `}{itemsText(g.lines)}</div>)}</div>
+            <MeasureInputs name={name} value={p} badWeight={problem?.startsWith('Weight') === true} onChange={(to) => edit({ t: 'measure', key: p.key, to })} />
             <div className="w-[150px] self-center text-[12px] font-semibold text-err">
               {problem}
-              {p.lineIds.length === 0 && <button type="button" className={cn(secondaryBtn, 'mt-1 block')} onClick={() => edit({ t: 'remove', soNumber: so.soNumber, key: p.key })}>Remove</button>}
+              {p.lineIds.length === 0 && <button type="button" className={cn(secondaryBtn, 'mt-1 block')} onClick={() => edit({ t: 'remove', key: p.key })}>Remove</button>}
             </div>
           </div>
         );
       })}
+      {parcels.length === 0 && <p className="mt-2 text-[12px] text-ink-muted">No parcel of its own.</p>}
       <button type="button" className="mt-3 text-[12.5px] font-semibold text-primary underline" onClick={() => edit({ t: 'add', soNumber: so.soNumber })}>+ Add parcel</button>
     </section>
   );
@@ -109,51 +110,64 @@ const Table = ({ head, children }: { head: string[]; children: ReactNode }) => (
   <div className="overflow-x-auto rounded-lg border border-border"><table className="w-full border-separate border-spacing-0"><thead><tr>{head.map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>
 );
 
+function OnePlace({ question, onPick, onNo, onClose }: { question: AddressQuestion; onPick: (soNumber: string) => void; onNo: () => void; onClose: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <Drawer title={ONE_PLACE.title} onClose={onClose} footer={<>
+      <button type="button" className={secondaryBtn} onClick={onNo}>{ONE_PLACE.no}</button>
+      <button type="button" className={primaryBtn} disabled={picked === null} onClick={() => onPick(picked!)}>{ONE_PLACE.yes}</button>
+    </>}>
+      <div role="alert" className="rounded-md border border-warning-text/30 bg-warning-bg px-3 py-2 text-[12.5px] leading-relaxed text-warning-text"><b>Nothing was created yet.</b> {ONE_PLACE.why}</div>
+      <p className="text-[12.5px] text-ink-secondary">{question.items}</p>
+      <fieldset className="space-y-2">
+        <legend className={cn(LABEL, 'mb-2')}>{ONE_PLACE.ask}</legend>
+        {question.addresses.map((a) => (
+          <label key={a.soNumber} className={cn('flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-[13px] text-ink', picked === a.soNumber ? 'border-primary bg-primary-soft' : 'border-border')}>
+            <input type="radio" name="parcel-address" className="mt-1" aria-label={`Use the address of ${a.soNumber}`} checked={picked === a.soNumber} onChange={() => setPicked(a.soNumber)} />
+            <span><span className="font-mono font-semibold">{a.soNumber}</span><br /><b>{a.customerName}</b>, {a.phone}{addressLines(a).map((l) => <span key={l} className="block">{l}</span>)}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="rounded-md border border-primary/30 bg-primary-soft px-3 py-2 text-[12.5px] leading-relaxed text-primary-ink">{ONE_PLACE.effect}</div>
+    </Drawer>
+  );
+}
+
 /** Create SPX Orders in two steps: check the parcels, then pick the pickup slot and book. */
 export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: readonly ReadySo[]; booking: Booking; onClose: () => void; onCreated: () => void }) {
-  const [plans, setPlans] = useState(() => plansFor(sos));
-  const [step, setStep] = useState<1 | 2>(1);
-  const choice = useSlotChoice(step === 2);
-  const fee = useFeeEstimates(plans, step === 2);
-  const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
+  const { plans, step, choice, fee, creating, error, unsure, question, edit, next, back, submit, pickAddressOf, notOnePlace, close } = useCreateForm(sos, booking.book, onClose, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
-  const close = async () => {
-    if (creating) return;
-    const typed = parcels.some(({ plan }) => plan.kg !== '');
-    if (typed && !await serviceConfirm({ title: 'Close without creating?', body: 'The weights you keyed in will be lost.', confirmLabel: 'Close' })) return;
-    onClose();
-  };
+  if (question) return <OnePlace key={question.key} question={question} onPick={pickAddressOf} onNo={notOnePlace} onClose={() => void close()} />;
   if (step === 1) {
     return (
       <Drawer title="Create SPX Orders - parcels" onClose={() => void close()} footer={<>
         <span className="mr-auto text-[12px] text-ink-secondary">{problem}</span>
         <button type="button" className={secondaryBtn} onClick={() => void close()}>Cancel</button>
-        <button type="button" className={primaryBtn} disabled={problem !== null} onClick={() => setStep(2)}>Next: pickup and fee</button>
+        <button type="button" className={primaryBtn} disabled={problem !== null} onClick={next}>Next: pickup and fee</button>
       </>}>
         <div className={LABEL}>Step 1 of 2 - check the parcels. One parcel = one postage DO = one SPX order.</div>
-        {plans.map((p) => <SoCard key={p.so.soNumber} plan={p} edit={(e) => setPlans((was) => editPlans(was, e))} />)}
-        <p className="text-[12px] text-ink-muted">Weight over 0.1 and up to 30 kg, each side at most 125 cm, size can be left empty. All items of one parcel must be in the same warehouse.</p>
+        {plans.map((p) => <SoCard key={p.so.soNumber} plan={p} plans={plans} edit={edit} />)}
+        <p className="text-[12px] text-ink-muted">Weight over 0.1 and up to 30 kg, each side at most 125 cm, size can be left empty. All items of one parcel must be in the same warehouse.{canShare(plans) && ` ${SHARE_HINT}`}</p>
       </Drawer>
     );
   }
   const { slot } = choice;
   return (
     <Drawer title="Create SPX Orders - pickup and fee" onClose={() => void close()} footer={<>
-      <button type="button" className={secondaryBtn} disabled={creating || unsure} onClick={() => setStep(1)}>Back</button>
-      <button type="button" className={primaryBtn} disabled={creating || slot === null} onClick={() => create({ plans, slot: slot! })}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
+      <button type="button" className={secondaryBtn} disabled={creating || unsure} onClick={back}>Back</button>
+      <button type="button" className={primaryBtn} disabled={creating || slot === null} onClick={submit}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
     </>}>
       <div className={LABEL}>Step 2 of 2 - pickup slot and estimated fee. SPX is booked only when you press Create SPX Orders.</div>
       <SlotFields choice={choice} locked={creating} />
       {error && <RedBox><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</RedBox>}
       <Table head={['Parcel', 'Ship to', 'From', 'Weight', 'Value', 'Est. fee']}>
-        {parcels.map(({ so, plan, place }, i) => {
-          const lines = linesOf(so, plan);
+        {parcels.map(({ plan, place, sos: inIt, lines, shipTo: to }, i) => {
           const m = measured(plan);
           return (
-            <tr key={`${so.soNumber}-${plan.key}`}>
-              <td className={TD}><span className="font-mono font-semibold">{so.soNumber}</span><div className="text-[11.5px] text-ink-muted">{place}</div></td>
-              <td className={TD}>{shipToReady(so)}</td><td className={TD}>{warehousesOf(lines).join(', ')}</td>
+            <tr key={plan.key}>
+              <td className={TD}>{inIt.map((s) => <div key={s.soNumber} className="font-mono font-semibold">{s.soNumber}</div>)}<div className="text-[11.5px] text-ink-muted">{place}</div></td>
+              <td className={TD}>{shipToReady(to)}</td><td className={TD}>{warehousesOf(lines).join(', ')}</td>
               <td className={TD}>{'problem' in m ? '-' : `${(m.weightG / 1000).toFixed(2)} kg`}</td><td className={TD}>{fmtSen(valueOf(lines))}</td>
               <td className={TD}><span className={fee.parcels[i]?.missing ? 'text-err' : undefined}>{fee.parcels[i]?.text}</span></td>
             </tr>

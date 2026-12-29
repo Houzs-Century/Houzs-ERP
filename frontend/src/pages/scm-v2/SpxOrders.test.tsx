@@ -20,7 +20,7 @@ import { CourierShipment } from './CourierShipment';
 import { MobileCourierShipment } from '../../mobile/MobileCourierShipment';
 
 const line = (soItemId: string, warehouse: string, valueSen = 5000) => ({ soItemId, itemCode: soItemId, description: `Pillow ${soItemId}`, qty: 2, valueSen, warehouseId: `wh-${warehouse}`, warehouseName: `${warehouse} Warehouse` });
-const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor Bahru, Johor', state: 'Johor', postcode: '81300', problem: null, lines: [line('a', 'PG')], ...over });
+const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customer: 'code:C-1', customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor Bahru, Johor', state: 'Johor', postcode: '81300', problem: null, lines: [line('a', 'PG')], ...over });
 const SLOTS = [{ start: '2026-12-29T02:00:00.000Z', end: '2026-12-29T05:00:00.000Z' }, { start: '2026-12-30T02:00:00.000Z', end: '2026-12-30T05:00:00.000Z' }];
 const result = (doId: string, over: Partial<BookingResult>): BookingResult => ({ doId, doNumber: `HC-DO-${doId}`, result: 'BOOKED', trackingNo: 'SPXMY1', feeEstimateSen: 950, error: null, note: null, ...over });
 const jobOf = (...parcels: BookingResult[]): BookingJob => ({ jobId: 'job-1', finishedAt: '2026-12-28T03:00:00.000Z', parcels });
@@ -321,6 +321,54 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     press('Next: pickup and fee');
     expect(await screen.findByText(/SPX did not answer\./)).toBeTruthy();
     expect(button('Create SPX Orders (1)').disabled).toBe(true);
+  });
+  const addressOf = (soNumber: string, address1: string) => ({ soNumber, customerName: 'Tan Mei Ling', phone: '0123456789', address1, address2: null, city: 'Johor Bahru', state: 'Johor', postcode: '81300' });
+  const askOnePlace = () => { throw Object.assign(new Error('The SOs in this parcel have different addresses.'), {
+    transient: false, code: 'parcels_refused', answer: { addressesDiffer: { index: 0, addresses: [addressOf('SO-1', '12 Jalan ABC'), addressOf('SO-2', 'No 12 Jln ABC')] } } }); };
+  async function shareAndCreate() {
+    ready = [so('SO-1', {}), so('SO-2', { address: 'No 12 Jln ABC', lines: [line('b', 'PG')] })];
+    created = async () => askOnePlace();
+    open();
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    fireEvent.click(screen.getByLabelText('Select SO-2'));
+    press('Create SPX Orders (2)');
+    fireEvent.change(screen.getByLabelText('Parcel of Pillow b'), { target: { value: screen.getByRole<HTMLOptionElement>('option', { name: 'With SO-1, parcel 1' }).value } });
+    expect(screen.getByText('No parcel of its own.')).toBeTruthy();
+    type('Weight of parcel 1 of SO-1 (kg)', '1.5');
+    press('Next: pickup and fee');
+    await screen.findByRole('option', { name: '10:00 - 13:00' });
+    press('Create SPX Orders (1)');
+    await screen.findByText('Which address should the parcel use?');
+  }
+  it('puts goods of two SOs in one parcel, and sends the address staff pick with a new key', async () => {
+    await shareAndCreate();
+    expect(screen.getByText('No 12 Jln ABC')).toBeTruthy();
+    expect(button('Same place, use this address').disabled).toBe(true);
+    created = async () => ({ parcels: [{ index: 0, doId: 'd1', doNumber: 'HC-DO-d1', detailsSaved: true }] });
+    fireEvent.click(screen.getByLabelText('Use the address of SO-2'));
+    press('Same place, use this address');
+    expect(await screen.findByText('1 SPX order created.')).toBeTruthy();
+    const [first, second] = sent('/parcels');
+    expect(first![1].parcels).toMatchObject([{ lines: [{ soItemId: 'a', qty: 2 }, { soItemId: 'b', qty: 2 }], details: { declaredValueSen: 10000 } }]);
+    expect(first![1].parcels[0]).not.toHaveProperty('addressSoNumber');
+    expect(second![1].parcels[0].addressSoNumber).toBe('SO-2');
+    expect(second![2].idempotencyKey).not.toBe(first![2].idempotencyKey);
+  });
+  it('gives each SO its own parcel when it is not one place, and asks for the weights again', async () => {
+    await shareAndCreate();
+    press('Not the same place');
+    expect(screen.getByLabelText<HTMLInputElement>('Weight of parcel 1 of SO-1 (kg)').value).toBe('');
+    expect(screen.getByLabelText<HTMLInputElement>('Weight of parcel 1 of SO-2 (kg)').value).toBe('');
+    expect(button('Next: pickup and fee').disabled).toBe(true);
+    expect(sent('/parcels')).toHaveLength(1);
+  });
+  it('does not let SOs of two customers share a parcel', async () => {
+    ready = [so('SO-1', {}), so('SO-2', { customer: 'code:C-2', lines: [line('b', 'PG')] })];
+    open();
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    fireEvent.click(screen.getByLabelText('Select SO-2'));
+    press('Create SPX Orders (2)');
+    expect(screen.queryByRole('option', { name: /^With/ })).toBeNull();
   });
   it('does not let an SO with a problem be ticked, and says what to correct', async () => {
     ready = [so('SO-1', { problem: 'SO-1 has no phone number. Add it on the SO first.' })];

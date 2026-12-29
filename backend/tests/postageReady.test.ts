@@ -30,7 +30,7 @@ const deliver = (id: string, soItemId: string, docNo: string, status: string, qt
   own.do_lines = [...((own.do_lines as Row[] | undefined) ?? []), { id: line.id, qty, parent: { status } }];
 };
 
-type Ready = { soNumber: string; problem: string | null; phone: string | null; address: string | null; lines: Array<{ soItemId: string; qty: number; valueSen: number; warehouseName: string | null }> };
+type Ready = { soNumber: string; customer: string; problem: string | null; phone: string | null; address: string | null; lines: Array<{ soItemId: string; qty: number; valueSen: number; warehouseName: string | null }> };
 async function ask(company: number | null = 1) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => {
@@ -65,6 +65,14 @@ describe('GET /delivery-orders-mfg/postage-ready', () => {
     expect(json.salesOrders).toHaveLength(1);
     expect(json.salesOrders[0]).toMatchObject({ soNumber: 'SO-1', problem: null, phone: '0123456789',
       lines: [{ soItemId: 'a', qty: 2, valueSen: 1800, warehouseName: 'PG Warehouse' }] });
+  });
+  it('gives SOs of one customer the same customer, by code first and else by name', async () => {
+    tables.mfg_sales_orders = [so('SO-1', { debtor_code: 'C-1' }), so('SO-2', { debtor_code: ' c-1 ', debtor_name: 'Other name' }), so('SO-3', { debtor_code: 'C-3' }), so('SO-4', { debtor_code: null }), so('SO-5', { debtor_code: '' })];
+    tables.mfg_sales_order_items = ['1', '2', '3', '4', '5'].map((n) => item(n, `SO-${n}`));
+    const of = new Map((await ask()).json.salesOrders.map((s) => [s.soNumber, s.customer]));
+    expect(of.get('SO-1')).toBe(of.get('SO-2'));
+    expect(of.get('SO-4')).toBe(of.get('SO-5'));
+    expect(new Set(of.values()).size).toBe(3);
   });
   it('gives the address as one line, and the parcel address when the SO has one', async () => {
     Object.assign(tables.mfg_sales_orders![0]!, { address2: ' Taman Contoh ' });

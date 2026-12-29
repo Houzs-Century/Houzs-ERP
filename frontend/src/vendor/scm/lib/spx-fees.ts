@@ -16,7 +16,7 @@ const GO_ON = 'You can still create the SPX orders.';
 export function parcelsToEstimate(plans: readonly SoPlan[]): ParcelToEstimate[] {
   const planned = plannedParcels(plans);
   return newParcels(plans).map(({ warehouseId, details }, i) => {
-    const { address, postcode } = planned[i]!.so;
+    const { address, postcode } = planned[i]!.shipTo;
     return { warehouseId, recipient: { address, postcode }, details };
   });
 }

@@ -163,6 +163,11 @@ describe("tms client: a 401 renews the pass and tries once more", () => {
 });
 
 describe("tms client: refusals staff can read", () => {
+  test("the whole answer stays on the error, for a screen that reads more than the message", async () => {
+    const answer = { error: "parcels_refused", message: "The addresses differ.", addressesDiffer: { index: 0, addresses: [] } };
+    answers({ tmsAnswers: [() => json(409, answer)], erpAnswer: erpRenews });
+    expect(await failureOf(tms.post("/parcels", {}, { idempotencyKey: null }))).toMatchObject({ code: "parcels_refused", answer });
+  });
   test("the TMS's sentence is shown whole, also when long and with a postcode", async () => {
     const message = `${"Parcel 1 needs a phone number. ".repeat(10)}Postcode 11900 is not in Selangor.`;
     answers({ tmsAnswers: [() => json(400, { error: "invalid_body", message })], erpAnswer: erpRenews });
