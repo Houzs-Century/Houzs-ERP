@@ -184,9 +184,11 @@ export const depositInvoiceSettingsHandler = async (c: Ctx): Promise<Response> =
   const sb = c.get('supabase');
   const st = await loadDepositInvoiceSettings(sb, co.companyId);
   if (!st.ok) return c.json({ error: 'load_failed', reason: st.reason }, 500);
-  const missing = await missingDepositInvoices(sb, co.companyId);
+  const [missing, delivered] = await Promise.all([
+    missingDepositInvoices(sb, co.companyId),
+    st.settings.enabled ? deliveredUninvoiced(sb, co.companyId) : { ok: true as const, orders: [] },
+  ]);
   if (!missing.ok) return c.json({ error: 'load_failed', reason: missing.reason }, 500);
-  const delivered = st.settings.enabled ? await deliveredUninvoiced(sb, co.companyId) : { ok: true as const, orders: [] };
   if (!delivered.ok) return c.json({ error: 'load_failed', reason: delivered.reason }, 500);
   return c.json({ settings: st.settings, missingCount: missing.payments.length, deliveredUninvoicedCount: delivered.orders.length });
 };
