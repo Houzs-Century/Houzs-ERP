@@ -700,7 +700,7 @@ export function DocumentLinesExpansion({
               )}
               {showSourcePo && (
                 <span className="flex min-w-0 flex-wrap items-center gap-1">
-                  {(l.sourceChains?.length ?? 0) > 0 ? (
+                  {coveragePlaceholder(coverage) ?? ((l.sourceChains?.length ?? 0) > 0 ? (
                     <>
                       <SourceChainChips pos={sourcePos} chains={l.sourceChains} />
                       {l.sourceAdj && !chainsNameNoPoSource(l.sourceChains) && <StockAdjChip />}
@@ -722,7 +722,7 @@ export function DocumentLinesExpansion({
                     </>
                   ) : (
                     <span className="text-[11px] text-ink-muted">—</span>
-                  )}
+                  ))}
                 </span>
               )}
             </div>

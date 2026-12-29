@@ -41,6 +41,7 @@ const DISPLAY_SOURCE_FILES = [
 /** Every backend file that puts a source on a response today. A new one must
  *  read it from the shared modules above, then be listed here. */
 const BACKEND_EMITTERS = [
+  'scm/lib/do-detail-sources.ts',
   'scm/lib/do-line-worked-out-sources.ts',
   'scm/lib/do-list-rows.ts',
   'scm/lib/do-shipped-from-stamp.ts',
@@ -67,6 +68,7 @@ const FRONTEND_READERS = [
   'pages/scm-v2/SalesOrderDetail.tsx',
   'pages/scm-v2/SalesOrderDetailV2.tsx',
   'pages/scm-v2/StockTakeDetail.tsx',
+  'vendor/scm/lib/do-line-sources.ts',
   'vendor/scm/lib/stock-queries.ts',
 ];
 

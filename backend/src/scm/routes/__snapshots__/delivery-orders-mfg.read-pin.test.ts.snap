@@ -274,6 +274,7 @@ exports[`GET /:id — pinned source PO and rack > answers the same lines 2`] = `
       "warehouse_id": "wh-1",
     },
   ],
+  "sources_pending": false,
 }
 `;
 

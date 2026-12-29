@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { companyHeaderFor } from '../../../lib/activeCompany';
+import { doDetailPath } from './do-line-sources';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { serviceNotify } from './dialog-service';
 import { reportInBandFailure, type InBandFailure } from './mutation-error';
@@ -235,11 +236,16 @@ export function useMfgDeliveryOrdersPaged(params: { headsOnly?: boolean; enabled
   return { ...list, data, mrp, rest };
 }
 
-export const useMfgDeliveryOrderDetail = (id: string | null, companyCode?: string | null) => useQuery({
+const doDetailQuery = (id: string | null, companyCode: string | null) => ({
   queryKey: ['mfg-delivery-order-detail', id, companyCode ?? ''],
-  queryFn: () => authedFetch<{ deliveryOrder: any; items: any[] }>(`/delivery-orders-mfg/${id}`, { headers: companyHeaderFor(companyCode) }),
+  queryFn: () => authedFetch<{ deliveryOrder: any; items: any[]; sources_pending?: boolean }>(doDetailPath(id ?? ''), { headers: companyHeaderFor(companyCode) }),
   enabled: Boolean(id), staleTime: 30_000, retry: retryUnlessClientError, retryDelay: 800,
 });
+
+export const useMfgDeliveryOrderDetail = (id: string | null, companyCode?: string | null) => useQuery(doDetailQuery(id, companyCode ?? null));
+
+/** The same read for a screen that shows the order: opening it always reads the order again. */
+export const useMfgDeliveryOrderScreen = (id: string | null) => useQuery({ ...doDetailQuery(id, null), refetchOnMount: 'always' as const });
 
 export const useCreateMfgDeliveryOrder = () => {
   const qc = useQueryClient();

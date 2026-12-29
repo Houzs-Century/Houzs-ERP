@@ -32,6 +32,9 @@ import { DataTable, type Column } from "../../components/DataTable";
 import { DATA_TABLE_LAYOUT_FAMILIES } from "../../components/dataTableLayoutFamilies";
 import { CommittedBatchCell } from "../../components/DocumentLinesExpansion";
 import { SourceChainChips } from "../../components/SourceChainChips";
+import type { CoverageState } from "../../components/coverage-state";
+import { DoSourcesPending } from "../../components/scm-v2/DoSourcesPending";
+import { doLinesForPrint, useDoLinesWithSources } from "../../vendor/scm/lib/do-line-sources";
 import type { SourceChain } from "../../lib/sourceChain";
 import { DoLinePhotoStrip } from "../../components/scm-v2/DoLinePhotoStrip";
 import {
@@ -41,7 +44,7 @@ import {
   Section,
 } from "../../components/DetailLayout";
 import {
-  useMfgDeliveryOrderDetail,
+  useMfgDeliveryOrderScreen,
   useUpdateMfgDeliveryOrderStatus,
   useRevertMfgDeliveryOrder,
   useUpdateMfgDeliveryOrderItem,
@@ -351,11 +354,15 @@ function SourceRackCard({
   items,
   doId,
   locked,
+  sourcesState,
+  onRetrySources,
   notify,
 }: {
   items: DoItem[];
   doId: string;
   locked: boolean;
+  sourcesState: CoverageState;
+  onRetrySources: () => void;
   notify: ReturnType<typeof useNotify>;
 }) {
   const racksQ = useRacks();
@@ -405,9 +412,13 @@ function SourceRackCard({
                 {l.description || l.item_code}
               </div>
               <div className="mb-1.5 text-[11px] text-ink-muted">
-                {(l.racks?.length ?? 0) > 0 ? `${rackHeading("On rack", Boolean(l.rack_suggested))}: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
-                {(l.racks?.length ?? 0) > 0 && l.source_state === "locked" && " · locked at dispatch"}
-                {(l.racks?.length ?? 0) > 0 && l.source_state === "worked_out" && " · worked out"}
+                {sourcesState !== "ready" ? <DoSourcesPending state={sourcesState} onRetry={onRetrySources} /> : (
+                  <>
+                    {(l.racks?.length ?? 0) > 0 ? `${rackHeading("On rack", Boolean(l.rack_suggested))}: ${shortRackLabels(l.racks).join(", ")}` : "Not yet placed on a rack"}
+                    {(l.racks?.length ?? 0) > 0 && l.source_state === "locked" && " · locked at dispatch"}
+                    {(l.racks?.length ?? 0) > 0 && l.source_state === "worked_out" && " · worked out"}
+                  </>
+                )}
               </div>
               <select
                 className="w-full rounded-md border border-border bg-surface px-2 py-1.5 text-[12.5px] text-ink disabled:opacity-60"
@@ -611,7 +622,7 @@ export function DeliveryOrderDetailV2() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
-  const detail = useMfgDeliveryOrderDetail(id ?? null);
+  const detail = useMfgDeliveryOrderScreen(id ?? null);
   const updateStatus = useUpdateMfgDeliveryOrderStatus();
   const { nameOf: salespersonNameOf } = useStaffLookup();
   const notify = useNotify();
@@ -631,10 +642,11 @@ export function DeliveryOrderDetailV2() {
   const deliveryOrder =
     (detail.data as { deliveryOrder?: DoHeader } | undefined)?.deliveryOrder ??
     null;
-  const items: DoItem[] =
-    ((detail.data as { items?: DoItem[] } | undefined)?.items ?? []).filter(
-      (l) => !l.cancelled
-    );
+  const readLines: DoItem[] = useMemo(
+    () => ((detail.data as { items?: DoItem[] } | undefined)?.items ?? []).filter((l) => !l.cancelled),
+    [detail.data]
+  );
+  const { lines: items, state: sourcesState, retry: retrySources } = useDoLinesWithSources(id ?? null, null, detail, readLines);
 
   const totalQty = useMemo(
     () => items.reduce((sum, l) => sum + Number(l.qty ?? 0), 0),
@@ -765,7 +777,8 @@ export function DeliveryOrderDetailV2() {
           deliveryOrder as Record<string, unknown>,
           (deliveryOrder as { id?: string }).id ?? "",
         );
-        return generateDeliveryOrderPdf({ ...header, salesperson } as never, items as never, { action });
+        const lines = await doLinesForPrint(deliveryOrder.id, null, items);
+        return generateDeliveryOrderPdf({ ...header, salesperson } as never, lines as never, { action });
       })
       .then(() => {
         if (action !== "preview") closeModal();
@@ -852,7 +865,10 @@ export function DeliveryOrderDetailV2() {
                 <CommittedBatchCell poNo={l.committed_po_batch_no} />
               </div>
             )}
-            {((l.source_pos?.length ?? 0) > 0 || (l.source_chains?.length ?? 0) > 0) && (
+            {sourcesState !== "ready" && (
+              <div className="mt-1"><DoSourcesPending state={sourcesState} onRetry={retrySources} /></div>
+            )}
+            {sourcesState === "ready" && ((l.source_pos?.length ?? 0) > 0 || (l.source_chains?.length ?? 0) > 0) && (
               <div className="mt-1 flex min-w-0 flex-wrap items-start gap-1.5">
                 <span className="pt-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
                   Source
@@ -1401,6 +1417,8 @@ export function DeliveryOrderDetailV2() {
                 items={items}
                 doId={deliveryOrder.id}
                 locked={(DO_SHIPPED_STATES as readonly string[]).some((s) => s.toLowerCase() === rawStatus)}
+                sourcesState={sourcesState}
+                onRetrySources={retrySources}
                 notify={notify}
               />
 

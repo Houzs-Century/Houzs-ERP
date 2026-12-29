@@ -15,6 +15,8 @@ import { lineIdentity, orderLineIdentity } from "@2990s/shared";
 import { buildVariantSummary } from "../../../shared/src/vendor/shared/variant-summary";
 import { formatPhone } from "@2990s/shared/phone";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
+import { doLinesForPrint, useDoLinesWithSources } from "../vendor/scm/lib/do-line-sources";
+import { DoSourcesPending } from "../components/scm-v2/DoSourcesPending";
 import { usePoSoCoverage, originsByCode, provenanceByCode, storedLinkSkus, deliveredByCode, type OriginAssignment } from "../vendor/scm/lib/flow-queries";
 import { CommittedBatchRowMobile, PairedSoRowsMobile, SourcePosRowMobile, SubstitutedRowMobile } from "./source-chips"; import { MobileLinePoFacts, mobilePiPoPriceNotice } from "./MobileLinePoRef";
 import { MobileRelationshipMap } from "./MobileRelationshipMap";
@@ -161,7 +163,7 @@ function Eyebrow({ children }: { children: string }) {
   return <div className="ey" style={{ color: "var(--hz-c-ink-muted)", margin: "4px 2px 6px" }}>{children}</div>;
 }
 
-function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, sourceChains, nav, racks, rackSuggested, sourceState, delivered, committedBatch, substituted, poRef }: {
+function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, sourceLinked, provenance, allocations, poNumber, sourcePos, sourceAdj, sourceChains, sourcesPending, nav, racks, rackSuggested, sourceState, delivered, committedBatch, substituted, poRef }: {
   name: string; sub?: string; qty: unknown; unitSen: unknown; amountSen: unknown; remark?: string | null;
   assigned?: OriginAssignment[];
   provenance?: OriginAssignment[];
@@ -173,6 +175,7 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
   sourceAdj?: boolean;
   /** Owner 2026-12-02: the document chain behind the goods (DO lines). */
   sourceChains?: SourceChain[];
+  sourcesPending: React.ReactNode;
   nav?: FlowNav;
   racks?: string[];
   rackSuggested?: boolean;
@@ -214,10 +217,11 @@ function LineItem({ name, sub, remark, qty, unitSen, amountSen, assigned, source
           provenance={provenance}
         />
       )}
-      {sourcePos !== undefined && (
+      {sourcesPending && <div style={{ flexBasis: "100%", marginTop: 3 }}>{sourcesPending}</div>}
+      {!sourcesPending && sourcePos !== undefined && (
         <SourcePosRowMobile pos={sourcePos} adj={sourceAdj} chains={sourceChains} nav={nav} label="Source" showEmpty />
       )}
-      {sourceState != null && ((racks?.length ?? 0) > 0 || sourceState === "worked_out") && (
+      {!sourcesPending && sourceState != null && ((racks?.length ?? 0) > 0 || sourceState === "worked_out") && (
         <div style={{ flexBasis: "100%", fontSize: 10.5, color: "var(--hz-dk-ink-muted, #7d8476)", marginTop: 3 }}>
           {(racks?.length ?? 0) > 0 ? `${rackHeading("Rack", Boolean(rackSuggested))}: ${shortRackLabels(racks).join(", ")}` : "Rack: —"}
           {sourceState === "locked" ? " · locked at dispatch" : <i> · worked out</i>}
@@ -296,6 +300,7 @@ const cardStyle: React.CSSProperties = { background: "var(--hz-c-surface)", bord
 
 
 type DocMap = {
+  detailQuery?: string;
   path: string;
   headerKey: string;
   eyebrow: (h: any) => string;
@@ -316,6 +321,7 @@ const nested = (v: any) => (Array.isArray(v) ? v[0] : v) ?? null;
 const DOC_MODULES: Record<string, DocMap> = {
   "delivery-orders-mfg": {
     path: "/delivery-orders-mfg",
+    detailQuery: "?sources=later",
     headerKey: "deliveryOrder",
     eyebrow: (h) => firstOf(h.do_number),
     title: (h) => firstOf(h.debtor_name, h.debtor_code),
@@ -1302,16 +1308,20 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
   const provByCode = provenanceByCode(covQ.data);
   const linkedSkus = storedLinkSkus(covQ.data);
   const deliveredMap = deliveredByCode(covQ.data);
-  const { data, isLoading, error } = useQuery({
+  const isDo = moduleKey === "delivery-orders-mfg";
+  const detailQ = useQuery({
     queryKey: ["mobile-module-detail", map.path, id],
-    queryFn: () => authedFetch<Record<string, unknown>>(`${map.path}/${encodeURIComponent(id)}`),
+    queryFn: () => authedFetch<Record<string, unknown>>(`${map.path}/${encodeURIComponent(id)}${map.detailQuery ?? ""}`),
     enabled: !!id,
     staleTime: 15_000,
+    refetchOnMount: isDo ? "always" : true,
   });
+  const { data, isLoading, error } = detailQ;
   const { nameOf: salespersonNameOf } = useStaffLookup();
 
   const header = (data?.[map.headerKey] as any) ?? row ?? {};
-  const items = ((map.linesInHeader ? map.linesInHeader(header) : data?.[map.linesKey ?? "items"]) as any[] | undefined) ?? [];
+  const readLines = ((map.linesInHeader ? map.linesInHeader(header) : data?.[map.linesKey ?? "items"]) as any[] | undefined) ?? [];
+  const { lines: items, state: sourcesState, retry: retrySources } = useDoLinesWithSources(isDo ? id : null, null, detailQ, readLines);
   const meta = map.meta(header, items).filter(([, v]) => v && v !== "—");
   const stats = map.stats(header);
 
@@ -1343,7 +1353,7 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
           salespersonNameOf(header.agent ?? null, header.salesperson_id ?? null, "") ||
           null;
         const armed = await armDoScanToken(header as Record<string, unknown>, doId);
-        await generateDeliveryOrderPdf({ ...armed, salesperson } as never, items as never, { action });
+        await generateDeliveryOrderPdf({ ...armed, salesperson } as never, (await doLinesForPrint(doId, null, items)) as never, { action });
       } else {
         const { generateSalesInvoicePdf } = await import("../vendor/scm/lib/sales-invoice-pdf");
         await generateSalesInvoicePdf(header as never, items as never, { action });
@@ -1454,13 +1464,12 @@ function DocumentDetail({ map, row, moduleKey, onBack, onEdit, onPOD, flowNav, o
                   ? (((it?.source_pos as string[] | null | undefined) ?? []) as string[])
                   : undefined;
                 const sourceAdj = isSalesDoc ? Boolean(it?.source_adj) : undefined;
-                const isDo = moduleKey === "delivery-orders-mfg";
                 const committedBatch = moduleKey === "delivery-orders-mfg"
                   ? ((it?.committed_po_batch_no as string | null | undefined) ?? null)
                   : null;
                 const delivered = coverageType ? (deliveredMap.get(code) ?? []) : undefined;
                 const provenance = coverageType ? (provByCode.get(code) ?? []) : undefined;
-                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{moduleKey === "mfg-purchase-orders" && <MobilePoLineDeliverBefore line={it ?? {}} header={header ?? {}} format={dmy} />}{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
+                return <LineItem key={s(it?.id) || i} name={l.name} sub={l.sub} remark={l.remark} qty={l.qty} unitSen={l.unitSen} amountSen={l.amountSen} assigned={assigned} sourceLinked={coverageType ? linkedSkus.has(code) : undefined} provenance={provenance} allocations={allocations} poNumber={s(header?.po_number)} sourcesPending={isDo && sourcesState !== "ready" ? <DoSourcesPending state={sourcesState} onRetry={retrySources} /> : null} sourcePos={sourcePos} sourceAdj={sourceAdj} sourceChains={isDo ? ((it?.source_chains as SourceChain[] | undefined) ?? []) : undefined} nav={flowNav} racks={isDo ? ((it?.racks as string[] | undefined) ?? []) : undefined} rackSuggested={isDo ? Boolean(it?.rack_suggested) : undefined} sourceState={isDo ? ((it?.source_state as "locked" | "worked_out" | null | undefined) ?? null) : undefined} delivered={delivered} committedBatch={committedBatch} substituted={moduleKey === "delivery-orders-mfg" && Boolean(it?.ac_substituted)} poRef={<><MobileLinePoFacts moduleKey={moduleKey} line={it ?? {}} nav={flowNav} />{moduleKey === "mfg-purchase-orders" && <MobilePoLineDeliverBefore line={it ?? {}} header={header ?? {}} format={dmy} />}{id && <MobileGrnLineRack moduleKey={moduleKey} grnId={id} header={header} line={it ?? {}} onSaved={invalidate} />}<MobileTransferLineRack moduleKey={moduleKey} header={header} line={it ?? {}} lines={items} onSaved={invalidate} /></>} />;
               }) : <div style={{ fontSize: 11.5, color: "var(--hz-c-ink-soft)", padding: "9px 0" }}>No line items.</div>)}
             </div>
             {!isLoading && !error && id && <MobileAddLine moduleKey={moduleKey} docId={id} header={header} onAdded={invalidate} />}

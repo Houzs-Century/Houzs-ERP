@@ -197,7 +197,7 @@ function SoBody({ soDocNo, doId }: { soDocNo: string; doId: string | null }) {
   const navigate = useNavigate();
   const q = useQuery({
     queryKey: ["mfg-delivery-order-detail", doId],
-    queryFn: () => authedFetch<{ deliveryOrder: DoPodFields }>(`/delivery-orders-mfg/${doId}`),
+    queryFn: () => authedFetch<{ deliveryOrder: DoPodFields }>(`/delivery-orders-mfg/${doId}?sources=later`),
     enabled: !!doId, staleTime: 15_000,
   });
   return (

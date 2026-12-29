@@ -17,7 +17,7 @@ export type DoLineSourceFields = {
   source_chains: SourceChain[];
 };
 
-export const NO_LINE_SOURCES: DoLineSourceFields = { source_pos: [], source_adj: false, racks: [], rack_suggested: false, source_chains: [] };
+export const NO_LINE_SOURCES: DoLineSourceFields = { source_pos: [], source_adj: false, racks: [], source_chains: [], rack_suggested: false };
 
 type Line = { id: string } & Record<string, unknown>;
 
@@ -68,8 +68,8 @@ export async function loadDoDetailSources(
       source_pos: own ? [ds] : t.source_pos,
       source_adj: t.source_adj,
       racks: rack ? [rack] : t.racks,
-      rack_suggested: rack ? false : t.rack_suggested,
       source_chains: [...(chainsByLine.get(l.id) ?? [])],
+      rack_suggested: rack ? false : t.rack_suggested,
     });
   }
   return { lineWh, byLine, error: null };

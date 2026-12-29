@@ -81,7 +81,7 @@ const STATUS_PILL: Record<string, { label: string; cls: string }> = {
 function useDoPod(doId: string | null) {
   return useQuery({
     queryKey: ['fleet-do-pod', doId ?? ''],
-    queryFn: () => authedFetch<{ deliveryOrder: DoPodFields & Record<string, unknown> }>(`/delivery-orders-mfg/${doId}`),
+    queryFn: () => authedFetch<{ deliveryOrder: DoPodFields & Record<string, unknown> }>(`/delivery-orders-mfg/${doId}?sources=later`),
     enabled: !!doId,
     staleTime: 15_000,
   });

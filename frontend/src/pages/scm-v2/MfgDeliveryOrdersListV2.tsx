@@ -3,6 +3,7 @@ import { chainText, displayChains, type SourceChain } from "../../lib/sourceChai
 import { DoHeaderNote, DoLineRemarks } from "../../components/DoRemarks";
 import type { DoLineFacts } from "../../../../shared/src/lib/do-line-facts";
 import { SourceChainChips } from "../../components/SourceChainChips";
+import { useDoLinesWithSources } from "../../vendor/scm/lib/do-line-sources";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { serverConditionCols } from "../../components/dataTableConditionFilters";
 import { funnelTicked } from "../../hooks/useServerColumnFunnels";
@@ -76,7 +77,7 @@ import { shortCompanyName } from "../../lib/branding";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../../hooks/useServerSearch";
 import {
   useMfgDeliveryOrdersPaged,
-  useMfgDeliveryOrderDetail,
+  useMfgDeliveryOrderScreen,
   useUpdateMfgDeliveryOrderStatus,
 } from "../../vendor/scm/lib/delivery-order-queries";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
@@ -352,8 +353,9 @@ function DetailDrawer({
   canWrite: boolean;
   salespersonName: string;
 }) {
-  const detailQ = useMfgDeliveryOrderDetail(row?.id ?? null);
-  const items: Array<{
+  const detailQ = useMfgDeliveryOrderScreen(row?.id ?? null);
+  type DrawerItem = {
+    id?: string;
     item_code?: string;
     product_name?: string;
     description?: string;
@@ -364,19 +366,9 @@ function DetailDrawer({
     unit_price_sen?: number;
     amount_sen?: number;
     total_sen?: number;
-  } & DoLineFacts> =
-    ((detailQ.data as { items?: unknown[] } | undefined)?.items as Array<{
-      item_code?: string;
-      product_name?: string;
-      description?: string;
-      description2?: string;
-      item_group?: string;
-      variants?: Record<string, unknown> | null;
-      qty?: number;
-      unit_price_sen?: number;
-      amount_sen?: number;
-      total_sen?: number;
-    } & DoLineFacts>) ?? [];
+  } & DoLineFacts;
+  const readLines = useMemo(() => ((detailQ.data as { items?: DrawerItem[] } | undefined)?.items ?? []), [detailQ.data]);
+  const { lines: items } = useDoLinesWithSources(row?.id ?? null, null, detailQ, readLines);
   const detailHeader = (detailQ.data as { deliveryOrder?: { note?: string | null; notes?: string | null } } | undefined)?.deliveryOrder;
 
   const open = !!row;
@@ -696,6 +688,7 @@ const DO_LAYOUT_PRESETS: ColumnLayoutPreset[] = [
 
 
 type DoDrillItem = {
+  id?: string;
   item_code?: string;
   product_name?: string;
   description?: string;
@@ -725,10 +718,9 @@ type DoDrillItem = {
 
 function DoLinesExpansion({ doId }: { doId: string }) {
   const navigate = useNavigate();
-  const detailQ = useMfgDeliveryOrderDetail(doId);
-  const items =
-    ((detailQ.data as { items?: unknown[] } | undefined)?.items as DoDrillItem[]) ??
-    [];
+  const detailQ = useMfgDeliveryOrderScreen(doId);
+  const readLines = useMemo(() => ((detailQ.data as { items?: unknown[] } | undefined)?.items as DoDrillItem[]) ?? [], [detailQ.data]);
+  const { lines: items, state: sourcesState } = useDoLinesWithSources(doId, null, detailQ, readLines);
   const lines: DocumentDrillLine[] = items.map((l) => ({
     itemGroup: l.item_group ?? null,
     code: l.item_code || l.item_code || null,
@@ -746,7 +738,7 @@ function DoLinesExpansion({ doId }: { doId: string }) {
     <div className="flex flex-col gap-2">
       <DocumentLinesExpansion
         isLoading={detailQ.isLoading}
-        coverage="ready"
+        coverage={sourcesState}
         isError={Boolean(detailQ.error)}
         errorMessage={detailQ.error instanceof Error ? detailQ.error.message : null}
         lines={lines}

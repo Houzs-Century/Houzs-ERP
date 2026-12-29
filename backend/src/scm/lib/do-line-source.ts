@@ -2,6 +2,7 @@
 import type { MrpResult } from '../routes/mrp';
 import { resolveDoLineSourceChains, resolveSoLineSourceChains, type ChainDoLine, type SourceChain } from './stock-source-chain';
 import { soLineReadySourcePos, type ReadySourceChip } from './source-po-trace';
+import { isServiceItemGroup } from '../shared/service-sku';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
 
@@ -59,7 +60,8 @@ export function chainPos(list: readonly SourceChain[] | undefined): string[] {
  *      goods its SO line's DOs already took, else the SO line's allocated batch,
  *      else the MRP READY projection (state allocated).
  * The PO an SO line was bought for is never a source on its own.
- * `loadMrp` runs only when step 2 reaches the READY projection.
+ * `loadMrp` runs only when step 2 reaches the READY projection, and never for a
+ * service line: the plan leaves those out.
  */
 export async function resolveDoSourceChains(
   sb: any,
@@ -83,7 +85,7 @@ export async function resolveDoSourceChains(
     const soRows = soRead.data;
     const soChains = await resolveSoLineSourceChains(sb, companyId, soRows.map((r) => ({ id: r.id, allocated_batch_no: r.allocated_batch_no, qty: r.qty })));
 
-    const needReady = soRows.filter((r) => (soChains.get(r.id) ?? []).length === 0);
+    const needReady = soRows.filter((r) => (soChains.get(r.id) ?? []).length === 0 && !isServiceItemGroup(r.item_group));
     let ready = new Map<string, ReadySourceChip[]>();
     if (needReady.length > 0 && loadMrp) {
       try {
