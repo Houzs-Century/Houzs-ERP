@@ -30,6 +30,7 @@
 //
 //   .unsafe(text,[]) `... $2::jsonb ...`, [JSON.stringify(x)]      FLAGGED
 //                    `... $2::text::jsonb ...`, [JSON.stringify(x)] allowed
+//                    packedRows(sql, text, []) is read the same way
 //
 // The `::text::jsonb` funnel is the one legal escape: `::text` makes the SERVER
 // type that parameter as text, so the driver's json serializer never runs and
@@ -276,13 +277,17 @@ export function scanSource(file, rawText, opts = { strictBind: false }) {
      therefore dropped, which trades a little reach for a report that is true;
      the direct `JSON.stringify(...)` match below is unaffected. */
   for (const name of [...stringified]) {
-    const asParam = new RegExp(`\\(\\s*${name}\\s*[,)]|,\\s*${name}\\s*[,)]|\\b${name}\\s*=>`);
+    const asParam = new RegExp(`\\([^()]*\\b${name}\\b[^()]*\\)\\s*(?::[^=;{}]*)?(?:=>|\\{)|\\b${name}\\s*=>`);
     if (asParam.test(text)) stringified.delete(name);
   }
-  /** The expression is a pre-serialized string: either the call, or a name that
-   *  was assigned from it. `patch`, `patch ?? '{}'` and `${patch}` all count. */
+  const helperRe = /const\s+([A-Za-z_$][\w$]*)\s*=\s*\([^()\n]*\)[^=\n]*=>[^\n;{]*JSON\.stringify\(/g;
+  const helpers = [...text.matchAll(helperRe)].map((h) => h[1]);
+  /** The expression is a pre-serialized string: the call, a one-line helper that
+   *  makes it (`jsonOrNull(x)`), or a name that was assigned from it. `patch`,
+   *  `patch ?? '{}'` and `${patch}` all count. */
   const isStringified = (expr) => {
     if (expr.includes(STRINGIFY)) return true;
+    if (helpers.some((h) => expr.trim().startsWith(`${h}(`))) return true;
     for (const name of stringified) {
       if (new RegExp(`(^|[^\w$.])${name}([^\w$]|$)`).test(expr)) return true;
     }
@@ -322,13 +327,14 @@ export function scanSource(file, rawText, opts = { strictBind: false }) {
     tagRe.lastIndex = backtick + 1;
   }
 
-  // ---- shape 2: .unsafe(sqlText, [ ...params ]) with a stringified param.
-  const unsafeRe = /\.unsafe\s*\(/g;
+  // ---- shape 2: .unsafe(sqlText, [ ...params ]) with a stringified param, or
+  // packedRows<T>(sql, sqlText, [ ...params ], packed), which ends in one.
+  const unsafeRe = /(?:\.unsafe|\b(packedRows)\s*(?:<[^()]*>)?)\s*\(/g;
   while ((m = unsafeRe.exec(text)) !== null) {
     const open = m.index + m[0].length - 1;
     const close = matchBracket(text, open);
     if (close === -1) continue;
-    const args = splitTopLevel(text, open, close);
+    const args = splitTopLevel(text, open, close).slice(m[1] ? 1 : 0);
     if (args.length < 2) { unsafeRe.lastIndex = open + 1; continue; }
     /* `.unsafe(BOARD_SQL, [...])`: the statement is a constant declared in this file.
        Read the funnel off its text; without this every such call was a finding
