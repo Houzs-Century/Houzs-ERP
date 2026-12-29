@@ -1,15 +1,17 @@
-/* Where a row dragged on the Forecast P&L lands (owner 2026-12-28: 「我希望在这边就可以自己拖了，这样我就不需要去layout托了」),
-   on a made-up layout and the table's own rows. Pinned: which rows can be held (the lines and the groups the layout places,
-   those under Unassigned, a supplier's rebate; not a group's own account, a title, a total or a worked-out row); each
-   part of each row as a place, for a line and for a group; nothing where it would change nothing, in another block, or a
-   group in itself; and that whatever is held anywhere lands where the mark said, as deep as it said. */
+/* Where a row dragged on the Forecast P&L lands (owner 2026-12-28: 「我希望在这边就可以自己拖了，这样我就不需要去layout托了」;
+   2026-12-29: 「PNL 大组拖着大组分类可以做了」), on a made-up layout and the table's own rows. Pinned: which rows can be held
+   (the lines and the groups the layout places, those under Unassigned, a supplier's rebate, a whole block; not a group's own
+   account, a total or a worked-out row); each part of each row as a place, for a line and for a group, in its block and in
+   another; nothing where it would change nothing, or a group in itself; and that whatever is held anywhere lands where the
+   mark said, as deep as it said. */
 import { describe, expect, test } from 'vitest';
 import { lineOfId, type ForecastAccount } from '../../../vendor/shared/forecast-pnl';
-import { accountKey, withMove, type Flow, type Layout, type LayoutItem } from '../../../vendor/scm/lib/report-layout';
+import { pnlPlaces, type PnlBlock } from '../../../vendor/shared/report-laying';
+import { accountKey, itemKey, withMove, type Flow, type Layout, type LayoutItem } from '../../../vendor/scm/lib/report-layout';
 import { forecastBlocks } from '../forecastRows';
 import { forecastTableRows } from '../forecastTable';
 import type { GridRow } from './FinanceGrid';
-import { heldRow, laidRows as laidRowsOf, spotAt, type DropSpot, type LaidRow, type TableRow } from './layoutDrop';
+import { heldRow, laidRows as laidRowsOf, spotAt, type DropSpot, type LaidRow, type MovableRow, type TableRow } from './layoutDrop';
 import { gridRows, withGrips } from './tableRows';
 
 const COMPANY = 1;
@@ -48,13 +50,28 @@ const [STAFF, HQ, FAIRS, LOOSE] = ['expenses:cat:staff', 'expenses:cat:hq', 'exp
 
 const flat = (rows: readonly GridRow[], depth = 0, parent: string | null = null): Array<{ id: string; depth: number; parent: string | null; row: GridRow }> =>
   rows.flatMap((row) => [{ id: row.id, depth, parent, row }, ...flat(row.kids ?? [], depth + 1, row.id)]);
-const codeOf = (id: string): string | null => {
-  const at = lineOfId(id);
-  return at?.kind === 'account' ? at.code : at?.kind === 'figure' ? at.id : null;
+const homeOf = (code: string, at: PnlBlock | undefined): PnlBlock | null => {
+  const home: PnlBlock = code.startsWith('500') ? 'tradingIncome' : /^59|^rebate/.test(code) ? 'otherIncome' : 'expenses';
+  return at === undefined || at === home ? null : home;
 };
-const laidRows = (rows: readonly GridRow[], layout: Layout): ReadonlyMap<string, LaidRow> => laidRowsOf('pnl', gridRows(rows, codeOf), layout, null);
+const laidRows = (rows: readonly GridRow[], layout: Layout): ReadonlyMap<string, LaidRow> => {
+  const at = pnlPlaces(layout.blocks, COMPANY);
+  const placeOf = (id: string) => {
+    const it = lineOfId(id);
+    const code = it?.kind === 'account' ? it.code : it?.kind === 'figure' ? it.id : null;
+    return code === null ? null : { code, home: homeOf(code, at.get(code)) };
+  };
+  return laidRowsOf('pnl', gridRows(rows, placeOf), layout, null);
+};
 const laid = laidRows(rowsOf(LAYOUT), LAYOUT);
-const spot = (held: string, over: string, part: number, open = true): DropSpot | null => spotAt(laid, LAYOUT, heldRow(laid, held)!, over, part, () => open);
+type Where = Omit<DropSpot, 'block'> & { block?: string };
+/** Where it lands; the block only where that is another than the one it is held in. */
+const where = (from: MovableRow, at: DropSpot | null): Where | null => { if (at?.block !== from.block) return at; const { block: _own, ...there } = at; return there; };
+const spotOn = (there: ReadonlyMap<string, LaidRow>, layout: Layout, held: string, over: string, part: number, open = true): Where | null => {
+  const from = heldRow(there, held)!;
+  return where(from, spotAt('pnl', there, layout, from, over, part, () => open));
+};
+const spot = (held: string, over: string, part: number, open = true): Where | null => spotOn(laid, LAYOUT, held, over, part, open);
 const before = (key: string) => ({ kind: 'before' as const, key });
 const into = (categoryId: string) => ({ kind: 'into' as const, categoryId });
 const END = { kind: 'end' as const };
@@ -68,7 +85,7 @@ describe('what can be held', () => {
       [FAIRS]: 'group 1', 'acc:900-R032': 'line 2', 'acc:900-R033': 'line 2', 'acc:900-A001': 'line 1', [LOOSE]: 'unassigned 1', 'acc:900-X001': 'loose 2', 'acc:900-X002': 'loose 2',
     });
     expect(heldRow(laid, 'acc:900-S000')).toBeNull();
-    expect(heldRow(laid, 'expenses')).toBeNull();
+    expect(heldRow(laid, 'expenses:unassigned')).toBeNull();
     expect(heldRow(laid, 'net')).toBeNull();
     expect(heldRow(laid, undefined)).toBeNull();
   });
@@ -77,7 +94,7 @@ describe('what can be held', () => {
     const rows = rowsOf(LAYOUT);
     const held = flat(withGrips(rows, laid)).filter((r) => r.row.moves).map((r) => r.id);
     expect(held).toEqual(flat(rows).map((r) => r.id).filter((id) => heldRow(laid, id)));
-    expect(held).toHaveLength(17);
+    expect(held).toHaveLength(20);
     const plain = (list: GridRow[]): GridRow[] => list.map(({ moves: _m, ...r }) => ({ ...r, ...(r.kids ? { kids: plain(r.kids) } : {}) }));
     expect(JSON.stringify(plain(withGrips(rows, laid)))).toBe(JSON.stringify(rows));
   });
@@ -88,13 +105,23 @@ describe('what can be held', () => {
     expect(heldRow(laidRows(rowsOf(LAYOUT, true), LAYOUT), 'acc:900-A001')?.label).toBe('900-A001 · 900-A001');
   });
 
+  test('a whole block by its title, with the lines of it no place has; not one with nothing under it, nor on another report', () => {
+    expect(heldRow(laid, 'tradingIncome')).toEqual({ block: 'tradingIncome', depth: 0, rows: ['tradingIncome'], kind: 'block', label: 'Trading income', item: { kind: 'block', key: 'tradingIncome', label: 'Trading income', loose: ['500-0001', '500-0003'] } });
+    expect(heldRow(laid, 'expenses')).toMatchObject({ kind: 'block', label: 'Expenses', item: { key: 'expenses', loose: ['900-X001', '900-X002'] } });
+    const emptied = withMove(LAYOUT, { block: 'expenses', item: { kind: 'block', key: 'otherIncome', label: 'Other income', loose: [] }, to: { kind: 'end' } })!;
+    const there = laidRows(rowsOf(emptied), emptied);
+    expect(there.get('otherIncome')).toEqual({ block: 'otherIncome', depth: 0, rows: ['otherIncome'], kind: 'block', item: null });
+    expect(heldRow(there, 'otherIncome')).toBeNull();
+    expect(heldRow(laidRowsOf('balance_sheet', gridRows(rowsOf(LAYOUT), () => null), LAYOUT, null), 'expenses')).toBeNull();
+  });
+
   test("a group this company does not show leaves its accounts under Unassigned: they can be held, the group's own cannot, and held there they stay in the group", () => {
     const hidden: Layout = { ...LAYOUT, blocks: { ...LAYOUT.blocks, expenses: LAYOUT.blocks.expenses!.map((it) => (it.kind === 'category' && it.id === 'cat:staff' ? { ...it, hiddenFor: [COMPANY] } : it)) } };
     const there = laidRows(rowsOf(hidden), hidden);
     expect(there.has(STAFF)).toBe(false);
     expect(there.has('acc:900-S000')).toBe(false);
     expect(['acc:900-S001', 'acc:900-S002', 'acc:900-S003', 'acc:900-X001'].map((id) => there.get(id)?.kind)).toEqual(['loose', 'loose', 'loose', 'loose']);
-    for (const over of [LOOSE, 'acc:900-X001']) expect(spotAt(there, hidden, heldRow(there, 'acc:900-S001')!, over, 0.6, () => true)).toBeNull();
+    for (const over of [LOOSE, 'acc:900-X001']) expect(spotOn(there, hidden, 'acc:900-S001', over, 0.6)).toBeNull();
   });
 });
 
@@ -110,7 +137,7 @@ describe('where a line goes', () => {
     for (const part of [0.1, 0.9]) expect(spot(A, 'acc:900-S000', part)).toEqual({ to: before(accountKey('900-S001')), mark: 'below', depth: 2 });
     const alone: Layout = { version: 1, blocks: { expenses: [{ kind: 'category', id: 'cat:own', label: 'Own', code: '900-S000', children: [] }, line('900-A001')] } };
     const there = laidRows(rowsOf(alone), alone);
-    expect(spotAt(there, alone, heldRow(there, A)!, 'acc:900-S000', 0.1, () => true)).toEqual({ to: into('cat:own'), mark: 'below', depth: 2 });
+    expect(spotOn(there, alone, A, 'acc:900-S000', 0.1)).toEqual({ to: into('cat:own'), mark: 'below', depth: 2 });
   });
 
   test("a group's title: its edges are beside it, the rest into it, first where it stands open and last where it is folded", () => {
@@ -169,14 +196,70 @@ describe('where a group goes', () => {
   });
 });
 
+describe('from block to block', () => {
+  const A = 'acc:900-A001';
+  const REB = 'otherIncome:cat:reb';
+  const other = (to: DropSpot['to'], mark: DropSpot['mark'], depth: number, block = 'otherIncome'): DropSpot => ({ block, to, mark, depth });
+
+  test('a line goes where it is held over, as in its own: beside a line, into a group, first by the title of the block, last by its total', () => {
+    expect(spot(A, 'acc:590-0000', 0.2)).toEqual(other(before(accountKey('590-0000')), 'above', 2));
+    expect(spot(A, 'acc:590-0000', 0.8)).toEqual(other(into('cat:reb'), 'below', 2));
+    expect(spot(A, REB, 0.5, false)).toEqual(other(into('cat:reb'), 'on', 1));
+    expect(spot(A, 'otherIncome', 0.5)).toEqual(other(before('cat:reb'), 'below', 1));
+    expect(spot(A, 'total:otherIncome', 0.5)).toEqual(other(END, 'above', 1));
+    expect(spot(`fig:${REBATE}`, 'acc:900-R032', 0.2)).toEqual(other(before(accountKey('900-R032')), 'above', 2, 'expenses'));
+  });
+
+  test('a group too, beside a group or into an open one', () => {
+    expect(spot(FAIRS, REB, 0.4)).toEqual(other(before('cat:reb'), 'above', 1));
+    expect(spot(FAIRS, REB, 0.6)).toEqual(other(before(accountKey(REBATE)), 'below', 2));
+    expect(spot(REB, STAFF, 0.4)).toEqual(other(before('cat:staff'), 'above', 1, 'expenses'));
+  });
+
+  test("another block's Unassigned is no place of its: it goes last in that block's tree; over a line there, or its total, nowhere", () => {
+    for (const part of [0.1, 0.6]) expect(spot(A, 'tradingIncome:unassigned', part)).toEqual(other(END, 'above', 1, 'tradingIncome'));
+    for (const over of ['acc:500-0001', 'total:tradingIncome:unassigned']) expect(spot(A, over, 0.6)).toBeNull();
+    expect(spot('acc:900-X001', 'tradingIncome:unassigned', 0.6)).toEqual(other(END, 'above', 1, 'tradingIncome'));
+  });
+
+  test('one that stands in another block leaves the tree by the Unassigned of its own, and goes back among its own', () => {
+    const l = withMove(LAYOUT, { block: 'otherIncome', item: { kind: 'account', code: '900-A001' }, to: END })!;
+    const there = laidRows(rowsOf(l), l);
+    expect(there.get(A)).toMatchObject({ kind: 'line', block: 'otherIncome', home: 'expenses' });
+    expect(spotOn(there, l, A, LOOSE, 0.6)).toEqual(other('unassigned', 'on', 1, 'expenses'));
+    expect(spotOn(there, l, A, 'acc:900-X001', 0.6)).toEqual(other('unassigned', 'on', 2, 'expenses'));
+    expect(spotOn(there, l, A, 'acc:900-S001', 0.2)).toEqual(other(before(accountKey('900-S001')), 'above', 2, 'expenses'));
+  });
+
+  test('a whole block goes as a group does; never in itself, nor last in its own', () => {
+    expect(spot('otherIncome', FAIRS, 0.4)).toEqual(other(before('cat:fairs'), 'above', 1, 'expenses'));
+    expect(spot('otherIncome', 'total:expenses', 0.4)).toEqual(other(END, 'above', 1, 'expenses'));
+    expect(spot('otherIncome', LOOSE, 0.9)).toEqual(other(END, 'above', 1, 'expenses'));
+    for (const over of ['otherIncome', REB, 'acc:590-0000', 'acc:591-0000', 'total:otherIncome']) for (const part of [0.1, 0.9]) expect(spot('otherIncome', over, part)).toBeNull();
+  });
+
+  test('a block emptied is still a place: first in it by its title, last by its total', () => {
+    const l = withMove(LAYOUT, { block: 'expenses', item: { kind: 'block', key: 'otherIncome', label: 'Other income', loose: [] }, to: END })!;
+    const there = laidRows(rowsOf(l), l);
+    for (const over of ['otherIncome', 'total:otherIncome']) expect(spotOn(there, l, 'expenses:block:otherIncome', over, 0.5)).toMatchObject({ block: 'otherIncome', to: END });
+  });
+
+  test('on another report a row stays in its block', () => {
+    const cost = (id: string) => ({ code: id.replace(/^acc:/, ''), home: null });
+    const there = laidRowsOf('balance_sheet', gridRows(rowsOf(LAYOUT), (id) => (id.startsWith('acc:') ? cost(id) : null)), LAYOUT, null);
+    const at = (over: string) => spotAt('balance_sheet', there, LAYOUT, heldRow(there, A)!, over, 0.2, () => true);
+    for (const over of ['otherIncome', REB, 'acc:590-0000', 'total:otherIncome', 'tradingIncome:unassigned']) expect(at(over)).toBeNull();
+    expect(at('acc:900-S001')).toMatchObject({ block: 'expenses', mark: 'above' });
+  });
+});
+
 describe('nowhere', () => {
-  test('what stays where it is, another block, a row the layout does not know', () => {
+  test('what stays where it is, a row the layout does not know', () => {
     expect(spot('acc:900-A001', FAIRS, 0.9, false)).toBeNull();
     expect(spot('acc:900-A001', 'acc:900-A001', 0.2)).toBeNull();
     expect(spot('acc:900-A001', 'total:expenses', 0.5)).toBeNull();
     expect(spot(FAIRS, `total:${STAFF}`, 0.9)).toBeNull();
-    for (const over of ['otherIncome', 'otherIncome:cat:reb', 'acc:590-0000', 'total:otherIncome', 'fair:rental', 'gross', 'net', 'total:net', '']) expect(spot('acc:900-A001', over, 0.5)).toBeNull();
-    expect(spot(`fig:${REBATE}`, 'expenses', 0.5)).toBeNull();
+    for (const over of ['fair:rental', 'gross', 'net', 'total:net', '']) expect(spot('acc:900-A001', over, 0.5)).toBeNull();
   });
 });
 
@@ -184,34 +267,42 @@ describe('what the mark says is where it lands', () => {
   const rows = flat(rowsOf(LAYOUT));
   const overs = [...rows.map((r) => r.id), ...rows.filter((r) => r.row.kids).map((r) => `total:${r.id}`)];
   const held = rows.filter((r) => heldRow(laid, r.id)).map((r) => r.id);
+  const accounts = (list: ReturnType<typeof flat>) => list.filter((r) => /^(acc|fig):/.test(r.id)).map((r) => r.id).sort();
 
   test.each(held)('%s, held over every part of every row, open and folded', (id) => {
     const from = heldRow(laid, id)!;
+    const idIn = (block: string): string => {
+      if (from.kind === 'line' || from.kind === 'loose') return id;
+      return `${block}:${from.item.kind === 'block' ? `block:${from.item.key}` : itemKey(from.item)}`;
+    };
     let landed = 0;
     for (const over of overs) for (const part of [0.05, 0.3, 0.45, 0.55, 0.7, 0.95]) for (const open of [true, false]) {
-      const at = spotAt(laid, LAYOUT, from, over, part, () => open);
+      const at = spotAt('pnl', laid, LAYOUT, from, over, part, () => open);
       if (!at) continue;
       landed += 1;
-      const after = flat(rowsOf(withMove(LAYOUT, { block: from.block, item: from.item, to: at.to })!));
+      const after = flat(rowsOf(withMove(LAYOUT, { block: at.block, item: from.item, to: at.to })!));
       const said = `${over} at ${part}, ${open ? 'open' : 'folded'}`;
-      const there = after.find((r) => r.id === id)!;
+      const now = idIn(at.block);
+      const there = after.find((r) => r.id === now)!;
       const siblings = after.filter((r) => r.parent === there.parent).map((r) => r.id);
-      const next = siblings[siblings.indexOf(id) + 1] ?? null;
-      const prev = siblings[siblings.indexOf(id) - 1] ?? null;
+      const next = siblings[siblings.indexOf(now) + 1] ?? null;
+      const prev = siblings[siblings.indexOf(now) - 1] ?? null;
       const total = over.startsWith('total:');
       const row = total ? over.slice('total:'.length) : over;
       const kind = laid.get(row)!.kind;
-      const first = after.find((r) => r.parent === there.parent && !['own', undefined].includes(laid.get(r.id)?.kind))!.id;
-      expect(after).toHaveLength(rows.length);
-      if (at.to === 'unassigned') { expect(there.parent, said).toBe(`${from.block}:unassigned`); continue; }
+      const first = after.find((r) => r.parent === there.parent && (r.id === now || !['own', undefined].includes(laid.get(r.id)?.kind)))!.id;
+      expect(accounts(after), said).toEqual(accounts(rows));
+      expect(after.filter((r) => r.depth === 0).map((r) => r.id), said).toEqual(rows.filter((r) => r.depth === 0).map((r) => r.id));
+      if (at.to === 'unassigned') { expect(there.parent, said).toBe(`${at.block}:unassigned`); continue; }
       expect(there.depth, said).toBe(at.mark === 'on' ? at.depth + 1 : at.depth);
+      const last = laid.has(`${at.block}:unassigned`) ? `${at.block}:unassigned` : null;
       if (at.mark === 'on') expect([there.parent, next], said).toEqual([row, null]);
-      else if (kind === 'block' || kind === 'unassigned') expect(at.mark === 'below' ? first : next, said).toBe(at.mark === 'below' ? id : laid.has(`${from.block}:unassigned`) ? `${from.block}:unassigned` : null);
+      else if (kind === 'block' || kind === 'unassigned') expect(at.mark === 'below' ? first : next, said).toBe(at.mark === 'below' ? now : last);
       else if (at.mark === 'above') expect(total ? [there.parent, next] : next, said).toEqual(total ? [row, null] : row);
-      else if (there.parent === row) expect(first, said).toBe(id);
+      else if (there.parent === row) expect(first, said).toBe(now);
       else expect(prev, said).toBe(row);
     }
-    expect(landed).toBeGreaterThan(from.block === 'expenses' ? 30 : 3);
+    expect(landed).toBeGreaterThan(30);
   });
 });
 
@@ -228,13 +319,13 @@ describe('on the Cash Flow', () => {
     },
   };
   const top = (id: string): TableRow => ({ id, depth: 0, label: id, node: id.replace(/^blk:/, ''), line: null });
-  const money = (id: string): TableRow => { const [flow, , code] = id.split(':') as [Flow, string, string]; return { id, depth: 1, label: code, node: id, line: { code, flow, part: false } }; };
+  const money = (id: string): TableRow => { const [flow, , code] = id.split(':') as [Flow, string, string]; return { id, depth: 1, label: code, node: id, line: { code, flow, part: false, home: null } }; };
   const rows = [
     top('blk:in'), money('in:acc:590-0000'), top('sum'), top('blk:out'), money('out:acc:900-A001'), top('blk:funding'), money('net:acc:350-0000'),
     top('blk:unassigned:in'), money('in:acc:351-0000'), money('in:acc:591-0000'), top('blk:unassigned:out'), money('out:acc:351-0000'), money('out:acc:900-X001'),
   ];
   const there = laidRowsOf('rp', rows, CASH, { names: new Map(), parties: false });
-  const to = (held: string, over: string, part = 0.5): DropSpot | null => spotAt(there, CASH, heldRow(there, held)!, over, part, () => true);
+  const to = (held: string, over: string, part = 0.5): Where | null => { const from = heldRow(there, held)!; return where(from, spotAt('rp', there, CASH, from, over, part, () => true)); };
   const OUT_OF_IT = { to: 'unassigned', mark: 'on', depth: 0 };
 
   test('a section goes before another by its title and behind it by its total, on either side of a subtotal, and last by the title of what is unassigned', () => {
