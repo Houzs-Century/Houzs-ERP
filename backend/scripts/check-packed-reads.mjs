@@ -1,6 +1,6 @@
 import postgres from "postgres";
 import "../src/routes/assr.ts";
-import { packedSql, unseal } from "../src/db/packed.ts";
+import { packedSql, unseal, unsealRows } from "../src/db/packed.ts";
 import { d1Compat } from "../src/db/d1-compat.ts";
 import { soCustomerRowsStatement } from "../src/scm/lib/so-customers-sql.ts";
 import { soFunnelStatements } from "../src/scm/lib/so-funnel-values-sql.ts";
@@ -52,6 +52,20 @@ async function compareRead(tx, name, read) {
   if (!same) console.log(`  fields: ${differentFields(JSON.parse(plain.json), JSON.parse(packed.json)).join(", ")}`);
 }
 
+/** A PostgREST page: the aggregate it calls for a packed answer against the one it calls for a plain answer. */
+async function compareRestPage(tx, table, limit) {
+  const page = `SELECT * FROM scm.${table} ORDER BY 1 LIMIT ${limit}`;
+  let t = performance.now();
+  const [{ j }] = await tx.unsafe(`SELECT coalesce(json_agg(q), '[]')::text AS j FROM (${page}) q`);
+  const plainMs = performance.now() - t;
+  t = performance.now();
+  const [{ sealed }] = await tx.unsafe(`SELECT scm.packed_rows(q)::bytea AS sealed FROM (${page}) q`);
+  const packedMs = performance.now() - t;
+  const same = JSON.stringify(JSON.parse(j)) === JSON.stringify(JSON.parse(unsealRows(sealed)));
+  if (!same) differing += 1;
+  console.log(`REST ${table}, ${limit} rows: ${same ? "same" : "DIFFERENT"} | plain ${kb(Buffer.byteLength(j))}, packed ${kb(sealed.length)} | ${plainMs.toFixed(0)} ms, packed ${packedMs.toFixed(0)} ms`);
+}
+
 /** Names of the fields that differ, never their values: the log of a public repo is public. */
 function differentFields(a, b) {
   const [x, y] = [a.data ?? a, b.data ?? b];
@@ -82,6 +96,11 @@ try {
       }
       const state = await busiest("state");
       await compareRead(tx, "region calendar", (env) => listShareEvents(env, { column: "state", values: [state] }));
+      const [{ installed }] = await tx.unsafe("SELECT to_regproc('scm.packed_rows') IS NOT NULL AS installed");
+      if (!installed) console.log("REST pages: scm.packed_rows is not installed here");
+      for (const table of installed ? ["mfg_sales_orders_with_payment_totals", "mfg_sales_order_items", "delivery_orders", "delivery_order_items", "inventory_movements", "mfg_products"] : []) {
+        for (const limit of [50, 1000]) await compareRestPage(tx, table, limit);
+      }
       await compare(tx, "empty answer", "SELECT doc_no FROM scm.mfg_sales_orders WHERE false", []);
     });
     console.log(differing ? `${differing} read(s) DIFFER: do not switch packing on` : "every packed read equals its plain read");
