@@ -8,6 +8,8 @@
 // ----------------------------------------------------------------------------
 
 import { isSalesAccount, ownOf, type ForecastAccount, type ForecastDepartments, type ForecastPlaces, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import type { ShowroomUnit } from '../../vendor/scm/lib/department-queries';
+import { namesOf } from './departmentPnlPage';
 import { typedOver, type ActualLine } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentHint } from './forecastPerformanceView';
 import { monthName } from './reports/statementColumns';
@@ -15,13 +17,16 @@ import { monthName } from './reports/statementColumns';
 const byProduct = (a: ForecastAccount): boolean => a.basis !== undefined && a.basis.length > 0;
 
 /** Whether a line may be typed for a column (or All departments): the sales, on a product's line (`products`) for a place that
-    sells; any other line anywhere. */
+    sells; any other line anywhere but on showrooms added up, where it is typed for each. */
 export const mayType = (a: ForecastAccount, on: string, places: ForecastPlaces, products: ReadonlySet<string>): boolean =>
-  !isSalesAccount(a) || (products.has(a.code) && places.sell.includes(on));
+  on !== places.department && (!isSalesAccount(a) || (products.has(a.code) && places.sell.includes(on)));
+
+/** Whether a column's % is of its own sales: a place's that sells, or showrooms' added up; any other's is of the company's. */
+export const onItsSales = (on: string, places: ForecastPlaces): boolean => places.sell.includes(on) || on === places.department;
 
 /** What a % on a line is of, where that is not the company's sales. */
 export function pctOfWhat(a: ForecastAccount, on: string, places: ForecastPlaces): string | null {
-  const here = places.sell.includes(on);
+  const here = onItsSales(on, places);
   if (byProduct(a)) return `% of ${here ? 'the sales of the product here' : "the product's sales"}: ${a.basis!.join(' + ')}`;
   return here ? '% of its own sales' : on === ALL_DEPARTMENTS ? null : "% of the company's sales";
 }
@@ -66,6 +71,16 @@ export function placeSays(p: {
   return `Its part of what is keyed on Actual, by ${byProduct(account) ? "each place's sales of the product" : `each one's usual share over ${over}`}.`;
 }
 
+/** What a figure of showrooms added up says on hover: of these (`of`), whose sales or whose figure is typed. */
+export function showroomsSay({ account, of, cells, typedAt, over }: { account: ForecastAccount; of: readonly ShowroomUnit[]; cells: TypedLine; typedAt: ReadonlySet<string>; over: string }): string {
+  const sales = isSalesAccount(account);
+  const own = of.filter((u) => (sales ? typedAt.has(u.key) : u.key in cells));
+  const added = `${namesOf(of, ' + ')}, added up`;
+  if (own.length === 0) return sales ? `${added}: the orders taken at each, averaged over ${over}.` : `${added}.`;
+  const rest = own.length === of.length ? '' : sales ? `; the orders taken at any other, averaged over ${over}` : '; any other as it stands';
+  return `${added}: as typed for ${namesOf(own, ', ')}${rest}.`;
+}
+
 /** Whether a figure not typed stands at a 3-month average. */
 export const isAveraged = (line: ActualLine | undefined, cells: TypedLine): boolean => line?.keyed === 'average' && ownOf(cells, ALL_DEPARTMENTS) === undefined;
 
@@ -80,6 +95,9 @@ export function placeHint(on: string, places: ForecastPlaces, canType: boolean):
     return canType
       ? 'Typed for this place only: it sells what is typed here, or its 3-month average while nothing is. Every % is of its own sales.'
       : 'Its own sales, its part of every line and what it pays the other departments. Every % is of its own sales.';
+  }
+  if (on === places.department) {
+    return `The showrooms ticked, added up.${canType ? ' Type each one’s figures on its own row, under the line; tick one alone for its page.' : ''} A showroom’s % is of its own sales.`;
   }
   if (on === places.others) return `What names no place.${canType ? ' Typed for it only.' : ''} Every % is of the company's sales.`;
   return departmentHint(on, canType);

@@ -1,15 +1,15 @@
 /* What the Forecast's Performance view says of a company told apart by place (owner 2026-12-28), with made-up figures. Pinned:
    where a line may be typed — the sales on a product's line, for a place that sells, any other line anywhere; what each % is
    of; what a sales figure says, typed or at its average, and what typing does to it, in a month kept to what is typed too;
-   what a cost or any other line says: typed here, on All departments or on Actual, or its average; what the bar says of each
-   choice; the months switched off, named. */
+   what a cost or any other line says: typed here, on All departments or on Actual, or its average; what showrooms added up
+   say; what the bar says of each choice; the months switched off, named. */
 import { describe, expect, test } from 'vitest';
 import { typedOn, type ForecastAccount, type TypedLine } from '../../vendor/shared/forecast-pnl';
 import { placeSalesCodes } from '../../vendor/shared/forecast-places';
 import type { ActualLine } from './forecastActualView';
 import { ALL_DEPARTMENTS } from './forecastPerformanceView';
 import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
-import { isAveraged, keptToTyped, mayType, pctOfWhat, placeHint, placeSays } from './forecastPlacesView';
+import { isAveraged, keptToTyped, mayType, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
 
 const account = (code: string): ForecastAccount => PLACE_ACCOUNTS.find((a) => a.code === code)!;
 const [SOFA, DEPOSITS, GOODS, ADS] = ['500-0003', '509-0000', '601-0003', '900-A014'].map(account) as [ForecastAccount, ForecastAccount, ForecastAccount, ForecastAccount];
@@ -26,12 +26,23 @@ test('the sales are typed on a product’s line, for a place that sells; any oth
   expect(at(SOFA)).toEqual([false, true, true, false, false]);
   expect(at(DEPOSITS)).toEqual([false, false, false, false, false]);
   expect([at(GOODS), at(ADS)]).toEqual([Array(5).fill(true), Array(5).fill(true)]);
+  expect([SOFA, GOODS, ADS].map((a) => mayType(a, 'showroom', PLACES, products))).toEqual([false, false, false]);
 });
 
 test('a % is of the place’s own sales, a purchase line’s of the product’s there; elsewhere of the company’s', () => {
-  const at = (a: ForecastAccount) => ['11', ALL_DEPARTMENTS, 'others'].map((on) => pctOfWhat(a, on, PLACES));
-  expect(at(ADS)).toEqual(['% of its own sales', null, "% of the company's sales"]);
-  expect(at(GOODS)).toEqual(['% of the sales of the product here: 500-0003', "% of the product's sales: 500-0003", "% of the product's sales: 500-0003"]);
+  const at = (a: ForecastAccount) => ['11', 'showroom', ALL_DEPARTMENTS, 'others'].map((on) => pctOfWhat(a, on, PLACES));
+  expect(at(ADS)).toEqual(['% of its own sales', '% of its own sales', null, "% of the company's sales"]);
+  expect(at(GOODS)).toEqual([...Array(2).fill('% of the sales of the product here: 500-0003'), ...Array(2).fill("% of the product's sales: 500-0003")]);
+});
+
+test('showrooms added up: which they are, and whose sales or whose figure is typed', () => {
+  const units = [{ key: '11', label: 'North' }, { key: '12', label: 'South' }];
+  const say = (account: ForecastAccount, cells: TypedLine, typedAt: string[]) => showroomsSay({ account, of: units, cells, typedAt: new Set(typedAt), over: OVER });
+  expect(say(SOFA, {}, ['exhibition'])).toBe(`North + South, added up: the orders taken at each, averaged over ${OVER}.`);
+  expect(say(SOFA, {}, ['12'])).toBe(`North + South, added up: as typed for South; the orders taken at any other, averaged over ${OVER}.`);
+  expect(say(SOFA, {}, ['11', '12'])).toBe('North + South, added up: as typed for North, South.');
+  expect(say(ADS, { ga: { amtSen: 1 } }, ['11'])).toBe('North + South, added up.');
+  expect(say(ADS, { 11: { bp: 1 } }, [])).toBe('North + South, added up: as typed for North; any other as it stands.');
 });
 
 describe('a sales figure', () => {
@@ -91,7 +102,11 @@ describe('any other figure', () => {
 });
 
 test('what the department bar says of the choice, to someone who may type and to someone who may not', () => {
-  const [all, place, others, ga] = [ALL_DEPARTMENTS, '11', 'others', 'ga'].map((on) => [placeHint(on, PLACES, true), placeHint(on, PLACES, false)]);
+  const [all, place, others, ga, showrooms] = [ALL_DEPARTMENTS, '11', 'others', 'ga', 'showroom'].map((on) => [placeHint(on, PLACES, true), placeHint(on, PLACES, false)]);
+  expect(showrooms).toEqual([
+    'The showrooms ticked, added up. Type each one’s figures on its own row, under the line; tick one alone for its page. A showroom’s % is of its own sales.',
+    'The showrooms ticked, added up. A showroom’s % is of its own sales.',
+  ]);
   expect(all).toEqual([
     "All departments is the places and departments added up. Type each place's sales under the product's line; any other figure typed here is the company's, given out to them.",
     'The company: its places and departments added up.',

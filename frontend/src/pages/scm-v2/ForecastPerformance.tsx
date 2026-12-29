@@ -126,7 +126,8 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     [months, actual, accounts, purchases, q.data, replaced, depts, typed],
   );
   const choices = useMemo(() => departmentChoices(Object.values(byMonth), []), [byMonth]);
-  const { dept, label: deptLabel, choose } = useForecastDepartment(choices);
+  const chosen = useForecastDepartment(choices, null);
+  const { dept, label: deptLabel } = chosen;
   const all = dept === ALL_DEPARTMENTS;
   const views = useMemo<Record<string, MonthView | undefined>>(
     () => Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, viewOf(x, dept)])),
@@ -222,7 +223,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     return figureRow({
       id, name, at: (m) => lineAt(m, a.code), averaged: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, from: () => KEYED,
       detail: panel(name, partsRows(id, name, (_m, x) => (x.keyed === 'average' ? averaged : KEYED), (d) => d.lines.find((l) => l.code === a.code)), (m) => hasFigure(lineAt(m, a.code)),
-        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, key: a.code, months: depts.months, places: null }) : null),
+        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, key: a.code, months: depts.months, parts: null, ticked: [] }) : null),
     });
   };
   const costOf = (m: string): number => fairAt(m, 'cogs_matt_sofa')?.amountSen ?? 0;
@@ -243,7 +244,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
       ...figureRow({
         id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
         detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-          linesBehind({ basis: 'performance', dept, block, key: own, months: depts.months, places: null })),
+          linesBehind({ basis: 'performance', dept, block, key: own, months: depts.months, parts: null, ticked: [] })),
       }),
     };
   };
@@ -271,8 +272,8 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   return (
     <ForecastSheet
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
-      department={{ dept, label: deptLabel, selling, choices, choose, hint: departmentHint(dept, canType) }}
-      every={months} months={shown} views={views} columns={columns} rows={rows} split={depts}
+      department={{ ...chosen, selling, choices, hint: departmentHint(dept, canType) }}
+      every={months} months={shown} views={views} columns={columns} rows={rows} split={depts} leftOut={null}
       note={noteOf(depts.months.length > 0 ? windowName(depts.months) : null, depts.columns.find((c) => c.key === depts.selling)?.label ?? null)}
       extra={canType ? <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button> : null}
       bar={canType && tools.mode === 'single' && shown.length > 1 ? <p className={f.empty}>Whole range only shows: pick By month to type.</p> : null}

@@ -251,7 +251,8 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const shares = splitRead.data?.departments ?? null;
   const byDept = useMemo(() => (shares ? actualByDepartment(held, base, typed, inputs, accounts, purchases, shares) : null), [held, base, typed, inputs, accounts, purchases, shares]);
   const choices = useMemo(() => departmentChoices(Object.values(byDept?.months ?? {}), []), [byDept]);
-  const { dept, label: deptLabel, asked, choose } = useForecastDepartment(choices);
+  const chosen = useForecastDepartment(choices, null);
+  const { dept, label: deptLabel, asked } = chosen;
   const all = dept === ALL_DEPARTMENTS;
   const editable = canType && all;
   const waiting = !shares && (asked || [typed.departments, typed.past.departments].some((g) => Object.keys(g).length > 0));
@@ -546,7 +547,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
     const { kind, month } = columnOf(key);
     if (kind === 'actual') {
       const line = lineOf(key, a.code);
-      const ask = line ? linesBehind({ basis: 'actual', dept, block: line.block, key: a.code, months: [month], places: null }) : null;
+      const ask = line ? linesBehind({ basis: 'actual', dept, block: line.block, key: a.code, months: [month], parts: null, ticked: [] }) : null;
       return ask ? <DeptLinesPanel title={name} sub={`${monthName(month)} · booked`} ask={ask} onClose={close} /> : null;
     }
     if (!live(key)) return null;
@@ -554,7 +555,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
     if (own.length === 0) return null;
     const usual = own.find(({ m, line }) => line.keyed !== 'suppliers' && boxesOf(m, a.code).typed === null);
     return (
-      <SourcePanel title={name} sub={sources.sub(key)} onClose={close} ask={usual ? linesBehind({ basis: 'actual', dept, block: usual.line.block, key: a.code, months: averagedOver, places: null }) : null}
+      <SourcePanel title={name} sub={sources.sub(key)} onClose={close} ask={usual ? linesBehind({ basis: 'actual', dept, block: usual.line.block, key: a.code, months: averagedOver, parts: null, ticked: [] }) : null}
         rows={() => own.flatMap(({ m, line }) => (all && line.keyed === 'suppliers'
           ? line.bySupplier.map((s) => sourceRow({
             id: `${m}:${s.supplierId}`, month: m, sen: s.amountSen, account: name, text: s.supplierId === OTHER_SUPPLIER ? OTHER_ROW.name : supplierList.find((x) => x.id === s.supplierId)?.name ?? s.supplierId,
@@ -671,8 +672,8 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   return (
     <ForecastSheet
       title="Forecast P&L" view={performance ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools} arrange={arrange}
-      department={{ dept, label: deptLabel, selling, choices, choose, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
-      every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} note={noteOf(averagedOver, purchases.months, performance)}
+      department={{ ...chosen, selling, choices, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
+      every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} leftOut={null} note={noteOf(averagedOver, purchases.months, performance)}
       extra={(
         <>
           {beside.offered && <ReportSwitch on={beside.on} onChange={beside.setOn}>Actual beside</ReportSwitch>}

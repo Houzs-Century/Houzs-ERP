@@ -1,15 +1,18 @@
-import { useCallback, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DateRangeButton } from '../../components/DateRangeButton';
 import type { RangePresetKey } from '../../lib/dateRangePresets';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import type { GridFold } from './reports/FinanceGrid';
-import { ReportSwitch, ReportTool, ReportToolbar, Segmented } from './reports/reportParts';
+import { ReportSwitch, ReportTool, ReportToolbar, Segmented, TickBoxes } from './reports/reportParts';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
 import { useReportTree, type Level } from './ReportLayoutTree';
+import type { ShowroomUnit } from '../../vendor/scm/lib/department-queries';
+import { tickedOf, tickedParam, withNames } from './departmentPnlPage';
 import { MODES, type Mode } from './departmentPnlParts';
 import { BESIDE, pastMonths } from './forecastCompare';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER } from './forecastPerformanceView';
+import type { ShowroomParts } from './forecastShowrooms';
 import { monthsWithin } from './forecastTable';
 import f from './reports/Forecast.module.css';
 
@@ -54,18 +57,39 @@ export function useForecastTools(): ForecastTools {
   };
 }
 
+/** The department a forecast view shows. `dept`: whose figures, one showroom's own key where it is ticked alone; `choice`: the
+ *  button pressed; `label`: its name, `names` the same with the showrooms in it; `asked`: the address names one, on offer or
+ *  not; `showrooms`: on the Showroom, its parts and those ticked. */
+export type ForecastDepartment = {
+  dept: string; choice: string; label: string | null; names: string | null; asked: boolean; choose: (v: string) => void;
+  showrooms: { units: readonly ShowroomUnit[]; ticked: readonly ShowroomUnit[]; tick: (keys: string[]) => void } | null;
+};
 /** The department either forecast view shows, named by the address (`fdept`) so it stays from one view to the other; All
- *  departments when the address names none on offer. `asked`: the address names one, on offer or not. */
-export function useForecastDepartment(choices: readonly Choice[]): { dept: string; label: string | null; asked: boolean; choose: (v: string) => void } {
+ *  departments when the address names none on offer. A company told apart by showroom (`parts`) has them under the one
+ *  Showroom, those ticked in `fsr` (every one at first, Others off); an address naming one of them shows it alone. */
+export function useForecastDepartment(choices: readonly Choice[], parts: ShowroomParts | null): ForecastDepartment {
   const [params, setParams] = useSearchParams();
   const asked = params.get('fdept');
-  const named = choices.find((c) => c.value === asked && c.value !== ALL_DEPARTMENTS);
-  const choose = (v: string) => setParams((cur) => {
+  const ticks = params.get('fsr');
+  const units = parts?.units ?? null;
+  const put = (at: Record<string, string | null>) => setParams((cur) => {
     const next = new URLSearchParams(cur);
-    if (v === ALL_DEPARTMENTS) next.delete('fdept'); else next.set('fdept', v);
+    for (const [key, value] of Object.entries(at)) if (value === null) next.delete(key); else next.set(key, value);
     return next;
   }, { replace: true });
-  return { dept: named?.value ?? ALL_DEPARTMENTS, label: named?.label ?? null, asked: asked !== null && asked !== ALL_DEPARTMENTS, choose };
+  const ticked = useMemo(() => {
+    const one = units?.find((u) => u.key === asked);
+    return one ? [one] : units ? tickedOf(ticks, units) : [];
+  }, [units, asked, ticks]);
+  const onShowroom = parts !== null && (asked === parts.key || parts.units.some((u) => u.key === asked));
+  const named = choices.find((c) => c.value === (onShowroom ? parts.key : asked) && c.value !== ALL_DEPARTMENTS);
+  const at = { choice: named?.value ?? ALL_DEPARTMENTS, asked: asked !== null && asked !== ALL_DEPARTMENTS, choose: (v: string) => put({ fdept: v === ALL_DEPARTMENTS ? null : v }) };
+  if (!named || !onShowroom) return { ...at, dept: at.choice, label: named?.label ?? null, names: named?.label ?? null, showrooms: null };
+  const alone = ticked.length === 1 ? ticked[0]! : null;
+  return {
+    ...at, dept: alone?.key ?? parts.key, label: alone?.label ?? named.label, names: alone?.label ?? withNames(named.label, ticked),
+    showrooms: { units: parts.units, ticked, tick: (keys) => put({ fdept: parts.key, fsr: tickedParam(keys, parts.units) }) },
+  };
 }
 
 /** What was left in a box that is no number, by the box's name. It stays in the box, in red, however often a group is folded
@@ -83,13 +107,15 @@ export function useUnread(say: (text: string) => void) {
 }
 
 /** The tools' bar of both forecast views, in the Department P&L's order, with what the choice of department means under it. */
-export function ForecastToolbar({ tools, depth, dept, choices, onDept, hint, children }: {
-  tools: ForecastTools; depth: number; dept: string; choices: readonly Choice[]; onDept: (v: string) => void; hint: string; children: ReactNode;
+export function ForecastToolbar({ tools, depth, department, hint, children }: {
+  tools: ForecastTools; depth: number; department: Pick<ForecastDepartment, 'choice' | 'choose' | 'showrooms'> & { choices: readonly Choice[] }; hint: string; children: ReactNode;
 }) {
+  const { choice, choices, choose, showrooms } = department;
   return (
     <ReportToolbar>
       <DateRangeButton from={tools.from} to={tools.to} onChange={tools.setRange} presets={PRESETS} today={todayMyt()} label="Months" />
-      <ReportTool label="Department"><Segmented label="Department" value={dept} onChange={onDept} options={choices} /></ReportTool>
+      <ReportTool label="Department"><Segmented label="Department" value={choice} onChange={choose} options={choices} /></ReportTool>
+      {showrooms && <ReportTool label="Showrooms"><TickBoxes options={showrooms.units} ticked={showrooms.ticked.map((u) => u.key)} onChange={showrooms.tick} label="Showrooms" /></ReportTool>}
       <LevelTool depth={depth} level={tools.level} onLevel={tools.setLevel} />
       <ReportTool label="Show"><Segmented options={MODES} value={tools.mode} onChange={tools.setMode} label="Whole range or by month" /></ReportTool>
       <ReportSwitch on={tools.showPct} onChange={tools.setShowPct}>% of sales</ReportSwitch>

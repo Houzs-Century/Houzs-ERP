@@ -5,7 +5,11 @@
        its 3-month average, one that never sold empty;
      • sales typed for a place count for it alone: its other averages go, any other place keeps its own; 0 for Exhibition is
        a month with no fair, its costs gone too; emptied, the averages are back;
-     • a place's own page: its sales product by product, every % of its own sales, G&A paid on them;
+     • the showrooms are under one Showroom (owner 2026-12-29: 「我希望是我点showroom然后才会有each showroom 给我填」): on it, those
+       ticked added up, each with a row to type in under every line, its % of its own sales; what Others holds is said while it
+       is not ticked; none ticked, no table;
+     • a place's own page, a showroom's the one ticked alone: its sales product by product, every % of its own sales, G&A
+       paid on them;
      • any other line typed on All departments is the company's, kept as typed and given out; over a place's own it asks first;
      • a month with Auto off on Actual counts only what is typed, and the page says which;
      • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in;
@@ -86,7 +90,11 @@ const type = (label: string, value: string) => {
   fireEvent.change(el, { target: { value } });
   fireEvent.keyDown(el, { key: 'Enter' });
 };
+const bar = () => within(screen.getByRole('group', { name: 'Department' })).getAllByRole('button').map((b) => b.textContent);
 const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
+const ticks = () => within(screen.getByRole('group', { name: 'Showrooms' })).getAllByRole<HTMLInputElement>('checkbox');
+const ticked = () => ticks().map((x) => [x.closest('label')!.textContent, x.checked]);
+const tick = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Showrooms' })).getByLabelText(name));
 const asks = () => screen.queryByText(/^(Replace|Clear) the departments' own figures\?$/)?.nextElementSibling?.textContent ?? null;
 const reply = async (name: string) => { await act(async () => { fireEvent.click(screen.getByRole('button', { name })); }); expect(asks()).toBeNull(); };
 const SOFA = '500-0003 · SOFA';
@@ -118,7 +126,9 @@ describe('the sales, place by place', () => {
     const held = () => [...document.querySelectorAll<HTMLElement>('tr[data-row] > td')].filter((td) => td.draggable).map((td) => td.closest<HTMLElement>('tr')!.dataset.row!);
     expect(held().filter((id) => id.startsWith('acc:50'))).toEqual(['acc:500-0001', 'acc:500-0003', 'acc:503-0000']);
     expect(held()).toContain('acc:900-A014');
-    department('North');
+    department('Showroom');
+    expect(held().filter((id) => id.startsWith('acc:50'))).toEqual(['acc:500-0001', 'acc:500-0003', 'acc:503-0000']);
+    tick('South');
     expect(held()).toContain('acc:500-0003');
   });
 
@@ -156,6 +166,108 @@ describe('the sales, place by place', () => {
   });
 });
 
+describe('the Showroom', () => {
+  const RENT = '900-R048 · RENTAL NORTH';
+  const GOODS = '601-0003 · PURCHASE SOFA';
+
+  test('one Showroom on the bar; pressed, every showroom is ticked and has a box under each product, Exhibition none', async () => {
+    await draw();
+    expect(bar()).toEqual(['All departments', 'Exhibition', 'Showroom', 'G&A']);
+    expect(screen.queryByRole('group', { name: 'Showrooms' })).toBeNull();
+    department('Showroom');
+    expect(ticked()).toEqual([['North', true], ['South', true], ['Others', false]]);
+    expect(rowIds().filter((id) => id.startsWith('acc:50'))).toEqual([
+      'acc:500-0001', 'acc:500-0001:11', 'acc:500-0001:12', 'acc:500-0003', 'acc:500-0003:11', 'acc:500-0003:12', 'acc:503-0000', 'acc:503-0000:11', 'acc:503-0000:12',
+    ]);
+    expect(['North', 'South'].map((place) => box(`2026-12 ${SOFA}, ${place} amount`).value)).toEqual(['100,000.00', '']);
+    expect(cellAt('acc:500-0003', '2026-12').querySelector('input')).toBeNull();
+    expect([dec('total:tradingIncome'), dec('between:charge:ga'), dec('net')]).toEqual(['124,000.00', '(9,600.00)', '49,400.00']);
+    expect(screen.getByText('Pays G&A 8% of the sales excluding service')).toBeTruthy();
+    expect(screen.getByText('Showroom profit')).toBeTruthy();
+  });
+
+  test('typed on a showroom’s row it is that showroom’s; the sum, its goods and what it pays follow at once', async () => {
+    await draw('&fdept=showroom');
+    type(`2026-12 ${SOFA}, South amount`, '40000');
+    expect([dec('acc:500-0003'), dec('acc:601-0003'), dec('total:tradingIncome'), dec('between:charge:ga')]).toEqual(['140,000.00', '65,000.00', '164,000.00', '(12,800.00)']);
+    expect(cellAt('acc:500-0003', '2026-12').title).toBe('North + South, added up: as typed for South; the orders taken at any other, averaged over Sep 2026 – Nov 2026.');
+    await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:500-0003', cells: { 12: { amtSen: 4_000_000 } } }]));
+  });
+
+  test('any other line opens to its showrooms, closed at first; a % on a showroom’s row is of its own sales', async () => {
+    await draw('&fdept=showroom');
+    expect([row('acc:900-R048:11'), row('acc:601-0003:11')]).toEqual([null, null]);
+    expect(cellAt('acc:900-R048', '2026-12').querySelector('input')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show the showrooms of 900-R048' }));
+    expect([pair(`2026-12 ${RENT}, North`), pair(`2026-12 ${RENT}, South`)]).toEqual([['8,000.00', '6.5%'], ['', '']]);
+    type(`2026-12 ${RENT}, North percent`, '10');
+    expect([pair(`2026-12 ${RENT}, North`), dec('acc:900-R048')]).toEqual([['12,400.00', '10.0%'], '12,400.00']);
+    expect(cellAt('acc:900-R048', '2026-12').title).toBe('North + South, added up: as typed for North; any other as it stands.');
+    await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-R048', cells: { 11: { bp: 1000 } } }]));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the showrooms of 601-0003' }));
+    expect(pair(`2026-12 ${GOODS}, North`)).toEqual(['45,000.00', '45.0%']);
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the showrooms of 900-R048' }));
+    expect(row('acc:900-R048:11')).toBeNull();
+  });
+
+  test('one ticked alone is its own page, its boxes on the lines; the ticks stay for the next look', async () => {
+    await draw('&fdept=showroom');
+    tick('South');
+    expect(ticked()).toEqual([['North', true], ['South', false], ['Others', false]]);
+    expect(pair(`2026-12 ${RENT}`)).toEqual(['8,000.00', '6.5%']);
+    expect(row('acc:500-0003:11')).toBeNull();
+    department('All departments');
+    department('Showroom');
+    expect(ticked()).toEqual([['North', true], ['South', false], ['Others', false]]);
+  });
+
+  test('an address that names a showroom shows it alone, under Showroom', async () => {
+    await draw('&fdept=11');
+    expect(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name: 'Showroom' }).getAttribute('aria-pressed')).toBe('true');
+    expect(ticked()).toEqual([['North', true], ['South', false], ['Others', false]]);
+    tick('South');
+    expect(ticked()).toEqual([['North', true], ['South', true], ['Others', false]]);
+    expect(row('acc:500-0003:12')).not.toBeNull();
+  });
+
+  test('what Others holds is said while it is not ticked; ticked, it counts in the sum', async () => {
+    await draw('&fdept=showroom');
+    const said = () => screen.queryByText(/^Others is not ticked/)?.textContent ?? null;
+    expect(said()).toBe('Others is not ticked: RM 72,000.00 of expenses with no showroom written on them are not in these figures.');
+    expect(row('acc:900-A014')).toBeNull();
+    tick('Others');
+    expect([said(), dec('acc:900-A014'), dec('net')]).toEqual([null, '6,000.00', '43,400.00']);
+    fireEvent.click(screen.getByRole('button', { name: 'Show the showrooms of 900-A014' }));
+    expect(pair(`2026-12 ${ADS}, Others`)).toEqual(['6,000.00', '2.9%']);
+  });
+
+  test('none ticked: said, no table', async () => {
+    await draw('&fdept=showroom');
+    tick('North');
+    tick('South');
+    expect(screen.getByText('Tick at least one showroom.')).toBeTruthy();
+    expect(document.querySelector('tr[data-row]')).toBeNull();
+    tick('South');
+    expect(ticked()).toEqual([['North', false], ['South', true], ['Others', false]]);
+  });
+
+  test('a figure opens each showroom’s part, and the lines booked for those ticked', async () => {
+    await draw('&fdept=showroom');
+    fireEvent.click(within(cellAt('acc:900-R048', '2026-12')).getByRole('button'));
+    expect(screen.getAllByRole('table').map((t) => t.closest('tr')?.textContent ?? '').find((t) => t !== '')).toContain('Dec 2026 · Showroom · forecast');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the lines booked over Sep 2026 – Nov 2026' }));
+    await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=performance&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11%2C12&keys=900-R048'));
+  });
+
+  test('someone who may not write: each showroom with a figure, no box', async () => {
+    auth.write = false;
+    await draw('&fdept=showroom');
+    expect(document.querySelector('table input')).toBeNull();
+    expect(rowIds().filter((id) => id.startsWith('acc:500'))).toEqual(['acc:500-0001', 'acc:500-0001:11', 'acc:500-0003', 'acc:500-0003:11']);
+    expect(screen.getByText('The showrooms ticked, added up. A showroom’s % is of its own sales.')).toBeTruthy();
+  });
+});
+
 describe("a place's own page", () => {
   test('one that never sold: its products to type, every % of its own sales, G&A paid on them', async () => {
     await draw('&fdept=12');
@@ -182,9 +294,12 @@ describe("a place's own page", () => {
 
   test('G&A is paid by every place, and what names no place sells nothing', async () => {
     await draw('&fdept=ga');
-    expect(screen.getByText('Paid 8% of the sales excluding service by Exhibition, North, South, Others')).toBeTruthy();
+    expect(screen.getByText('Paid 8% of the sales excluding service by Exhibition, Showroom')).toBeTruthy();
     expect(dec('between:charge:ga')).toBe('16,000.00');
-    department('Others');
+    department('Showroom');
+    tick('Others');
+    tick('North');
+    tick('South');
     expect(screen.getByText("What names no place. Typed for it only. Every % is of the company's sales.")).toBeTruthy();
     expect(rowIds().some((id) => id.startsWith('acc:50'))).toBe(false);
     expect(pair(`2026-12 ${ADS}`)).toEqual(['6,000.00', '2.9%']);
@@ -196,7 +311,7 @@ describe('the files', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => { expect(xlsx).toHaveBeenCalledTimes(1); });
     const [sheet, name] = xlsx.mock.calls[0] as [ReportSheet, string];
-    return { name, title: sheet.title, rows: sheet.tables[0]!.rows.map((r) => r.label) };
+    return { name, title: sheet.title, meta: sheet.meta, rows: sheet.tables[0]!.rows.map((r) => r.label) };
   };
 
   test("All departments: every place under each product, as on the page", async () => {
@@ -209,6 +324,15 @@ describe('the files', () => {
   test("a place's: by its name, not its project's number", async () => {
     await draw('&fdept=11');
     expect(await file()).toMatchObject({ name: 'forecast-pnl-performance-2026-12-to-2027-11-north.xlsx', title: 'Forecast P&L · Performance · North' });
+  });
+
+  test("the showrooms': named in the title, each under the lines that stand open, and what is left out", async () => {
+    await draw('&fdept=showroom');
+    const { name, title, rows, meta } = await file();
+    expect([name, title]).toEqual(['forecast-pnl-performance-2026-12-to-2027-11-showroom.xlsx', 'Forecast P&L · Performance · Showroom: North, South']);
+    expect(rows.slice(rows.indexOf('SOFA'), rows.indexOf('SOFA') + 3)).toEqual(['SOFA', 'North', 'South']);
+    expect(rows.slice(rows.indexOf('RENTAL NORTH')).includes('North')).toBe(false);
+    expect(meta).toContainEqual({ label: 'Not in these figures', value: 'Others: RM 72,000.00 of expenses with no showroom written on them' });
   });
 });
 
@@ -253,7 +377,8 @@ describe('any other line', () => {
     expect(panel()).toContain('500-0003 · SOFA · Dec 2026 · forecast · 3 lines');
     expect(panel()).toMatch(/Exhibition500-0003 · SOFAThe orders taken here, averaged over Sep 2026 – Nov 2026\.50,000\.00.*South500-0003 · SOFATyped\.40,000\.00/);
     expect(screen.queryByRole('button', { name: /^Show the lines booked/ })).toBeNull();
-    department('North');
+    department('Showroom');
+    tick('South');
     fireEvent.click(screen.getByRole('button', { name: 'Where RENTAL NORTH, Dec 2026 comes from' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show the lines booked over Sep 2026 – Nov 2026' }));
     await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=performance&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11&keys=900-R048'));

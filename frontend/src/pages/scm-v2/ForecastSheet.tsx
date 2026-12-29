@@ -23,7 +23,8 @@ import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, useRepo
 import { levelWord } from './reports/statementTools';
 import { gridRows, withGrips } from './reports/tableRows';
 import { IN_ITS_BLOCK, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
-import { ForecastToolbar, type ForecastTools } from './ForecastTools';
+import { ForecastToolbar, type ForecastDepartment, type ForecastTools } from './ForecastTools';
+import { othersHold } from './departmentPnlPage';
 import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
 import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
 import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
@@ -97,13 +98,14 @@ type SheetProps = {
   salesSub: string;
   tools: ForecastTools;
   arrange: LayoutMoves;
-  department: { dept: string; label: string | null; selling: boolean; choices: ReadonlyArray<{ value: string; label: string }>; choose: (dept: string) => void; hint: string };
+  department: ForecastDepartment & { selling: boolean; choices: ReadonlyArray<{ value: string; label: string }>; hint: string };
   every: readonly string[];
   months: readonly string[];
   views: MonthViews;
   columns: GridColumn[];
   rows: GridRow[];
   split: Pick<ForecastDepartments, 'columns' | 'between'> | null;
+  leftOut: { expensesSen: number; otherIncomeSen: number } | null;
   note: string;
   extra: ReactNode;
   bar: ReactNode;
@@ -112,24 +114,25 @@ type SheetProps = {
 
 /** The sheet: `every` month of the forecast is what the chart draws, `months` the ones in the dates picked; `words` say what
  *  the figures are, `instead` stands in place of the table while there is none, `extra` in the tools, `bar` under them;
- *  `selling`: the department shown pays the charges, none pays it. */
-export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, rows, split, note, extra, bar, instead }: SheetProps) {
-  const { dept, label } = department;
+ *  `selling`: the department shown pays the charges, none pays it; `leftOut`: what Others holds while it is not ticked. */
+export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, rows, split, leftOut, note, extra, bar, instead }: SheetProps) {
+  const { dept, label, names } = department;
   const [arranging, setArranging] = useState(false);
   const canArrange = useAuth().can('scm.payment_voucher.post');
   const phone = useIsMobile(GRID_PHONE_WIDTH);
   const all = dept === ALL_DEPARTMENTS;
   const ready = !instead && months.length > 0;
-  const named = label ? `${title} · ${label}` : title;
+  const named = names ? `${title} · ${names}` : title;
   const span = months.length > 0 ? spanText(months) : null;
   const depth = ready ? levelsOf(rows) : 0;
   const level = depth > 1 ? levelWord(tools.level) : '';
-  useReportSubtitle(span ? `${span} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · ${words}${label ? ` · ${label}` : ''}${level}` : 'No month yet');
+  useReportSubtitle(span ? `${span} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · ${words}${names ? ` · ${names}` : ''}${level}` : 'No month yet');
 
   const sheet = (): ReportSheet | null => {
     if (!ready || !span) return null;
     const made = gridSheet({ title: named, subtitle: `${span} · ${words}${level}`, period: span, nameLabel: 'Account', columns, rows, showPct: tools.showPct, fold: tools.fold });
-    return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: label ?? 'All departments' }], notes: [note] };
+    const without = leftOut ? [{ label: 'Not in these figures', value: `Others: ${othersHold(leftOut)}` }] : [];
+    return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: names ?? 'All departments' }, ...without], notes: [note] };
   };
   const sum = (sen: (v: MonthView) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
   const tiles = !all && split && label ? departmentTiles({
@@ -143,7 +146,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
   const table = ready && (
     <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
       columns={columns} rows={withGrips(rows, laid)} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
-      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${label ? `, ${label}` : ''}`} drillKey={`${dept}|${months.join()}|${tools.mode}`} foot={<>{drag && <span>{drag.hint}</span>}<span>{note}</span></>} />
+      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${names ? `, ${names}` : ''}`} drillKey={`${names ?? dept}|${months.join()}|${tools.mode}`} foot={<>{drag && <span>{drag.hint}</span>}<span>{note}</span></>} />
   );
 
   return (
@@ -152,7 +155,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
         <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => { setArranging((on) => !on); arrange.settle(); } : undefined} layoutOn={arranging} />
       </ReportHeaderActions>
       {every.length > 0 && (
-        <ForecastToolbar tools={tools} depth={depth} dept={dept} choices={department.choices} onDept={department.choose} hint={department.hint}>{extra}</ForecastToolbar>
+        <ForecastToolbar tools={tools} depth={depth} department={department} hint={department.hint}>{extra}</ForecastToolbar>
       )}
       {arranging && <ReportLayoutEditor report="pnl" onClose={() => setArranging(false)} />}
       {bar}
@@ -160,6 +163,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
       {!instead && every.length > 0 && months.length === 0 && <ReportMessage>The forecast has no month in these dates: pick others, or All dates.</ReportMessage>}
       {ready && all && every.length > 1 && <Chart months={every} views={views} tools={tools} />}
       {ready && tiles && <ReportTiles tiles={tiles} label={`${label} totals`} />}
+      {ready && leftOut && <ReportMessage>Others is not ticked: {othersHold(leftOut)} are not in these figures.</ReportMessage>}
       {ready && !all && split && <Rates dept={dept} split={split} />}
       <DragRows drag={drag} laid={laid} open={(id, depth) => folderOpen({ id, depth }, tools.fold.level, tools.fold.open)} nameAt={gridNameAt}>{table}</DragRows>
     </>

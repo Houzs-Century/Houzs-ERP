@@ -69,7 +69,7 @@ import { placedBy } from '../../vendor/shared/report-laying';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
-import { monthsIn, namesOf, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, type PageFigures } from './departmentPnlPage';
+import { monthsIn, othersHold, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, withNames, type PageFigures } from './departmentPnlPage';
 import {
   BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole,
   withEstimateMeta, type Mode,
@@ -210,12 +210,6 @@ function DepartmentPages({ plan, current, basis, picker }: {
     </>
   );
 }
-
-const othersHold = (left: { expensesSen: number; otherIncomeSen: number }): string => {
-  const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
-  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
-};
-const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): string => (ticked && ticked.length > 0 ? `${label}: ${namesOf(ticked, ', ')}` : label);
 
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
 type EstimateOf = (key: string) => GridRow['estimate'];

@@ -10,7 +10,7 @@ import {
   OTHERS, unitMonth,
   type DepartmentView, type DeptBlock, type DeptMonth, type DeptNode, type Estimated, type ShowroomUnit, type ShowroomsView,
 } from '../../vendor/scm/lib/department-queries';
-import type { GridColumn } from './reports/FinanceGrid';
+import { fmtMoney, type GridColumn } from './reports/FinanceGrid';
 import { newestFirst, short, spanText, type Mode } from './departmentPnlParts';
 
 const atFirst = (units: readonly ShowroomUnit[]): ShowroomUnit[] => {
@@ -30,6 +30,8 @@ export const tickedParam = (keys: readonly string[], units: readonly ShowroomUni
 
 /** The ticked showrooms as words. */
 export const namesOf = (units: readonly ShowroomUnit[], between: string): string => units.map((u) => u.label).join(between);
+/** The department with the showrooms ticked in it. */
+export const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): string => (ticked && ticked.length > 0 ? `${label}: ${namesOf(ticked, ', ')}` : label);
 
 /** What a column adds up: its months and, showroom by showroom, whose (null: the page is one). */
 export type ColumnScope = { months: string[]; units: string[] | null };
@@ -119,4 +121,9 @@ export function othersLeftOut(rooms: ShowroomsView, ticked: readonly ShowroomUni
   const expensesSen = its.reduce((x, m) => x + m.expensesSen, 0);
   const otherIncomeSen = its.reduce((x, m) => x + m.otherIncomeSen, 0);
   return expensesSen === 0 && otherIncomeSen === 0 ? null : { expensesSen, otherIncomeSen };
+}
+/** The same as words. */
+export function othersHold(left: { expensesSen: number; otherIncomeSen: number }): string {
+  const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
+  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
 }
