@@ -21,7 +21,9 @@
 //                                            Showroom told apart, each showroom's own beside it
 //   GET /departments/operation?from=&to=     the Operation sheet month by month, by region (by DO)
 //   GET /departments/lines?view=&keys=…      the lines behind one figure of a column (or of
-//                                            All's Total in Actual), or of a G&A team
+//                                            All's Total), or of a G&A team; a product group's
+//                                            sales or cost on orders opens its orders
+//                                            (lib/department-orders.ts; owner 2026-12-30)
 //   PUT /departments/rate                    { dept: 'ga' | 'operation' | 'merchandise', pct }, or
 //                                            { dept: 'operating', pct, above: { sen, pct } | null }:
 //                                            on orders, the operating and logistics of a company
@@ -76,7 +78,7 @@ import {
   type Department, type DepartmentPlan, type DeptAccount, type DeptKey, type GaTeam, type ManpowerRow, type OpRow,
 } from '../lib/department-rows';
 import {
-  PNL_BLOCKS, addUpParts, bookedSalesExService, buildDeptView, buildOperationPnl, deptLines, gaTeamOf, gaTeams, operationRows, orderFigureId, splitEstimates,
+  PNL_BLOCKS, addUpParts, bookedSalesExService, buildDeptView, buildOperationPnl, deptLines, gaTeamOf, gaTeams, operationRows, orderFigureId, orderGroupOf, splitEstimates,
   splitPnlLineParts, splitPnlLines, unassignedOf,
   type DeptLines, type DeptLinesInput, type DeptMerchandise, type DeptMonthSplit, type DeptOrders, type GaTeams, type LogisticsMonthIn,
   type OperationPnl, type Placer, type PnlBlock, type SplitPart, type SplitPnlLine,
@@ -87,6 +89,7 @@ import {
 import { loadPlacer, loadShowroomsOf, type Showrooms } from '../lib/department-showrooms-load';
 import { bookedPlaces, cutByPlace, stockByPlace, type BookedPlaces, type StockAccounts, type StockPart } from '../lib/department-booked';
 import { readBookedOrders } from '../lib/department-booked-read';
+import { readOrdersBehind } from '../lib/department-orders';
 import { defaultSectionFor } from '../lib/account-sections';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { betweenRows, partColumn, planColumns, type BetweenRow, type DeptColumn } from '../lib/department-columns';
@@ -1125,18 +1128,19 @@ export const SHOWROOM_ACCOUNTS_MAX = 200;
     (the P&L's own, not a journal line), the commission on orders — a commission bill on
     the prepayment, in the month it pays for — a month's merchandise at its rate, an
     estimate of a monthly cost not recorded yet, one per account (team) and month (owner
-    2026-12-02), or a fair's booth set up on the day it starts (its own figure, its typed
-    Forecast or the last same fair's). `sen` in the figure's sign; `wholeSen` the whole ledger
-    line's, there when only part of it was bought for the orders this figure is of. `ref`: the
-    journal it is in; `doc`: the document it is filed under, by its number or its words, and
-    `document` the page that opens (acc/journal-refs.ts, owner 2026-12-29). */
+    2026-12-02), a fair's booth set up on the day it starts (its own figure, its typed
+    Forecast or the last same fair's), or on orders a sales order on the day it is dated, on no
+    account. `sen` in the figure's sign; `wholeSen` the whole ledger line's, there when only part
+    of it was bought for the orders this figure is of. `ref`: the journal it is in; `doc`: the
+    document it is filed under, by its number or its words, and `document` the page that opens
+    (acc/journal-refs.ts, owner 2026-12-29). */
 export type DeptEntry = {
   id: string; month: string; day: string | null;
   accountCode: string; accountName: string | null;
   ref: string | null; doc: string | null; document: JournalDocument | null; text: string | null;
   dept: DeptColumn; team: GaTeam | null;
   sen: number; wholeSen?: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | (typeof FAIR_SOURCE)[keyof typeof FAIR_SOURCE];
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'order' | (typeof FAIR_SOURCE)[keyof typeof FAIR_SOURCE];
 };
 type LineRead = Omit<DeptEntry, 'document'>;
 const foldEstimates = (lines: LineRead[]): LineRead[] => {
@@ -1175,7 +1179,8 @@ const linesBody = async (sb: any, companyId: number, raw: LineRead[], journals: 
     body: {
       lines: lines.map((l) => {
         const f = l.ref ? filed.refs.get(l.ref) : undefined;
-        return { ...l, doc: l.doc ?? f?.doc ?? null, document: f?.document ?? null };
+        const order: JournalDocument | null = l.source === 'order' && l.doc ? { kind: 'SO', id: l.doc, number: l.doc } : null;
+        return { ...l, doc: l.doc ?? f?.doc ?? null, document: order ?? f?.document ?? null };
       }),
       totalSen: lines.reduce((x, l) => x + l.sen, 0),
     },
@@ -1208,20 +1213,36 @@ async function linesOfBlock(
     }));
     return { lines: booked, journals: legJournals(legs.legs) };
   }
-  const selling = dept === setup.plan.selling;
-  const common = selling && (units === null || units.includes(OTHERS));
-  const onOrders = (selling || (show !== null && dept === 'exhibition')) && basis === 'performance';
-  if (onOrders && (block === 'tradingIncome' || block === 'costOfSales')) {
-    return c.json({ error: 'from_orders', message: "These figures are the sales orders' (the Performance P&L's), not ledger lines." }, 400);
-  }
-  const merch = (selling || onOrders) && block === 'expenses' ? [...(merchandiseOf(setup, basis, [])?.codes ?? [])].sort() : [];
+  const { selling } = setup.plan;
+  const sells = (column: DeptColumn): boolean => basis === 'performance' && (column === selling || (show !== null && column === 'exhibition'));
+  const onOrders = dept === 'all' ? basis === 'performance' : sells(dept);
+  const common = (dept === 'all' || dept === selling) && (units === null || units.includes(OTHERS));
+  const merch = onOrders && block === 'expenses' ? [...(merchandiseOf(setup, basis, [])?.codes ?? [])].sort() : [];
   const opex = block === 'expenses' ? opexOf(setup, basis, []) : null;
   const teamsApart = view === 'ga' && block === 'expenses';
   const teamKeys = new Set(teamsApart ? keys.filter((k) => k.startsWith('team:')) : []);
-  const accountKeys = keys.filter((k) => !k.startsWith('team:') && (dept === 'all' || block !== 'expenses' || !moved.has(k)) && !merch.includes(k) && !opex?.codes.has(k) && !isRebateKey(k));
+  const groups = new Set(keys.flatMap((k) => orderGroupOf(k) ?? []));
+  const leftOut = (k: string): boolean => (isTrade(block)
+    ? onOrders && (dept !== 'all' || sells(deptOfAccount(byCode.get(k), setup.plan) ?? selling))
+    : dept !== 'all' && ((block === 'expenses' && moved.has(k)) || merch.includes(k)));
+  const accountKeys = keys.filter((k) => !k.startsWith('team:') && !isRebateKey(k) && orderGroupOf(k) === null && !opex?.codes.has(k) && !leftOut(k));
   const asked = [...new Set([...accountKeys, ...(teamKeys.size > 0 ? [...payroll] : [])])];
   const rateLines: LineRead[] = [];
-  if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, setup.plan.selling, basis) && keys.some(isRebateKey)) {
+  if (onOrders && isTrade(block) && groups.size > 0) {
+    const sold = await readOrdersBehind(sb, companyId, {
+      from: r.from, to: r.to, groups, side: block === 'tradingIncome' ? 'salesSen' : 'cogsSen',
+      placeOf: (o) => (show ? show.placeOf({ ...o, company_id: companyId }) : { dept: selling, unit: null }),
+      here: (at) => (dept === 'all' || at.dept === dept) && (units === null || (at.unit !== null && units.includes(at.unit))),
+    });
+    if (!sold.ok) return fail(c, 'sales orders', sold.reason);
+    for (const o of sold.orders) {
+      rateLines.push({
+        id: `order:${o.doc}`, month: o.day.slice(0, 7), day: o.day, accountCode: '', accountName: null,
+        ref: null, doc: o.doc, text: o.customer, dept: o.dept, team: null, sen: o.sen, source: 'order',
+      });
+    }
+  }
+  if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, selling, basis) && keys.some(isRebateKey)) {
     const reb = await rebatesOf(sb, companyId, setup, r);
     if (!reb.ok) return fail(c, reb.what, reb.reason);
     for (const { rule, months, displayLines } of reb.reads) {
@@ -1233,7 +1254,7 @@ async function linesOfBlock(
           if (sen === 0) continue;
           rateLines.push({
             id: `${key}:${m.month}`, month: m.month, day: null, accountCode: rule.supplierCode, accountName: rebateName(rule, kind),
-            ref: null, doc: null, text: rebateWorking(rule, m, kind), dept, team: null, sen, source: 'rate',
+            ref: null, doc: null, text: rebateWorking(rule, m, kind), dept: selling, team: null, sen, source: 'rate',
           });
         }
       }
@@ -1242,37 +1263,42 @@ async function linesOfBlock(
       for (const l of displayLines) {
         rateLines.push({
           id: `${displayKey}:${l.id}`, month: l.month, day: l.day, accountCode: rule.supplierCode, accountName: rebateName(rule, 'display'),
-          ref: null, doc: l.poNo, text: displayPoWorking(rule, l), dept, team: null, sen: l.discountSen, source: 'rate',
+          ref: null, doc: l.poNo, text: displayPoWorking(rule, l), dept: selling, team: null, sen: l.discountSen, source: 'rate',
         });
       }
     }
   }
   const merchAsked = merch.length > 0 && keys.includes(merch[0]!);
   const opexAsked = onOrders && opex !== null && keys.includes(opex.code);
-  if (dept !== 'all' && (merchAsked || opexAsked)) {
+  if (merchAsked || opexAsked) {
     const perf = await performanceOf(sb, companyId, allowedIds(c), dbSources(sb, companyId, allowedIds(c), null), r, show);
     if (!perf.ok) return fail(c, 'Performance P&L', perf.reason);
     const rate = (setup.chargeAccounts.merchandiseBp / 100).toFixed(2).replace(/\.?0+$/, '');
     const { by } = perf;
     const company = baseOfMonths(perf.months);
     const byPlace = show && by ? chargesByPlace(setup, r, show, basis, (key) => baseOfMonths(by.get(key) ?? []), company) : null;
-    const charges = byPlace ? addCharges((units ?? [dept]).map((k) => byPlace.get(k) ?? [])) : chargesFor(setup, basis, r.months, null, perf.months, show);
-    const atRate = (code: string, name: string, m: MonthCharges, sen: number, text: string): LineRead => (
-      { id: `rate:${code}:${m.month}`, month: m.month, day: null, accountCode: code, accountName: name, ref: null, doc: null, text, dept, team: null, sen, source: 'rate' });
-    for (const m of charges) {
-      if (merchAsked && m.merchandise !== 0) rateLines.push(atRate(merch[0]!, 'Merchandise', m, m.merchandise, `${rate}% of the month's sales excluding service (${fmtMoneySen(m.baseSen)})`));
-      if (opexAsked && m.opex !== 0) rateLines.push(atRate(opex.code, opex.name, m, m.opex, opexWorking(setup.operating!.settings, m.baseSen, company.get(m.month) ?? 0)));
+    const paying: DeptColumn[] = dept !== 'all' ? [dept] : byPlace ? ['exhibition', selling] : [selling];
+    for (const at of paying) {
+      const charges = byPlace ? addCharges((units ?? [at]).map((k) => byPlace.get(k) ?? [])) : chargesFor(setup, basis, r.months, null, perf.months, show);
+      const atRate = (code: string, name: string, m: MonthCharges, sen: number, text: string): LineRead => ({
+        id: `rate:${code}:${m.month}${paying.length > 1 ? `:${at}` : ''}`, month: m.month, day: null, accountCode: code, accountName: name, ref: null, doc: null, text, dept: at, team: null, sen, source: 'rate',
+      });
+      for (const m of charges) {
+        if (merchAsked && m.merchandise !== 0) rateLines.push(atRate(merch[0]!, 'Merchandise', m, m.merchandise, `${rate}% of the month's sales excluding service (${fmtMoneySen(m.baseSen)})`));
+        if (opexAsked && m.opex !== 0) rateLines.push(atRate(opex.code, opex.name, m, m.opex, opexWorking(setup.operating!.settings, m.baseSen, company.get(m.month) ?? 0)));
+      }
     }
   }
+  if (asked.length === 0) return { lines: rateLines, journals: [] };
 
   const fairs = await boothOf(c, companyId, block === 'expenses' && onFairs.some((k) => accountKeys.includes(k)) ? onFairs : [], r);
   if (!fairs.ok) return fail(c, fairs.what, fairs.reason);
   const { booth } = fairs;
-  if (booth && selling && accountKeys.includes(booth.accounts[0])) {
+  if (booth && (dept === 'all' || dept === selling) && accountKeys.includes(booth.accounts[0])) {
     for (const f of booth.fairs) {
       rateLines.push({
         id: `fair:${f.id}`, month: f.month, day: f.start, accountCode: booth.accounts[0], accountName: nameOf(booth.accounts[0]),
-        ref: null, doc: null, text: f.name, dept, team: null, sen: f.sen, source: FAIR_SOURCE[f.source],
+        ref: null, doc: null, text: f.name, dept: selling, team: null, sen: f.sen, source: FAIR_SOURCE[f.source],
       });
     }
   }
@@ -1281,7 +1307,7 @@ async function linesOfBlock(
   if (onOrders && common && block === 'expenses') {
     const roles = await resolveRoles(sb, companyId);
     const code = roles.COMMISSION_EXPENSE;
-    if (keys.includes(code) && deptOfAccount(byCode.get(code), setup.plan) === dept) {
+    if (keys.includes(code) && deptOfAccount(byCode.get(code), setup.plan) === selling) {
       const pre = await loadPrepaidLines(sb, companyId, roles.COMMISSION_PREPAID);
       if (!pre.ok) return fail(c, 'commission bills', pre.reason);
       commission = { code, prepaid: roles.COMMISSION_PREPAID, bills: pre.lines.filter((l) => l.month != null) };
@@ -1319,9 +1345,9 @@ async function linesOfBlock(
   if (placer && !placer.ok) return fail(c, "showrooms' costs", placer.reason);
 
   const lines: LineRead[] = [...rateLines];
-  const counts = (part: SplitPart<Leg>): DeptColumn | null => {
-    const column = partColumn(part, moved);
-    if (dept !== 'all' && column !== dept) return null;
+  const counts = (part: SplitPart<Leg>, code: string): DeptColumn | null => {
+    const column = block === 'expenses' && moved.has(code) ? 'setupDismantle' : partColumn(part, moved);
+    if (dept === 'all' ? merch.includes(code) && sells(column) : column !== dept) return null;
     return units && (part.unit === null || !units.includes(part.unit)) ? null : column;
   };
   periods.forEach((p, i) => {
@@ -1329,7 +1355,7 @@ async function linesOfBlock(
     for (const e of onStock) {
       const opening = e.stock === 'opening';
       const by = new Map<DeptColumn, number>();
-      for (const part of e.parts) { const column = counts(part); if (column) by.set(column, (by.get(column) ?? 0) + part.sen); }
+      for (const part of e.parts) { const column = counts(part, e.code); if (column) by.set(column, (by.get(column) ?? 0) + part.sen); }
       for (const [column, sen] of by) {
         if (sen === 0) continue;
         lines.push({
@@ -1349,7 +1375,7 @@ async function linesOfBlock(
       const opened = placer ? legs.length > 0 : amountSen !== 0;
       const parts = opened ? splitPnlLineParts({ block, code, amountSen, chart: byCode, payroll, mixed, legs, plan: setup.plan, itemize: true, place: placer ? placer.place : null, trade: trade !== null }) : [];
       for (const part of parts) {
-        const column = counts(part);
+        const column = counts(part, code);
         if (!column) continue;
         const team = teamsApart && part.leg && payroll.has(code) ? gaTeamOf(byCode.get(code), part.leg.notes, setup.plan) : null;
         if (teamsApart && (team ? !teamKeys.has(`team:${team}`) : !accountKeys.includes(code))) continue;
@@ -1370,14 +1396,14 @@ async function linesOfBlock(
         const bills = commission!.bills.filter((b) => b.month === month);
         bills.forEach((b, k) => lines.push({
           id: `bill:${month}:${b.jeNo}:${k}`, month, day: b.entryDate, accountCode: commission!.prepaid, accountName: nameOf(commission!.prepaid),
-          ref: b.jeNo, doc: null, text: b.notes, dept: setup.plan.selling, team: null, sen: b.amountSen, source: 'bill',
+          ref: b.jeNo, doc: null, text: b.notes, dept: selling, team: null, sen: b.amountSen, source: 'bill',
         }));
         const standIn = est.standInBills?.code === code && Math.round(bills.reduce((t, b) => t + b.amountSen, 0)) === 0 ? est.standInBills.byMonth.get(month) ?? 0 : 0;
         if (standIn !== 0) {
           lines.push({
             id: `standin:${month}`, month, day: null, accountCode: code, accountName: nameOf(code), ref: null, doc: null,
             text: `Estimate, not posted: no commission bill is keyed for ${monthWord(month)} yet, so its orders' Event Commission amounts stand in`,
-            dept: setup.plan.selling, team: null, sen: standIn, source: 'stand_in',
+            dept: selling, team: null, sen: standIn, source: 'stand_in',
           });
         }
       }
@@ -1404,18 +1430,18 @@ const ownBlockOf = (key: string, byCode: ReadonlyMap<string, DeptAccount>): PnlB
  * another block than its own (its chart section's) is read by its own block's rules, its
  * lines signed as the printed block reads.
  *   view=dept  a department's own page: the column `d` (a department, setupDismantle), each
- *              month read as the page reads it (its own opening and closing stock). The
- *              selling department in Performance has no lines behind its sales and cost
- *              of sales (they are the orders'), its commission account's are its bills,
- *              not the release, its merchandise and its operating and logistics are each
- *              month's at their rate, and its booth set up each fair's in the month it starts,
- *              beside what is booked for no such fair;
+ *              month read as the page reads it (its own opening and closing stock). In
+ *              Performance the selling department's sales and cost of sales are its orders'
+ *              (key order:<group>, one line an order; an account opens nothing there), its
+ *              commission account's are its bills, not the release, its merchandise and its
+ *              operating and logistics are each month's at their rate, and its booth set up
+ *              each fair's in the month it starts, beside what is booked for no such fair;
  *              the fair transport accounts are Setup & dismantle's alone, as booked;
  *   view=ga    G&A's own page (d is G&A): as view=dept, but in its expenses a payroll line
  *              naming an HQ team is that team's (key team:<TEAM>), not its account's;
- *   view=all   a figure of All: as view=dept, `d` also none or all (the Total, Actual only:
- *              every department's part); in Actual over several months the range's opening
- *              and closing stock, as All shows them.
+ *   view=all   a figure of All: as view=dept, `d` also none or all (the Total: every
+ *              department's part); in Actual over several months the range's opening and
+ *              closing stock, as All shows them.
  * `showrooms`: the Showroom told apart, only these of its units (a Showroom project's id,
  * others); left out, every one.
  */
@@ -1435,7 +1461,8 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const companyId = co.companyId;
   const setup = await loadSetup(sb, companyId);
   if (!setup.ok) return fail(c, setup.what, setup.reason);
-  const estR = await estimatesOf(sb, companyId, allowedIds(c), setup, r, releaseSourceOf(c, companyId));
+  const estR = keys.every((k) => orderGroupOf(k) !== null)
+    ? { ok: true as const, est: NO_ESTIMATES } : await estimatesOf(sb, companyId, allowedIds(c), setup, r, releaseSourceOf(c, companyId));
   if (!estR.ok) return fail(c, estR.what, estR.reason);
   const onFairs = boothAccounts(setup, b.basis);
   const est = estimatesOff(estR.est, onFairs);
@@ -1448,9 +1475,6 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   if (!show.ok) return show.res;
   const dept: DeptColumn | 'all' | null = view === 'all' && (d === 'all' || d === 'none') ? d : columnsOf(setup, show.at).find((x) => x === d) ?? null;
   if (!dept) return c.json({ error: 'bad_department', message: `${d || '(none)'} is not one of this company's departments.` }, 400);
-  if (dept === 'all' && b.basis !== 'actual') {
-    return c.json({ error: 'bad_department', message: "On orders the Total adds the departments up: open a department's own figure." }, 400);
-  }
   const askedUnits = String(c.req.query('showrooms') ?? '').split(',').map((k) => k.trim()).filter(Boolean);
   const unknownUnit = askedUnits.find((k) => !show.at?.units.some((u) => u.key === k));
   if (unknownUnit !== undefined) return c.json({ error: 'bad_showroom', message: `${unknownUnit} is not one of this company's showrooms.` }, 400);
