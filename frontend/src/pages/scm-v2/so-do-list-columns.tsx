@@ -189,3 +189,20 @@ export function doLineColumns<R extends { lines?: DoListLine[] }>(): Record<stri
     line_id: text("line_id", DO_LABELS.lineId, (l) => l.id, { width: "300px", mono: true, hidden: true }),
   };
 }
+
+const DO_REST_KEYS: ReadonlySet<string> = new Set([
+  "source_pos", "invoiced_si_nos",
+  ...doChargeColumns().map((col) => col.key), ...Object.keys(doLineColumns()),
+]);
+
+export const isDoRestColumn = (key: string): boolean => key === "so_doc_no" || DO_REST_KEYS.has(key);
+
+export function DoRestCell({ failed }: { failed: boolean }) {
+  return <span className="text-[12px] text-ink-muted" title={failed ? "Not loaded" : "Loading"}>{failed ? "Not loaded" : "…"}</span>;
+}
+
+export function doRestAware<R extends { lines?: DoListLine[] }>(columns: Column<R, DoListLine>[], failed: boolean): Column<R, DoListLine>[] {
+  return columns.map((col) => (DO_REST_KEYS.has(col.key)
+    ? { ...col, render: (r, ...more) => (r.lines === undefined ? <DoRestCell failed={failed} /> : col.render?.(r, ...more)) }
+    : col));
+}

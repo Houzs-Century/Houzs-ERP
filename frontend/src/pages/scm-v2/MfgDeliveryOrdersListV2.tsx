@@ -47,7 +47,7 @@ import { fetchDoExportRows } from "../../vendor/scm/lib/so-list-export";
 import { compareDoPrintOrder, type DoPrintHeader } from "../../vendor/scm/lib/delivery-date-group";
 import type { DoDateBy } from "../../vendor/scm/lib/delivery-order-queries";
 import { DoDateFilter } from "./DoDateFilter";
-import { doChargeColumns, doLineColumns, financeColumns, moneyColumn } from "./so-do-list-columns";
+import { DoRestCell, doChargeColumns, doLineColumns, doRestAware, financeColumns, isDoRestColumn, moneyColumn } from "./so-do-list-columns";
 import { DO_LABELS, doStatusWord, type DoBookHeader, type DoListLine } from "../../vendor/scm/lib/do-line-export-columns";
 import {
   DocumentLinesExpansion,
@@ -812,11 +812,12 @@ export function MfgDeliveryOrdersListV2() {
     [customersQ.data],
   );
   const [sort, setSort] = useState<string | undefined>(undefined);
+  const [restFiltered, setRestFiltered] = useState(false);
   const { requestTerm: debouncedSearch } = useDebouncedSearchTerm(search);
 
   const apiStatus = status === "all" ? undefined : status;
 
-  const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus } = useMfgDeliveryOrdersPaged({
+  const { data, isLoading, isFetching, isPlaceholderData, error, refetch, mrp: mrpStatus, rest } = useMfgDeliveryOrdersPaged({
     enabled: pageTab === "orders",
     page,
     pageSize,
@@ -836,10 +837,11 @@ export function MfgDeliveryOrdersListV2() {
     hasData: data !== undefined,
     hasError: Boolean(error),
   });
-  const listLoading = isLoading || searchTransition.isSearching;
+  const waitForRest = restFiltered && rest.pending;
+  const listLoading = isLoading || searchTransition.isSearching || waitForRest;
   const statsFailed = Boolean(error);
   const statsPending =
-    isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale;
+    isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale || waitForRest;
   const updateStatus = useUpdateMfgDeliveryOrderStatus();
 
   const rows = (data?.deliveryOrders ?? []) as DoRow[];
@@ -914,6 +916,7 @@ export function MfgDeliveryOrdersListV2() {
   const funnelSyncedRef = useRef(false);
   const serverFunnelSigRef = useRef("");
   const onColFiltersChange = (colFilters: Record<string, string[] | undefined>) => {
+    setRestFiltered(Object.entries(colFilters).some(([key, ticked]) => isDoRestColumn(key) && (ticked?.length ?? 0) > 0));
     const next = { debtorNames: funnelTicked(colFilters, "debtor_name"), currencies: funnelTicked(colFilters, "currency"), cols: serverConditionCols(colFilters, []) };
     const sig = JSON.stringify(next);
     if (sig === serverFunnelSigRef.current) return;
@@ -1119,7 +1122,10 @@ export function MfgDeliveryOrdersListV2() {
                 {no}
               </button>
             ))}
+            {r.lines === undefined && <DoRestCell failed={rest.failed} />}
           </span>
+        ) : r.lines === undefined ? (
+          <DoRestCell failed={rest.failed} />
         ) : (
           <span className="text-[12px] text-ink-muted">—</span>
         );
@@ -1697,6 +1703,12 @@ export function MfgDeliveryOrdersListV2() {
                 </Button>
               </div>
             )}
+            {rest.failed && (
+              <div role="alert" className="mb-3 flex items-center gap-3 rounded-lg border border-border bg-surface px-4 py-2.5 text-[13px] text-ink">
+                <span>Source PO, invoice and item columns could not be loaded.</span>
+                <Button variant="ghost" onClick={() => void rest.retry()}>Try again</Button>
+              </div>
+            )}
             <DataTable<DoRow, DoListLine>
               tableId="delivery-orders-v2"
               rows={rows}
@@ -1704,7 +1716,7 @@ export function MfgDeliveryOrdersListV2() {
               onColFiltersChange={onColFiltersChange}
               loading={listLoading}
               error={error ? (error as Error).message ?? "Failed to load" : null}
-              columns={columns}
+              columns={doRestAware(columns, rest.failed)}
               getRowKey={(r) => r.id}
               getRowClassName={(r) =>
                 isCancelledDocStatus(r.status) ? "dt-row-cancelled" : undefined
