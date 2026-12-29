@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { useState } from 'react';
@@ -34,7 +34,11 @@ let created: () => Promise<unknown>;
 let refusedBack: Array<{ soNumber: string; message: string }>;
 
 const Where = () => { const at = useLocation(); return <output data-testid="where">{at.pathname}{at.search}</output>; };
-const wrap = (node: React.ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>);
+let client: QueryClient;
+const wrap = (node: React.ReactNode) => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+};
 const leave = () => fireEvent.click(screen.getByText('Leave'));
 const desktop = () => {
   wrap(<MemoryRouter initialEntries={['/scm/courier-shipment']}><Routes><Route path="/scm/courier-shipment" element={<CourierShipment />} /><Route path="*" element={null} /></Routes><Link to="/elsewhere">Leave</Link><Where /></MemoryRouter>);
@@ -287,6 +291,18 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     answer({ estimates: [{ feeSen: 1400, problem: null }] });
     expect(await screen.findByText('Estimated shipping fee RM 14.00')).toBeTruthy();
     expect(h.ask.mock.calls[1]![1].parcels[0].details).toMatchObject({ lengthMm: 400, widthMm: 300, heightMm: 200 });
+  });
+  it('keeps the fee when a save in another tab refreshes every list', async () => {
+    open();
+    await toStep2();
+    await screen.findByText('Estimated shipping fee RM 9.50');
+    const lists = h.get.mock.calls.length;
+    await act(() => client.invalidateQueries());
+    expect(h.get.mock.calls.length).toBeGreaterThan(lists);
+    press('Back');
+    press('Next: pickup and fee');
+    expect(await screen.findByText('Estimated shipping fee RM 9.50')).toBeTruthy();
+    expect(h.ask).toHaveBeenCalledTimes(1);
   });
   it('creates the orders while SPX has not answered with a fee', async () => {
     h.ask.mockReturnValue(new Promise(() => {}));

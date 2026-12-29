@@ -47,7 +47,7 @@ export function useFeeEstimates(plans: readonly SoPlan[], open: boolean) {
     enabled: open,
     queryKey: ['spx-fee-estimates', parcels],
     queryFn: () => tms.ask<{ estimates: FeeEstimate[] }>('/parcels/fee-estimates', { courier: 'SPX', parcels }).then((r) => r.estimates),
-    staleTime: Infinity,
+    staleTime: 'static',
     retry: false,
   });
   const asking = fees.isFetching || fees.isPending;
