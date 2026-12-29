@@ -753,7 +753,7 @@ describe("approvals through MCP (audit 2026-12-15): pending_approvals, approve, 
 });
 
 describe("review of #6516 at b04cc357e (2026-12-15)", () => {
-  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "socsoEmployeeSen", "socsoEmployerSen", "eisEmployeeSen", "eisEmployerSen"];
+  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "epfEmployerHighPct", "socsoEmployeePct", "socsoEmployerPct", "skbbkEmployeePct", "eisEmployeePct", "eisEmployerPct", "socsoWageCeilingSen"];
 
   it("must-fix 1: base64, b64, signature keys and data: URIs are refused at any depth, and never catalogued", () => {
     const co = routeOf("POST", "/api/scm/consignment-orders");
@@ -833,7 +833,7 @@ describe("review of #6516 at b04cc357e (2026-12-15)", () => {
 });
 
 describe("re-review of #6516 at aa67ff3b6 (2026-12-15)", () => {
-  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "socsoEmployeeSen", "socsoEmployerSen", "eisEmployeeSen", "eisEmployerSen"];
+  const PAY = ["dayRateDivisorMode", "hourRateDivisorMode", "shiftStartMin", "shiftEndMin", "lunchMin", "lateGraceMin", "lateBlockMin", "otBlockMin", "rateHoursPerDay", "sundayOtMultiplier", "holidayOtMultiplier", "absenceGraceWorkingDays", "brokenPunchCreditsFullDay", "epfEmployeePct", "epfEmployerPct", "epfEmployerHighPct", "socsoEmployeePct", "socsoEmployerPct", "skbbkEmployeePct", "eisEmployeePct", "eisEmployerPct", "socsoWageCeilingSen"];
 
   it("must-fix: a create route gets no list exemption; it sends a list only where it declares newLists", () => {
     const fake: CatalogRoute = { ...routeOf("POST", "/api/scm/mfg-purchase-orders"), newLists: undefined };

@@ -10,6 +10,7 @@ import { formatDate } from "../lib/utils";
 import { fmtSen } from "../../../shared/src/vendor/shared/format";
 import { generatePayslipPdf } from "../pages/hr/payslipPdf";
 import type { Payslip } from "../pages/hr/hrApi";
+import { otDayHours, otDayKind, otMultiplierRows, type OtDayDetail } from "../pages/hr/otDetail";
 
 type Pay =
   | { linked: false }
@@ -28,7 +29,7 @@ type Pay =
         shortHours: number;
         shortHourDeductionSen: number;
         otPaySen: number;
-        otDays: { date: string; hours: number; kind: string }[];
+        otDays: OtDayDetail[];
         commissionSen: number;
         tripAllowanceSen: number;
         tripLines: { label: string; count: number; amountSen: number }[];
@@ -91,7 +92,7 @@ export function MyPayBody() {
           {e.daysAfterCyclePaySen > 0 && <Row label={`${e.daysAfterCycle} day(s) after the monthly cycle`} value={fmtSen(e.daysAfterCyclePaySen)} />}
           {e.absenceDeductionSen > 0 && <Row label={`Absent ${e.absentDays} day(s)`} value={`-${fmtSen(e.absenceDeductionSen)}`} tone="neg" />}
           {e.shortHourDeductionSen > 0 && <Row label={`Late / short ${e.shortHours} h`} value={`-${fmtSen(e.shortHourDeductionSen)}`} tone="neg" />}
-          {e.otPaySen > 0 && <Row label={`Overtime (${e.otDays.length} day(s))`} value={fmtSen(e.otPaySen)} />}
+          {(otMultiplierRows(e.otDays) ?? [{ label: `(${e.otDays.length} day(s))`, paySen: e.otPaySen }]).map((o) => o.paySen > 0 && <Row key={o.label} label={`Overtime ${o.label}`} value={fmtSen(o.paySen)} />)}
           {e.commissionSen > 0 && <Row label="Commission" value={fmtSen(e.commissionSen)} />}
           {e.tripLines.map((l) => (
             <Row key={l.label} label={`${l.label} x ${l.count}`} value={fmtSen(l.amountSen)} />
@@ -100,12 +101,23 @@ export function MyPayBody() {
             <Row key={`${a.label}-${i}`} label={a.label} value={fmtSen(a.amountSen)} />
           ))}
           <Row label="Gross" value={fmtSen(e.grossSen)} tone="bold" />
-          <Row label="EPF / SOCSO / EIS / tax" value={`-${fmtSen(e.statutoryEmployeeSen)}`} />
+          <Row label="EPF / SOCSO / SKBBK / EIS / tax" value={`-${fmtSen(e.statutoryEmployeeSen)}`} />
           {e.advanceSen > 0 && <Row label="Advance" value={`-${fmtSen(e.advanceSen)}`} />}
           {e.backpaySen > 0 && <Row label="Backpay (company advance)" value={`-${fmtSen(e.backpaySen)}`} />}
           {e.penaltySen > 0 && <Row label="Penalty" value={`-${fmtSen(e.penaltySen)}`} />}
           <Row label="Net so far" value={fmtSen(e.netSen)} tone="bold" />
           {e.absentDates.length > 0 && <div style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 6 }}>Absent: {e.absentDates.map(formatDate).join(", ")}</div>}
+          {e.otDays.length > 0 && (
+            <div style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 6 }}>
+              Overtime by day
+              {e.otDays.map((o) => (
+                <div key={o.date} style={{ display: "flex", justifyContent: "space-between", gap: 8, padding: "2px 0" }}>
+                  <span>{formatDate(o.date)} {otDayKind(o)} {otDayHours(o)}</span>
+                  {o.paySen !== undefined && <span>{fmtSen(o.paySen)}</span>}
+                </div>
+              ))}
+            </div>
+          )}
           {!e.pcbKnown && <div style={{ fontSize: 11.5, color: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", marginTop: 6 }}>Income tax is not worked out yet; HR is completing your tax details.</div>}
           <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>
             Changes until HR approves the month. A missed day counts as absent only after two working days. A month's pay runs from the 23rd of last month to the 22nd.
