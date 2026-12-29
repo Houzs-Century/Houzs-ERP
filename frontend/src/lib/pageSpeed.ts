@@ -7,7 +7,8 @@ import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestT
  *
  * A page is open from the moment the address changes (first load: from the start
  * of the page load) until its requests are answered, drawn, and no new one has
- * started for half a second. Requests after that (badges, polls) are not counted.
+ * started for half a second. Requests after that (badges, polls) are not counted,
+ * nor are the ones held back until the screen is done (sideRequests.ts).
  */
 export type PageSpeedRow = {
   page: string;

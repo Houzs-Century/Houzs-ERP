@@ -7,6 +7,7 @@ let open = 0;
 let waiting: (() => void)[] = [];
 let quiet: Timer | undefined;
 let limit: Timer | undefined;
+let asking = false;
 
 function letGo(): void {
   holding = false;
@@ -42,6 +43,11 @@ export function countForTheScreen(): () => void {
   };
 }
 
+/** True while `afterTheScreen` starts its request: nobody waits for that one, so the page timer leaves it out. */
+export function isSideRequest(): boolean {
+  return asking;
+}
+
 /**
  * Asks for something beside the screen (the bell, notices, a menu row) once the first screen after a page load has its
  * own answers, or after five seconds. The server answers a few reads at a time, and these used to stand in that line
@@ -56,5 +62,10 @@ export async function afterTheScreen<T>(ask: () => Promise<T>): Promise<T> {
       watchForQuiet();
     });
   }
-  return ask();
+  asking = true;
+  try {
+    return ask();
+  } finally {
+    asking = false;
+  }
 }
