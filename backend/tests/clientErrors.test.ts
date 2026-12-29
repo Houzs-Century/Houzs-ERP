@@ -298,6 +298,21 @@ describe("GET /summary — super-admin only", () => {
   });
 });
 
+describe("GET /summary lists the crashed screens first", () => {
+  test("one crash comes before 60 kinds of slow request that happened far more often", async () => {
+    for (let i = 0; i < 60; i++) await seedErrorRow({ message: `[slow 800ms+] GET /list-${i}`, count: 500 + i });
+    await seedErrorRow({ message: "[stale-chunk-persisted] Importing a module script failed.", route: "/" });
+    await seedErrorRow({ message: "[route-crash] x is undefined", route: "/sales", count: 2 });
+    const admin = await seedUser(["*"]);
+    const res = await SELF.fetch("https://test.local/api/client-errors/summary?days=7", { headers: { Authorization: admin.bearer } });
+    const { data } = (await res.json()) as { data: Array<{ message: string }> };
+    expect(data).toHaveLength(50);
+    expect(data.slice(0, 3).map((r) => r.message)).toEqual([
+      "[route-crash] x is undefined", "[stale-chunk-persisted] Importing a module script failed.", "[slow 800ms+] GET /list-59",
+    ]);
+  });
+});
+
 // ── Daily notice ────────────────────────────────────────────────────────────
 
 const IT_ROLE = 9300;
@@ -363,16 +378,17 @@ describe("daily screen-crash notice", () => {
   });
 
   test("nothing in 24h tells nobody", async () => {
-    await seedErrorRow({ message: "old crash", agoMs: 48 * 3600 * 1000 });
+    await seedErrorRow({ message: "[route-crash] old crash", agoMs: 48 * 3600 * 1000 });
     expect((await runClientErrorDigest(env)).told).toBe(0);
     expect(await notices()).toHaveLength(0);
     expect(await mailsWritten()).toBe(0);
   });
 
   test("the IT desk gets one notice with the count and the worst screens, once a day, and no mail", async () => {
-    await seedErrorRow({ message: "loud crash", userId: 1, count: 30 });
-    await seedErrorRow({ message: "loud crash", userId: 2, count: 12 });
-    await seedErrorRow({ message: "quiet crash", userId: 1, count: 3, route: "/projects" });
+    await seedErrorRow({ message: "[route-crash] loud crash", userId: 1, count: 30 });
+    await seedErrorRow({ message: "[route-crash] loud crash", userId: 2, count: 12 });
+    await seedErrorRow({ message: "[stale-chunk-persisted] quiet crash", userId: 1, count: 3, route: "/projects" });
+    await seedErrorRow({ message: "[slow 5s+] GET /delivery-planning", userId: 1, count: 900, route: "/scm/delivery-planning" });
 
     await runClientErrorDigest(env);
     await runClientErrorDigest(env);
@@ -381,8 +397,16 @@ describe("daily screen-crash notice", () => {
     expect(rows).toHaveLength(1);
     expect(JSON.parse(rows[0].target_user_ids)).toEqual([IT_USER]);
     expect(rows[0].body).toContain("45 screen crash(es)");
+    expect(rows[0].body).not.toContain("/scm/delivery-planning");
     expect(rows[0].body.indexOf("/sales")).toBeLessThan(rows[0].body.indexOf("/projects"));
     expect(await mailsWritten()).toBe(0);
+  });
+
+  test("slow and failed requests alone tell nobody", async () => {
+    await seedErrorRow({ message: "[slow 5s+] GET /delivery-planning", count: 900 });
+    await seedErrorRow({ message: "[timeout] GET /delivery-planning", count: 44 });
+    expect(await runClientErrorDigest(env)).toMatchObject({ told: 0, occurrences: 0 });
+    expect(await notices()).toHaveLength(0);
   });
 
   test("rows older than 90 days are purged by the same run", async () => {
