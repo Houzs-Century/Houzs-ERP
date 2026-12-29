@@ -8,6 +8,7 @@
 // ----------------------------------------------------------------------------
 
 import { isRebateKey } from '../../../vendor/shared/forecast-rebates';
+import type { PnlBlock } from '../../../vendor/shared/report-laying';
 import { nameWithoutCode, type Flow, type Layout, type LayoutItem, type ReportKey } from '../../../vendor/scm/lib/report-layout';
 import type { GridRow } from './FinanceGrid';
 import { UNASSIGNED, heldRow, laidRows, type LaidRow, type TableRow } from './layoutDrop';
@@ -15,12 +16,14 @@ import type { StatementLine } from './statementColumns';
 
 const isPart = (key: string, code: string): boolean => key.startsWith(`${code}:`);
 
-/** A grid's rows, each group's under it. `codeOf`: the account, or the supplier's rebate by its key, a row prints. */
-export function gridRows(rows: readonly GridRow[], codeOf: (id: string) => string | null): TableRow[] {
+/** What a grid's row prints: the account, or the supplier's rebate by its key, and the block it is of where it stands in another. */
+export type RowPlace = { code: string; home: PnlBlock | null };
+/** A grid's rows, each group's under it. */
+export function gridRows(rows: readonly GridRow[], placeOf: (id: string) => RowPlace | null): TableRow[] {
   const walk = (list: readonly GridRow[], depth: number, block: string | null): TableRow[] => list.flatMap((r) => {
-    const code = r.kids ? null : codeOf(r.id);
+    const place = r.kids ? null : placeOf(r.id);
     const node = block !== null && r.id.startsWith(`${block}:`) ? r.id.slice(block.length + 1) : r.id;
-    return [{ id: r.id, depth, label: r.label, node, line: code === null ? null : { code, flow: null, part: false } }, ...walk(r.kids ?? [], depth + 1, block ?? r.id)];
+    return [{ id: r.id, depth, label: r.label, node, line: place && { ...place, flow: null, part: false } }, ...walk(r.kids ?? [], depth + 1, block ?? r.id)];
   });
   return walk(rows, 0, null);
 }
@@ -35,7 +38,8 @@ const flowOf = (said: string | undefined): Flow | null => (said === 'in' || said
 
 /** A statement's lines, every one of them, folded or not. */
 export const statementRows = (lines: readonly StatementLine[]): TableRow[] => lines.map((l) => {
-  const row = (node: string, line: TableRow['line']): TableRow => ({ id: l.id, depth: l.depth, label: nameWithoutCode(l.label, l.code), node, line });
+  const row = (node: string, line: Omit<NonNullable<TableRow['line']>, 'home'> | null): TableRow =>
+    ({ id: l.id, depth: l.depth, label: nameWithoutCode(l.label, l.code), node, line: line && { ...line, home: l.home ?? null } });
   if (l.depth === 0) return row(l.id.replace(/^blk:/, ''), null);
   if (l.kind === 'unassigned') return row(UNASSIGNED, null);
   const node = l.id.replace(BLOCK_BEFORE, '');
@@ -72,7 +76,7 @@ export function inLayoutOrder(report: ReportKey, lines: readonly StatementLine[]
   const rankOf = (l: StatementLine): number | null => {
     const r = laid.get(l.id.replace(/^tot:/, 'blk:'));
     if (r?.kind === 'own') return -1;
-    return r && 'item' in r && r.kind !== 'loose' ? ranks.get(r.item) ?? null : null;
+    return r && 'item' in r && r.kind !== 'block' && r.kind !== 'loose' ? ranks.get(r.item) ?? null : null;
   };
   const top: Twig[] = [];
   const over: Array<{ depth: number; under: Twig[] }> = [{ depth: -1, under: top }];

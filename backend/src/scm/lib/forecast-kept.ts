@@ -19,11 +19,12 @@ import { averageWindow } from './forecast-averages';
 import { loadAutoInputs, loadAutoInputsAsAt } from './forecast-auto';
 import { loadPast, onListed } from './forecast-past';
 import {
-  actualColumns, departmentSharesOf, loadBought, loadForecastAccounts, loadGrid, loadSupplierBills, loadSupplierMaster, supplierPurchases, type CountedForecast,
+  actualColumns, departmentSharesOf, placesSoldFor, loadBought, loadForecastAccounts, loadGrid, loadSupplierBills, loadSupplierMaster, supplierPurchases, type CountedForecast,
 } from '../routes/accounting-forecast';
 import { actualColumnsOver, tripChargesOver } from '../routes/acc-departments';
 import { effectiveForecast, type AutoInputs, type AutoRevenueMonth, type DriverGrid } from '../shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../shared/forecast-departments';
+import { sharesByMonth } from '../shared/forecast-place-sold';
 import { NO_SHARES, followsSales, pastMonth, pastMonthsTyped, pastTyped, type PastForecast } from '../shared/forecast-past';
 import {
   NO_PURCHASES,
@@ -67,11 +68,13 @@ const reasonOf = async (res: Response): Promise<string> => {
   }
 };
 
-async function sharesOver(env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], w: Window): Promise<Read<{ shares: DepartmentShares }>> {
-  const [cols, trips] = await Promise.all([actualColumnsOver(sb, companyId, w.from, w.to), tripChargesOver(jobContext(env, sb), companyId, w.from, w.to)]);
+async function sharesOver(env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], w: Window, today: string | null): Promise<Read<{ shares: DepartmentShares }>> {
+  const [cols, trips] = await Promise.all([actualColumnsOver(env, sb, companyId, w.from, w.to), tripChargesOver(jobContext(env, sb), companyId, w.from, w.to)]);
   if (!cols.ok) return { ok: false, reason: `the departments: ${cols.reason}` };
   if (!trips.ok) return { ok: false, reason: `the in-house trips: ${await reasonOf(trips.res)}` };
-  return { ok: true, shares: departmentSharesOf(cols.read, accounts, trips.rows) };
+  const at = today === null ? { ok: true as const, sold: null } : await placesSoldFor(env, sb, companyId, accounts, today, cols.read.places);
+  if (!at.ok) return { ok: false, reason: `the showrooms: ${at.reason}` };
+  return { ok: true, shares: departmentSharesOf(cols.read, accounts, trips.rows, at.sold) };
 }
 
 async function boughtOver(sb: Sb, companyId: number, accounts: ForecastAccount[], w: Window, upTo: string | null): Promise<Read<{ purchases: SupplierPurchases }>> {
@@ -91,7 +94,8 @@ export function monthAsShown(
   const base = effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts, typed.suppliers, purchases);
   const counted = withDepartments(base, typed.grid, typed.departments, typed.suppliers, inputs, accounts, purchases, shares);
   const figures = actualDepartmentMonth(
-    counted.grid[month] ?? {}, typed.suppliers[month] ?? {}, typed.departments[month] ?? {}, counted.usual[month] ?? {}, accounts, purchases, shares,
+    counted.grid[month] ?? {}, typed.suppliers[month] ?? {}, typed.departments[month] ?? {}, counted.usual[month] ?? {}, accounts, purchases,
+    sharesByMonth(shares, base, inputs, accounts)(month),
   );
   const worked = [...base.autoMonths, ...base.salesOnly].includes(month);
   const revenue = worked ? base.revenue?.months.find((r) => r.month === month) ?? null : null;
@@ -105,7 +109,7 @@ export async function monthNow(env: Env, sb: Sb, companyId: number, today: strin
   if (!stored.ok) return { ok: false, reason: `the forecast: ${stored.reason}` };
   const w = averageWindow(today);
   const [auto, shares, bought] = await Promise.all([
-    loadAutoInputs(env, sb, companyId, accs.accounts, today), sharesOver(env, sb, companyId, accs.accounts, w), boughtOver(sb, companyId, accs.accounts, w, null),
+    loadAutoInputs(env, sb, companyId, accs.accounts, today), sharesOver(env, sb, companyId, accs.accounts, w, today), boughtOver(sb, companyId, accs.accounts, w, null),
   ]);
   if (!auto.ok) return { ok: false, reason: `the worked-out figures: ${auto.reason}` };
   if (!shares.ok) return shares;
@@ -118,7 +122,7 @@ export async function monthRebuilt(env: Env, sb: Sb, companyId: number, month: s
   const accs = await loadForecastAccounts(sb, companyId);
   if (!accs.ok) return { ok: false, reason: `the forecast's accounts: ${accs.reason}` };
   const [auto, shares, bought] = await Promise.all([
-    loadAutoInputsAsAt(env, sb, companyId, accs.accounts, month, w), sharesOver(env, sb, companyId, accs.accounts, w), boughtOver(sb, companyId, accs.accounts, w, w.to),
+    loadAutoInputsAsAt(env, sb, companyId, accs.accounts, month, w), sharesOver(env, sb, companyId, accs.accounts, w, null), boughtOver(sb, companyId, accs.accounts, w, w.to),
   ]);
   if (!auto.ok) return { ok: false, reason: `the worked-out figures: ${auto.reason}` };
   if (!shares.ok) return shares;
@@ -233,7 +237,7 @@ export async function loadPastStored(sb: Sb, companyId: number, current: string)
 /** The forecast with every month gone by at its own: as kept, and what is typed on it over that (owner 2026-12-23), as the
     Forecast P&L shows it. The kept months are read whole, and how a line is split read, only for what is typed. */
 export async function withPast(
-  sb: Sb, companyId: number, today: string, counted: Extract<CountedForecast, { ok: true }>, stored: PastStored,
+  env: Env | null, sb: Sb, companyId: number, today: string, counted: Extract<CountedForecast, { ok: true }>, stored: PastStored,
 ): Promise<CountedForecast> {
   const current = today.slice(0, 7);
   const listed = onListed(stored.typed, counted.accounts);
@@ -243,7 +247,7 @@ export async function withPast(
   const any = (what: 'departments' | 'suppliers'): boolean => typed.some((t) => Object.keys(t[what]).length > 0);
   const [kept, cols, bought] = await Promise.all([
     loadKept(sb, companyId, months[0]!, months.at(-1)!),
-    any('departments') ? actualColumns(sb, companyId, today) : null,
+    any('departments') ? actualColumns(env, sb, companyId, today) : null,
     any('suppliers') ? loadBought(sb, companyId, today) : null,
   ]);
   if (!kept.ok) return kept;
@@ -252,7 +256,7 @@ export async function withPast(
   const { accounts, auto } = counted;
   const at = {
     accounts, follows: followsSales(auto.ok ? auto.inputs : null),
-    shares: cols ? departmentSharesOf(cols.read, accounts, []) : NO_SHARES,
+    shares: cols ? departmentSharesOf(cols.read, accounts, [], null) : NO_SHARES,
     purchases: bought ? supplierPurchases(bought.master, bought.bills, accounts, averageWindow(today).months) : NO_PURCHASES,
   };
   const now = months.map((month, i): KeptTotals => ({ month, lines: pastMonth(kept.months.find((k) => k.month === month)?.figures ?? null, typed[i]!, at).total.lines }));

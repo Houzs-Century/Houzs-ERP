@@ -11,7 +11,7 @@
        部门自己填的数，要先跳提醒吗？」: 「加提醒」), and sends nothing until then; a figure typed there itself is not asked about;
      • what is no number is sent nowhere and stays in red until corrected or Esc; nothing changed, nothing sent;
      • a refused save puts the figure back and says which and why; two saves go one after the other;
-     • a line with no figure is typed from Show empty lines; a month only typed in is shown;
+     • a line with no figure is typed once Empty lines is on; a month only typed in is shown;
      • a supplier's rebate follows the month's mattress & sofa cost, typed or the fairs' (owner 2026-12-28); a figure typed wins;
      • it stands in the group the P&L's layout puts it in (owner 2026-12-28), typed there too; the group's figure opens it;
      • the page is not left without asking while a box is being typed in or stands in red; a figure saved asks nothing;
@@ -153,6 +153,7 @@ describe('typing over the Performance view', () => {
     expect([box('2027-01 Rental amount'), box(`${SALARY} percent`)].map((x) => x.closest('td')?.dataset.column)).toEqual(['Jan 2027', 'Dec 2026']);
     expect([box('2027-01 Rental amount').title, box(`${SALARY} percent`).title]).toEqual(['Jan 2027', 'Dec 2026. Its monthly average over Sep 2026 – Nov 2026, not keyed on Actual.']);
     for (const id of ['expenses:fairs', 'total:expenses:fairs', 'total:expenses', 'gross', 'net']) expect(row(id).querySelector('input'), id).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText('All departments is the departments added up. A figure typed here is shared out to them by their usual share.')).toBeTruthy();
     department('G&A');
     expect(row('between:charge:ga').querySelector('input')).toBeNull();
@@ -170,7 +171,7 @@ describe('typing over the Performance view', () => {
     expect(box(`${SALARY} amount`).title).toBe("Dec 2026. Typed for Operation, G&A. The system's figure is 20,000.00. Empty the box to go back to it.");
     expect(decOf('total:expenses')).toBe('65,000.00');
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { operation: { amtSen: 2_250_000 }, ga: { amtSen: 750_000 } } }]));
-    expect(screen.queryByText(/saved/)).toBeNull();
+    expect(screen.queryByText(/: saved/)).toBeNull();
     back();
     expect(await screen.findByText('900-S001 · SALARY, Dec 2026: saved')).toBeTruthy();
     expect(pair(SALARY)).toEqual(['30,000.00', '15.0%']);
@@ -370,17 +371,18 @@ describe('typing over the Performance view', () => {
     expect([box(`${SALARY} amount`).value, box('2027-01 900-S001 · SALARY amount').value]).toEqual(['300.00', '200.00']);
   });
 
-  test('a line with no figure: opened by Show empty lines, typed, and kept once they are hidden again, at zero too', async () => {
+  test('a line with no figure: opened by Empty lines, typed, and kept once they are hidden again, at zero too', async () => {
     await draw('&fdept=operation');
     expect(screen.queryByLabelText('2026-12 900-A001 · ADVERT amount')).toBeNull();
     expect(screen.queryByLabelText('2026-12 Supplier rebate (estimate) amount')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     expect(row('fair:rental')).toBeNull();
     expect(row('acc:900-R032')).toBeNull();
     expect(box('2026-12 Supplier rebate (estimate) amount').value).toBe('');
     type('2026-12 900-A001 · ADVERT amount', '0');
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-A001', cells: { operation: { amtSen: 0 } } }]));
-    fireEvent.click(screen.getByRole('button', { name: 'Hide empty lines' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     expect(pair('2026-12 900-A001 · ADVERT')).toEqual(['0.00', '0.0%']);
     expect(screen.queryByLabelText('2026-12 Supplier rebate (estimate) amount')).toBeNull();
   });
@@ -397,7 +399,9 @@ describe('typing over the Performance view', () => {
     stored = { '2026-12': { 'acc:900-S001': { ga: { bp: 1234 } } } };
     await draw('&fdept=ga');
     expect(document.querySelector('table input')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Show empty lines' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    expect(screen.queryByRole('switch', { name: 'Empty lines' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     const typedOne = cellAt('acc:900-S001', '2026-12');
     expect([decOf('acc:900-S001'), shares('acc:900-S001')[1], typedOne.title]).toEqual(['24,680.00', '12.3%', "Typed. The system's figure is 5,000.00."]);
     expect(typedOne.classList.contains(s.lookTyped!)).toBe(true);

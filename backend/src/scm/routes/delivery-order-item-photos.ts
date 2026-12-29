@@ -46,6 +46,7 @@ import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { scopeToCompany } from '../lib/companyScope';
+import { salesRepDoBlocked } from '../lib/so-self-scope';
 import { signSoItemPhotoUrl, soItemPhotoBindings } from '../lib/r2';
 import { baseKeyOf, thumbKeyFor } from '../../services/photoThumbs';
 import { proxyFallbackPayload, type PhotoUrlPayload } from '../lib/photoProxyFallback';
@@ -61,6 +62,7 @@ async function loadOwnedLine(c: Ctx, doId: string, itemId: string): Promise<
   { ok: true; line: DoLinePhotoRow } | { ok: false; res: Response }
 > {
   const sb = c.get('supabase');
+  if (await salesRepDoBlocked(c, doId)) return { ok: false, res: c.json({ error: 'not_found' }, 404) };
   const { data: item, error } = await scopeToCompany(sb
     .from('delivery_order_items')
     .select('delivery_order_id, photo_urls')

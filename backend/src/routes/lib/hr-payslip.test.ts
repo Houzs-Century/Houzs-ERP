@@ -1,15 +1,18 @@
 import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
 import { advanceInstallmentForMonth } from "../../scm/shared/hr-advance-installment";
-import { variablePayWindow } from "../../scm/shared/hr-payroll";
-import { advancePayrollMonth, buildPayslip, firstPayrollPeriod, onPayroll, payrollPeople, penaltyPeriod, type PayslipEmployee } from "./hr-payslip";
+import { epfContributionSen, perkesoContributionSen, variablePayWindow } from "../../scm/shared/hr-payroll";
+import { residentPcbSen } from "../../scm/shared/hr-pcb";
+import { advancePayrollMonth, buildPayslip, firstPayrollPeriod, onPayroll, payrollPeople, penaltyPeriod, taxYearSoFar, type PayslipEmployee } from "./hr-payslip";
+
+const NOTHING_YET = { remunerationSen: 0, epfSen: 0, pcbSen: 0, otherReliefSen: 0, complete: true };
 
 const cal = (period: string) => variablePayWindow(Number(period.slice(0, 4)), Number(period.slice(5, 7)), 0, "");
 const CONFIRMED = "9999-12-31";
 
 const emp: PayslipEmployee = {
   id: 1, empNo: "EMP-001", name: "Ali", departmentName: "Logistics", payMode: "MONTHLY", basicSalarySen: 260000, dailyRateSen: 0,
-  workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "", joinDate: "2025-01-01",
+  workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "", joinDate: "2025-01-01", icNumber: "900101-00-0000",
   paymentMethod: "TRANSFER", bankName: "Maybank", bankAccount: "1140", epf: true, socso: true, eis: true, pcb: true,
   taxResidency: "RESIDENT", taxCategory: "SINGLE", taxChildReliefSen: 0,
 };
@@ -45,7 +48,7 @@ describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
       { kind: "ATTENDANCE", amountSen: 18000, note: "RM10.00/day x 18 days" },
       { kind: "BACKPAY", amountSen: 5000, note: null },
     ],
-    ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+    ytd: NOTHING_YET,
     confirmedOtHoursByDate: null,
     halfPaidLeave: null,
     claims: [{ label: "Medical claim", amountSen: 4000, note: null }],
@@ -60,10 +63,11 @@ describe("buildPayslip for a leaver on the 23rd-to-22nd cycle", () => {
     ]);
   });
 
-  test("EPF is charged on the basic actually paid, not the full month's salary", () => {
+  test("EPF is charged on what is paid: the part-month basic and the allowances, not the claim or the backpay", () => {
     expect(slip.pay.basicEarnedSen).toBe(210000);
-    expect(slip.statutory.epfEmployeeSen).toBe(23100);
-    expect(slip.statutory.epfEmployerSen).toBe(27300);
+    expect(slip.grossSen).toBe(210000 + 24000 + 18000 + 4000);
+    expect(slip.statutory.epfEmployeeSen).toBe(27800);
+    expect(slip.statutory.epfEmployerSen).toBe(32800);
   });
 });
 
@@ -81,7 +85,7 @@ describe("buildPayslip", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [{ date: "2026-09-10", amountSen: 20000 }],
       penaltySen: 5000,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      ytd: NOTHING_YET,
       confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s.grossSen).toBe(260000 + s.pay.otPaySen);
@@ -89,7 +93,8 @@ describe("buildPayslip", () => {
     expect(s.statutory.epfEmployeeSen).toBe(28600);
     expect(s.pcbStatus).toBe("COMPUTED");
     expect(s.pcbSen).toBe(0);
-    expect(s.statutoryEmployeeSen).toBe(28600 + 745 + 390);
+    expect(s.statutory).toMatchObject({ socsoEmployeeSen: 1375, skbbkEmployeeSen: 2065, eisEmployeeSen: 550 });
+    expect(s.statutoryEmployeeSen).toBe(28600 + 1375 + 2065 + 550);
     expect(s.netSen).toBe(s.grossSen - s.statutoryEmployeeSen - 20000 - 5000);
     expect(s.advanceDates).toEqual(["2026-09-10"]);
   });
@@ -107,7 +112,7 @@ describe("buildPayslip", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
       penaltySen: 0,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      ytd: NOTHING_YET,
       confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     });
     expect(s).toMatchObject({ bankName: null, bankAccount: null, pcbStatus: "UNKNOWN", pcbSen: 0 });
@@ -127,7 +132,7 @@ describe("buildPayslip", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
       penaltySen: 0,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      ytd: NOTHING_YET,
       confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
     };
     const trip = {
@@ -172,7 +177,7 @@ describe("buildPayslip", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
       penaltySen: 0,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      ytd: NOTHING_YET,
       confirmedOtHoursByDate: null,
       halfPaidLeave: null,
     };
@@ -203,7 +208,7 @@ describe("buildPayslip", () => {
         rulesOn: () => DEFAULT_PAY_RULES,
         advances: sen > 0 ? [{ date: "2026-09-10", amountSen: sen }] : [],
         penaltySen: 0,
-        ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+        ytd: NOTHING_YET,
         confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
       });
     };
@@ -215,9 +220,9 @@ describe("buildPayslip", () => {
     expect(total).toBe(amountSen);
   });
 
-  test("EPF is worked out on salary plus commission (Nico 2026-10-23)", () => {
+  test("EPF is worked out on salary, commission and trip allowances, without overtime; SOCSO and tax include overtime (owner 2026-12-29)", () => {
     const s = buildPayslip({
-      employee: { ...emp, socso: false, eis: false, pcb: false },
+      employee: emp,
       period: "2026-09",
       salaryHistory: [],
       days: fullMonth(),
@@ -228,8 +233,8 @@ describe("buildPayslip", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
       penaltySen: 0,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
-      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
+      ytd: NOTHING_YET,
+      confirmedOtHoursByDate: new Map([["2026-09-07", 3]]), halfPaidLeave: null, claims: [],
       trip: {
         employeeId: 1,
         drove: true,
@@ -243,8 +248,13 @@ describe("buildPayslip", () => {
         totalSen: 106010,
       },
     });
-    expect(s.statutory.epfEmployeeSen).toBe(Math.round(((260000 + 66010) * 11) / 100));
-    expect(s.statutory.epfEmployerSen).toBe(Math.round(((260000 + 66010) * 13) / 100));
+    expect(s.pay.otPaySen).toBeGreaterThan(0);
+    expect(s.grossSen).toBe(260000 + 66010 + 40000 + s.pay.otPaySen);
+    expect(s.statutory.epfEmployeeSen).toBe(epfContributionSen(260000 + 66010 + 40000, 11));
+    expect(s.statutory.epfEmployerSen).toBe(epfContributionSen(260000 + 66010 + 40000, 13));
+    expect(s.statutory.socsoEmployeeSen).toBe(perkesoContributionSen(s.grossSen, 0.5, 600000));
+    expect(s.statutory.skbbkEmployeeSen).toBe(perkesoContributionSen(s.grossSen, 0.75, 600000));
+    expect(s.pcbSen).toBe(residentPcbSen({ year: 2026, monthIndex: 9, currentRemunerationSen: s.grossSen, currentEpfSen: s.statutory.epfEmployeeSen, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, otherReliefSen: 0, category: "SINGLE", childReliefSen: 0 }));
   });
 });
 
@@ -325,12 +335,76 @@ describe("a raise in the month of joining", () => {
       rulesOn: () => DEFAULT_PAY_RULES,
       advances: [],
       penaltySen: 0,
-      ytd: { remunerationSen: 0, epfSen: 0, pcbSen: 0 },
+      ytd: NOTHING_YET,
       confirmedOtHoursByDate: null,
       halfPaidLeave: null,
       claims: [],
     });
     expect(slip.pay.fullSalarySen).toBe(220000);
+  });
+});
+
+describe("buildPayslip for an employee past 60", () => {
+  const ytd = { remunerationSen: 6400000, epfSen: 0, pcbSen: 0, otherReliefSen: 0, complete: true };
+  const slip = (over: Partial<PayslipEmployee>) =>
+    buildPayslip({
+      employee: { ...emp, basicSalarySen: 800000, ...over },
+      period: "2026-09",
+      salaryHistory: [],
+      days: fullMonth(),
+      holidays: new Set<string>(),
+      cycle: cal("2026-09"), window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
+      shortHours: 0,
+      rulesOn: () => DEFAULT_PAY_RULES,
+      advances: [],
+      penaltySen: 0,
+      ytd,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
+    });
+
+  test("only SKBBK and PCB come off, and PCB has no EPF relief because no EPF was deducted", () => {
+    const before = slip({ icNumber: "660920-00-0000" });
+    const after = slip({ icNumber: "660820-00-0000" });
+    expect([before.statutoryAge, after.statutoryAge]).toEqual(["UNDER_60", "FROM_60"]);
+    expect(before.statutory.epfEmployeeSen).toBe(88000);
+    expect(after.statutory).toMatchObject({ epfEmployeeSen: 0, socsoEmployeeSen: 0, eisEmployeeSen: 0, skbbkEmployeeSen: 4465 });
+    const pcb = (currentEpfSen: number) => residentPcbSen({ year: 2026, monthIndex: 9, currentRemunerationSen: 800000, currentEpfSen, ytdRemunerationSen: 6400000, ytdEpfSen: 0, ytdPcbSen: 0, otherReliefSen: 0, category: "SINGLE", childReliefSen: 0 });
+    expect(before.pcbSen).toBe(pcb(88000));
+    expect(after.pcbSen).toBe(pcb(0));
+    expect(after.pcbSen).toBeGreaterThan(before.pcbSen);
+    expect(after.statutoryEmployeeSen).toBe(4465 + after.pcbSen);
+    expect(after.netSen).toBe(800000 - after.statutoryEmployeeSen);
+  });
+
+  test("the age is unknown without an IC, and not asked for when no statutory switch is on", () => {
+    expect(slip({ icNumber: "" })).toMatchObject({ statutoryAge: "UNKNOWN", statutory: slip({}).statutory });
+    expect(slip({ icNumber: "", epf: false, socso: false, eis: false }).statutoryAge).toBeNull();
+  });
+});
+
+describe("taxYearSoFar", () => {
+  const opening = { through: "2026-11", remunerationSen: 4500000, epfSen: 495000, pcbSen: 60000, otherReliefSen: 35000 };
+  const paid = (period: string, over = {}) => ({ period, status: "PAID", remunerationSen: 400000, epfSen: 44000, pcbSen: 2000, pcbStatus: "COMPUTED", ...over });
+
+  test("the entered totals stand for their months; an ERP slip of the same months is not added again", () => {
+    expect(taxYearSoFar("2026-12", "2025-01", opening, [paid("2026-11")])).toEqual({ remunerationSen: 4500000, epfSen: 495000, pcbSen: 60000, otherReliefSen: 35000, complete: true });
+  });
+  test("finalised ERP months are added after the entered ones", () => {
+    expect(taxYearSoFar("2026-12", "2025-01", { ...opening, through: "2026-10" }, [paid("2026-10"), paid("2026-11")])).toMatchObject({ remunerationSen: 4900000, epfSen: 539000, pcbSen: 62000, complete: true });
+  });
+  test("a month on record nowhere, still a draft, or with PCB not computed leaves the year incomplete", () => {
+    expect(taxYearSoFar("2026-12", "2025-01", null, []).complete).toBe(false);
+    expect(taxYearSoFar("2026-12", "2025-01", { ...opening, through: "2026-10" }, []).complete).toBe(false);
+    expect(taxYearSoFar("2026-12", "2025-01", { ...opening, through: "2026-10" }, [paid("2026-11", { status: "DRAFT" })])).toMatchObject({ remunerationSen: 4500000, complete: false });
+    expect(taxYearSoFar("2026-12", "2025-01", { ...opening, through: "2026-10" }, [paid("2026-11", { pcbStatus: "UNKNOWN" })]).complete).toBe(false);
+  });
+  test("January starts afresh; a joiner needs only the months since joining; totals past the month are not used", () => {
+    expect(taxYearSoFar("2027-01", "2025-01", opening, [paid("2026-12")])).toEqual(NOTHING_YET);
+    expect(taxYearSoFar("2027-02", "2025-01", opening, [paid("2027-01")])).toEqual({ remunerationSen: 400000, epfSen: 44000, pcbSen: 2000, otherReliefSen: 0, complete: true });
+    expect(taxYearSoFar("2026-12", "2026-12", null, [])).toEqual(NOTHING_YET);
+    expect(taxYearSoFar("2026-12", "2026-11", null, []).complete).toBe(false);
+    expect(taxYearSoFar("2026-11", "2025-01", opening, [])).toMatchObject({ remunerationSen: 0, complete: false });
   });
 });
 

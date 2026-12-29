@@ -1,9 +1,10 @@
 
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { fmtPct, folderOpen, foldsChildren, nameWithoutCode, totalsBelow } from '../../../vendor/scm/lib/report-layout';
 import { headCells } from '../../../vendor/scm/lib/report-sheet';
+import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { AccountLinesRow } from '../AccountLinesRow';
 import { AccountCell } from '../JournalEntryCards';
 import type { Level, ReportTree } from '../ReportLayoutTree';
@@ -79,8 +80,8 @@ export function StatementTable({
   figureOpens, onOpenRow, accountCell = false, estimateOf, drag,
 }: StatementTableProps) {
   const w = useStatementWidths(widthsKey);
-  const [drill, setDrill] = useState<Record<string, string>>({});
-  useEffect(() => { setDrill({}); }, [drillKey]);
+  const [drill, setDrill] = useReturnState<Record<string, string>>(`drill:${widthsKey}`, {});
+  useWhenChanged(drillKey, () => setDrill({}));
   const toggleDrill = (id: string, key: string) => setDrill((d) => {
     const next = { ...d };
     if (next[id] === key) delete next[id]; else next[id] = key;
@@ -90,11 +91,14 @@ export function StatementTable({
   const wrapRef = useRef<HTMLDivElement>(null);
   const nameRef = useRef<HTMLTableCellElement>(null);
   const [room, setRoom] = useState<{ visible: number; name: number } | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrapRef.current;
     const name = nameRef.current;
-    if (!el || !name || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setRoom({ visible: el.clientWidth, name: name.offsetWidth }));
+    if (!el || !name) return undefined;
+    const measure = () => setRoom({ visible: el.clientWidth, name: name.offsetWidth });
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     ro.observe(name);
     return () => ro.disconnect();
@@ -160,6 +164,7 @@ export function StatementTable({
       <div
         className={s.scroll}
         ref={wrapRef}
+        {...returnBox(widthsKey)}
         style={room ? ({ '--st-visible': `${room.visible}px`, '--st-name': `${room.name}px` } as React.CSSProperties) : undefined}
       >
         <table className={[s.table, grouped ? s.tableGrouped : '', w.widths.acc ? s.tableWrapNames : ''].join(' ')} aria-label={ariaLabel}>
@@ -230,7 +235,7 @@ export function StatementTable({
               const account = l.kind === 'row' && (drillRows === 'figures' || Boolean(l.code));
               const opensElsewhere = Boolean(onOpenRow) && account;
               const drillable = !onOpenRow && !l.bare && (account || (drillRows === 'figures' && (sub || l.kind === 'category' || l.kind === 'unassigned' || l.drill === true)));
-              const drilled = drillable ? drill[own.id] : undefined;
+              const drilled = drillable && room ? drill[own.id] : undefined;
               const drillCol = drilled && drilled !== ALL ? columns.find((c) => c.key === drilled) : undefined;
               const name = nameOf(l);
               const moves = !sub && heldRow(laid, l.id) !== null;

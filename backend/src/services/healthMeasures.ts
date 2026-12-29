@@ -205,3 +205,20 @@ export function aiServiceQuery(cutoffIso: string): SQL {
         count(*) FILTER (WHERE NOT ok AND created_at >= ${cutoffIso})::int AS failures_24h
       FROM public.ai_usage_events`;
 }
+
+/** The "WhatsApp (Seampify)" row of GET /services: the newest success, the newest
+ *  failure and the last 24 hours, each read from an index and not from the whole log. */
+export function whatsappServiceQuery(cutoffIso: string): SQL {
+  // company-scope: system-wide IT health aggregates plus one scrubbed error string
+  return sql`SELECT
+        (SELECT created_at FROM scm.wa_message_log WHERE success
+          ORDER BY created_at DESC LIMIT 1) AS last_success_at,
+        (SELECT created_at FROM scm.wa_message_log WHERE NOT success
+          ORDER BY created_at DESC LIMIT 1) AS last_failure_at,
+        (SELECT coalesce(error, 'HTTP ' || http_code::text) FROM scm.wa_message_log
+          WHERE NOT success ORDER BY created_at DESC LIMIT 1) AS last_error,
+        count(*)::int AS attempts_24h,
+        (count(*) FILTER (WHERE NOT success))::int AS failures_24h
+      FROM scm.wa_message_log
+      WHERE created_at >= ${cutoffIso}`;
+}

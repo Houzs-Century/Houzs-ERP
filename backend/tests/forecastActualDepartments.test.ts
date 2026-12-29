@@ -42,7 +42,7 @@ const SHARES: DepartmentShares = {
     { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' },
   ],
   selling: 'exhibition',
-  service: ['503-0000'],
+  service: ['503-0000'], places: null,
   lines: {
     '500-0001': { exhibition: 9_000, ga: 1_000 }, '503-0000': { exhibition: 500 }, '511-0000': { exhibition: -1_500, ga: 500 },
     '601-0001': { exhibition: 4_000 }, '590-0000': { operation: 300, ga: -100 },

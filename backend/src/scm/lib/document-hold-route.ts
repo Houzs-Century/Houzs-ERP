@@ -42,6 +42,8 @@ export type HoldRouteConfig = {
   echoColumns: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the Hono context and PostgREST client are untyped through this whole module (see makeHoldHandler)
   afterWrite: ((c: any, sb: any, key: string) => Promise<void>) | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same untyped context
+  outOfSight: ((c: any, key: string) => Promise<boolean>) | null;
 };
 
 /**
@@ -66,6 +68,7 @@ export function makeHoldHandler(cfg: HoldRouteConfig) {
 
     const co = requireActiveCompanyId(c);
     if (!co.ok) return c.json(co.refusal, 409);
+    if (cfg.outOfSight && await cfg.outOfSight(c, key)) return c.json(NOT_THIS_COMPANY, 404);
 
     const select = `${cfg.keyColumn}, ${cfg.echoColumns}, ${HOLD_COLUMNS}`;
     const { data: cur, error: readErr } = await scopeToCompanyId(

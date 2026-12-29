@@ -1,12 +1,14 @@
 /* Actual beside the forecast (owner 2026-12-22: 「我发现我有一点难做actual pnl 和 forecast PNL compare，especially
    month-by-month」, then 「做」 to the picture of it): the columns each month gone by and this month take, a month of
    Actual as the table reads a month (the company's from its P&L, a department's from its page on the Department P&L, a
-   purchase line by supplier as billed) and Actual less the forecast. The page is pinned in ForecastBeside.test.tsx. */
+   purchase line by supplier as billed) and Actual less the forecast; a line the layout has in another block is back in its
+   own (owner 2026-12-29), as the forecast's months are. The page is pinned in ForecastBeside.test.tsx. */
 
 import { describe, expect, test } from 'vitest';
 import type { DepartmentView, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { ActualPnl } from '../../vendor/scm/lib/forecast-queries';
 import type { ForecastAccount, SupplierPurchases } from '../../vendor/shared/forecast-pnl';
+import { layOutPnlAgain, type LayoutItem } from '../../vendor/shared/report-laying';
 import {
   COMPARE_LEGEND, actualKey, boughtBy, columnOf, companyActual, compareColumns, departmentActual, differenceKey, differenceView, keptTitle, pastMonths, sharedBy,
   type ActualMonth, type PastMonth,
@@ -182,7 +184,7 @@ describe("a department's Actual, from its page on the Department P&L", () => {
   const company = (m: string): ActualMonth | undefined => (m === '2026-11' ? companyActual(m, PNL, ACCOUNTS, BOUGHT_NOV) : undefined);
 
   test('its part of each line, the HQ teams’ pay back on the accounts it was booked on, of the company’s sales; what the forecast does not list apart', () => {
-    const got = departmentActual(DEPT, ['2026-11'], ACCOUNTS, company)['2026-11']!;
+    const got = departmentActual(DEPT, ['2026-11'], ACCOUNTS, company, false)['2026-11']!;
     expect(lines(got.view)).toEqual([
       ['601-0003', 'costOfSales', 3_000_000, 10_000_000],
       ['900-E001', 'expenses', 100_000, 10_050_000],
@@ -195,7 +197,7 @@ describe("a department's Actual, from its page on the Department P&L", () => {
   });
 
   test('the charges between departments, its own totals, and an estimate in the Department P&L’s words', () => {
-    const got = departmentActual(DEPT, ['2026-11'], ACCOUNTS, company)['2026-11']!;
+    const got = departmentActual(DEPT, ['2026-11'], ACCOUNTS, company, false)['2026-11']!;
     expect(got.view.between).toEqual([{ id: 'charge:ga', label: 'G&A share', amountSen: 600_000, averaged: false }]);
     expect(got.view.totals).toEqual({
       tradingIncomeSen: 0, costOfSalesSen: 3_000_000, grossProfitSen: -3_000_000, otherIncomeSen: 0, expensesSen: 867_000,
@@ -205,16 +207,38 @@ describe("a department's Actual, from its page on the Department P&L", () => {
     expect(got.says).toEqual({ '900-S001': "Includes an estimate, not posted. Nothing recorded yet, so last month's amount is shown (Nov 2026: 1,000.00, Oct 2026's amount)." });
   });
 
+  /* Owner 2026-12-29: a showroom, or the fairs, told apart as places. */
+  test('a place’s % is of its own sales, a purchase line’s of the product’s there', () => {
+    const sold = node({ id: 'a:500-0003', label: 'SALES OF SOFA', code: '500-0003', cells: { '2026-11': 4_000_000 } });
+    const unlisted = node({ id: 'a:500-X999', label: 'OLD SALES', code: '500-X999', cells: { '2026-11': 100_000 } });
+    const got = departmentActual({ ...DEPT, tree: { ...DEPT.tree, tradingIncome: [sold, unlisted] } }, ['2026-11'], ACCOUNTS, company, true)['2026-11']!;
+    expect(lines(got.view)).toEqual([
+      ['500-0003', 'tradingIncome', 4_000_000, 4_100_000], ['601-0003', 'costOfSales', 3_000_000, 4_000_000], ['900-E001', 'expenses', 100_000, 4_100_000], ['900-S001', 'expenses', 760_000, 4_100_000],
+    ]);
+    expect(got.view.salesSen).toBe(4_100_000);
+    expect(lines(departmentActual(DEPT, ['2026-11'], ACCOUNTS, company, true)['2026-11']!.view)[0]).toEqual(['601-0003', 'costOfSales', 3_000_000, 0]);
+  });
+
+  test("lines the layout has in other blocks are back in their own, the HQ teams' pay and what the forecast does not list too: the month is the same to the letter", () => {
+    const placed = (...codes: string[]): LayoutItem[] => codes.map((code) => ({ kind: 'account', code }));
+    const moved = { ...DEPT, tree: layOutPnlAgain(DEPT.tree, { tradingIncome: placed('900-E001'), otherIncome: placed('900-S001', '900-X999'), expenses: placed('601-0003') }, 1, null) };
+    expect(moved.tree.otherIncome.map((n) => [n.key, n.home, n.cells])).toEqual(expect.arrayContaining([['team:FINANCE', 'expenses', { '2026-11': -500_000 }]]));
+    expect(moved.tree.costOfSales).toEqual([]);
+    const [got, own] = [moved, DEPT].map((view) => departmentActual(view, ['2026-11'], ACCOUNTS, company, false)['2026-11']!);
+    const sorted = (m: ActualMonth) => ({ ...m, view: { ...m.view, lines: [...m.view.lines].sort((a, b) => (a.code < b.code ? -1 : 1)) } });
+    expect(sorted(got!)).toEqual(sorted(own!));
+  });
+
   test('the commission estimated by its release says so', () => {
     const released = { ...DEPT, estimated: { '900-S001': { '2026-11': 50_000 } }, releaseEstimate: { code: '900-S001', standIn: [] } };
-    expect(departmentActual(released, ['2026-11'], ACCOUNTS, company)['2026-11']!.says['900-S001'])
+    expect(departmentActual(released, ['2026-11'], ACCOUNTS, company, false)['2026-11']!.says['900-S001'])
       .toBe('Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far (Nov 2026: 500.00).');
   });
 });
 
 describe('Actual less the forecast', () => {
   test('line by line, supplier by supplier, charge by charge and in every total; no % of anything', () => {
-    const actual = departmentActual(DEPT, ['2026-11'], ACCOUNTS, (m) => companyActual(m, PNL, ACCOUNTS, BOUGHT_NOV))['2026-11']!.view;
+    const actual = departmentActual(DEPT, ['2026-11'], ACCOUNTS, (m) => companyActual(m, PNL, ACCOUNTS, BOUGHT_NOV), false)['2026-11']!.view;
     const forecast: MonthView = {
       ...actual,
       lines: [

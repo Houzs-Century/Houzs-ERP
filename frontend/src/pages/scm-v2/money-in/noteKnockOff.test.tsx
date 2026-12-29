@@ -148,7 +148,7 @@ beforeEach(() => { vi.clearAllMocks(); partyCalls.length = 0; });
 describe('the list', () => {
   test('Knock off on a posted customer note; the close-out has none and names the final invoice', () => {
     draw('/scm/credit-notes');
-    expect(items(menuOf('HC-CN-2611-001'))).toEqual(['Open', 'Knock off', 'Copy as new', 'Print', 'Cancel note…']);
+    expect(items(menuOf('HC-CN-2611-001'))).toEqual(['Open', 'Edit', 'Knock off', 'Copy as new', 'Print', 'Cancel note…']);
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(within(row('HC-CN-2611-001')).getByText('RM 300.00')).toBeTruthy();
     expect(within(row('HC-CN-2611-001')).getByText('RM 200.00 not knocked off')).toBeTruthy();
@@ -157,9 +157,9 @@ describe('the list', () => {
     expect(where()).toBe('/scm/credit-notes?form=knock&id=cn1');
   });
 
-  test('the close-out and a draft offer no Knock off', () => {
+  test('the close-out offers no Knock off, and no Edit: its figures are its deposit\'s', () => {
     draw('/scm/credit-notes');
-    expect(items(menuOf('HC-CN-2611-002'))).not.toContain('Knock off');
+    expect(items(menuOf('HC-CN-2611-002'))).toEqual(['Open', 'Copy as new', 'Print', 'Cancel note…']);
   });
 });
 

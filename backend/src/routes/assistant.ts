@@ -166,18 +166,19 @@ app.post("/chat", async (c) => {
     data = { answer: res.answer, agents: res.agents, degraded: res.degraded };
   }
 
+  let answerId: string | null = null;
   if (userId && convId) {
-    await appendExchange(c.env, {
+    answerId = await appendExchange(c.env, {
       conversationId: convId,
       userId,
       userText: message || "(sent a file)",
       answer: data.answer,
       agents: data.agents,
       degraded: data.degraded,
-    }).catch(() => {});
+    }).catch(() => null);
   }
 
-  return c.json({ success: true, data: { ...data, conversationId: convId } });
+  return c.json({ success: true, data: { ...data, conversationId: convId, messageId: answerId } });
 });
 
 app.get("/conversations", async (c) => {

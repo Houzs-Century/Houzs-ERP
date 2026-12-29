@@ -6,6 +6,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
+import type { JournalDocument } from './journal-refs';
 import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
 import { triggerDownload } from './fabric-csv';
 import { guardFormula } from '../../../lib/csv';
@@ -21,6 +22,7 @@ export type LedgerLine = {
   counter: { code: string; name: string; more: number } | null;
   doc: string | null;
   doc2: string | null;
+  document: JournalDocument | null;
   description: string | null;
   who: string | null;
   debitSen: number;

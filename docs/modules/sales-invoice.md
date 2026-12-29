@@ -67,7 +67,8 @@ accounting staff. Money is integer sen.
   deliberate difference, not a bug.
 - List/detail/payments reads are additionally scoped to the caller's own
   sales via `resolveSalesScopeIds` — pass the Houzs user id, not the auth
-  `user.id`.
+  `user.id`. `/invoiceable-do-lines` follows the same scope, and sends cost
+  only to finance viewers.
 - Finance columns (`SI_FINANCE_KEYS` on the header, `SO_ITEM_FINANCE_KEYS`
   on lines) are deleted server-side from every row unless the caller passes
   `canViewScmFinance`.

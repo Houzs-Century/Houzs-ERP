@@ -38,6 +38,7 @@ import { relativeTime, cn } from "../lib/utils";
 import { copyNewInviteLink, emailProblemText, inviteExpiry } from "../lib/invitations";
 import { formatPhone } from "../../../shared/src/vendor/shared/phone";
 import type { TeamMember, Invitation, Role, Department, Position } from "../types";
+import { StaffReports } from "../components/StaffReports";
 import { MemberOrgPerformance } from "./team/MemberOrgPerformance";
 import { TeamDirectory } from "./team/TeamDirectory";
 import { TeamOrgChartV2 } from "./team/TeamOrgChartV2";
@@ -62,6 +63,7 @@ type TeamTabValue =
   | "orgchart2"
   | "departments2"
   | "mail2"
+  | "reports"
   | "permissions"
   | "members"
   | "positions"
@@ -264,6 +266,7 @@ export function Team() {
     { value: "positions", label: "Titles", show: canManageUsers },
     { value: "mail2", label: "Mailboxes", show: canManageMail },
     { value: "permissions", label: "Roles & Permissions", show: canRoles },
+    { value: "reports", label: "Staff reports", show: canManageUsers },
     // Classic tabs (members / orgchart / departments / mail) are out of the
     // strip but still URL-reachable while the redesign is reviewed — see
     // canViewTab below. Cutover removes them.
@@ -289,6 +292,7 @@ export function Team() {
     departments2: canSeeMembers,
     mail2: canManageMail,
     permissions: canRoles,
+    reports: canManageUsers,
     members: canSeeMembers,
     // Off from #744 ("整個關掉先") to 2026-09-15; see the strip entry above. The
     // per-position page-access writer stays DISABLED (PATCH
@@ -346,6 +350,11 @@ export function Team() {
       title: "Mailboxes",
       description:
         "Personal and department mailboxes — orphaned mailboxes (member disabled, mail still arriving) surface for resolution.",
+    },
+    reports: {
+      eyebrow: "Workspace · Reports",
+      title: "Staff reports",
+      description: "Messages, people and AI answers that staff reported.",
     },
     permissions: {
       eyebrow: "Workspace · Access Control",
@@ -481,6 +490,7 @@ export function Team() {
       )}
       {active === "mail2" && canManageMail && <TeamMailboxesV2 />}
       {active === "permissions" && canRoles && <TeamRolesV2 />}
+      {active === "reports" && canManageUsers && <StaffReports />}
       {active === "members" && canSeeMembers && (
         <MembersTab
           inviteOpen={inviteOpen}

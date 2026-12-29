@@ -54,7 +54,7 @@ import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRem
 import { linkPaymentScan } from '../lib/scan-files';
 import { enqueueSoPaymentEdit } from '../lib/ac-so-payment-edit';
 import { paymentMethodFieldRefusal } from '../lib/payment-method-fields';
-import { selfScopedSalesBlocked } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepScopeIds, salesRepSoScopeIds, convertSourceBlocked, convertSourceRefusal } from '../lib/so-self-scope';
 import { recomputeSiPaidForOrder } from '../lib/si-order-deposit';
 export { recordSoPaymentRow };
 export type { SoPaymentRowInput };
@@ -110,7 +110,7 @@ import {
   scopeToCompany, activeCompanyId, activeCompanySql, stampCompany, companyDocPrefix,
   isMirroredDocNo, mintsIntoMirroredNamespace, houzsOwns2990,
   MIRRORED_SO_READONLY, MIRRORED_SO_CREATE_BLOCKED,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, scopeToAllowedCompanies,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
 import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
@@ -909,7 +909,7 @@ mfgSalesOrders.get('/', async (c) => {
 
   const rows = (data ?? []) as Array<{ doc_no?: string } & Record<string, unknown>>;
   const prior = await buildSoListRows(sb, c, rows);
-  if (paginate) {
+  if (paginate && c.req.query('lines') !== '0') {
     const withLines = await attachSoLines(sb, c, rows, prior);
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
   }
@@ -1042,14 +1042,12 @@ mfgSalesOrders.get('/customer-search', async (c) => {
   const q = (c.req.query('name') ?? '').trim();
   if (q.length < 2) return c.json({ customers: [] });
   const esc = q.replace(/[\\%_]/g, (m) => `\\${m}`);
-  const { data, error } = await scopeToCompany(
-    sb
-      .from('mfg_sales_orders')
-      .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
-      .ilike('debtor_name', `%${esc}%`)
-      .not('status', 'in', '("CANCELLED","DRAFT")'),
-    c,
-  )
+  const found = sb
+    .from('mfg_sales_orders')
+    .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
+    .ilike('debtor_name', `%${esc}%`)
+    .not('status', 'in', '("CANCELLED","DRAFT")');
+  const { data, error } = await scopeToCompany(applySoScope(found, await salesRepSoScopeIds(c)), c)
     .order('created_at', { ascending: false })
     .limit(60);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -2818,6 +2816,10 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   const convertPlans = new Map<number, ConvertPlan>();
   for (const [i, p] of (posPayments ?? []).entries()) {
     if (p.method !== 'converted') continue;
+    if (await convertSourceBlocked(c, p.convertedFromDocNo, { customerId: orderCustomerId, phone: typeof body.phone === 'string' ? body.phone : null, debtorCode: (body.debtorCode as string) ?? null, debtorName: (body.debtorName as string) ?? null })) {
+      await rollbackPwpClaims();
+      return c.json(convertSourceRefusal(p.convertedFromDocNo), 404);
+    }
     const g = await convertGuard(sb, Number(companyId), { fromDocNo: p.convertedFromDocNo, toDocNo: '', amountSen: p.amountSen });
     if (!g.ok) { await rollbackPwpClaims(); return c.json({ error: g.error, message: g.message }, g.status); }
     convertPlans.set(i, g.plan);
@@ -7927,6 +7929,10 @@ export const soItemPhotoSignedHandler = async (c: any) => {
   const itemId = c.req.param('itemId');
   const photoKey = decodeURIComponent(c.req.param('photoKey'));
 
+  const { data: so, error: soErr } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('doc_no').eq('doc_no', docNo), c).maybeSingle();
+  if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
+  if (!so || ((await salesRepScopeIds(c)) && (await selfScopedSalesBlocked(c, docNo)))) return c.json({ error: 'not_found' }, 404);
+
   const { data: item } = await sb
     .from('mfg_sales_order_items')
     .select('doc_no, photo_urls')
@@ -8072,7 +8078,7 @@ export const postSoPaymentHandler = async (c: any) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo'); const user = c.get('user');
   if (await selfScopedSalesBlocked(c, docNo)) return c.json({ error: 'not_found' }, 404);
 
-  const { data: so, error: soErr } = await sb.from('mfg_sales_orders').select('doc_no').eq('doc_no', docNo).maybeSingle();
+  const { data: so, error: soErr } = await sb.from('mfg_sales_orders').select('doc_no, customer_id, phone, debtor_code, debtor_name').eq('doc_no', docNo).maybeSingle();
   if (soErr) return c.json(readFailure('sales_orders', soErr), 500);
   if (!so) return c.json({ error: 'sales_order_not_found' }, 404);
 
@@ -8154,6 +8160,10 @@ export const postSoPaymentHandler = async (c: any) => {
   /* Money moved from a cancelled order (docs/bugs/0927): the cancelled order's remaining is the ceiling; the row takes its first payment's day and collector. */
   let plan: ConvertPlan | null = null;
   if (p.method === 'converted') {
+    const into = so as { customer_id?: string | null; phone?: string | null; debtor_code?: string | null; debtor_name?: string | null };
+    if (await convertSourceBlocked(c, p.convertedFromDocNo, { customerId: into.customer_id, phone: into.phone, debtorCode: into.debtor_code, debtorName: into.debtor_name })) {
+      return c.json(convertSourceRefusal(p.convertedFromDocNo), 404);
+    }
     const g = await convertGuard(sb, Number(activeCompanyId(c)), { fromDocNo: p.convertedFromDocNo, toDocNo: docNo, amountSen: p.amountSen });
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;

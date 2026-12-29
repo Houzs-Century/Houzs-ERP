@@ -28,6 +28,7 @@ vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom
 vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async (q: SQL) => ({ changes: sumFor(q) }) }) }));
 
 import { MRP_GATE_TABLES, refreshAllMrpSnapshots } from '../src/scm/lib/mrp-snapshot';
+import { TRANSFER_PLAN_TABLES } from '../src/scm/lib/mrp-transfer-store';
 import { PROCOV_GATE_TABLES, procurementOverviewKey, procurementOverviewParams, refreshProcurementOverviewSnapshots, scoreWindowFrom } from '../src/scm/routes/procurement-overview';
 
 function fakeKv() {
@@ -142,6 +143,18 @@ const READ_PATHS: Record<string, { tables: readonly string[]; files: readonly st
     files: [
       'src/scm/routes/mrp.ts', 'src/scm/lib/mrp-delivered.ts', 'src/scm/lib/mrp-pco-incoming.ts',
       'src/scm/lib/unowned-incoming-cover.ts', 'src/scm/lib/dead-stock-tags.ts', 'src/scm/lib/hard-bound-batch-binding.ts',
+    ],
+    views: { v_inventory_lots_open: ['inventory_lots', 'warehouses'] },
+  },
+  'mrp-transfer-plan': {
+    tables: TRANSFER_PLAN_TABLES,
+    files: [
+      'src/scm/routes/mrp.ts', 'src/scm/lib/mrp-delivered.ts', 'src/scm/lib/mrp-returned.ts', 'src/scm/lib/mrp-pco-incoming.ts',
+      'src/scm/lib/unowned-incoming-cover.ts', 'src/scm/lib/dead-stock-tags.ts', 'src/scm/lib/hard-bound-batch-binding.ts',
+      'src/scm/lib/adjustment-po-receipts.ts', 'src/scm/lib/draft-do-lines.ts', 'src/scm/lib/non-selling-warehouse.ts',
+      'src/scm/lib/supplier-bindings.ts', 'src/scm/lib/fabric-supplier-code.ts', 'src/scm/lib/sofa-set-coverage.ts', 'src/scm/lib/committed-shipments.ts',
+      'src/scm/lib/mrp-transfer-load.ts', 'src/scm/lib/stock-lot-origin.ts', 'src/scm/lib/shipped-open-lots.ts',
+      'src/scm/lib/company-lot-consumptions.ts', 'src/scm/lib/open-demand.ts', 'src/scm/lib/do-line-racks.ts',
     ],
     views: { v_inventory_lots_open: ['inventory_lots', 'warehouses'] },
   },

@@ -14,7 +14,7 @@ mfgSalesOrders.get('/cross-category-eligibility', async (c) => {
   const result = await checkCrossCategorySource(c, sb, docNo, phone || null);
   return c.json({
     eligible:  result.eligible,
-    debtorName: result.debtorName ?? null,
+    debtorName: phone ? result.debtorName ?? null : null,
     message:   result.eligible ? null : crossCatReasonText(docNo, result.reason),
   });
 });

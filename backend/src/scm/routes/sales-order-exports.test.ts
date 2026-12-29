@@ -267,4 +267,7 @@ describe('the list page reads lines through the same attach', () => {
     expect(routeSource).toContain('const prior = await buildSoListRows(sb, c, rows);');
     expect(routeSource).toContain('const withLines = await attachSoLines(sb, c, rows, prior);');
   });
+  it('GET / leaves the lines out only when the caller asks for none', () => {
+    expect(routeSource).toContain("if (paginate && c.req.query('lines') !== '0') {");
+  });
 });

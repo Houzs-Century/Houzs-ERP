@@ -10,12 +10,16 @@ import type { LaidNode } from './report-layout';
 
 export type Granularity = 'month' | 'quarter';
 
-/** The P&L's totals as the Income Statement card reads them; staff cost = the layout's Salary & related group. */
+/** The P&L's totals as the Income Statement card reads them; staff cost = the layout's Salary & related group among the
+    expenses, `baseSen` the sales every % is of, whatever the layout has among the income. */
 export type DashboardFigures = {
+  baseSen?: number;
   salesSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
   expensesSen: number; staffCostSen: number; otherExpensesSen: number;
   profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
 };
+/** What a figure's % is of; an answer without it is one from before a line could stand in another block. */
+export const pctBaseOf = (f: DashboardFigures): number => f.baseSen ?? f.salesSen;
 export type DashboardPerformance = {
   groups: Array<{ key: string; label: string; salesSen: number; cogsSen: number; gpSen: number; gpPct: number | null }>;
   salesSen: number; cogsSen: number; gpSen: number; totalGpPct: number | null;

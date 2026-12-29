@@ -19,7 +19,7 @@ const SLIP: Payslip = {
   id: 7, employeeId: 1, period: "2026-09", status: "APPROVED", empNo: "EMP-001", employeeName: "AHMAD BIN ALI", departmentName: "Logistics", payMode: "MONTHLY",
   fullSalarySen: 220000, dayRateSen: 8462, hourRateSen: 846, daysWorked: 23, absentDays: 2, absenceDeductionSen: 16923, shortHours: 1.5, shortHourDeductionSen: 1269,
   basicEarnedSen: 201808, otWeekdayHours: 2, otSundayHours: 0, otHolidayHours: 0, otWeekdayPaySen: 2538, otSundayPaySen: 0, otHolidayPaySen: 0, otPaySen: 2538,
-  allowancesSen: 0, commissionSen: 0, tripAllowanceSen: 0, backpaySen: 0, grossSen: 204346, epfEmployeeSen: 24200, epfEmployerSen: 28600, socsoEmployeeSen: 745, socsoEmployerSen: 2615, eisEmployeeSen: 390, eisEmployerSen: 390,
+  allowancesSen: 0, commissionSen: 0, tripAllowanceSen: 0, backpaySen: 0, grossSen: 204346, epfEmployeeSen: 24200, epfEmployerSen: 28600, socsoEmployeeSen: 745, socsoEmployerSen: 2615, skbbkEmployeeSen: 0, eisEmployeeSen: 390, eisEmployerSen: 390,
   pcbSen: 0, pcbStatus: "UNKNOWN", statutoryEmployeeSen: 25335, advanceSen: 30000, penaltySen: 5000, netSen: 144011, paymentMethod: "TRANSFER", bankName: "Maybank", bankAccount: "114011223344",
   detail: { absentDates: ["2026-09-08", "2026-09-09"], otDays: [{ date: "2026-09-10", hours: 2, kind: "WEEKDAY" }], advanceDates: ["2026-09-12"], pcbNote: "PCB not computed: tax residency missing." },
   approvedAt: null, paidAt: null,
@@ -49,6 +49,26 @@ describe("payslip PDF", () => {
     expect(t).toContain("Maybank");
   });
 
+  test("says when the rates for 60 and over were used, and when the age is not known", async () => {
+    const withAge = async (statutoryAge: "FROM_60" | "UNKNOWN" | "UNDER_60") => (await render({ detail: { ...SLIP.detail, statutoryAge } })).join("\n");
+    expect(await withAge("FROM_60")).toContain("Aged 60 or over");
+    expect(await withAge("UNKNOWN")).toContain("Age not known");
+    expect(await withAge("UNDER_60")).not.toMatch(/Aged 60|Age not known/);
+    expect((await render()).join("\n")).not.toMatch(/Aged 60|Age not known/);
+  });
+
+  test("overtime prints the hours at each multiplier, then each day", async () => {
+    const otDays = [
+      { date: "2026-09-10", hours: 2, kind: "WEEKDAY", paySen: 2538, bands: [{ hours: 2, multiplier: 1.5, paySen: 2538 }] },
+      { date: "2026-09-13", hours: 6, kind: "SUNDAY", paySen: 5922, bands: [{ hours: 4, multiplier: 1, paySen: 3384 }, { hours: 2, multiplier: 1.5, paySen: 2538 }] },
+    ];
+    const t = (await render({ detail: { ...SLIP.detail, otDays } })).join("\n");
+    expect(t).toContain("Overtime x1.0, 4 h");
+    expect(t).toContain("Overtime x1.5, 4 h");
+    expect(t).toContain("RM 50.76");
+    expect(t.replace(/\s+/g, " ")).toContain("Sunday 4 h x1.0 + 2 h x1.5 RM 59.22");
+  });
+
   test("earnings and deductions reconcile to net, penalty included", async () => {
     const t = (await render()).join("\n");
     expect(t).toMatch(/Less absence: 2 day\(s\)/);
@@ -57,6 +77,11 @@ describe("payslip PDF", () => {
     expect(t).toMatch(/Salary advance/);
     expect(t).toContain("NET PAY");
     expect(t).toContain("RM 1,440.11");
+  });
+
+  test("SKBBK is its own deduction line", async () => {
+    const lines = await render({ skbbkEmployeeSen: 3785 });
+    expect(lines[lines.indexOf("SKBBK (Lindung 24 Jam)") + 1]).toBe("RM 37.85");
   });
 
   test("an unknown PCB prints -- and its reason, never RM 0.00", async () => {

@@ -14,35 +14,28 @@
 //     at its rate under the account it replaces, the commission at the bills).
 //     No taxation.
 //   · Forecast: each account's forecast added up over the months, on the
-//     account's row; the totals the months' own.
+//     account's row.
+//
+// Each % is of the view's own sales; the totals are what the blocks of the tree
+// come to, a line standing in the block the layout has it in.
 //
 // Pure: the route (scm/routes/accounting-pnl-views.ts) reads, this lays.
 // ----------------------------------------------------------------------------
 
 import type { ForecastFigures } from '../scm/shared/forecast-pnl';
 import { performanceExpenseLines, type PerformanceReport } from './performance-pnl';
-import { layOutBlock, type LaidLine, type LaidNode, type Layout } from './report-layout';
-
-export type PnlViewBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
-
-export type PnlViewTotals = {
-  tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
-  expensesSen: number; profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
-};
+import { eachPnlBlock, laidSum, layOutPnl, pctOf, pnlTotals, type LaidLine, type LaidNode, type Layout, type PnlBlock, type PnlLaid, type PnlTotals } from './report-layout';
 
 /** One view on the P&L's tree — the shape the P&L screen prints from (report-monthly pnlLines). */
 export type PnlViewSide = {
-  layout: { baseSen: number | null } & Record<PnlViewBlock, LaidNode[]>;
+  layout: { baseSen: number | null } & PnlLaid;
   taxation: LaidLine[];
-  totals: PnlViewTotals;
+  totals: PnlTotals;
 };
 
 /** The row the Performance P&L's cost of sales stands on. */
 export const ORDERS_COST_ID = 'acc:orders-cost';
 export const ORDERS_COST_LABEL = 'Cost of the goods on the orders';
-
-const pctOf = (sen: number, baseSen: number | null): number | null =>
-  (baseSen === null || baseSen === 0 ? null : Math.round((sen / baseSen) * 1000) / 10);
 
 /** Each product group's sales account, from the item groups' bindings, the group's code in any case. */
 export function salesAccountOfGroup(bindings: ReadonlyArray<{ group_code: string; sales_account: string | null }>): (group: string) => string | null {
@@ -63,7 +56,6 @@ export function performanceOnPnl(
   nameOf: (code: string) => string,
 ): PnlViewSide {
   const baseSen = r.totals.salesSen !== 0 ? r.totals.salesSen : null;
-  const onTree = (block: PnlViewBlock, lines: LaidLine[]): LaidNode[] => layOutBlock(layout.blocks[block] ?? [], lines, companyId, baseSen);
 
   const sales = new Map<string, LaidLine>();
   for (const g of r.groups) {
@@ -79,28 +71,20 @@ export function performanceOnPnl(
   const cost: LaidNode[] = r.totals.cogsSen !== 0 || r.totals.salesSen !== 0
     ? [{ kind: 'account', id: ORDERS_COST_ID, label: ORDERS_COST_LABEL, amountSen: r.totals.cogsSen, pct: pctOf(r.totals.cogsSen, baseSen), children: [] }]
     : [];
-  const expensesSen = r.operatingExpense.amountSen + r.otherExpensesSen;
-  return {
-    layout: {
-      baseSen,
-      tradingIncome: onTree('tradingIncome', [...sales.values()]),
-      costOfSales: cost,
-      otherIncome: onTree('otherIncome', r.otherIncome),
-      expenses: onTree('expenses', performanceExpenseLines(r)),
-      taxation: [],
-    },
-    taxation: [],
-    totals: {
-      tradingIncomeSen: r.totals.salesSen, costOfSalesSen: r.totals.cogsSen, grossProfitSen: r.totals.gpSen,
-      otherIncomeSen: r.otherIncomeSen, expensesSen, profitBeforeTaxSen: r.netSen, taxationSen: 0, netProfitSen: r.netSen,
-    },
-  };
+  const laid = layOutPnl({
+    tradingIncome: { lines: [...sales.values()], figures: [] },
+    costOfSales: { lines: [], figures: cost },
+    otherIncome: { lines: r.otherIncome, figures: [] },
+    expenses: { lines: performanceExpenseLines(r), figures: [] },
+    taxation: { lines: [], figures: [] },
+  }, layout.blocks, companyId, baseSen);
+  return { layout: { baseSen, ...laid }, taxation: [], totals: pnlTotals((b) => laidSum(laid[b], null)) };
 }
 
 /** The Forecast P&L over its months on the P&L's tree; null when no month has a forecast. */
 export function forecastOnPnl(months: readonly ForecastFigures[], layout: Layout, companyId: number): PnlViewSide | null {
   if (months.length === 0) return null;
-  const byCode = new Map<string, LaidLine & { block: PnlViewBlock }>();
+  const byCode = new Map<string, LaidLine & { block: PnlBlock }>();
   for (const m of months) {
     for (const l of m.lines) {
       const at = byCode.get(l.code) ?? { code: l.code, name: l.name, amountSen: 0, block: l.block };
@@ -108,23 +92,10 @@ export function forecastOnPnl(months: readonly ForecastFigures[], layout: Layout
       byCode.set(l.code, at);
     }
   }
-  const linesOf = (block: PnlViewBlock): LaidLine[] =>
+  const linesOf = (block: PnlBlock): LaidLine[] =>
     [...byCode.values()].filter((l) => l.block === block && l.amountSen !== 0).map(({ code, name, amountSen }) => ({ code, name, amountSen }));
-  const sum = (key: keyof PnlViewTotals): number => months.reduce((s, m) => s + m.totals[key], 0);
-  const totals: PnlViewTotals = {
-    tradingIncomeSen: sum('tradingIncomeSen'), costOfSalesSen: sum('costOfSalesSen'), grossProfitSen: sum('grossProfitSen'),
-    otherIncomeSen: sum('otherIncomeSen'), expensesSen: sum('expensesSen'), profitBeforeTaxSen: sum('profitBeforeTaxSen'),
-    taxationSen: sum('taxationSen'), netProfitSen: sum('netProfitSen'),
-  };
-  const baseSen = totals.tradingIncomeSen !== 0 ? totals.tradingIncomeSen : null;
-  const onTree = (block: PnlViewBlock): LaidNode[] => layOutBlock(layout.blocks[block] ?? [], linesOf(block), companyId, baseSen);
-  return {
-    layout: {
-      baseSen,
-      tradingIncome: onTree('tradingIncome'), costOfSales: onTree('costOfSales'), otherIncome: onTree('otherIncome'),
-      expenses: onTree('expenses'), taxation: onTree('taxation'),
-    },
-    taxation: linesOf('taxation'),
-    totals,
-  };
+  const salesSen = months.reduce((s, m) => s + m.totals.tradingIncomeSen, 0);
+  const baseSen = salesSen !== 0 ? salesSen : null;
+  const laid = layOutPnl(eachPnlBlock((b) => ({ lines: linesOf(b), figures: [] })), layout.blocks, companyId, baseSen);
+  return { layout: { baseSen, ...laid }, taxation: linesOf('taxation'), totals: pnlTotals((b) => laidSum(laid[b], null)) };
 }

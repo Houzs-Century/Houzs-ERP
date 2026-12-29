@@ -65,6 +65,7 @@
    ---------------------------------------------------------------------------- */
 
 import { makeHoldHandler, type HoldRouteConfig } from '../lib/document-hold-route';
+import { salesRepDoBlocked, salesRepSoBlocked } from '../lib/so-self-scope';
 import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
 
 /** The five documents, and what their own route is keyed by. */
@@ -83,11 +84,11 @@ async function resweepAllocation(c: any, sb: any, docNo: string): Promise<void> 
 }
 
 const CONFIGS: Record<HoldDocument, HoldRouteConfig> = {
-  so:  { table: 'mfg_sales_orders',   keyColumn: 'doc_no', param: 'docNo', responseKey: 'salesOrder',      echoColumns: 'status',                 afterWrite: resweepAllocation },
-  po:  { table: 'purchase_orders',    keyColumn: 'id',     param: 'id',    responseKey: 'purchaseOrder',   echoColumns: 'po_number, status',      afterWrite: null },
-  grn: { table: 'grns',               keyColumn: 'id',     param: 'id',    responseKey: 'grn',             echoColumns: 'grn_number, status',     afterWrite: null },
-  pi:  { table: 'purchase_invoices',  keyColumn: 'id',     param: 'id',    responseKey: 'purchaseInvoice', echoColumns: 'invoice_number, status', afterWrite: null },
-  do:  { table: 'delivery_orders',    keyColumn: 'id',     param: 'id',    responseKey: 'deliveryOrder',   echoColumns: 'do_number, status',      afterWrite: null },
+  so:  { table: 'mfg_sales_orders',   keyColumn: 'doc_no', param: 'docNo', responseKey: 'salesOrder',      echoColumns: 'status',                 afterWrite: resweepAllocation, outOfSight: salesRepSoBlocked },
+  po:  { table: 'purchase_orders',    keyColumn: 'id',     param: 'id',    responseKey: 'purchaseOrder',   echoColumns: 'po_number, status',      afterWrite: null, outOfSight: null },
+  grn: { table: 'grns',               keyColumn: 'id',     param: 'id',    responseKey: 'grn',             echoColumns: 'grn_number, status',     afterWrite: null, outOfSight: null },
+  pi:  { table: 'purchase_invoices',  keyColumn: 'id',     param: 'id',    responseKey: 'purchaseInvoice', echoColumns: 'invoice_number, status', afterWrite: null, outOfSight: null },
+  do:  { table: 'delivery_orders',    keyColumn: 'id',     param: 'id',    responseKey: 'deliveryOrder',   echoColumns: 'do_number, status',      afterWrite: null, outOfSight: salesRepDoBlocked },
 };
 
 const PATHS: Record<HoldDocument, string> = {

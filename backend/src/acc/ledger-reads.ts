@@ -100,15 +100,16 @@ export async function netBefore(sb: LedgerDb, companyId: number, codes: Readonly
 const DAY_MS = 86_400_000;
 const MAX_STRETCHES = 12;
 const STRETCHES_AT_ONCE = 6;
+const CASH_STRETCH_DAYS = 31;
 type Stretch = { from: string; to: string };
 
-/** [from, to] in at most twelve stretches of whole days; a journal is dated one day, so none is split. */
-export function stretchesOf(from: string, to: string): Stretch[] {
+/** [from, to] in at most twelve stretches of whole days, each at least `minDays` long but the last; a journal is dated one day, so none is split. */
+export function stretchesOf(from: string, to: string, minDays = 1): Stretch[] {
   if (from > to) return [];
   const first = Date.parse(`${from}T00:00:00Z`);
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - first) / DAY_MS) + 1;
   if (!(days > 1)) return [{ from, to }];
-  const size = Math.ceil(days / MAX_STRETCHES);
+  const size = Math.max(minDays, Math.ceil(days / MAX_STRETCHES));
   const dayAt = (n: number): string => new Date(first + n * DAY_MS).toISOString().slice(0, 10);
   const out: Stretch[] = [];
   for (let at = 0; at < days; at += size) out.push({ from: at === 0 ? from : dayAt(at), to: at + size >= days ? to : dayAt(at + size - 1) });
@@ -117,9 +118,9 @@ export function stretchesOf(from: string, to: string): Stretch[] {
 
 const byLineId = (a: { line_id: string }, b: { line_id: string }): number => (a.line_id < b.line_id ? -1 : a.line_id > b.line_id ? 1 : 0);
 
-async function readStretches<T extends { line_id: string }>(from: string, to: string, read: (s: Stretch) => Promise<{ data: T[]; error: ReadError | null }>): Promise<{ ok: true; lines: T[] } | Fail> {
+async function readStretches<T extends { line_id: string }>(from: string, to: string, read: (s: Stretch) => Promise<{ data: T[]; error: ReadError | null }>, minDays = 1): Promise<{ ok: true; lines: T[] } | Fail> {
   let held = 0;
-  const parts = await mapBounded(stretchesOf(from, to), STRETCHES_AT_ONCE, async (s) => {
+  const parts = await mapBounded(stretchesOf(from, to, minDays), STRETCHES_AT_ONCE, async (s) => {
     if (held > LEDGER_LINE_LIMIT) return { data: [] as T[], error: null };
     const got = await read(s);
     held += got.data.length;
@@ -149,10 +150,12 @@ export type CashLine = {
 
 const textArray = (values: readonly string[]): string => `{${values.map((v) => `"${v.replace(/["\\]/g, '\\$&')}"`).join(',')}}`;
 
-/** Every counted line of the journals inside [from, to] that have a line on one of `codes`, in line_id order. */
+/** Every counted line of the journals inside [from, to] that have a line on one of `codes`, in line_id order.
+    A month is one read: each read costs the database about the same however few days it asks for, and a page opens
+    eight months at once (2026-12-28: 11 reads a month, up to 84 in one second, just before the database stopped answering). */
 export const cashLines = (sb: LedgerDb, companyId: number, codes: readonly string[], from: string, to: string): Promise<{ ok: true; lines: CashLine[] } | Fail> =>
   readStretches<CashLine>(from, to, async (s) => {
     const { data, error } = await sb.rpc('acc_gl_cash_lines', { p_company_id: companyId, p_codes: textArray(codes), p_from: s.from, p_to: s.to }, { get: true });
     if (error) return { data: [], error };
     return Array.isArray(data) ? { data: data as CashLine[], error: null } : { data: [], error: { message: 'the journals did not come back' } };
-  });
+  }, CASH_STRETCH_DAYS);

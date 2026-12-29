@@ -89,6 +89,7 @@ export function useSoListCountPreview(args: {
   const usp = new URLSearchParams();
   usp.set('page', '0');
   usp.set('pageSize', '1');
+  usp.set('lines', '0');
   if (args.status && args.status !== 'all') usp.set('status', args.status.toUpperCase());
   if (args.q.trim()) usp.set('q', args.q.trim());
   appendSoListFilterParams(usp, args.filters);

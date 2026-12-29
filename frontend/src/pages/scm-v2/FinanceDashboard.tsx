@@ -31,7 +31,7 @@ import { useSmallViewport } from '../../hooks/useSmallViewport';
 import { monthName } from './reports/statementColumns';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import {
-  useDashboardForecastMonths, useFinanceDashboard,
+  pctBaseOf, useDashboardForecastMonths, useFinanceDashboard,
   type CompareGroup, type CompareTotals, type CostStructureGroup, type DashboardFigures, type DashboardPeriod, type Granularity, type Ratios,
 } from '../../vendor/scm/lib/dashboard-queries';
 import { DashboardChart, type ChartLine, type ChartSeries, type DashboardChartProps } from './DashboardChart';
@@ -274,8 +274,8 @@ const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const metric = METRICS.find((m) => m.key === metricKey) ?? METRICS[0]!;
   const actual = periods.map((p) => (p.actual ? metric.of(p.actual) : null));
   const forecast = periods.map((p) => (p.forecast ? metric.of(p.forecast) : null));
-  const actualPct = periods.map((p) => (p.actual ? pct1(metric.of(p.actual), p.actual.salesSen) : null));
-  const forecastPct = periods.map((p) => (p.forecast ? pct1(metric.of(p.forecast), p.forecast.salesSen) : null));
+  const actualPct = periods.map((p) => (p.actual ? pct1(metric.of(p.actual), pctBaseOf(p.actual)) : null));
+  const forecastPct = periods.map((p) => (p.forecast ? pct1(metric.of(p.forecast), pctBaseOf(p.forecast)) : null));
   const gap = periods.map((_, i) => (actual[i] != null && forecast[i] != null ? actual[i]! - forecast[i]! : null));
   const gapPp = periods.map((_, i) => (actualPct[i] != null && forecastPct[i] != null ? Math.round((actualPct[i]! - forecastPct[i]!) * 10) / 10 : null));
   const tone = (g: number | null): 'good' | 'bad' | null => (g == null || g === 0 ? null : (metric.higherIsBetter ? g > 0 : g < 0) ? 'good' : 'bad');
@@ -294,8 +294,8 @@ const IncomeStatementCard = ({ periods }: { periods: DashboardPeriod[] }) => {
   const isRows: SideRow[] = METRICS.map((m) => ({
     id: `is:${m.key}`, label: m.label, strong: m.key === 'revenue' || m.key === 'gp' || m.key === 'net',
     cells: periods.map((p) => [
-      { text: fmtOrDash(p.actual ? m.of(p.actual) : null), pct: p.actual && m.key !== 'revenue' ? pct1(m.of(p.actual), p.actual.salesSen) : null },
-      { text: fmtOrDash(p.forecast ? m.of(p.forecast) : null), pct: p.forecast && m.key !== 'revenue' ? pct1(m.of(p.forecast), p.forecast.salesSen) : null },
+      { text: fmtOrDash(p.actual ? m.of(p.actual) : null), pct: p.actual && m.key !== 'revenue' ? pct1(m.of(p.actual), pctBaseOf(p.actual)) : null },
+      { text: fmtOrDash(p.forecast ? m.of(p.forecast) : null), pct: p.forecast && m.key !== 'revenue' ? pct1(m.of(p.forecast), pctBaseOf(p.forecast)) : null },
     ]),
   }));
   const lastWord = periods.length > 0 && periods[0]!.months.length > 1 ? 'vs last quarter' : 'vs last month';
@@ -683,7 +683,8 @@ const ResultTiles = ({ periods, at }: { periods: DashboardPeriod[]; at: number }
     const change = then ? Math.round(((now[key] - then) / Math.abs(then)) * 1000) / 10 : null;
     return change == null ? '' : `${Math.abs(change).toFixed(1)}% ${change < 0 ? 'less' : 'more'} than ${periodName(before!)}`;
   };
-  const share = (sen: number): string => (now.salesSen === 0 ? '' : `${fmtPct(pct1(sen, now.salesSen))} of revenue`);
+  const base = pctBaseOf(now);
+  const share = (sen: number): string => (base === 0 ? '' : `${fmtPct(pct1(sen, base))} of revenue`);
   const lines = (...said: string[]) => said.filter(Boolean).map((line) => <span key={line} style={{ display: 'block' }}>{line}</span>);
   const tiles: ReportTile[] = [
     { key: 'revenue', label: 'Revenue', value: `RM ${fmtSenPlain(now.salesSen)}`, sub: lines(against('salesSen')) },

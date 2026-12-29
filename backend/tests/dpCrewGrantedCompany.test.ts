@@ -111,3 +111,35 @@ describe('driver and lorry on a 2990 job while working in Houzs', () => {
     }
   });
 });
+
+const HELPER = '44444444-4444-4444-8444-444444444444';
+
+describe('the first crew edit on a job that has no run yet', () => {
+  test.each([
+    { seat: 'driver', body: { driverId: DRIVER }, saved: { driver_id: DRIVER } },
+    { seat: 'helper', body: { helper1Id: HELPER }, saved: { helper_1_id: HELPER } },
+    { seat: 'lorry', body: { lorryId: LORRY }, saved: { lorry_id: LORRY } },
+  ])('$seat first makes one run with one stop, and leaves no empty run behind', async ({ body, saved }) => {
+    const db = fakeDb();
+    const res = await call(db, [HOUZS, C2990], 'crew', body);
+    expect(res.status).toBe(200);
+
+    expect(db.tables.trips).toHaveLength(1);
+    expect(db.tables.trip_stops).toHaveLength(1);
+    const trip = db.tables.trips![0]!;
+    const stop = db.tables.trip_stops![0]!;
+    expect(trip).toMatchObject(saved);
+    expect(stop.trip_id).toBe(trip.id);
+    expect(db.tables.dp_orders![0]).toMatchObject({ trip_id: trip.id, trip_stop_id: stop.id });
+  });
+
+  test('a lorry picked after the driver goes on the same run', async () => {
+    const db = fakeDb();
+    await call(db, [HOUZS, C2990], 'crew', { driverId: DRIVER });
+    expect((await call(db, [HOUZS, C2990], 'crew', { lorryId: LORRY })).status).toBe(200);
+
+    expect(db.tables.trips).toHaveLength(1);
+    expect(db.tables.trips![0]).toMatchObject({ driver_id: DRIVER, lorry_id: LORRY });
+    expect(db.tables.dp_orders![0]).toMatchObject({ status: 'SCHEDULED', trip_id: db.tables.trips![0]!.id });
+  });
+});

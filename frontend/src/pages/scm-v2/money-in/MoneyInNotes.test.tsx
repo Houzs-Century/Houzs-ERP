@@ -51,6 +51,7 @@ vi.mock('../../../vendor/scm/lib/authed-fetch', () => ({
   }),
 }));
 const createAsync = vi.fn(async (body: Record<string, unknown>) => ({ ok: true, note: { ...note({}), id: 'n9', note_number: 'HC-CN-2611-003', ...body } }));
+const updateAsync = vi.fn(async (_body: unknown) => ({ ok: true, note: NOTES[2]!, reposted: true, jeNo: 'HC-JE-2611-0099' }));
 const postAsync = vi.fn(async (_id: string) => ({ ok: true, jeNo: 'HC-JE-2611-0070', status: 'posted' }));
 const cancelMutate = vi.fn();
 vi.mock('../../../vendor/scm/lib/credit-note-queries', async (importOriginal) => ({
@@ -61,7 +62,7 @@ vi.mock('../../../vendor/scm/lib/credit-note-queries', async (importOriginal) =>
     isLoading: false, isError: false, error: null,
   }),
   useCreateCreditNote: () => ({ mutateAsync: createAsync, isPending: false, isError: false, error: null }),
-  useUpdateCreditNote: () => ({ mutateAsync: vi.fn(), isPending: false, isError: false, error: null }),
+  useUpdateCreditNote: () => ({ mutateAsync: updateAsync, isPending: false, isError: false, error: null }),
   usePostCreditNote: () => ({ mutateAsync: postAsync, mutate: vi.fn(), isPending: false, isError: false, isSuccess: false, error: null }),
   useCancelCreditNote: () => ({ mutate: cancelMutate, isPending: false, isError: false, error: null }),
   useUploadCreditNoteFile: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -169,7 +170,7 @@ describe('one list for every note to a customer or an other debtor', () => {
 
   test('Cancel is asked inline: a posted other-debtor credit says its knock-off is undone', async () => {
     draw();
-    expect(items(menuOf('HC-OCN-2611-001'))).toEqual(['Open', 'Knock off', 'Copy as new', 'Print', 'Cancel note…']);
+    expect(items(menuOf('HC-OCN-2611-001'))).toEqual(['Open', 'Edit', 'Knock off', 'Copy as new', 'Print', 'Cancel note…']);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Cancel note…' }));
     const ask = screen.getByRole('region', { name: 'Cancel HC-OCN-2611-001?' });
     expect(ask.textContent).toContain('Its journal is reversed by a contra dated today. The note stays on file as cancelled. Its knock-off against the bills is undone.');
@@ -261,8 +262,26 @@ describe('the note form, in place of the list', () => {
     expect(await screen.findByText('HC-CN-2611-003 saved as Draft')).toBeTruthy();
   });
 
-  test('a posted note is not edited here', () => {
-    draw('?form=edit&id=n2');
-    expect(screen.getByRole('alert').textContent).toBe('HC-DN-2611-001 is posted — only a draft changes.');
+  test('Edit on a posted note books it again (owner 2026-12-29): no Save & post beside it, and the toast names the new entry', async () => {
+    draw();
+    menuOf('HC-DN-2611-001');
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(where()).toBe('/scm/credit-notes?form=edit&id=n2');
+    expect(screen.getByRole('heading', { name: 'Edit HC-DN-2611-001' })).toBeTruthy();
+    expect(screen.getByRole('note', { name: 'Already on the books' }).textContent).toContain('saving re-posts it');
+    expect(screen.queryByRole('button', { name: 'Save & post' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Line 1 amount'), { target: { value: '60' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & re-post' }));
+    expect(await screen.findByText('HC-DN-2611-001 saved · re-posted as HC-JE-2611-0099')).toBeTruthy();
+    expect(updateAsync.mock.calls[0]![0]).toEqual({
+      id: 'n2', noteDate: '2026-11-01', reason: 'Scratched leg', sourceDocNo: null, lines: [{ description: 'Goodwill', accountCode: '510-0000', amountSen: 6_000 }],
+    });
+    expect(postAsync).not.toHaveBeenCalled();
+    expect(where()).toBe('/scm/credit-notes');
+  });
+
+  test('a cancelled note is not edited', () => {
+    draw('?form=edit&id=n4');
+    expect(screen.getByRole('alert').textContent).toBe('HC-CN-2610-009 is cancelled — raise it again instead.');
   });
 });

@@ -48,7 +48,9 @@ import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shar
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { linesVisible, pctOf, type LaidNode } from '../../vendor/scm/lib/report-layout';
+import type { PnlLaid } from '../../vendor/shared/report-laying';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
 import { balanceSheetLines, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
@@ -64,9 +66,10 @@ import {
 } from './reports/reportParts';
 import { StatementSkeleton, StatementTable, StockNotClosed } from './reports/StatementTable';
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
-import { statementOn } from './reports/laidAgain';
+import { balanceSheetOn, pnlOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
-import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
+import { DisplayTools } from './reports/ToolbarPop';
+import { ACROSS_BLOCKS, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import {
   balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
   type StatementColumn, type StatementLine, type StatementView,
@@ -75,13 +78,13 @@ import {
   PNL_SERIES, ReportBarChart, chartMonths, pnlBars, useChartMonths, useChartPeriods, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import { pctBaseOf, type DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
 /** A month of the P&L chart: the dashboard's own figures. */
-export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
+export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual, pctBaseOf(p.actual)) : null);
 
 function PnlChart({ win }: { win: ChartWindow }) {
   const periods = useChartPeriods(win, 'pnl');
@@ -109,15 +112,10 @@ const eachOf = <T, U>(byKey: Partial<Record<string, T>>, of: (d: T) => U): Parti
   Object.fromEntries(Object.entries(byKey).flatMap(([k, d]) => (d === undefined ? [] : [[k, of(d)]])));
 
 const MORE = 'New groups, names and what each company shows are under Layout.';
-const PNL_DRAG = { parties: false, hint: dragHint(IN_ITS_BLOCK, 'every company and the Forecast P&L', MORE), shownBy: 'the Forecast P&L' };
-const BS_DRAG = { parties: false, hint: dragHint(IN_ITS_BLOCK, 'every company', MORE), shownBy: null };
+const PNL_DRAG = { parties: false, hint: dragHint(ACROSS_BLOCKS, 'every company and the Forecast P&L', MORE), shownBy: 'the Forecast P&L' };
+const BS_DRAG = { parties: false, hint: dragHint('a line or a group by its name to move it within its block', 'every company', MORE), shownBy: null };
 
-type PnlLayout = {
-  stored: boolean;
-  asOf?: string;
-  baseSen: number | null;
-  tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[];
-};
+type PnlLayout = { stored: boolean; asOf?: string; baseSen: number | null } & PnlLaid;
 type PnlResponse = {
   tradingIncome: Line[]; costOfSales: Line[]; otherIncome: Line[]; expenses: Line[];
   taxation?: Line[];
@@ -134,10 +132,10 @@ const fetchPnl = (from: string, to: string) => authedFetch<PnlResponse>(`/accoun
 /** The company's P&L; `departmentPicker` is the Department P&L's department control, in its toolbar. */
 export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) => {
   const r = useReportRange();
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [showCodes, setShowCodes] = useShowCodes();
   const [editing, setEditing] = useState(false);
   const { can } = useAuth();
@@ -152,7 +150,7 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   );
   const reads = useColumnReads<PnlResponse>(columns, (c) => ['report-pnl', c.from, c.to], (c) => fetchPnl(c.from, c.to));
   const drag = useReportDrag('pnl', Object.values(reads.byKey).map((d) => d?.layout.asOf), { ...PNL_DRAG, paused: editing });
-  const byKey = eachOf(reads.byKey, (d) => statementOn(d, drag.later(d.layout.asOf)));
+  const byKey = eachOf(reads.byKey, (d) => pnlOn(d, drag.later(d.layout.asOf)));
   const lines = drag.ordered(statementLines(columns, eachOf(byKey, pnlLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
@@ -186,18 +184,20 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <FinanceDateRange />
         {departmentPicker}
-        <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
+        <Segmented options={VIEWS} value={view} onChange={setView} label="View" />
         {view === 'month' && (
           <ReportTool label="Months"><Segmented options={MONTH_OPTIONS} value={months} onChange={setMonths} label="Months" /></ReportTool>
         )}
-        <LevelTool depth={depth} level={level} onLevel={setLevel} />
-        <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
-        <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        <DisplayTools>
+          <LevelTool depth={depth} level={level} onLevel={setLevel} />
+          <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
+          <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        </DisplayTools>
       </ReportToolbar>
       {editing && <ReportLayoutEditor report="pnl" onClose={() => setEditing(false)} />}
       {chartWin && <PnlChart win={chartWin} />}
@@ -267,12 +267,12 @@ export function balanceTiles(d: BsResponse | undefined): ReportTile[] {
 export const BalanceSheetTab = () => {
   const r = useReportRange();
   const asAt = r.to || r.today;
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [editing, setEditing] = useState(false);
-  const [forecast, setForecast] = useState(false);
+  const [forecast, setForecast] = useReturnState('forecast', false);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
   const tree = useReportTree(level);
@@ -289,7 +289,7 @@ export const BalanceSheetTab = () => {
     ...(forecastOn && fq.data ? Object.fromEntries(fq.data.months.map((m) => [fbKey(m.month), m.report])) : {}),
   };
   const drag = useReportDrag('balance_sheet', Object.values(asRead).map((d) => d?.layout.asOf), { ...BS_DRAG, paused: editing });
-  const byKey = eachOf(asRead, (d) => statementOn(d, drag.later(d.layout.asOf)));
+  const byKey = eachOf(asRead, (d) => balanceSheetOn(d, drag.later(d.layout.asOf)));
   const lines = drag.ordered(statementLines(shownCols, eachOf(byKey, balanceSheetLines)));
   const depth = monthlyDepth(lines);
   const shown = linesVisible(lines, level, tree.open);
@@ -312,7 +312,7 @@ export const BalanceSheetTab = () => {
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => { setEditing((v) => !v); drag.moves.settle(); } : undefined} layoutOn={editing} />
+        <ReportExports sheet={sheet} fileBase={fileBase} onLayout={canArrange ? () => setEditing((v) => !v) : undefined} layoutOn={editing} />
       </ReportHeaderActions>
       <ReportToolbar>
         <ReportTool label="As at">

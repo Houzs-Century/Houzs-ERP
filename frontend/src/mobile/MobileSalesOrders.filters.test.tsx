@@ -55,6 +55,12 @@ function renderList(initial: string) {
 }
 
 describe("MobileSalesOrders second-level filters", () => {
+  it("asks for the orders without their item lines, which the cards never show", async () => {
+    renderList("/");
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));
+    expect(new URLSearchParams(listCalls()[0]!.split("?")[1]).get("lines")).toBe("0");
+  });
+
   it("sends the URL's rows and status on the list request and shows the filtered totals", async () => {
     renderList("/?status=confirmed&f=createdBy:me&f=balance:positive");
     await waitFor(() => expect(listCalls().length).toBeGreaterThan(0));

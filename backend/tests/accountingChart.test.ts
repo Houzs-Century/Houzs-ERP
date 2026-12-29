@@ -764,6 +764,37 @@ describe('sections — the AutoCount account-type tree', () => {
     expect(tables.accounts.find((a) => a.account_code === '500-0000')).toMatchObject({ section: 'CAPITAL', account_type: 'EQUITY' });
   });
 
+  test("a line the P&L's layout has in another block than its new section comes off the layout; one whose section stays keeps its place", async () => {
+    const line = (code: string) => ({ kind: 'account', code });
+    const tables = {
+      accounts: [
+        acct(1, '900-A000', { account_type: 'EXPENSE', section: 'EXPENSES' }),
+        acct(1, '900-A001', { account_type: 'EXPENSE', section: 'EXPENSES', parent_code: '900-A000' }),
+        acct(1, '900-B001', { account_type: 'EXPENSE', section: 'EXPENSES' }),
+      ],
+      acc_report_layouts: [{ report: 'pnl', updated_at: '2026-12-01T00:00:00Z', updated_by: 'Someone', tree: { version: 1, blocks: {
+        tradingIncome: [], costOfSales: [{ kind: 'category', id: 'cat:sell', label: 'Selling', children: [line('900-B001')] }], otherIncome: [], taxation: [],
+        expenses: [{ kind: 'category', id: 'acc:900-A000', label: 'Admin', code: '900-A000', children: [line('900-A001')] }],
+      } } }],
+    };
+    const app = harness(tables);
+    const move = (code: string, section: string) => app.request('/chart/update', {
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, section }),
+    });
+    const blocks = () => tables.acc_report_layouts[0]!.tree.blocks;
+    expect((await move('900-B001', 'EXPENSES')).status).toBe(200);
+    expect(blocks().costOfSales[0]!.children).toEqual([line('900-B001')]);
+    expect(tables.acc_report_layouts[0]!.updated_by).toBe('Someone');
+    expect((await move('900-A000', 'COST OF GOODS SOLD')).status).toBe(200);
+    expect(blocks().expenses).toEqual([{ kind: 'category', id: 'acc:900-A000', label: 'Admin', children: [] }]);
+    expect(blocks().costOfSales[0]!.children).toEqual([line('900-B001')]);
+    expect(tables.acc_report_layouts[0]!.updated_at).not.toBe('2026-12-01T00:00:00Z');
+    expect((await move('900-B001', 'COST OF GOODS SOLD')).status).toBe(200);
+    expect(blocks().costOfSales[0]!.children).toEqual([line('900-B001')]);
+    expect((await move('900-B001', 'CURRENT ASSETS')).status).toBe(200);
+    expect(blocks().costOfSales[0]!.children).toEqual([line('900-B001')]);
+  });
+
   test('a CHILD does not change section on its own (子户跟着 header 走); an unknown section is named', async () => {
     const tables = { accounts: [
       acct(1, '310-0000', { section: 'CURRENT ASSETS' }),

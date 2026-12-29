@@ -10,10 +10,17 @@ const BOOTH = "its booth setup at Project Overview's Setup, each fair in the mon
 describe('notAsBooked', () => {
   test('one, two or all three, joined as words; nothing for a company as booked', () => {
     const boothSetup = { code: '900-B003' };
-    expect(notAsBooked({ commissionBills: true, rates: rates(200), boothSetup })).toBe(`${BILLS}, ${MERCHANDISE} and ${BOOTH}`);
-    expect(notAsBooked({ commissionBills: true, rates: rates(200), boothSetup: null })).toBe(`${BILLS} and ${MERCHANDISE}`);
-    expect(notAsBooked({ commissionBills: false, rates: rates(0), boothSetup })).toBe(BOOTH);
-    expect(notAsBooked({ commissionBills: false, rates: rates(0), boothSetup: null })).toBe('');
+    const none = { boothSetup: null, operating: null };
+    expect(notAsBooked({ ...none, commissionBills: true, rates: rates(200), boothSetup })).toBe(`${BILLS}, ${MERCHANDISE} and ${BOOTH}`);
+    expect(notAsBooked({ ...none, commissionBills: true, rates: rates(200) })).toBe(`${BILLS} and ${MERCHANDISE}`);
+    expect(notAsBooked({ ...none, commissionBills: false, rates: rates(0), boothSetup })).toBe(BOOTH);
+    expect(notAsBooked({ ...none, commissionBills: false, rates: rates(0) })).toBe('');
+  });
+
+  test('operating and logistics at their rate (owner 2026-12-29); at 0% as booked, and nothing said', () => {
+    const at = (rateBp: number, above: { sen: number; bp: number } | null) => notAsBooked({ commissionBills: false, rates: rates(0), boothSetup: null, operating: { rateBp, above, accounts: ['900-O001'] } });
+    const said = "operating and logistics at the month's rate of sales excluding service in place of their bills";
+    expect([at(1600, { sen: 40_000_000, bp: 1400 }), at(1600, null), at(0, { sen: 40_000_000, bp: 1400 }), at(0, null)]).toEqual([said, said, said, '']);
   });
 });
 

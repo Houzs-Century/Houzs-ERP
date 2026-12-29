@@ -13,6 +13,7 @@ import { ownOf, type ForecastDepartments, type TypedGrid } from '../../vendor/sh
 import type { useUnread } from './ForecastTools';
 import { ForecastTypedBox, type TypeFigure } from './ForecastTypedBox';
 import { ALL_DEPARTMENTS, boxText, pctOfSales, typedByDepartments, typingOf, type BoxKind, type ShownFigure } from './forecastPerformanceView';
+import type { Printing } from './forecastPrinted';
 import { useReplaceAsk } from './forecastReplaceAsk';
 import { lineCells, type Scopes } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
@@ -22,10 +23,10 @@ import f from './reports/Forecast.module.css';
 /** Whether there is a figure to show: an amount, or what is typed, at zero too. */
 export const hasFigure = (x: ShownFigure | undefined): x is ShownFigure => x !== undefined && (x.amountSen !== 0 || x.typed !== null);
 
-/** The table a row is in: its columns and months, the % beside, and where what is typed goes. */
-export type TypedTable = { scopes: Scopes; shown: readonly string[]; showPct: boolean; unread: ReturnType<typeof useUnread>; onType: TypeFigure };
+/** The table a row is in: its columns and months, the % beside, how its lines print, and where what is typed goes. */
+export type TypedTable = { scopes: Scopes; shown: readonly string[]; showPct: boolean; printing: Printing; unread: ReturnType<typeof useUnread>; onType: TypeFigure };
 /** A line of it. `on`: the department its boxes type for; `typing`: whether it has any, `income`: for RM alone; `at`: its
-    figure in a month, `base` what its % is of, `averaged` whether it is a 3-month average, `says` where it comes from;
+    figure in a month as it prints, `base` what its % is of, `averaged` whether it is a 3-month average, `says` where it comes from;
     `pctSays`: what the % box says before that, null for nothing. */
 export type TypedTableLine = {
   id: string; name: string; on: string; typing: boolean; income: boolean;
@@ -33,8 +34,9 @@ export type TypedTableLine = {
   says: (m: string, x: ShownFigure) => string | null; pctSays: string | null; detail: GridRow['detail'];
 };
 
-export function typedRow({ scopes, shown, showPct, unread, onType }: TypedTable, line: TypedTableLine): Omit<GridRow, 'id' | 'label'> {
+export function typedRow({ scopes, shown, showPct, printing, unread, onType }: TypedTable, line: TypedTableLine): Omit<GridRow, 'id' | 'label'> {
   const { id, name, on, typing, income, at, base, averaged, says, pctSays, detail } = line;
+  const turned = printing.turned(id);
   return {
     ...lineCells(scopes, (m) => at(m)?.amountSen ?? 0, base, (m) => {
       const x = at(m);
@@ -46,7 +48,7 @@ export function typedRow({ scopes, shown, showPct, unread, onType }: TypedTable,
       const box = (kind: BoxKind) => {
         const cellKey = `performance ${m} ${id} ${on} ${kind}`;
         return (
-          <ForecastTypedBox cellKey={cellKey} on={on} month={m} line={id} name={name} kind={kind} income={income} amountSen={x?.amountSen ?? 0} bp={x?.bp ?? null} typed={x?.typed ?? null}
+          <ForecastTypedBox cellKey={cellKey} on={on} month={m} line={id} name={name} kind={kind} income={income} turned={turned} amountSen={x?.amountSen ?? 0} bp={x?.bp ?? null} typed={x?.typed ?? null}
             rest={boxText(kind, x, base(m))} averaged={avg} title={[monthName(m), kind === 'percent' ? pctSays : null, title].filter(Boolean).join('. ')} unread={ownOf(unread.unread, cellKey) ?? null}
             onType={onType} onUnread={unread.keep} />
         );
@@ -61,17 +63,19 @@ export function typedRow({ scopes, shown, showPct, unread, onType }: TypedTable,
   };
 }
 
-/** Saves what is typed and says so, or which and why not; asks first where departments' own figures on the line would go.
-    Stays the same between draws, for the boxes' sake. */
-export function useTypeOver(depts: ForecastDepartments | null, typed: TypedGrid | undefined, type: (change: ForecastTyping) => Promise<void>, say: (text: string) => void): TypeFigure {
-  const now = useRef({ depts, typed });
-  useEffect(() => { now.current = { depts, typed }; });
+/** Saves what is typed and says so, or which and why not; asks first where departments' own figures on the line would go, each
+    as the line prints. Stays the same between draws, for the boxes' sake. */
+export function useTypeOver(
+  depts: ForecastDepartments | null, typed: TypedGrid | undefined, printing: Printing, type: (change: ForecastTyping) => Promise<void>, say: (text: string) => void,
+): TypeFigure {
+  const now = useRef({ depts, typed, printing });
+  useEffect(() => { now.current = { depts, typed, printing }; });
   const ask = useReplaceAsk();
   return useCallback<TypeFigure>((on, month, line, name, cell) => {
-    const { depts: split, typed: before } = now.current;
+    const { depts: split, typed: before, printing: prints } = now.current;
     if (!split || !before) return;
-    const theirs = on === ALL_DEPARTMENTS ? typedByDepartments(split, before, month, line) : {};
-    ask({ line: name, month, theirs, columns: split.columns, by: cell }, () => {
+    const theirs = on === ALL_DEPARTMENTS ? prints.cells(line, typedByDepartments(split, before, month, line)) : {};
+    ask({ line: name, month, theirs, columns: split.columns, by: cell && prints.cell(line, cell) }, () => {
       const figure = `${name}, ${monthName(month)}`;
       void type(typingOf(split, now.current.typed ?? before, on, month, line, cell)).then(
         () => say(cell ? `${figure}: saved` : `${figure}: back to the system's figure`),

@@ -4,7 +4,7 @@ import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { todayMyt } from "../scm/lib/my-time";
 import { scrubError, serviceVerdict } from "../services/serviceHealth";
-import { aiServiceQuery } from "../services/healthMeasures";
+import { aiServiceQuery, whatsappServiceQuery } from "../services/healthMeasures";
 
 
 type Status = "ok" | "warning" | "critical" | "not_tracked" | "not_tracked_yet" | "unknown";
@@ -104,16 +104,7 @@ export async function readServices(db: DB): Promise<ServiceRow[]> {
             count(*) FILTER (WHERE status = 'error' AND created_at >= ${cutoff})::int AS failures_24h
           FROM email_log`),
 
-    measure(db, "whatsapp", "WhatsApp (Seampify)",
-      // company-scope: system-wide IT health aggregates plus one scrubbed error string
-      sql`SELECT
-            max(created_at) FILTER (WHERE success) AS last_success_at,
-            max(created_at) FILTER (WHERE NOT success) AS last_failure_at,
-            (SELECT coalesce(error, 'HTTP ' || http_code::text) FROM scm.wa_message_log
-              WHERE NOT success ORDER BY created_at DESC LIMIT 1) AS last_error,
-            count(*) FILTER (WHERE created_at >= ${cutoff})::int AS attempts_24h,
-            count(*) FILTER (WHERE NOT success AND created_at >= ${cutoff})::int AS failures_24h
-          FROM scm.wa_message_log`),
+    measure(db, "whatsapp", "WhatsApp (Seampify)", whatsappServiceQuery(cutoff)),
 
     // company-scope: system-wide IT health aggregate over push_devices
     measure(db, "push", "iPhone notifications (APNs)",

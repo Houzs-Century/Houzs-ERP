@@ -39,9 +39,9 @@ const Where = () => {
   return <output aria-label="address">{`${l.pathname}${l.search}`}</output>;
 };
 
-const pointer = (el: Element, type: 'pointerover' | 'pointerout', pointerType: string) => {
+const pointer = (el: Element, type: 'pointerover' | 'pointerout', pointerType: string, moved = 4) => {
   const ev = new MouseEvent(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(ev, 'pointerType', { value: pointerType });
+  Object.defineProperties(ev, { pointerType: { value: pointerType }, movementX: { value: moved }, movementY: { value: 0 } });
   fireEvent(el, ev);
 };
 
@@ -172,6 +172,20 @@ describe('the report list', () => {
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
+  test('the page coming up under a still pointer, as after Back on a document, leaves the list shut; pointing at it again opens it', () => {
+    vi.useFakeTimers();
+    at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
+    const nav = screen.getByRole('navigation', { name: 'Reports' });
+    const toggle = screen.getByRole('button', { name: 'Choose a report' });
+    pointer(nav, 'pointerover', 'mouse', 0);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    pointer(nav, 'pointerout', 'mouse');
+    pointer(nav, 'pointerover', 'mouse');
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+  });
+
   test('a touch does not open it; the list icon does, and Esc closes it', () => {
     at('/scm/accounting?tab=departments', <ReportShell report="departments"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
@@ -243,7 +257,7 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     expect(toggles().map((b) => b.textContent)).toEqual(['Actual', 'Performance', 'Forecast']);
     expect(within(views()).queryAllByRole('link')).toEqual([]);
     expect(pressed()).toEqual(['Actual']);
-    expect(within(picker()).getByText(/Turn on the Forecast with Actual or Performance to see them side by side/)).toBeTruthy();
+    expect(toggle('Forecast').getAttribute('title')).toBe('Forecast: the targets per account. Turn it on with Actual or Performance to see them side by side.');
     expect(toggle('Actual').getAttribute('title')).toMatch(/sales invoice.*stays on/);
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');
