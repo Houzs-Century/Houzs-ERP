@@ -259,6 +259,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "POST /api/hr/holidays": "Add a public holiday",
   "DELETE /api/hr/holidays/:date": "Remove the public holiday {x}",
   "DELETE /api/hr/hour-deductions/:id": "Undo a short hours deduction {x}",
+  "POST /api/hr/hour-deductions/:id/restore": "Put back the cancelled short hours deduction {x}",
   "POST /api/hr/hour-deductions/settle": "Settle the short hours deductions of a month",
   "POST /api/hr/kpi/config/seed-default": "Load the default KPI template",
   "POST /api/hr/kpi/metrics": "Add a new KPI measure",

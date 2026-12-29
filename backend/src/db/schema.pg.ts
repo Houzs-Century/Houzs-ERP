@@ -1172,6 +1172,8 @@ export const hr_hour_deductions = pgTable(
     created_at: timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
     created_by: integer("created_by"),
     updated_at: timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow(),
+    cancelled_at: timestamp("cancelled_at", { withTimezone: true, mode: "string" }),
+    cancelled_by: integer("cancelled_by"),
   },
   (t) => [uniqueIndex("uq_hr_hour_deductions_day").on(t.employee_id, t.work_date)],
 );
