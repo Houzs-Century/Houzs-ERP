@@ -72,7 +72,6 @@ export type PayslipFigures = {
   backpaySen: number;
   grossSen: number;
   statutory: ReturnType<typeof statutoryFor>;
-  /** The age rule the deductions followed; null when no statutory switch is on. */
   statutoryAge: StatutoryAge | null;
   pcbSen: number;
   pcbStatus: PcbStatus;
