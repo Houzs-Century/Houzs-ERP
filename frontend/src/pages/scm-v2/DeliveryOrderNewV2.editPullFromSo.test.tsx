@@ -52,7 +52,7 @@ beforeEach(() => {
   authedFetch.mockReset();
   authedFetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
-    if (method === "GET" && url === "/delivery-orders-mfg/do-1") return { deliveryOrder: DOO, items: DO_ITEMS };
+    if (method === "GET" && url === "/delivery-orders-mfg/do-1?sources=later") return { deliveryOrder: DOO, items: DO_ITEMS };
     if (url.startsWith("/delivery-orders-mfg/deliverable-so-lines")) return { lines: deliverable };
     if (url.startsWith("/staff/pickable")) return { staff: [] };
     if (url.startsWith("/localities")) return { localities: [] };
