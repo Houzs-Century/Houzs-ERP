@@ -101,7 +101,7 @@ let admin: Sql;
 const insert = async (rows: Record<string, Row[]>) => {
   for (const [table, list] of Object.entries(rows)) for (const row of list) await admin`INSERT INTO ${admin(`scm.${table}`)} ${admin(row)}`;
 };
-const read = (from: string, to: string) => bookedOrders(drizzle(admin), { companyId: CO, from, to });
+const read = (from: string, to: string) => bookedOrders(drizzle(admin), { companyId: CO, from, to, stock: true });
 const at = (o: { venue: unknown } | null) => (o ? o.venue : null);
 
 describePg("the orders behind a company's booked sales, purchases and stock", () => {

@@ -119,10 +119,11 @@ export const useForecastDepartments = (enabled: boolean) => useQuery({
   retry: retryUnlessClientError,
 });
 
+const SPLIT_KEY = 'forecast-pnl-actual-departments';
 /** How Actual is split by department (GET /accounting/forecast/actual-departments), for either company, read while Actual
-    is open. Not under the grid's key: a save does not change it. */
+    is open. Not under the grid's key: a save does not change it; the sales typed for a showroom on Performance do. */
 export const useForecastActualDepartments = (enabled: boolean) => useQuery({
-  queryKey: ['forecast-pnl-actual-departments'],
+  queryKey: [SPLIT_KEY],
   queryFn: () => authedFetch<ForecastActualDepartmentsResponse>('/accounting/forecast/actual-departments'),
   enabled,
   staleTime: 5 * 60_000,
@@ -221,6 +222,7 @@ export function useTypeForecast(saved: TypedGrid | undefined): { typed: TypedGri
         return { months: withTyping(d.months, { month, line, cells: { ...gone, ...cells } }) };
       });
       void qc.invalidateQueries({ queryKey: [KEY] });
+      if (qc.getQueryData<ForecastActualDepartmentsResponse>([SPLIT_KEY])?.departments.places) void qc.invalidateQueries({ queryKey: [SPLIT_KEY] });
       void qc.invalidateQueries({ queryKey: ['finance-dashboard'] });
       void qc.invalidateQueries({ queryKey: ['report-rp-forecast'] });
     },

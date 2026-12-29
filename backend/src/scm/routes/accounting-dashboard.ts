@@ -480,7 +480,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   if (!past.ok) return { ok: false, reason: past.reason };
   if (!loaded.ok) return loaded;
   /* A month gone by at its forecast as kept, typed over since or not (owner 2026-12-22, 2026-12-23); the forecast balance sheet reads from today on. */
-  const counted = await withPast(sb, companyId, today, now, past);
+  const counted = await withPast(env, sb, companyId, today, now, past);
   if (!counted.ok) return { ok: false, reason: counted.reason };
   const { pre } = loaded;
   const src = { report: reads.report, ...sourcesOf(pre, reads.report) };

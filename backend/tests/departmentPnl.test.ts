@@ -1334,7 +1334,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
     expect(['501-0000', '601-0000', '599-0000', '950-0000', '900-S100', '900-T031', '900-R005', '900-D100'].map((k) => d.homes[k]))
       .toEqual(['exhibition', 'exhibition', 'ga', 'ga', 'none', 'setupDismantle', 'operation', 'ga']);
     clearAutoCache();
-    const shop = (await harness(SHOP()).get('/forecast/actual-departments')).body.departments;
+    const shop = (await harness(SHOP(), undefined, NO_PROJECTS).get('/forecast/actual-departments')).body.departments;
     expect(shop.between.map((x: any) => [x.payer, x.payee, x.bp])).toEqual([['showroom', 'ga', 600]]);
     expect(['501-0000', '900-R005'].map((k) => shop.homes[k])).toEqual(['showroom', 'showroom']);
   });

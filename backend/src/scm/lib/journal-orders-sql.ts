@@ -1,4 +1,5 @@
 import { sql, type SQL } from 'drizzle-orm';
+import type { OrderAt } from './department-showrooms';
 
 /** The WITH parts `joinJournalOrder` reads: a company's deposit invoices, credit notes and sales invoices, each naming its order. */
 export const journalOrderParts = (companyId: number): SQL => sql`di AS (
@@ -19,3 +20,9 @@ export const joinJournalOrder = (companyId: number): SQL => sql`
     LEFT JOIN cn ON cn.je_no = je.je_no
     LEFT JOIN si ON je.source_type = 'SI' AND si.invoice_number = je.source_doc_no
     LEFT JOIN scm.mfg_sales_orders o ON o.company_id = ${companyId} AND o.doc_no = COALESCE(di.so_doc_no, cn.so_doc_no, si.so_doc_no)`;
+
+/** What tells where an order (`o`) was sold, three columns; `orderAt` reads them. */
+export const ORDER_AT: SQL = sql`o.project_id, o.venue, to_char(o.so_date, 'YYYY-MM-DD') AS so_date`;
+/** The order of a row that has them. */
+export const orderAt = (r: Record<string, unknown>, companyId: number): OrderAt =>
+  ({ project_id: r.project_id ?? null, venue: r.venue ?? null, so_date: r.so_date ?? null, company_id: companyId });

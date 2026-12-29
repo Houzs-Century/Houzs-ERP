@@ -69,7 +69,7 @@ export function ReportToolbar({ children, label = 'Report tools' }: { children: 
   return (
     <div className={s.toolbar} role="toolbar" aria-label={label}>
       <div className={s.toolbarPeriod}>{period}</div>
-      <button type="button" className={s.btn} aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? 'Hide options' : 'Options'}</button>
+      <button type="button" className={s.btn} aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? 'Hide' : 'Options'}</button>
       <div className={s.toolbarOptions} hidden={!open}>{options}</div>
     </div>
   );

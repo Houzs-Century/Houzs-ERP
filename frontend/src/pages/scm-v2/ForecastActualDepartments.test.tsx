@@ -40,7 +40,7 @@ const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
 vi.mock('./useForecastCompare', () => ({
   useForecastCompare: () => ({
-    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), views: {}, says: () => null, revenue: new Map(), current: null,
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), apart: new Set(), views: {}, says: () => null, revenue: new Map(), current: null,
     others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
   }),
 }));
@@ -89,7 +89,7 @@ const LAYOUT: ForecastResponse['layout'] = {
 const FAIRS_COMPANY: ForecastResponse = { months: {}, accounts: ACCOUNTS, layout: LAYOUT, supplierList: SUPPLIERS, sellsAtFairs: true, auto: { ok: true, inputs: INPUTS } };
 const SPLIT: ForecastActualDepartmentsResponse = {
   departments: {
-    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: ['503-0000'],
+    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: ['503-0000'], places: null,
     columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
     lines: { '500-0003': { exhibition: 4_000_000 }, '601-0003': { exhibition: 2_400_000 }, '900-S001': { operation: 600_000, ga: 400_000 } },
     homes: { '500-0003': 'exhibition', '503-0000': 'exhibition', '601-0003': 'exhibition', '900-A001': 'ga', '900-S001': 'ga', '950-0000': 'ga' },
@@ -788,7 +788,7 @@ describe('how the lines are split, not read yet or not at all', () => {
 describe('a company that does not sell at fairs, a month of it typed by hand with Auto off', () => {
   const SHOWROOM: ForecastActualDepartmentsResponse = {
     departments: {
-      months: SPLIT.departments.months, selling: 'showroom', service: ['503-0000'],
+      months: SPLIT.departments.months, selling: 'showroom', service: ['503-0000'], places: null,
       columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
       lines: { '500-0003': { showroom: 4_000_000 }, '900-S001': { showroom: 100_000, ga: 300_000 } },
       homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-A001': 'none', '900-S001': 'ga', '950-0000': 'ga' },

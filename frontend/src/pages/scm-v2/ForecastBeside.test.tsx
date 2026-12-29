@@ -67,7 +67,7 @@ const STORED: ForecastResponse = {
 };
 const SPLIT: ForecastActualDepartmentsResponse = {
   departments: {
-    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: [],
+    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: [], places: null,
     columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }],
     lines: { '500-0003': { exhibition: 4_000_000 }, '601-0003': { exhibition: 2_400_000 }, '900-S001': { ga: 1_000_000 } },
     homes: { '500-0003': 'exhibition', '601-0003': 'exhibition', '900-S001': 'ga' },

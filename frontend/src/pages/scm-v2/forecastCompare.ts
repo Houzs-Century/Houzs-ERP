@@ -194,10 +194,10 @@ const deptSays = (view: DeptRead, code: string, parts: ReadonlyArray<{ ym: strin
 
 /** A department's Actual month by month from its page on the Department P&L (`view`): each account's part a line, the HQ
     teams' pay back on the accounts it was booked on (what of it is an estimate on the account the page shows the teams
-    under), the charges between departments, its totals; its % of the company's sales (`company`), a purchase line by supplier
-    at the company's shares. */
+    under), the charges between departments, its totals; its % of the company's sales (`company`) or, for a showroom or fairs told
+    apart as places (`own`), of its own; a purchase line by supplier at the company's shares. */
 export function departmentActual(
-  view: DeptRead, months: readonly string[], accounts: readonly ForecastAccount[], company: (month: string) => ActualMonth | undefined,
+  view: DeptRead, months: readonly string[], accounts: readonly ForecastAccount[], company: (month: string) => ActualMonth | undefined, own: boolean,
 ): Record<string, ActualMonth> {
   const listed = new Map(accounts.map((a) => [a.code, a] as const));
   const out: Record<string, ActualMonth> = {};
@@ -234,15 +234,16 @@ export function departmentActual(
       return text ? [[code, text] as const] : [];
     }));
     const whole = company(m);
+    const month = view.perMonth.find((x) => x.month === m);
     const companyLine = (code: string) => whole?.view.lines.find((l) => l.code === code);
-    const salesSen = whole?.view.salesSen ?? 0;
+    const salesSen = (own ? month?.salesSen : whole?.view.salesSen) ?? 0;
+    const soldSen = (code: string): number => (own ? booked.get(code)?.sen : companyLine(code)?.amountSen) ?? 0;
     const lines = [...booked].filter(([, x]) => x.sen !== 0).map(([code, x]) => {
       const a = listed.get(code)!;
       const bySupplier = isPurchaseAccount(a) ? sharedBy(companyLine(code)?.bySupplier ?? [], x.sen) : [];
-      return lineOf(a, x.block, x.sen, basisOf(a, (c) => companyLine(c)?.amountSen ?? 0, salesSen), bySupplier);
+      return lineOf(a, x.block, x.sen, basisOf(a, soldSen, salesSen), bySupplier);
     });
     const between = view.between.flatMap((n) => { const sen = n.cells?.[m] ?? 0; return sen !== 0 ? [{ id: n.id, label: n.label, amountSen: sen, averaged: false }] : []; });
-    const month = view.perMonth.find((x) => x.month === m);
     out[m] = { view: monthView(salesSen, month?.baseSen ?? 0, lines, between, deptTotals(month)), says, others, teams };
   }
   return out;

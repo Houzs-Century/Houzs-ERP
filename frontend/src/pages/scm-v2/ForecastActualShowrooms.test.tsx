@@ -1,0 +1,401 @@
+/* The Forecast P&L's Actual of a company that sells in its showrooms, showroom by showroom (owner 2026-12-29: 「Actual
+   forecast 没有each showroom」). Pinned, on a made-up server that keeps what is sent:
+     • the bar: one Showroom beside Exhibition, its showrooms to tick; All departments is what it was, and every place added
+       up is it, on every line and total;
+     • on the Showroom those ticked added up, not typed in, each with a row of its own under every line to type in, the sales
+       open at first; one ticked alone, or named in the address, its own page;
+     • a showroom's sales are its own orders', its goods by what it sells of them, G&A paid on them, every % of its own sales;
+     • a figure typed for one is that one's alone, the company's following, sent by Save; what was typed for the showrooms and
+       Exhibition as one is each one's part of it, and the others keep theirs when one is typed over;
+     • what is no number is kept on its showroom's row and gone back to on Save; what Others holds is said while it is not
+       ticked; none ticked, no table; someone who may not write sees no box;
+     • how the company's sales are worked out is on All departments, not on a showroom's page;
+     • a figure opens each showroom's part and the lines booked for those ticked;
+     • sales typed for a showroom on Performance are its new orders here;
+     • beside it, each showroom's Actual, its forecast kept (told apart here where it was kept as one, and said) and the
+       difference.
+   Half of an order is paid when taken and the rest a month later: December's sales are half its 100,000.00 of orders, January's
+   all of it. The arithmetic is backend/tests/forecastActualPlaces.test.ts. */
+
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { DialogProvider } from '../../hooks/useDialog';
+import { unitMonth, type DepartmentView, type DeptNode } from '../../vendor/scm/lib/department-queries';
+import {
+  withTyping, type ActualPnl, type ForecastActualDepartmentsResponse, type ForecastKeptResponse, type ForecastResponse, type ForecastSave, type ForecastTyping,
+} from '../../vendor/scm/lib/forecast-queries';
+import { effectiveForecast, type AutoInputs } from '../../vendor/shared/forecast-auto';
+import type { DepartmentShares } from '../../vendor/shared/forecast-departments';
+import { FORECAST_BLOCKS, NO_PURCHASES, typedOn, type DepartmentMonth, type TypedGrid } from '../../vendor/shared/forecast-pnl';
+
+const fetched = vi.fn();
+vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
+vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 2 }));
+const auth = { write: true };
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
+
+import { ForecastPnl } from './ForecastPnl';
+import { actualByDepartment } from './forecastActualView';
+import { PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
+import { cellAt, figures, months, row, rowIds, senOf, shares } from './forecastTable.testutil';
+
+const WINDOW = ['2026-09', '2026-10', '2026-11'];
+const INPUTS: AutoInputs = {
+  current: '2026-12', remainingFraction: 1, window: WINDOW, horizon: ['2026-12', '2027-01'],
+  history: {
+    revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 5_000_000 }], ordersByMonth: { '2026-09': 10_000_000 }, poolOwedAtStart: {}, lagSen: { '1': 1 },
+    openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
+  },
+  newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average', typedSales: {},
+  profile: {
+    salesWeights: { '500-0001': 3, '500-0003': 7 }, bp: { '601-0001': 1500, '601-0003': 3500 },
+    averageSen: { '900-A014': 800_000, '900-R032': 300_000, '900-R044': 120_000, '900-R048': 500_000 }, rebates: [],
+  },
+};
+const SPLIT: DepartmentShares = {
+  months: WINDOW, selling: 'showroom', service: ['503-0000'],
+  columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
+  lines: {
+    '500-0001': { showroom: 1_500_000 }, '500-0003': { showroom: 3_500_000 }, '601-0001': { showroom: 750_000 }, '601-0003': { showroom: 1_750_000 },
+    '900-A014': { showroom: 800_000 }, '900-R032': { showroom: 300_000 }, '900-R044': { ga: 120_000 }, '900-R048': { showroom: 500_000 },
+  },
+  homes: Object.fromEntries(PLACE_ACCOUNTS.map((a) => [a.code, a.code === '900-R044' ? 'ga' : 'showroom'])),
+  between: [{ id: 'charge:ga', label: 'G&A share', payer: 'showroom', payee: 'ga', bp: 800, averageSen: 0 }],
+  places: {
+    sell: ['exhibition', '11', '12'], fairs: 'exhibition', others: 'others', department: 'showroom', homes: { '900-R048': '11' },
+    columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: '11', label: 'North' }, { key: '12', label: 'South' }, { key: 'others', label: 'Others' }],
+    lines: {
+      '500-0001': { exhibition: 500_000, 11: 1_000_000 }, '500-0003': { exhibition: 500_000, 11: 3_000_000 }, '601-0001': { exhibition: 250_000, 11: 500_000 },
+      '601-0003': { exhibition: 250_000, 11: 1_500_000 }, '900-A014': { exhibition: 200_000, others: 600_000 }, '900-R032': { exhibition: 300_000 }, '900-R048': { 11: 500_000 },
+    },
+    sold: { typed: {}, averages: { '500-0001': { exhibition: 1_000_000, 11: 2_000_000 }, '500-0003': { exhibition: 1_000_000, 11: 6_000_000 } }, books: {} },
+  },
+};
+const SUPPLIERS: ForecastResponse['supplierList'] = [{ id: 'sup-a', code: '400-A001', name: 'Alpha Trading', active: true, recent: ['601-0003'] }];
+const PURCHASES: ForecastResponse['purchases'] = { months: WINDOW, lines: { '601-0003': { 'sup-a': { '2026-11': 900_000 } } } };
+
+const node = (n: Pick<DeptNode, 'id' | 'label'> & Partial<DeptNode>): DeptNode => ({ kind: 'account', amountSen: 0, pct: null, children: [], ...n });
+/* November in the books: North 20,000.00 of sofa and South 5,000.00, their goods half of it, North's rent and what each pays G&A. */
+const NOV = '2026-11';
+const at = (byUnit: Record<string, number>) => Object.fromEntries(Object.entries(byUnit).map(([unit, sen]) => [unitMonth(unit, NOV), sen]));
+const monthOf = (unit: string, salesSen: number, costOfSalesSen: number, expensesSen: number, betweenSen: number) => ({
+  unit, month: NOV, salesSen, costOfSalesSen, grossSen: salesSen - costOfSalesSen, otherIncomeSen: 0, expensesSen, taxationSen: 0, betweenSen, baseSen: salesSen, netSen: salesSen - costOfSalesSen - expensesSen + betweenSen,
+});
+const NOTHING_BOOKED = { month: NOV, salesSen: 0, costOfSalesSen: 0, grossSen: 0, otherIncomeSen: 0, expensesSen: 0, taxationSen: 0, betweenSen: 0, baseSen: 0, netSen: 0 };
+const EMPTY = { tradingIncome: [], costOfSales: [], otherIncome: [], expenses: [], taxation: [] };
+const SHOWROOM_BOOKS: DepartmentView = {
+  from: '2026-11-01', to: '2026-12-31', dept: 'showroom', label: 'Showroom', months: [NOV], basis: 'actual', rates: {} as DepartmentView['rates'], selling: 'showroom', orders: null,
+  merchandiseAccounts: [], rebateRules: null, logisticsProblem: null, releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, betweenRows: [],
+  perMonth: [NOTHING_BOOKED], tree: EMPTY, between: [], estimated: {}, teams: null,
+  showrooms: {
+    units: [{ key: '11', label: 'North' }, { key: '12', label: 'South' }, { key: 'others', label: 'Others' }],
+    tree: {
+      ...EMPTY,
+      tradingIncome: [node({ id: 'a:500-0003', label: 'SOFA', code: '500-0003', cells: at({ 11: 2_000_000, 12: 500_000 }) })],
+      costOfSales: [node({ id: 'a:601-0003', label: 'PURCHASE SOFA', code: '601-0003', cells: at({ 11: 1_000_000, 12: 250_000 }) })],
+      expenses: [node({ id: 'a:900-R048', label: 'RENTAL NORTH', code: '900-R048', cells: at({ 11: 500_000 }) })],
+    },
+    between: [node({ id: 'charge:ga', label: 'G&A share', cells: at({ 11: -160_000, 12: -40_000 }) })],
+    perMonth: [monthOf('11', 2_000_000, 1_000_000, 500_000, -160_000), monthOf('12', 500_000, 250_000, 0, -40_000)],
+    estimated: {}, orders: {}, accounts: [],
+  },
+};
+const booked = (sales: number): ActualPnl => ({
+  tradingIncome: sales === 0 ? [] : [{ code: '500-0003', name: 'SOFA', amountSen: sales }], costOfSales: [], otherIncome: [], expenses: [], taxation: [], estimates: [],
+  totals: { tradingIncomeSen: sales, costOfSalesSen: 0, grossProfitSen: sales, otherIncomeSen: 0, expensesSen: 0, profitBeforeTaxSen: sales, taxationSen: 0, netProfitSen: sales },
+});
+/* The forecast December would be kept with, kept here for a month gone by: told apart by place, or as one Showroom. */
+const keptWith = (d: DepartmentShares): DepartmentMonth =>
+  actualByDepartment(['2026-12'], effectiveForecast({}, {}, {}, INPUTS, PLACE_ACCOUNTS, {}, NO_PURCHASES), { grid: {}, sup: {}, departments: {} }, INPUTS, PLACE_ACCOUNTS, NO_PURCHASES, d).months['2026-12']!;
+
+let stored: ForecastResponse;
+let split: DepartmentShares;
+let performance: TypedGrid;
+let sent: ForecastSave[];
+let asked: string[];
+let kept: DepartmentMonth;
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-21T04:00:00Z'));
+  auth.write = true;
+  stored = {
+    months: {}, accounts: PLACE_ACCOUNTS, supplierList: SUPPLIERS, purchases: PURCHASES, sellsAtFairs: false, sellsInShowrooms: true, auto: { ok: true, inputs: INPUTS },
+    layout: { stored: true, blocks: Object.fromEntries(FORECAST_BLOCKS.map((block) => [block.key, []])) },
+  };
+  split = SPLIT;
+  performance = {};
+  sent = [];
+  asked = [];
+  kept = keptWith(SPLIT);
+  window.localStorage.clear();
+  fetched.mockReset();
+  fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
+    asked.push(path);
+    if (path === '/accounting/forecast' && init?.method === 'PUT') {
+      const body = JSON.parse(init.body ?? '{}') as ForecastSave;
+      sent.push(body);
+      stored = { ...stored, ...body };
+      return Promise.resolve({ ok: true, removed: [], ...body });
+    }
+    if (path === '/accounting/forecast') return Promise.resolve(stored);
+    if (path === '/accounting/forecast/performance' && init?.method === 'PUT') {
+      const change = JSON.parse(init.body ?? '{}') as ForecastTyping;
+      performance = withTyping(performance, change);
+      split = { ...split, places: { ...split.places!, sold: { ...split.places!.sold!, typed: performance } } };
+      return Promise.resolve({ month: change.month, line: change.line, cells: typedOn(performance, change.month, change.line) });
+    }
+    if (path === '/accounting/forecast/performance') return Promise.resolve({ months: performance });
+    if (path === '/accounting/forecast/actual-departments') return Promise.resolve({ departments: split } satisfies ForecastActualDepartmentsResponse);
+    if (path === '/accounting/forecast/departments') return Promise.resolve({ departments: PLACE_DEPTS });
+    if (path.startsWith('/acc-events/departments/lines?')) return Promise.resolve({ lines: [], totalSen: 0, releaseEstimate: null });
+    if (path.startsWith('/accounting/forecast/kept?')) {
+      return Promise.resolve({ from: NOV, to: '2026-12', months: [{ month: NOV, keptOn: '2026-11-01', rebuilt: false, figures: kept, revenue: null }], newOrders: {} } satisfies ForecastKeptResponse);
+    }
+    if (path.startsWith('/accounting/forecast/bought?')) return Promise.resolve(NO_PURCHASES);
+    if (path.startsWith('/accounting/reports/pnl?')) return Promise.resolve(booked(path.includes(`from=${NOV}-01`) ? 3_000_000 : 0));
+    if (path.startsWith('/acc-events/departments/dept?d=showroom&')) return Promise.resolve(SHOWROOM_BOOKS);
+    return Promise.reject(new Error(`unexpected read ${path}`));
+  });
+  return () => { vi.useRealTimers(); };
+});
+
+const page = (search: string) => render(
+  <MemoryRouter initialEntries={[`/scm/forecast?${search}`]}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
+  </MemoryRouter>,
+);
+const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
+const bar = () => within(screen.getByRole('group', { name: 'Department' })).getAllByRole('button').map((b) => b.textContent);
+const told = () => waitFor(() => expect(bar()).toContain('Showroom'));
+/* The forecast alone: what stands beside it is pinned last. */
+const draw = async (search = '') => { page(`fbeside=0${search}`); await screen.findByRole('table', { name: /^Forecast P&L, Actual/ }); await told(); };
+const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
+const ticks = () => within(screen.getByRole('group', { name: 'Showrooms' })).getAllByRole<HTMLInputElement>('checkbox');
+const ticked = () => ticks().map((x) => [x.closest('label')!.textContent, x.checked]);
+const tick = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Showrooms' })).getByLabelText(name));
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const box = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
+const shown = (label: string) => box(label).value || box(label).placeholder;
+const pair = (label: string) => [shown(`${label} amount`), shown(`${label} percent`)];
+const type = (label: string, value: string) => {
+  const el = box(label);
+  act(() => el.focus());
+  fireEvent.change(el, { target: { value } });
+  fireEvent.keyDown(el, { key: 'Enter' });
+};
+const save = async () => { press('Save'); await waitFor(() => expect(sent.length).toBeGreaterThan(0)); return sent.at(-1)!; };
+const dec = (id: string) => months(id)[0];
+const sales = () => rowIds().filter((id) => id.startsWith('acc:50'));
+const RENT = '900-R048';
+const SOFA = '500-0003';
+
+describe('the departments', () => {
+  test('one Showroom beside Exhibition, its showrooms ticked, Others not; All departments is as it was', async () => {
+    await draw();
+    expect(bar()).toEqual(['All departments', 'Exhibition', 'Showroom', 'G&A']);
+    expect(screen.queryByRole('group', { name: 'Showrooms' })).toBeNull();
+    expect([months('acc:500-0003'), months('acc:500-0001'), months('total:tradingIncome'), dec('net')]).toEqual([['35,000.00', '70,000.00'], ['15,000.00', '30,000.00'], ['50,000.00', '100,000.00'], '7,800.00']);
+    expect(row('auto')).not.toBeNull();
+    department('Showroom');
+    expect(ticked()).toEqual([['North', true], ['South', true], ['Others', false]]);
+  });
+
+  test('every place added up is All departments, on every line and total; the charges between them come to nothing', async () => {
+    await draw();
+    type(`2026-12 ${SOFA} amount`, '70000');
+    const ids = rowIds().filter((id) => !/^(total:)?auto|:unassigned$/.test(id));
+    const whole = new Map(ids.map((id) => [id, figures(id).map(senOf)]));
+    const added = new Map(ids.map((id) => [id, [0, 0, 0]]));
+    const between = [0, 0, 0];
+    const add = () => {
+      for (const id of ids.filter((x) => rowIds().includes(x))) figures(id).forEach((x, i) => { added.get(id)![i]! += senOf(x); });
+      figures('total:between').forEach((x, i) => { between[i]! += senOf(x); });
+    };
+    for (const name of ['Exhibition', 'G&A', 'Showroom']) {
+      department(name);
+      if (name === 'Showroom') tick('Others');
+      add();
+    }
+    expect(added).toEqual(whole);
+    expect(between).toEqual([0, 0, 0]);
+  });
+});
+
+describe('the Showroom', () => {
+  test('those ticked added up, each with a row to type in: the sales open, any other line opened by its arrow', async () => {
+    await draw('&fdept=showroom');
+    expect(sales()).toEqual(['acc:500-0001', 'acc:500-0001:11', 'acc:500-0001:12', 'acc:500-0003', 'acc:500-0003:11', 'acc:500-0003:12']);
+    expect([months('acc:500-0003'), months('acc:500-0003:11'), months('acc:500-0003:12')]).toEqual([['30,000.00', '60,000.00'], ['30,000.00', '60,000.00'], ['', '']]);
+    expect([cellAt('acc:500-0003', '2026-12').querySelector('input'), cellAt('acc:500-0003', '2026-12').title]).toEqual([null, 'North + South, added up.']);
+    expect(row(`acc:${RENT}:11`)).toBeNull();
+    press(`Show the showrooms of ${RENT}`);
+    expect([pair(`2026-12 ${RENT} North`), pair(`2026-12 ${RENT} South`)]).toEqual([['5,000.00', '12.5%'], ['', '']]);
+    press(`Hide the showrooms of ${RENT}`);
+    expect(row(`acc:${RENT}:11`)).toBeNull();
+    expect([dec('total:tradingIncome'), dec('between:charge:ga'), dec('net')]).toEqual(['40,000.00', '(3,200.00)', '11,800.00']);
+  });
+
+  test('typed for one it is that one’s alone: the sum, its goods, what it pays G&A and the company follow; Save sends it', async () => {
+    await draw('&fdept=showroom');
+    type(`2026-12 ${SOFA} South amount`, '10000');
+    expect([dec('acc:500-0003:11'), dec('acc:500-0003'), dec('total:tradingIncome'), dec('between:charge:ga')]).toEqual(['30,000.00', '40,000.00', '50,000.00', '(4,000.00)']);
+    expect(cellAt('acc:500-0003', '2026-12').title).toBe('North + South, added up: as typed for South; any other as it stands.');
+    press('Show the showrooms of 601-0003');
+    expect([pair('2026-12 601-0003 North')[0], pair('2026-12 601-0003 South')[0]]).toEqual(['14,000.00', '4,666.67']);
+    expect((await save()).departments).toEqual({ '2026-12': { [SOFA]: { 12: { amtSen: 1_000_000 } } } });
+    department('All departments');
+    expect([dec('acc:500-0003'), dec('total:tradingIncome')]).toEqual(['45,000.00', '60,000.00']);
+    expect(box(`2026-12 ${SOFA} amount`).title).toContain('Typed for South');
+  });
+
+  test('a % is of that showroom’s own sales; emptied, its usual part is back', async () => {
+    await draw('&fdept=showroom');
+    press(`Show the showrooms of ${RENT}`);
+    type(`2026-12 ${RENT} North percent`, '10');
+    expect([pair(`2026-12 ${RENT} North`), dec(`acc:${RENT}`)]).toEqual([['4,000.00', '10.0%'], '4,000.00']);
+    expect(box(`2026-12 ${RENT} North percent`).title).toMatch(/^10% of its own sales\. Typed\. Its part of the company's figure is 5,000\.00\./);
+    type(`2026-12 ${RENT} North percent`, '');
+    expect(pair(`2026-12 ${RENT} North`)).toEqual(['5,000.00', '12.5%']);
+  });
+
+  test('what was typed for the showrooms and Exhibition as one is each one’s part of it; one typed over, the others keep theirs', async () => {
+    stored = { ...stored, departments: { '2026-12': { '900-A014': { showroom: { amtSen: 1_600_000 } } } } };
+    await draw('&fdept=exhibition');
+    expect(pair('2026-12 900-A014')[0]).toBe('4,000.00');
+    type('2026-12 900-A014 amount', '1000');
+    expect(pair('2026-12 900-A014')[0]).toBe('1,000.00');
+    expect((await save()).departments).toEqual({ '2026-12': { '900-A014': { exhibition: { amtSen: 100_000 }, others: { amtSen: 1_200_000 } } } });
+    department('All departments');
+    expect(pair('2026-12 900-A014')[0]).toBe('13,000.00');
+  });
+
+  test('one ticked alone, or named in the address, is its own page: its boxes on the lines, the suppliers only read', async () => {
+    await draw('&fdept=showroom');
+    tick('South');
+    expect(screen.getByRole('table', { name: 'Forecast P&L, Actual, North' })).toBeTruthy();
+    expect([sales(), pair(`2026-12 ${RENT}`)]).toEqual([['acc:500-0001', 'acc:500-0003'], ['5,000.00', '12.5%']]);
+    expect(box(`2026-12 ${SOFA} amount`).title).toBe("Its part of the company's 35,000.00, by its own orders: the deposits of its new ones, as typed for it on Performance or at their 3-month average, and what its earlier ones still owe.");
+    expect(box('2026-12 601-0003 amount').title).toBe("Its part of the company's 17,500.00, by its own sales of the product.");
+    expect(box(`2026-12 ${RENT} amount`).title).toBe("Its part of the company's 5,000.00, by what each place had of the line over Sep 2026 – Nov 2026.");
+    press('Show the suppliers of 601-0003');
+    expect([figures('sup:601-0003:sup-a').slice(1), cellAt('sup:601-0003:sup-a', '2026-12').querySelector('input')]).toEqual([['15,000.00', '30,000.00'], null]);
+    tick('South');
+    expect(sales()).toContain('acc:500-0003:12');
+  });
+
+  test('its suppliers typed for the company, a purchase line is not typed at a place: its part of their sum is read, and with none there is no box', async () => {
+    stored = { ...stored, suppliers: { '2026-12': { '601-0003': { 'sup-a': { bp: 6000 } } } } };
+    await draw('&fdept=showroom');
+    press('Show the showrooms of 601-0003');
+    const SUM = 'Its part of the suppliers’ sum this month. The suppliers are typed on All departments.';
+    expect([pair('2026-12 601-0003 North'), box('2026-12 601-0003 North amount').readOnly, box('2026-12 601-0003 North amount').title]).toEqual([['18,000.00', '60.0%'], true, SUM]);
+    const none = cellAt('acc:601-0003:12', '2026-12');
+    expect([none.textContent, none.title, none.querySelector('input')]).toEqual(['', SUM, null]);
+    expect(pair('2027-01 601-0003 South')).toEqual(['', '']);
+  });
+
+  test('how the company’s sales are worked out is not on a place’s page; what a place pays G&A is said there', async () => {
+    await draw('&fdept=11');
+    expect(row('auto')).toBeNull();
+    press('About these figures');
+    expect(screen.getByText(/^Typed for this place only\. Its part of the company's figures: its sales follow the orders typed for it on Performance/)).toBeTruthy();
+    expect(screen.getByText('Pays G&A 8% of the sales excluding service.')).toBeTruthy();
+    department('G&A');
+    expect([row('auto') !== null, dec('between:charge:ga')]).toEqual([true, '4,000.00']);
+  });
+
+  test('what Others holds is said while it is not ticked; none ticked, no table', async () => {
+    await draw('&fdept=showroom');
+    const said = () => screen.queryByText(/^Others is not ticked/)?.textContent ?? null;
+    expect(said()).toBe('Others is not ticked: RM 12,000.00 of expenses with no showroom written on them are not in these figures.');
+    tick('Others');
+    expect([said(), dec('acc:900-A014')]).toEqual([null, '6,000.00']);
+    for (const name of ['North', 'South', 'Others']) tick(name);
+    expect(screen.getByText('Tick at least one showroom.')).toBeTruthy();
+    expect(document.querySelector('tr[data-row]')).toBeNull();
+  });
+
+  test('what is no number stays on its showroom’s row, holds Save back, and is gone back to with the row open', async () => {
+    await draw('&fdept=showroom');
+    press(`Show the showrooms of ${RENT}`);
+    type(`2026-12 ${RENT} South amount`, 'ten');
+    press(`Hide the showrooms of ${RENT}`);
+    press('Save');
+    expect((await screen.findByRole('alert')).textContent).toBe('December 2026, 900-R048 · RENTAL NORTH, South: Enter a number, like 1980 or 45.');
+    expect([box(`2026-12 ${RENT} South amount`).value, document.activeElement === box(`2026-12 ${RENT} South amount`)]).toEqual(['ten', true]);
+    expect(sent).toEqual([]);
+    department('G&A');
+    press('Save');
+    await waitFor(() => expect(box(`2026-12 ${RENT} amount`).value).toBe('ten'));
+    expect(ticked()).toEqual([['North', false], ['South', true], ['Others', false]]);
+  });
+
+  test('a figure opens each showroom’s part, and the lines booked for those ticked', async () => {
+    await draw('&fdept=showroom');
+    fireEvent.click(within(cellAt(`acc:${RENT}`, '2026-12')).getByRole('button'));
+    expect(screen.getAllByRole('table').map((t) => t.closest('tr')?.textContent ?? '').find((t) => t !== '')).toContain('Dec 2026 · Showroom · forecast');
+    press('Show the lines booked over Sep 2026 – Nov 2026');
+    await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=actual&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11%2C12&keys=900-R048'));
+  });
+
+  test('someone who may not write: the showrooms with a figure, no box', async () => {
+    auth.write = false;
+    await draw('&fdept=showroom');
+    expect([document.querySelector('table input[type="text"]'), sales()]).toEqual([null, ['acc:500-0001', 'acc:500-0001:11', 'acc:500-0003', 'acc:500-0003:11']]);
+    press('About these figures');
+    expect(screen.getByText('The showrooms ticked, added up. A showroom’s % is of its own sales.')).toBeTruthy();
+  });
+});
+
+test('sales typed for a showroom on Performance are its new orders here', async () => {
+  await draw('&fdept=showroom');
+  view('Performance');
+  await screen.findByRole('table', { name: /^Forecast P&L, Performance/ });
+  type('2026-12 500-0003 · SOFA, South amount', '40000');
+  await waitFor(() => expect(performance).toEqual({ '2026-12': { 'acc:500-0003': { 12: { amtSen: 4_000_000 } } } }));
+  view('Actual');
+  await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
+  await waitFor(() => expect(senOf(dec('acc:500-0003:12')!)).toBeGreaterThan(0));
+  expect(asked.filter((p) => p === '/accounting/forecast/actual-departments')).toHaveLength(2);
+});
+
+describe('beside the forecast', () => {
+  const open = async (search: string) => {
+    page(`ffrom=2026-11-01&fto=2026-12-31${search}`);
+    await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
+    await waitFor(() => expect(cellAt('acc:500-0003', `A:${NOV}`)?.textContent).not.toBe(''));
+  };
+  const november = (id: string) => figures(id).slice(0, 3);
+
+  test('each showroom’s Actual, its forecast kept and the difference; the sum is theirs; a % is of its own sales', async () => {
+    await open('&fdept=showroom');
+    expect(asked.filter((p) => p.startsWith('/acc-events/departments/dept?'))).toEqual(['/acc-events/departments/dept?d=showroom&dbasis=actual&from=2026-11-01&to=2026-12-31']);
+    expect(november('acc:500-0003')).toEqual(['25,000.00', '30,000.00', '(5,000.00)']);
+    expect([november('acc:500-0003:11'), november('acc:500-0003:12')]).toEqual([['20,000.00', '30,000.00', '(10,000.00)'], ['5,000.00', '', '5,000.00']]);
+    expect(november('net')).toEqual(['5,500.00', '11,800.00', '(6,300.00)']);
+    tick('South');
+    expect([november(`acc:${RENT}`), shares(`acc:${RENT}`).slice(0, 2)]).toEqual([['5,000.00', '5,000.00', ''], ['25.0%', '12.5%']]);
+    press('About these figures');
+    expect(screen.queryByText(/^The forecast kept has the showrooms and Exhibition as one/)).toBeNull();
+  });
+
+  test('a forecast kept with the showrooms as one is told apart here, and says so', async () => {
+    kept = keptWith({ ...SPLIT, places: null });
+    await open('&fdept=11');
+    expect([november(`acc:${SOFA}`), november(`acc:${RENT}`)]).toEqual([['20,000.00', '30,000.00', '(10,000.00)'], ['5,000.00', '5,000.00', '']]);
+    const SAID = 'The forecast kept has the showrooms and Exhibition as one: each has its usual share of it here, as over Sep 2026 – Nov 2026.';
+    expect(box(`${NOV} ${SOFA} amount`).title).toBe(`Its part of the company's 35,000.00. ${SAID}`);
+    press('About these figures');
+    expect(screen.getByText(SAID)).toBeTruthy();
+  });
+
+  test('a month gone by is typed for one showroom too, the others keeping the forecast kept', async () => {
+    await open('&fdept=showroom');
+    type(`${NOV} ${SOFA} South amount`, '1000');
+    expect(november('acc:500-0003')).toEqual(['25,000.00', '31,000.00', '(6,000.00)']);
+    expect((await save()).past?.departments).toEqual({ [NOV]: { [SOFA]: { 12: { amtSen: 100_000 } } } });
+  });
+});

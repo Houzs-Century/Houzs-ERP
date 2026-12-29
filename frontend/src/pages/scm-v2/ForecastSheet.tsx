@@ -52,7 +52,7 @@ function ratesSay(dept: string, split: Pick<ForecastDepartments, 'columns' | 'be
       ? `Paid ${rateText(bp ?? 0)}% of the sales excluding service by ${of.map((b) => nameOf(b.payer)).join(', ')}.`
       : `Pays ${nameOf(payee)} ${rateText(bp ?? 0)}% of the sales excluding service.`;
   };
-  return [...[...new Set(rates.map((b) => b.id))].map(says), 'The rates are Actual’s too: change them on the Department P&L, under G&A or Operation, or in the Logistics cost report.'];
+  return [...[...new Set(rates.map((b) => b.id))].map(says), 'The rates are Actual’s too: change them on the Department P&L, under Settings on G&A or Operation, or in the Logistics cost report.'];
 }
 
 function Chart({ months, views, tools }: { months: readonly string[]; views: MonthViews; tools: ForecastTools }) {

@@ -54,6 +54,16 @@ export function withLineTyped<T extends TypedFigures>(d: T, m: string, code: str
   return { ...d, grid, departments: put(d.departments, m, without(ownOf(d.departments, m) ?? {}, code)) };
 }
 
+/** What is typed on a line for the showrooms and the fairs as the one `department` they are, from before each had its own page
+    (owner 2026-12-29), as each one's own, the way they show (`parts`, sen by place); one typed for itself keeps its own. */
+export function withPlacesTyped<T extends TypedFigures>(d: T, m: string, code: string, department: string, parts: Readonly<Record<string, number>>): T {
+  const cells = ownOf(ownOf(d.departments, m), code) ?? {};
+  if (!(department in cells)) return d;
+  const theirs = Object.entries(parts).filter(([key]) => !(key in cells));
+  const each = theirs.reduce((g, [key, sen]) => withCellUnder(g, m, code, key, { amtSen: sen }), d.departments);
+  return { ...d, departments: withCellUnder(each, m, code, department, null) };
+}
+
 /** The typed drivers with one set or cleared; a month left with none goes. */
 export function withDriver(g: DriverGrid, m: string, key: keyof ForecastDrivers, value: number | null): DriverGrid {
   const month: ForecastDrivers = { ...NO_DRIVERS, ...ownOf(g, m), [key]: value };

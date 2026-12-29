@@ -7,9 +7,9 @@ import { describe, expect, test } from 'vitest';
 import { typedOn, type ForecastAccount, type TypedLine } from '../../vendor/shared/forecast-pnl';
 import { placeSalesCodes } from '../../vendor/shared/forecast-places';
 import type { ActualLine } from './forecastActualView';
-import { ALL_DEPARTMENTS } from './forecastPerformanceView';
+import { ALL_DEPARTMENTS, departmentHint } from './forecastPerformanceView';
 import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
-import { isAveraged, keptToTyped, mayType, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
+import { actualHint, addedSay, isAveraged, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
 
 const account = (code: string): ForecastAccount => PLACE_ACCOUNTS.find((a) => a.code === code)!;
 const [SOFA, DEPOSITS, GOODS, ADS] = ['500-0003', '509-0000', '601-0003', '900-A014'].map(account) as [ForecastAccount, ForecastAccount, ForecastAccount, ForecastAccount];
@@ -117,6 +117,22 @@ test('what the department bar says of the choice, to someone who may type and to
   ]);
   expect(others).toEqual(["What names no place. Typed for it only. Every % is of the company's sales.", "What names no place. Every % is of the company's sales."]);
   expect(ga![0]).toBe('Typed for this department only.');
+});
+
+/* Owner 2026-12-29: 「Actual forecast 没有each showroom」. */
+test('on Actual: a place has its part of the company’s figures, its sales those of its own orders; any other department reads as it did', () => {
+  const PART = "Its part of the company's figures: its sales follow the orders typed for it on Performance, and every % is of its own sales.";
+  for (const on of ['exhibition', '11']) expect([actualHint(on, PLACES, true), actualHint(on, PLACES, false)]).toEqual([`Typed for this place only. ${PART}`, PART]);
+  for (const on of ['showroom', 'others']) expect(actualHint(on, PLACES, true)).toBe(placeHint(on, PLACES, true));
+  for (const on of [ALL_DEPARTMENTS, 'ga']) expect(actualHint(on, PLACES, true)).toBe(departmentHint(on, true));
+  expect(actualHint('showroom', null, true)).toBe(departmentHint('showroom', true));
+});
+
+test('on Actual, showrooms added up say whose is typed; a % is of its own sales at a place that sells and on their sum', () => {
+  const units = [{ key: '11', label: 'North' }, { key: '12', label: 'South' }];
+  expect([addedSay(units, () => false), addedSay(units, (key) => key === '12'), addedSay(units, () => true)])
+    .toEqual(['North + South, added up.', 'North + South, added up: as typed for South; any other as it stands.', 'North + South, added up: as typed for North, South.']);
+  expect(['exhibition', '11', 'showroom', 'others', 'ga', ALL_DEPARTMENTS].map((on) => onItsSales(on, PLACES))).toEqual([true, true, true, false, false, false]);
 });
 
 test('the months switched off on Actual are named; none, nothing said', () => {

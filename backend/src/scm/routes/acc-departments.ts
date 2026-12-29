@@ -335,8 +335,10 @@ const placedCodes = (setup: Setup): string[] => setup.chart.filter((a) => blockO
 /** Actual, the showrooms told apart (owner 2026-12-29, department-booked.ts): the orders behind the sales, purchases and stock,
     by place, the accounts of the first two and the stock's own. */
 type TradeByPlace = { places: BookedPlaces; codes: ReadonlySet<string>; stock: StockAccounts };
-async function tradeByPlace(env: any, companyId: number, src: ReportSources, setup: Setup, r: Pick<Range, 'from' | 'to'>, at: Showrooms): Promise<{ ok: true; trade: TradeByPlace } | Failed> {
-  const [read, roles] = await Promise.all([readBookedOrders(env, { companyId, from: r.from, to: r.to }), src.roles()]);
+async function tradeByPlace(
+  env: any, companyId: number, src: ReportSources, setup: Setup, r: Pick<Range, 'from' | 'to'>, at: Showrooms, withStock: boolean,
+): Promise<{ ok: true; trade: TradeByPlace } | Failed> {
+  const [read, roles] = await Promise.all([readBookedOrders(env, { companyId, from: r.from, to: r.to, stock: withStock }), src.roles()]);
   if (!read.ok) return { ok: false, what: "showrooms' sales and purchases", reason: read.reason };
   const stockCodes = stockCodesOf(roles);
   return {
@@ -607,7 +609,7 @@ async function readColumns(
     estimatesOf(sb, companyId, ids, setup, r, releaseSourceOf(c, companyId)),
     basis === 'performance' ? loadRebateCreditJes(sb, companyId, setup.supplierRebates, r.from, r.to) : Promise.resolve({ ok: true as const, jes: new Set<string>() }),
     boothOf(c, companyId, onFairs, r),
-    at && basis === 'actual' ? tradeByPlace(c.env, companyId, src, setup, r, at) : Promise.resolve(null),
+    at && basis === 'actual' ? tradeByPlace(c.env, companyId, src, setup, r, at, true) : Promise.resolve(null),
   ]);
   if (!estR.ok) return { ok: false, res: fail(c, estR.what, estR.reason) };
   if (!credits.ok) return { ok: false, res: fail(c, 'rebate credit notes', credits.reason) };
@@ -854,6 +856,10 @@ export type PlaceColumns = {
   service: string[];
   teams: GaTeams['parts'];
 };
+const keptShowroom = (setup: Setup, at: Showrooms, code: string): string | null => {
+  const project = setup.showroomAccounts.get(code);
+  return project === undefined ? null : at.unitOf.get(project) ?? OTHERS;
+};
 const placeKeysOf = (setup: Setup, at: Showrooms) => ({
   columns: [...columnsOf(setup, at), 'none' as const].flatMap((dept): Array<{ dept: DeptColumn; unit: string | null; key: string; label: string }> => (dept === setup.plan.selling
     ? at.units.map((u) => ({ dept, unit: u.key, ...u }))
@@ -877,8 +883,8 @@ export async function placeColumnsOver(c: any, companyId: number, from: string, 
   const { byCode } = chartOf(setup.chart);
   const moved = movedOf(setup);
   const homeOf = (code: string): string => {
-    const keptTo = setup.showroomAccounts.get(code);
-    if (keptTo !== undefined) return at.unitOf.get(keptTo) ?? OTHERS;
+    const keptTo = keptShowroom(setup, at, code);
+    if (keptTo !== null) return keptTo;
     const home = moved.has(code) ? 'setupDismantle' : deptOfAccount(byCode.get(code), setup.plan) ?? 'none';
     return home === setup.plan.selling ? OTHERS : home;
   };
@@ -891,10 +897,12 @@ export async function placeColumnsOver(c: any, companyId: number, from: string, 
     },
   };
 }
-/** What that view may be typed for: its columns, and those among them that sell. */
+/** What a forecast by place may be typed for: its columns, and those among them that sell. Null for a company not told apart by
+    place. */
 export async function placeKeys(c: any, companyId: number): Promise<{ ok: true; places: { keys: string[]; sell: string[] } | null } | { ok: false; reason: string }> {
   const setup = await loadSetup(c.get('supabase'), companyId);
   if (!setup.ok) return { ok: false, reason: `${setup.what}: ${setup.reason}` };
+  if (!sellsInShowrooms(setup.plan)) return { ok: true, places: null };
   const show = await loadShowroomsOf(c.env, companyId);
   if (!show.ok) return { ok: false, reason: `showrooms: ${show.reason}` };
   if (!show.at) return { ok: true, places: null };
@@ -904,27 +912,37 @@ export async function placeKeys(c: any, companyId: number): Promise<{ ok: true; 
 
 /** The Department P&L's Actual over whole months as All reads it, for the Forecast P&L's Actual by department (owner
     2026-12-21, scm/shared/forecast-departments.ts): every column's own lines in All's order ('none' among them), the
-    rates of the charges between departments at a nominal base, each account's own column, the columns' labels and the
+    rates of the charges between departments at a nominal base, each account's own column, the departments' labels and the
     service's sales accounts. The stock counts read as nothing: they are the selling department's whole, and each is a
-    replay of every movement. */
+    replay of every movement. `places`: where a company that sells in its showrooms sells (owner 2026-12-29), the selling
+    department's columns told apart into them, those that sell and the showroom an account is kept to; null for any other,
+    and with no `env` to read the showrooms through. */
 export type ActualColumns = {
   months: string[];
   selling: DeptKey;
-  columns: Array<{ key: DeptColumn; lines: DeptLines }>;
+  columns: Array<{ key: string; lines: DeptLines }>;
   rated: BetweenRow[];
   homeOf: (code: string, block: PnlBlock) => DeptColumn;
   labels: Array<{ key: DeptColumn; label: string }>;
   service: string[];
   teams: GaTeams['parts'];
+  places: { columns: Array<{ key: string; label: string }>; sell: string[]; keptTo: (code: string) => string | null } | null;
 };
-export async function actualColumnsOver(sb: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: ActualColumns } | { ok: false; reason: string }> {
+export async function actualColumnsOver(env: any, sb: any, companyId: number, from: string, to: string): Promise<{ ok: true; read: ActualColumns } | { ok: false; reason: string }> {
   const setup = await loadSetup(sb, companyId);
   if (!setup.ok) return { ok: false, reason: `${setup.what}: ${setup.reason}` };
+  const show = env && sellsInShowrooms(setup.plan) ? await loadShowroomsOf(env, companyId) : { ok: true as const, at: null };
+  if (!show.ok) return { ok: false, reason: `showrooms: ${show.reason}` };
+  const { at } = show;
   const r: Range = { from, to, months: monthsBetween(from, to) };
-  const est = await estimatesOf(sb, companyId, [companyId], setup, r, null);
-  if (!est.ok) return { ok: false, reason: `${est.what}: ${est.reason}` };
   const src = withoutStock(dbSources(sb, companyId, [companyId], null));
-  const split = await splitMonths(sb, companyId, src, setup, r, est.est, new Set(), null, null, null);
+  const [est, booked] = await Promise.all([
+    estimatesOf(sb, companyId, [companyId], setup, r, null),
+    at ? tradeByPlace(env, companyId, src, setup, r, at, false) : null,
+  ]);
+  if (!est.ok) return { ok: false, reason: `${est.what}: ${est.reason}` };
+  if (booked && !booked.ok) return { ok: false, reason: `${booked.what}: ${booked.reason}` };
+  const split = await splitMonths(sb, companyId, src, setup, r, est.est, new Set(), null, at, booked?.trade ?? null);
   if (!split.ok) return { ok: false, reason: `${split.what}: ${split.reason}` };
   const ctx: Ctx = {
     setup, basis: 'actual', r, split: split.split, legs: split.legs, perf: null, charges: [], between: [], rebates: null, booth: null, est: est.est, placed: null,
@@ -932,16 +950,20 @@ export async function actualColumnsOver(sb: any, companyId: number, from: string
   const keys: DeptColumn[] = [...columnsOf(setup, null), 'none'];
   const { byCode } = chartOf(setup.chart);
   const moved = movedOf(setup);
+  const told = at ? placeKeysOf(setup, at) : null;
+  const inside = told?.columns.filter((x) => x.dept === 'exhibition' || x.dept === setup.plan.selling);
   return {
     ok: true,
     read: {
-      months: r.months, selling: setup.plan.selling, columns: keys.map((key) => ({ key, lines: deptLines(linesInput(ctx, key, null, null)) })),
+      months: r.months, selling: setup.plan.selling,
+      columns: (told?.columns ?? keys.map((dept) => ({ dept, unit: null, key: dept }))).map(({ dept, unit, key }) => ({ key, lines: deptLines(linesInput(ctx, dept, null, unit)) })),
       rated: ratedRows(setup, 'actual'),
-      homeOf: (code, block) => (block === 'expenses' && moved.has(code) ? 'setupDismantle'
+      homeOf: (code, block) => (at && keptShowroom(setup, at, code) !== null ? setup.plan.selling : block === 'expenses' && moved.has(code) ? 'setupDismantle'
         : deptOfAccount(byCode.get(code), setup.plan) ?? resolveDept(PNL_BLOCKS.find((b) => b.block === block)!.fallback, setup.plan)),
       labels: keys.map((key) => ({ key, label: columnLabel(key) })),
       service: [...setup.service].sort(),
       teams: teamPartsOf(ctx),
+      places: at && told && inside ? { columns: inside.map(({ key, label }) => ({ key, label })), sell: told.sell, keptTo: (code) => keptShowroom(setup, at, code) } : null,
     },
   };
 }
@@ -1266,7 +1288,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     : r.months.map((m) => ({ from: `${m}-01`, to: monthEnd(`${m}-01`) }));
   const stock: Array<Awaited<ReturnType<typeof pnlStockLines>> & { ok: true }> = [];
   const src = dbSources(sb, companyId, allowedIds(c), null);
-  const booked = show.at && b.basis === 'actual' && isTrade(block) ? await tradeByPlace(c.env, companyId, src, setup, r, show.at) : null;
+  const booked = show.at && b.basis === 'actual' && isTrade(block) ? await tradeByPlace(c.env, companyId, src, setup, r, show.at, true) : null;
   if (booked && !booked.ok) return fail(c, booked.what, booked.reason);
   const trade = booked?.ok ? booked.trade : null;
   if (block === 'costOfSales') {

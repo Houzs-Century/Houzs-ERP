@@ -2,9 +2,11 @@ import { sql, type SQL } from 'drizzle-orm';
 import { getDb } from '../../db/client';
 import type { Env } from '../../types';
 import { LAG_KEYS, addMonths, type AutoHistory, type LagKey } from '../shared/forecast-auto';
-import { joinJournalOrder, journalOrderParts } from './journal-orders-sql';
+import type { PlaceBook } from '../shared/forecast-place-sold';
+import type { OrderAt } from './department-showrooms';
+import { ORDER_AT, joinJournalOrder, journalOrderParts, orderAt } from './journal-orders-sql';
 
-type Db = ReturnType<typeof getDb>;
+type Db = Pick<ReturnType<typeof getDb>, 'execute'>;
 type Row = Record<string, unknown>;
 
 /** What the worked-out forecast reads the books for: the company, its sales lines, the window (3 finished months), the current month and today.
@@ -22,25 +24,34 @@ const LAGS: ReadonlySet<string> = new Set<string>(LAG_KEYS);
 const upTo = (column: SQL, a: HistoryAsk): SQL => (a.asAt === null ? sql`${column} <= ${a.today}::date` : sql`${column} < ${a.asAt}::date`);
 const before = (column: SQL, a: HistoryAsk): SQL => (a.asAt === null ? sql`TRUE` : sql`${column} < ${a.asAt}::date`);
 
+const salesSince = (a: HistoryAsk, month: string): SQL => sql`je AS (
+      SELECT e.je_no, e.source_type, e.source_doc_no, to_char(e.entry_date, 'YYYY-MM') AS m, SUM(l.credit_sen - l.debit_sen) AS cr
+      FROM scm.journal_entries e
+      JOIN scm.journal_entry_lines l ON l.journal_entry_id = e.id
+      WHERE e.company_id = ${a.companyId} AND l.company_id = ${a.companyId}
+        AND e.posted IS TRUE AND e.reversed IS NOT TRUE AND e.reversed_by_je IS NULL
+        AND e.entry_date >= ${`${month}-01`}::date AND ${upTo(sql`e.entry_date`, a)}
+        AND l.account_code IN (${listOf(a.salesCodes)})
+      GROUP BY 1, 2, 3, 4
+    ), ${journalOrderParts(a.companyId)}`;
+
 async function revenueByOrderMonth(db: Db, a: HistoryAsk): Promise<AutoHistory['revenueByOrderMonth']> {
   if (a.salesCodes.length === 0) return [];
   const co = a.companyId;
   const rows = await db.execute<Row>(sql`
-    WITH je AS (
-      SELECT e.je_no, e.source_type, e.source_doc_no, to_char(e.entry_date, 'YYYY-MM') AS m, SUM(l.credit_sen - l.debit_sen) AS cr
-      FROM scm.journal_entries e
-      JOIN scm.journal_entry_lines l ON l.journal_entry_id = e.id
-      WHERE e.company_id = ${co} AND l.company_id = ${co}
-        AND e.posted IS TRUE AND e.reversed IS NOT TRUE AND e.reversed_by_je IS NULL
-        AND e.entry_date >= ${`${a.window[0]}-01`}::date AND ${upTo(sql`e.entry_date`, a)}
-        AND l.account_code IN (${listOf(a.salesCodes)})
-      GROUP BY 1, 2, 3, 4
-    ), ${journalOrderParts(co)}
+    WITH ${salesSince(a, a.window[0]!)}
     SELECT je.m AS month, to_char(o.so_date, 'YYYY-MM') AS order_month, SUM(je.cr)::bigint AS sen
     FROM je${joinJournalOrder(co)}
     GROUP BY 1, 2`);
   return rows.map((r) => ({ month: String(r.month), orderMonth: monthOrNull(r.order_month), sen: num(r.sen) }));
 }
+
+const bookedThisMonth = (db: Db, a: HistoryAsk) => db.execute<Row>(sql`
+    WITH ${salesSince(a, a.current)}
+    SELECT o.doc_no IS NOT NULL AS named, SUM(je.cr)::bigint AS sen, ${ORDER_AT}
+    FROM je${joinJournalOrder(a.companyId)}
+    WHERE o.so_date IS NULL OR to_char(o.so_date, 'YYYY-MM') <> ${a.current}
+    GROUP BY 1, 3, 4, 5`);
 
 async function ordersAndLags(db: Db, a: HistoryAsk): Promise<Pick<AutoHistory, 'ordersByMonth' | 'lagSen'>> {
   const co = a.companyId;
@@ -97,13 +108,13 @@ async function poolOwedAtStart(db: Db, a: HistoryAsk): Promise<Record<string, nu
   return Object.fromEntries(rows.map((r) => [String(r.month), num(r.owed)]));
 }
 
-async function openBook(db: Db, a: HistoryAsk): Promise<AutoHistory['openBook']> {
+function openOrders(db: Db, a: HistoryAsk, byOrder: boolean) {
   const co = a.companyId;
   const first = `${a.current}-01`;
   const next = `${addMonths(a.current, 1)}-01`;
-  const rows = await db.execute<Row>(sql`
+  return db.execute<Row>(sql`
     WITH o AS (
-      SELECT o.doc_no, o.so_date, o.local_total_sen, COALESCE(o.amended_delivery_date, o.customer_delivery_date) AS due
+      SELECT o.doc_no, o.so_date, o.project_id, o.venue, o.local_total_sen, COALESCE(o.amended_delivery_date, o.customer_delivery_date) AS due
       FROM scm.mfg_sales_orders o
       WHERE o.company_id = ${co} AND o.status::text NOT IN ('DRAFT', 'CANCELLED', 'CLOSED') AND ${before(sql`o.so_date`, a)}
         AND NOT EXISTS (SELECT 1 FROM scm.sales_invoices si WHERE si.company_id = ${co} AND si.so_doc_no = o.doc_no AND si.status::text <> 'CANCELLED'
@@ -122,21 +133,36 @@ async function openBook(db: Db, a: HistoryAsk): Promise<AutoHistory['openBook']>
     )
     SELECT CASE WHEN o.due IS NULL THEN 'none' WHEN o.due < ${next}::date THEN ${a.current}::text ELSE to_char(o.due, 'YYYY-MM') END AS bucket,
       SUM(GREATEST(o.local_total_sen - GREATEST(COALESCE(p.sen, 0), COALESCE(d.sen, 0)), 0))::bigint AS owed,
-      SUM(CASE WHEN o.so_date < ${first}::date THEN GREATEST(COALESCE(p.cur, 0) - COALESCE(d.cur, 0), 0) ELSE 0 END)::bigint AS pending
+      SUM(CASE WHEN o.so_date < ${first}::date THEN GREATEST(COALESCE(p.cur, 0) - COALESCE(d.cur, 0), 0) ELSE 0 END)::bigint AS pending${byOrder ? sql`, ${ORDER_AT}` : sql``}
     FROM o
     LEFT JOIN paid p ON p.so_doc_no = o.doc_no
     LEFT JOIN dis d ON d.so_doc_no = o.doc_no
-    GROUP BY 1`);
-  const datedSen: Record<string, number> = {};
-  let undatedSen = 0;
-  let receivedNotBookedSen = 0;
-  for (const r of rows) {
-    const bucket = String(r.bucket);
-    if (bucket === 'none') undatedSen += num(r.owed);
-    else datedSen[bucket] = (datedSen[bucket] ?? 0) + num(r.owed);
-    receivedNotBookedSen += num(r.pending);
-  }
-  return { datedSen, undatedSen, receivedNotBookedSen };
+    GROUP BY 1${byOrder ? sql`, 4, 5, 6` : sql``}`);
+}
+
+type OpenBook = AutoHistory['openBook'];
+const noneOpen = (): OpenBook => ({ datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 });
+function addOpen(to: OpenBook, r: Row): void {
+  const bucket = String(r.bucket);
+  if (bucket === 'none') to.undatedSen += num(r.owed);
+  else to.datedSen[bucket] = (to.datedSen[bucket] ?? 0) + num(r.owed);
+  to.receivedNotBookedSen += num(r.pending);
+}
+async function openBook(db: Db, a: HistoryAsk): Promise<OpenBook> {
+  const all = noneOpen();
+  for (const r of await openOrders(db, a, false)) addOpen(all, r);
+  return all;
+}
+
+/** What the company's orders are in the books, added up by where `at` puts each (null: a sale that names none): what the current
+    month booked of those taken before it, and what the open ones owe. All together they are readAutoHistory's own. */
+export async function orderBooksBy(db: Db, a: HistoryAsk, at: (o: OrderAt | null) => string): Promise<Record<string, PlaceBook>> {
+  const [booked, open] = await Promise.all([a.salesCodes.length === 0 ? [] : bookedThisMonth(db, a), openOrders(db, a, true)]);
+  const out: Record<string, PlaceBook> = {};
+  const bookOf = (o: OrderAt | null): PlaceBook => (out[at(o)] ??= { bookedSen: 0, openBook: noneOpen() });
+  for (const r of booked) bookOf(r.named === true ? orderAt(r, a.companyId) : null).bookedSen += num(r.sen);
+  for (const r of open) addOpen(bookOf(orderAt(r, a.companyId)).openBook, r);
+  return out;
 }
 
 async function ledgerByAccount(db: Db, companyId: number, codes: readonly string[], from: string, to: string): Promise<Record<string, number>> {

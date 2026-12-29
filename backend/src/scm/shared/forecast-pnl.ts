@@ -697,6 +697,13 @@ export const addedUp = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'
   totalsOf((key) => [...x.fairs, ...x.lines, ...x.figures].reduce((s, y) => (y.block === key ? s + y.amountSen : s), 0));
 
 type OpenDepartment = Omit<DepartmentFigures, 'totals'>;
+/** A department with its totals, its profit after the charges between departments. */
+export function withTotals(x: OpenDepartment): DepartmentFigures {
+  const t = addedUp(x);
+  const betweenSen = x.between.reduce((s, b) => s + b.amountSen, 0);
+  const profitBeforeTaxSen = t.profitBeforeTaxSen + betweenSen;
+  return { ...x, totals: { ...t, betweenSen, profitBeforeTaxSen, netProfitSen: profitBeforeTaxSen - t.taxationSen } };
+}
 /** A month's departments being filled in, in the columns' order, any other a line goes to after them: `at` one of them,
     then `close` with the charges between them, each a rate of the sales its payer pays on (`baseOf`) or its average, and
     every one's totals. The charges come out even. */
@@ -721,12 +728,7 @@ export function departmentBook(columns: ForecastDepartments['columns'], fairs: r
       at(b.payee).between.push({ id: b.id, label: b.label, amountSen: sen, averaged: b.bp === null });
       at(b.payer).between.push({ id: b.id, label: b.label, amountSen: -sen, averaged: b.bp === null });
     }
-    return [...by.values()].map((x): DepartmentFigures => {
-      const t = addedUp(x);
-      const betweenSen = x.between.reduce((s, b) => s + b.amountSen, 0);
-      const profitBeforeTaxSen = t.profitBeforeTaxSen + betweenSen;
-      return { ...x, totals: { ...t, betweenSen, profitBeforeTaxSen, netProfitSen: profitBeforeTaxSen - t.taxationSen } };
-    });
+    return [...by.values()].map(withTotals);
   };
   return { at, close };
 }

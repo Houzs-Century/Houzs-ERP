@@ -66,7 +66,7 @@ const depts = { data: NO_AVERAGES as ForecastDepartmentsResponse | undefined, as
 const ACTUAL_SHARES: ForecastActualDepartmentsResponse = {
   departments: {
     months: ['2026-09', '2026-10', '2026-11'], columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }], selling: 'showroom',
-    lines: {}, homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-S001': 'ga', '900-A001': 'ga' }, between: [], service: [],
+    lines: {}, homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-S001': 'ga', '900-A001': 'ga' }, between: [], service: [], places: null,
   },
 };
 const auth = { write: true };

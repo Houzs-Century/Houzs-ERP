@@ -5,19 +5,39 @@
        names no order in Others;
      • Exhibition, the Showroom and G&A are the Overall P&L, account by account, over a month and over several;
      • the showrooms add up to the Showroom, each pays G&A on its own sales, every figure opens to lines adding up to it;
-     • the orders behind the books are read for the company and the months asked, and a failed read is an error. */
+     • the orders behind the books are read for the company and the months asked, and a failed read is an error;
+     • the Forecast P&L's Actual is split as those columns were over the 3 months before, each showroom's part and what its
+       worked-out sales are made from beside the Showroom's (the arithmetic: forecastActualPlaces.test.ts). */
 
 import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { BookedOrders } from '../src/scm/lib/department-booked';
+import type { OrderAt } from '../src/scm/lib/department-showrooms';
+import { clearAutoCache } from '../src/scm/lib/forecast-auto';
 import { departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsPlanHandler } from '../src/scm/routes/acc-departments';
+import { forecastActualDepartmentsHandler, loadForecastAccounts } from '../src/scm/routes/accounting-forecast';
 import { pnlReport } from '../src/scm/routes/accounting-reports';
+import { actualDepartmentMonth, type DepartmentShares } from '../src/scm/shared/forecast-departments';
+import { NO_PURCHASES } from '../src/scm/shared/forecast-pnl';
 
 const CO = 2;
 const read = vi.hoisted(() => ({ booked: null as unknown, asked: [] as unknown[] }));
 vi.mock('../src/scm/lib/department-booked-read', () => ({
-  readBookedOrders: async (_env: unknown, ask: unknown) => { read.asked.push(ask); return read.booked === null ? { ok: false, reason: 'no answer' } : { ok: true, booked: read.booked }; },
+  readBookedOrders: async (_env: unknown, ask: { stock: boolean }) => {
+    read.asked.push(ask);
+    return read.booked === null ? { ok: false, reason: 'no answer' } : { ok: true, booked: { ...read.booked, ...(ask.stock ? {} : { stock: [] }) } };
+  },
+}));
+const books = vi.hoisted(() => ({ asked: [] as unknown[], orders: [] as Array<[unknown, number]>, down: false }));
+vi.mock('../src/db/client', async (real) => ({ ...(await real<object>()), getDb: () => ({}) }));
+vi.mock('../src/scm/lib/forecast-auto-read', async (real) => ({
+  ...(await real<object>()),
+  orderBooksBy: async (_db: unknown, ask: unknown, at: (o: OrderAt | null) => string) => {
+    books.asked.push(ask);
+    if (books.down) throw new Error('no answer');
+    return Object.fromEntries(books.orders.map(([o, bookedSen]) => [at(o as OrderAt | null), { bookedSen, openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 } }]));
+  },
 }));
 
 const account = (account_code: string, account_name: string, section: string, department_row: string | null = null): Row => ({
@@ -112,6 +132,7 @@ function harness(sb: ReturnType<typeof world>, db: unknown = projectsDb()) {
   app.get('/all', departmentsAllHandler as never);
   app.get('/lines', departmentLinesHandler as never);
   app.get('/pnl', pnlReport as never);
+  app.get('/forecast/actual-departments', forecastActualDepartmentsHandler as never);
   return async (path: string) => { const r = await app.request(path, undefined, { DB: db }); return { status: r.status, body: await r.json() as any }; };
 }
 
@@ -252,12 +273,105 @@ describe('Actual, the showrooms told apart', () => {
 
   test("the orders behind the company's own books over the months asked, read once; a failed read is an error, no project no read", async () => {
     await pageOf(harness(world()), 'showroom', '&from=2026-09-14&to=2026-10-02');
-    expect(read.asked).toEqual([{ companyId: CO, from: '2026-09-01', to: '2026-10-31' }]);
+    expect(read.asked).toEqual([{ companyId: CO, from: '2026-09-01', to: '2026-10-31', stock: true }]);
     await harness(world(), projectsDb([]))(`/dept?d=showroom&dbasis=actual${RANGE}`);
     await harness(world())(`/dept?d=showroom&dbasis=performance${RANGE}`);
     expect(read.asked).toHaveLength(1);
     read.booked = null;
     const cut = await harness(world())(`/dept?d=showroom&dbasis=actual${RANGE}`);
     expect([cut.status, cut.body.message]).toEqual([500, "The showrooms' sales and purchases could not be read — try again."]);
+  });
+});
+
+describe("the Forecast P&L's Actual by showroom (owner 2026-12-29: 「Actual forecast 没有each showroom」)", () => {
+  const WINDOW = '&from=2026-09-01&to=2026-11-30';
+  const STOCK = ['600-0001', '620-0001'];
+  const third = (sen: number) => Math.sign(sen) * Math.round(Math.abs(sen) / 3);
+  const typed = (month: string, department: string, line: string, amount_sen: number, over: Row = {}): Row => ({ company_id: CO, month, department, line, amount_sen, pct_bp: null, ...over });
+  const sofaOrder = (doc_no: string, venue: string, so_date: string) => ({ company_id: CO, doc_no, venue, so_date, project_id: null, status: 'CONFIRMED', delivery_fee_sen: 0 });
+  const sofaLine = (doc_no: string, total_sen: number) => ({ company_id: CO, doc_no, item_group: 'SOFA', item_code: 'X-1', qty: 1, total_sen, unit_cost_sen: 0, line_cost_sen: 0, cancelled: false });
+  const forecasting = (over: Record<string, Row[]> = {}) => world({
+    acc_item_group_accounts: [
+      { company_id: CO, group_code: 'SERVICE', sales_account: '503-0000', purchase_account: '601-0001', sales_return_account: null },
+      { company_id: CO, group_code: 'SOFA', sales_account: '500-0003', purchase_account: '601-0003', sales_return_account: null },
+    ],
+    acc_forecast_performance: [
+      typed('2027-01', '10', 'acc:500-0003', 5_000_000), typed('2027-01', '11', 'acc:900-A001', 4_000), typed('2027-02', '11', 'acc:900-A001', 4_000),
+      typed('2026-11', '10', 'acc:500-0003', 777), typed('2027-01', '11', 'acc:500-0003', 888, { company_id: 1 }),
+    ],
+    mfg_sales_orders: [sofaOrder('SO-1', 'Store East', '2026-09-05'), sofaOrder('SO-2', 'Fair Hall', '2026-10-02'), sofaOrder('SO-3', 'Store East', '2026-12-05')],
+    mfg_sales_order_items: [sofaLine('SO-1', 3_000), sofaLine('SO-2', 600), sofaLine('SO-3', 9_000)], ...over,
+  });
+  const sharesIn = async (sb = forecasting(), db: unknown = projectsDb()) => {
+    const { status, body } = await harness(sb, db)('/forecast/actual-departments');
+    expect(status, JSON.stringify(body)).toBe(200);
+    return body.departments as DepartmentShares;
+  };
+  beforeEach(() => {
+    clearAutoCache();
+    books.asked = [];
+    books.down = false;
+    books.orders = [[EAST, 7_000], [FAIR, 40], [null, 5]];
+    vi.setSystemTime(new Date('2026-12-10T04:00:00Z'));
+  });
+
+  test("each place's month is its own Actual over the 3 months before, over 3; the Showroom's is them all, any other department's its page's", async () => {
+    const d = await sharesIn();
+    expect([d.months, d.selling, d.columns.map((c) => c.key)]).toEqual([['2026-09', '2026-10', '2026-11'], 'showroom', ['showroom', 'ga', 'none']]);
+    expect(d.places!.columns).toEqual([{ key: 'exhibition', label: 'Exhibition' }, { key: '10', label: 'Store East' }, { key: '11', label: 'Store West' }, { key: 'others', label: 'Others' }]);
+    expect(d.places).toMatchObject({ sell: ['exhibition', '10', '11'], fairs: 'exhibition', others: 'others', department: 'showroom', homes: { '900-R001': '10' } });
+    const get = harness(world());
+    const [shop, all] = [(await pageOf(get, 'showroom', WINDOW)).showrooms, (await get(`/all?dbasis=actual${WINDOW}`)).body];
+    const [places, whole]: Array<Record<string, Record<string, number>>> = [{}, {}];
+    const put = (to: Record<string, Record<string, number>>, code: string, key: string, sen: number) => { if (!STOCK.includes(code) && third(sen) !== 0) (to[code] ??= {})[key] = third(sen); };
+    for (const block of BLOCKS) {
+      for (const n of leaves(shop.tree[block])) for (const u of UNITS) put(places!, n.code, u, MONTHS.reduce((a, m) => a + (n.cells[`${u}|${m}`] ?? 0), 0));
+      for (const n of leaves(all.blocks[block])) { put(places!, n.code, 'exhibition', n.cells.exhibition ?? 0); put(whole!, n.code, 'ga', n.cells.ga ?? 0); }
+    }
+    for (const [code, at] of Object.entries(places!)) (whole![code] ??= {}).showroom = Object.values(at).reduce((a, v) => a + v, 0);
+    expect(d.places!.lines).toEqual(places);
+    expect(d.lines).toEqual(whole);
+    expect(Object.keys(places!).length).toBeGreaterThan(8);
+    expect(d.homes['900-R001']).toBe('showroom');
+  });
+
+  test("a month at those averages gives each place its own sales, costs and charge on its own sales, down to G&A's", async () => {
+    const d = await sharesIn();
+    const accs = await loadForecastAccounts(forecasting(), CO);
+    if (!accs.ok) throw new Error(accs.reason);
+    const lines = Object.fromEntries(Object.entries(d.lines).map(([code, at]) => [code, { amtSen: Object.values(at).reduce((a, v) => a + v, 0) }]));
+    const got = actualDepartmentMonth(lines, {}, {}, {}, accs.accounts, NO_PURCHASES, d);
+    expect(got.departments.map((x) => x.key)).toEqual(['exhibition', '10', '11', 'others', 'ga', 'none']);
+    const get = harness(world());
+    const rows = [...(await pageOf(get, 'showroom', WINDOW)).showrooms.perMonth, ...(await pageOf(get, 'exhibition', WINDOW)).perMonth.map((m: any) => ({ ...m, unit: 'exhibition' }))];
+    for (const x of got.departments.filter((dep) => !['ga', 'none'].includes(dep.key))) {
+      const was = (k: string) => rows.filter((m: any) => m.unit === x.key).reduce((a: number, m: any) => a + m[k], 0) / 3;
+      for (const [mine, theirs] of [['tradingIncomeSen', 'salesSen'], ['otherIncomeSen', 'otherIncomeSen'], ['expensesSen', 'expensesSen'], ['betweenSen', 'betweenSen']] as const) {
+        expect(Math.abs(x.totals[mine] - was(theirs)), `${x.key} ${mine}`).toBeLessThan(4);
+      }
+    }
+    expect(got.departments.reduce((a, x) => a + x.totals.netProfitSen, 0)).toBe(got.total.totals.netProfitSen);
+  });
+
+  test("with what each place's worked-out sales are made from: the sales typed for it from this month on, its average of orders, its orders' books", async () => {
+    const { sold } = (await sharesIn()).places!;
+    expect(sold).toMatchObject({ typed: { '2027-01': { 'acc:500-0003': { 10: { amtSen: 5_000_000 } } } }, averages: { '500-0003': { 10: 1_000, exhibition: 200 } } });
+    expect(Object.keys(sold!.typed)).toEqual(['2027-01']);
+    expect(Object.keys(sold!.typed['2027-01']!)).toEqual(['acc:500-0003']);
+    expect(Object.fromEntries(Object.entries(sold!.books).map(([key, b]) => [key, b.bookedSen]))).toEqual({ 10: 7_000, exhibition: 40, others: 5 });
+    expect(books.asked).toEqual([{
+      companyId: CO, salesCodes: ['500-0001', '500-0003', '503-0000', '509-0000', '520-0000'], window: ['2026-09', '2026-10', '2026-11'], current: '2026-12', today: '2026-12-10', asAt: null,
+    }]);
+    expect(read.asked).toEqual([{ companyId: CO, from: '2026-09-01', to: '2026-11-30', stock: false }]);
+  });
+
+  test('no Showroom project: the Showroom stays one, nothing read by place; a read that fails is an error', async () => {
+    const one = await sharesIn(forecasting(), projectsDb([]));
+    expect([one.places, read.asked, books.asked]).toEqual([null, [], []]);
+    const failing = async () => { clearAutoCache(); const r = await harness(forecasting())('/forecast/actual-departments'); return [r.status, r.body.reason]; };
+    books.down = true;
+    expect(await failing()).toEqual([500, "the places' books: no answer"]);
+    read.booked = null;
+    expect(await failing()).toEqual([500, "showrooms' sales and purchases: no answer"]);
   });
 });

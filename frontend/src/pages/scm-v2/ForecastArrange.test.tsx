@@ -73,7 +73,7 @@ const COLUMNS = [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label:
 const HOMES = { '500-0003': 'exhibition', '599-0001': 'exhibition', '900-S001': 'ga', '900-S002': 'ga', '900-U001': 'ga', '900-A001': 'ga', '900-W001': 'ga', '900-Z001': 'ga' };
 const LINES = { '900-S001': { ga: 1_000_000 }, '900-S002': { ga: 200_000 }, '900-U001': { ga: 300_000 }, '900-A001': { ga: 400_000 }, '599-0001': { exhibition: 50_000 } };
 const AVERAGED = ['2026-09', '2026-10', '2026-11'];
-const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [] } };
+const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [], places: null } };
 const PERFORMANCE: ForecastDepartmentsResponse = {
   departments: {
     months: AVERAGED, columns: COLUMNS, selling: 'exhibition', setupDismantle: null, lines: LINES, homes: HOMES, figures: [], between: [], salesShares: {}, places: null,

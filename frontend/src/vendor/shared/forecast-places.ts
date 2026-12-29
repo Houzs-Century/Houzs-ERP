@@ -37,14 +37,20 @@ import {
 /** The key of a figure typed on All departments. */
 export const WHOLE_COMPANY = 'all';
 
-type Parts = Record<string, number>;
-type BasisOf = (columnOrWhole: string | null) => number;
+/** A figure by column: column → sen. */
+export type Parts = Record<string, number>;
+/** What a % typed for a column is of; null asks for the whole company's. */
+export type BasisOf = (columnOrWhole: string | null) => number;
 
 const round = (v: number): number => Math.sign(v) * Math.round(Math.abs(v));
-const sumOf = (p: Parts): number => Object.values(p).reduce((s, v) => s + v, 0);
-const anyIn = (p: Parts): boolean => Object.values(p).some((v) => v !== 0);
-const only = <T>(p: Readonly<Record<string, T>>, keep: (key: string, v: T) => boolean): Record<string, T> => Object.fromEntries(Object.entries(p).filter(([key, v]) => keep(key, v)));
-function added(parts: readonly Parts[]): Parts {
+/** Every column's part added up. */
+export const sumOf = (p: Parts): number => Object.values(p).reduce((s, v) => s + v, 0);
+/** Whether any column has a part. */
+export const anyIn = (p: Parts): boolean => Object.values(p).some((v) => v !== 0);
+/** The columns to keep. */
+export const only = <T>(p: Readonly<Record<string, T>>, keep: (key: string, v: T) => boolean): Record<string, T> => Object.fromEntries(Object.entries(p).filter(([key, v]) => keep(key, v)));
+/** Several figures added up, column by column. */
+export function added(parts: readonly Parts[]): Parts {
   const out: Parts = {};
   for (const p of parts) for (const [key, sen] of Object.entries(p)) out[key] = (ownOf(out, key) ?? 0) + sen;
   return out;
@@ -81,14 +87,17 @@ export function placeSales({ typed, averages, accounts, auto }: {
 /** The accounts the places' sales are typed on, one for each product. */
 export const placeSalesCodes = (places: ForecastPlaces): Set<string> => new Set(Object.values(places.groups).map((g) => g.sales));
 
-const partsAt = (stands: Parts, goesBackTo: Parts, typed: TypedLine, basisOf: BasisOf): Map<string, DepartmentPart> =>
+/** A line by column where each may have a basis of its own: where it `stands`, or what is typed for one in its place, with
+    the figure it `goesBackTo` once that is cleared. */
+export const partsAt = (stands: Parts, goesBackTo: Parts, typed: TypedLine, basisOf: BasisOf): Map<string, DepartmentPart> =>
   new Map([...new Set([...Object.keys(stands).filter((key) => stands[key] !== 0), ...Object.keys(typed)])].map((key): [string, DepartmentPart] => {
     const cell = ownOf(typed, key);
     const got = workOut(cell ?? { amtSen: ownOf(stands, key) ?? 0 }, basisOf(key));
     return [key, { sen: got.amountSen, bp: got.bp, typed: cell ? got.keyed : null, systemSen: ownOf(goesBackTo, key) ?? 0 }];
   }));
 
-function wholeAt(parts: ReadonlyMap<string, DepartmentPart>, typedForCompany: ForecastCell | undefined, systemSen: number, basisSen: number): DepartmentPart {
+/** The company's figure on that line: its columns added up, or as typed for the company, with how it was typed. */
+export function wholeAt(parts: ReadonlyMap<string, DepartmentPart>, typedForCompany: ForecastCell | undefined, systemSen: number, basisSen: number): DepartmentPart {
   const sen = [...parts.values()].reduce((s, p) => s + p.sen, 0);
   const own = [...parts.values()].flatMap((p) => p.typed ?? []);
   const asTyped = typedForCompany ? workOut(typedForCompany, basisSen) : null;
@@ -105,6 +114,20 @@ const onceEach = (between: readonly BetweenFigure[]): BetweenFigure[] => {
   for (const b of between) by.set(b.id, { ...b, amountSen: (by.get(b.id)?.amountSen ?? 0) + b.amountSen });
   return [...by.values()];
 };
+
+/** A month's departments with the charges between them, each place charged on its own sales excluding service (`base`), and
+    what each place's % is of: its own sales, the whole of them (`all`) for what names no place. */
+export function chargedByPlace(
+  close: ReturnType<typeof departmentBook>['close'], between: ForecastDepartments['between'], { sell, others }: Pick<ForecastPlaces, 'sell' | 'others'>, all: Parts, base: Parts,
+): Pick<DepartmentMonth, 'departments' | 'baseSen' | 'ownSales'> {
+  const inside = [others, ...sell];
+  const paysOn = (payer: string): number => (inside.includes(payer) ? ownOf(base, payer) ?? 0 : sumOf(base));
+  return {
+    departments: close(between, paysOn).map((x) => ({ ...x, between: onceEach(x.between) })),
+    baseSen: sumOf(base),
+    ownSales: Object.fromEntries(inside.map((key) => [key, { salesSen: sell.includes(key) ? ownOf(all, key) ?? 0 : sumOf(all), baseSen: paysOn(key) }])),
+  };
+}
 
 /** A month to split by place: `lines`, `suppliers` and `own`, what Actual has typed on it for the company, for its creditors
     and for one department; `typed`, what is typed on the view itself; `auto`, whether it takes the averages. */
@@ -193,11 +216,5 @@ export function placeMonthFigures({ lines, suppliers, own, typed, auto, accounts
   }
 
   const inAll = { fairs: [], lines: company, figures: [] };
-  const paysOn = (payer: string): number => (inDepartment(payer) ? ownOf(base, payer) ?? 0 : sumOf(base));
-  return {
-    total: { salesSen: sumOf(all), ...inAll, totals: addedUp(inAll), events: 0, estimated: 0 },
-    departments: close(d.between, paysOn).map((x) => ({ ...x, between: onceEach(x.between) })),
-    baseSen: sumOf(base),
-    ownSales: Object.fromEntries([places.others, ...places.sell].map((key) => [key, { salesSen: selling.has(key) ? ownOf(all, key) ?? 0 : sumOf(all), baseSen: paysOn(key) }])),
-  };
+  return { total: { salesSen: sumOf(all), ...inAll, totals: addedUp(inAll), events: 0, estimated: 0 }, ...chargedByPlace(close, d.between, places, all, base) };
 }
