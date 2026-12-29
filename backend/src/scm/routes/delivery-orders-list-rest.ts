@@ -30,16 +30,16 @@ export async function doListRestHandler(c: Ctx) {
   if (scopeIds) q = q.in('salesperson_id', scopeIds);
   const head = await q;
   if (head.error) return c.json({ error: 'load_failed', reason: head.error.message }, 500);
-  const raw = (head.data ?? []) as unknown as Row[];
+  const raw = head.data as unknown as Row[];
 
   const { rows, mrp, followed } = await buildDoListRows(sb, c, raw, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
   const attached = await attachDoLines(sb, c, rows, { charges: canViewScmFinance(c), followed });
   if (attached.error) return c.json({ error: 'lines_read_failed', reason: attached.error }, 500);
 
-  const header = new Map(raw.map((r) => [r.id, r]));
+  const headerKeys = new Set(raw.flatMap((r) => Object.keys(r)));
   const rest = Object.fromEntries(rows.map((r) => [
     r.id,
-    Object.fromEntries(Object.entries(r).filter(([k]) => !(k in (header.get(r.id) ?? {})))),
+    Object.fromEntries(Object.entries(r).filter(([k]) => !headerKeys.has(k))),
   ]));
   return c.json({ rest, mrp });
 }

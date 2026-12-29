@@ -203,6 +203,6 @@ export function DoRestCell({ failed }: { failed: boolean }) {
 
 export function doRestAware<R extends { lines?: DoListLine[] }>(columns: Column<R, DoListLine>[], failed: boolean): Column<R, DoListLine>[] {
   return columns.map((col) => (DO_REST_KEYS.has(col.key)
-    ? { ...col, render: (r, ...more) => (r.lines === undefined ? <DoRestCell failed={failed} /> : col.render?.(r, ...more)) }
+    ? { ...col, render: (r, ...more) => (r.lines === undefined ? <DoRestCell failed={failed} /> : col.render(r, ...more)) }
     : col));
 }
