@@ -1764,7 +1764,7 @@ function DataTableInner<T, L>({
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure); };
     if (firstDrawDone.current) measure();
     else startTransition(measure);
-    firstDrawDone.current = true;
+    requestAnimationFrame(() => { firstDrawDone.current = true; });
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {

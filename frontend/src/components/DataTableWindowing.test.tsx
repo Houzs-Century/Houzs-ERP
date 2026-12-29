@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { DataTable, type Column } from "./DataTable";
 import { downloadCSV } from "../lib/csv";
@@ -94,5 +96,26 @@ describe("DataTable row windowing", () => {
     place.mockRestore();
     expect(firstDraw).toBe(expected);
     expect(mounted()).toBeGreaterThan(25);
+  });
+
+  it("a list that changes before the first draw is on screen does not pull the spare rows in early", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    let drawn = 0;
+    const table = (rows: Row[]) => (
+      <DataTable tableId="win-early" columns={columns} rows={rows} getRowKey={(r) => r.id}
+        onFilteredRowsChange={() => { drawn = mounted(); }} />
+    );
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    flushSync(() => root.render(table(ROWS)));
+    flushSync(() => root.render(table(ROWS.slice(0, 900))));
+    drawn = 0;
+    root.render(table(ROWS.slice(0, 800)));
+    await vi.waitFor(() => expect(drawn).toBeGreaterThan(0));
+    expect(drawn).toBe(25);
+    await vi.waitFor(() => expect(mounted()).toBeGreaterThan(25));
+    root.unmount();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 });
