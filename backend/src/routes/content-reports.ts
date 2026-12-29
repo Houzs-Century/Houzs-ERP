@@ -239,7 +239,6 @@ app.post("/:id/done", requirePermission("users.manage"), async (c) => {
   const body = await bodyOf(c);
   const id = Number(c.req.param("id")) || 0;
   if (body?.remove === true) {
-    // Sales figures are read from these messages; only the project's own void, with its own people and trail, may drop one.
     const message = await c.env.DB.prepare(
       `SELECT act.note FROM content_reports r
          JOIN project_activity act ON r.surface = 'project_chat' AND r.message_ref = CAST(act.id AS text)
