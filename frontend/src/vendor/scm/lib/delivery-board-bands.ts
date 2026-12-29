@@ -27,7 +27,7 @@ import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { planningCountsFrom, type PlanningCounts, type PlanningOrder, type PlanningResponse } from './delivery-planning-queries';
 import { queryClient } from '../../../lib/queryClient';
-import { getBrowserStorageIdentity, subscribeBrowserStorageIdentity } from '../../../lib/storageIdentity';
+import type { AuthUser } from '../../../types';
 import { bandOrder, mergeBands, type BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands';
 
 export { bandOfDay, bandOrder, mergeBands } from '../../../../../shared/src/lib/fleet-day/board-bands';
@@ -100,17 +100,16 @@ export function boardReadState(tab: string): BoardReadState {
   return tab === 'ALL' || tab === 'DELIVERED' ? 'ALL' : 'OPEN';
 }
 
+const mayOpenBoard = (u: AuthUser): boolean =>
+  !u.password_change_required
+  && (u.permissions.some((p) => p === '*' || p === 'scm.access') || (u.page_access?.['scm.transportation.drivers'] ?? 'none') !== 'none');
+
 /** Ask for Delivery Planning's first band while the app is still drawing. The page
-    uses the same query, so it joins this request instead of sending its own. Waits
-    for /auth/me, which settles the user and company every request is scoped to. */
-export function startBoardEarly(search: string): void {
+    uses the same query, so it joins this request instead of sending its own. */
+export function startBoardEarly(search: string, user: AuthUser): void {
+  if (!mayOpenBoard(user)) return;
   const state = boardReadState((new URLSearchParams(search).get('state') ?? 'ALL').toUpperCase());
-  const start = () => { void queryClient.prefetchQuery(bandQuery(state, 1, 1)); };
-  if (getBrowserStorageIdentity()) { start(); return; }
-  const stop = subscribeBrowserStorageIdentity(() => {
-    stop();
-    start();
-  });
+  void queryClient.prefetchQuery(bandQuery(state, 1, 1));
 }
 
 /** Delivered per region and in total, summed over the loaded OPEN bands (each counts its own). */

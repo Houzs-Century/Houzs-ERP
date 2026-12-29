@@ -18,7 +18,7 @@ async function primed(during: () => void) {
   get.mockReturnValue(new Promise((r) => { answer = r; }));
   const { primeAuthMe } = await import("./AuthContext");
   const { getBrowserStorageIdentity } = await import("../lib/storageIdentity");
-  primeAuthMe();
+  void primeAuthMe();
   during();
   answer({ user: { id: 7 } });
   await vi.dynamicImportSettled();

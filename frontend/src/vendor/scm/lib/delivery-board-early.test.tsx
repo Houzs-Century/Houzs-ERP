@@ -15,7 +15,7 @@ vi.mock('./authed-fetch', () => ({
 }));
 
 import { queryClient } from '../../../lib/queryClient';
-import { bindBrowserStorageIdentity, clearBrowserStorageIdentity } from '../../../lib/storageIdentity';
+import type { AuthUser } from '../../../types';
 import { boardReadState, startBoardEarly, useBandedBoard } from './delivery-board-bands';
 
 const Wrap = ({ children }: { children: ReactNode }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>;
@@ -24,16 +24,14 @@ const firstBand = () => sent.filter((p) => p.includes('band=1&'));
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  clearBrowserStorageIdentity();
   sent.length = 0;
 });
 
-describe('startBoardEarly', () => {
-  it('waits for the signed-in user and company, then the page joins the same request', async () => {
-    startBoardEarly('?state=PENDING_SCHEDULE');
-    expect(sent).toEqual([]);
+const user = (over: object) => ({ id: 7, permissions: [], ...over }) as unknown as AuthUser;
 
-    bindBrowserStorageIdentity(7);
+describe('startBoardEarly', () => {
+  it('asks for the first orders, then the page joins the same request', async () => {
+    startBoardEarly('?state=PENDING_SCHEDULE', user({ permissions: ['scm.access'] }));
     expect(sent).toEqual(['/delivery-planning?band=1&page=0&state=OPEN']);
 
     const { result } = renderHook(() => useBandedBoard({ state: boardReadState('PENDING_SCHEDULE'), first: 1 }), { wrapper: Wrap });
@@ -42,19 +40,14 @@ describe('startBoardEarly', () => {
     expect(sent).toHaveLength(5);
   });
 
-  it('starts at once when the user is already known', () => {
-    bindBrowserStorageIdentity(7);
-    startBoardEarly('');
-    expect(sent).toEqual(['/delivery-planning?band=1&page=0']);
-  });
-
-  it('runs once: a later company or user change does not send again', async () => {
-    startBoardEarly('');
-    bindBrowserStorageIdentity(7);
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    queryClient.clear();
-    bindBrowserStorageIdentity(8);
-    expect(firstBand()).toHaveLength(1);
+  it.each([
+    ['an administrator', { permissions: ['*'] }, 1],
+    ['someone given only this page', { page_access: { 'scm.transportation.drivers': 'view' } }, 1],
+    ['someone without this page', { page_access: { 'scm.transportation.drivers': 'none' } }, 0],
+    ['someone who must first change their password', { permissions: ['*'], password_change_required: true }, 0],
+  ])('%s', (_, over, requests) => {
+    startBoardEarly('', user(over));
+    expect(sent).toHaveLength(requests);
   });
 });
 

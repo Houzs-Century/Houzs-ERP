@@ -90,14 +90,21 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 let primedMe: { token: string; request: Promise<{ user: AuthUser }> } | null = null;
 
-export function primeAuthMe(): void {
+/** The user, once named and still the one signed in; null when nobody is. */
+export async function primeAuthMe(): Promise<AuthUser | null> {
   const token = tokenStore.get();
-  if (!token || primedMe) return;
+  if (!token || primedMe) return null;
   const request = api.get<{ user: AuthUser }>("/api/auth/me");
-  request.then((res) => {
-    if (tokenStore.get() === token) bindBrowserStorageIdentity(res.user.id);
-  }).catch(headStartFailed);
   primedMe = { token, request };
+  try {
+    const { user } = await request;
+    if (tokenStore.get() !== token) return null;
+    bindBrowserStorageIdentity(user.id);
+    return user;
+  } catch (e) {
+    headStartFailed(e);
+    return null;
+  }
 }
 
 function takePrimedMe(): Promise<{ user: AuthUser }> | null {

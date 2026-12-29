@@ -10,6 +10,7 @@ import { ToastProvider } from "./hooks/useToast";
 import { DialogProvider } from "./hooks/useDialog";
 import { AuthProvider, primeAuthMe } from "./auth/AuthContext";
 import { AuthGate, mobileShellEnabled, preloadMobileApp } from "./auth/AuthGate";
+import { phoneOnlyInApp } from "./mobile/phoneOnlyInApp";
 import { isMobileViewportNow } from "./mobile/useIsMobile";
 import { PwaBanners } from "./components/PwaBanners";
 import { NewVersionBanner } from "./components/NewVersionBanner";
@@ -234,12 +235,14 @@ function RootApp() {
 }
 
 if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pathname) === "staff") {
-  primeAuthMe();
+  const primed = primeAuthMe();
   if (mobileShellEnabled(isMobileViewportNow())) preloadMobileApp();
   else {
     preloadRouteChunks(window.location.pathname);
     if (window.location.pathname === "/scm/delivery-planning") {
-      void import("./vendor/scm/lib/delivery-board-bands").then((m) => m.startBoardEarly(window.location.search)).catch(headStartFailed);
+      void Promise.all([import("./vendor/scm/lib/delivery-board-bands"), primed])
+        .then(([m, user]) => { if (user && !phoneOnlyInApp(user)) m.startBoardEarly(window.location.search, user); })
+        .catch(headStartFailed);
     }
   }
 }
