@@ -13,6 +13,9 @@
    first (runBoardRequest): a board open or a full re-read used to fire all five
    bands plus counts_only together, and every open tab did so within the same
    30 s, which piled up on the database (production 2026-11-10: p95 208 s).
+   Two at a time was set for that; each band has since become a few SQL statements
+   instead of hundreds of reads, so three run (2026-12-30): a board opens in two
+   rounds of requests, not three.
    Every band is queued at once, so the next starts the moment a slot frees,
    without waiting for the previous band to render.
 
@@ -40,7 +43,7 @@ type BoardReadState = 'ALL' | 'OPEN';
 type BandPage = PlanningResponse & { band?: { band: number; page: number; page_count: number } };
 
 /** Board requests (bands, counts_only) running at once in this tab. */
-export const BOARD_MAX_IN_FLIGHT = 2;
+export const BOARD_MAX_IN_FLIGHT = 3;
 /** counts_only's place in the queue: right after the first band. */
 export const COUNTS_PRIORITY = 1.5;
 
