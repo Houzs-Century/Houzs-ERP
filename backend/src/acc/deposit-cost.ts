@@ -54,14 +54,34 @@ export function depositCostReleaseSen(p: { costSen: number; amountSen: number; p
 
 const DI_NUMBER = /-DI-\d{4}-\d+$/;
 
+async function takenByOthers(
+  sb: Db,
+  p: { companyId: number; noteId: string; diNumber: string },
+): Promise<{ ok: true; sen: number } | { ok: false; reason: string }> {
+  const { data, error } = await sb.from('acc_credit_notes')
+    .select('id, total_sen')
+    .eq('company_id', p.companyId)
+    .eq('kind', 'CN')
+    .eq('source_doc_no', p.diNumber)
+    .eq('status', 'POSTED');
+  if (error) return { ok: false, reason: `notes on ${p.diNumber}: ${error.message}` };
+  return {
+    ok: true,
+    sen: ((data ?? []) as Array<{ id: unknown; total_sen: unknown }>)
+      .filter((o) => String(o.id) !== p.noteId)
+      .reduce((t, o) => t + Number(o.total_sen ?? 0), 0),
+  };
+}
+
 /**
  * The cost a credit note releases: nothing unless it names a live deposit
- * invoice of the company that booked one. The notes already posted against
- * the same invoice count first.
+ * invoice of the company that booked one. What was taken back before it counts
+ * first: `priorSen` when the caller posts an invoice's notes again one after
+ * another, else (null) every other note posted against the same invoice.
  */
 export async function depositCostRelease(
   sb: Db,
-  p: { companyId: number; noteId: string; sourceDocNo: string | null; thisSen: number },
+  p: { companyId: number; noteId: string; sourceDocNo: string | null; thisSen: number; priorSen: number | null },
 ): Promise<{ ok: true; sen: number } | { ok: false; reason: string }> {
   const diNumber = String(p.sourceDocNo ?? '').trim();
   if (!DI_NUMBER.test(diNumber)) return { ok: true, sen: 0 };
@@ -75,15 +95,9 @@ export async function depositCostRelease(
   const row = di as { amount_sen?: unknown; cost_sen?: unknown } | null;
   const costSen = Number(row?.cost_sen ?? 0);
   if (!row || !(costSen > 0)) return { ok: true, sen: 0 };
-  const { data: others, error: oErr } = await sb.from('acc_credit_notes')
-    .select('id, total_sen')
-    .eq('company_id', p.companyId)
-    .eq('kind', 'CN')
-    .eq('source_doc_no', diNumber)
-    .eq('status', 'POSTED');
-  if (oErr) return { ok: false, reason: `notes on ${diNumber}: ${oErr.message}` };
-  const priorSen = ((others ?? []) as Array<{ id: unknown; total_sen: unknown }>)
-    .filter((o) => String(o.id) !== p.noteId)
-    .reduce((t, o) => t + Number(o.total_sen ?? 0), 0);
-  return { ok: true, sen: depositCostReleaseSen({ costSen, amountSen: Number(row.amount_sen), priorSen, thisSen: p.thisSen }) };
+  const prior = p.priorSen === null
+    ? await takenByOthers(sb, { companyId: p.companyId, noteId: p.noteId, diNumber })
+    : { ok: true as const, sen: p.priorSen };
+  if (!prior.ok) return prior;
+  return { ok: true, sen: depositCostReleaseSen({ costSen, amountSen: Number(row.amount_sen), priorSen: prior.sen, thisSen: p.thisSen }) };
 }
