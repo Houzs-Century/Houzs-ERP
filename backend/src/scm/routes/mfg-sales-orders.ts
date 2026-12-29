@@ -129,6 +129,7 @@ import { SO_CANCELLED_FINAL_REASON } from '../lib/so-reopen';
 import { fromSoList, orderSoList, prepareSoListRead, readSoListParams } from '../lib/so-list-read';
 import { buildSoListRows } from '../lib/so-list-rows';
 import { attachSoLines } from '../lib/so-list-lines';
+import { settleSoFlow, startSoFlowReads } from '../lib/so-flow-docs';
 import { SO_TAB_STATUSES, soStatusesForTab } from '../lib/so-tab-statuses';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
 import { tallyStatusRows, type StatusTally } from '../lib/status-counts';
@@ -908,8 +909,9 @@ mfgSalesOrders.get('/', async (c) => {
   if (countError) return c.json({ error: 'status_counts_failed', reason: countError }, 500);
 
   const rows = (data ?? []) as Array<{ doc_no?: string } & Record<string, unknown>>;
-  const prior = await buildSoListRows(sb, c, rows);
-  if (paginate && c.req.query('lines') !== '0') {
+  const wantLines = paginate && c.req.query('lines') !== '0';
+  const prior = await buildSoListRows(sb, c, rows, { lines: wantLines });
+  if (wantLines) {
     const withLines = await attachSoLines(sb, c, rows, prior);
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
   }
@@ -1367,9 +1369,10 @@ mfgSalesOrders.get('/:docNo', async (c) => {
     totalDelivered <= 0 ? 'none' : totalRemaining > 0 ? 'partial' : 'full';
   (salesOrder as Record<string, unknown>).shipped_qty = totalDelivered;
   (salesOrder as Record<string, unknown>).deliverable_qty = totalDelivered + totalRemaining;
+  const flowDocs = await settleSoFlow(startSoFlowReads(sb, [docNo]));
   const [lifecycleByDoc, currentByDoc] = await Promise.all([
-    computeSoLifecycle(sb, [docNo]),
-    soCurrentDocNo(sb, [docNo]),
+    computeSoLifecycle(sb, [docNo], flowDocs),
+    soCurrentDocNo(sb, [docNo], flowDocs),
   ]);
   (salesOrder as Record<string, unknown>).lifecycle_state = lifecycleByDoc.get(docNo) ?? 'none';
   (salesOrder as Record<string, unknown>).current_doc_no = currentByDoc.get(docNo) ?? (docNo || null);

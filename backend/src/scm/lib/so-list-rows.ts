@@ -2,8 +2,11 @@
 import { isDsBatch, dsRackLabels } from './dead-stock-tags';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { activeCompanyId, scopeToCompany } from './companyScope';
-import { doNosBySalesOrder, type DeliveryOrderNoRow } from './so-delivery-order-nos';
+import { activeCompanyId, rowsInCompany, scopeToCompany } from './companyScope';
+import { eager } from './concurrency';
+import { isLiveDo, settleSoFlow, startSoFlowReads, type SoFlowDo } from './so-flow-docs';
+import { SO_LINE_READ_COLS, readLineBindings, readLineStaff, readLinkedToLines, type LinkedPoLine, type Sb } from './so-list-line-reads';
+import { doNosBySalesOrder } from './so-delivery-order-nos';
 import { deriveListFirstItemBranding, type ListBrandingLine } from './so-list-first-item-branding';
 import { soDownstreamRefs, NO_SO_DOWNSTREAM_REFS } from './downstream-doc-refs';
 import { SO_FINANCE_KEYS } from './finance-keys';
@@ -15,18 +18,18 @@ import { acExemptionExpiryByDoc } from './ac-exemption-expiry';
 import { migratedSoListGate } from './migrated-so-readonly';
 import { pgrestIn } from './pgrest-in-list';
 import { readinessLinesByDoc } from './so-line-effective-stock';
-import { soConvertedPoNumbers } from './so-converted-po';
+import { convertedPoNumbersOf, soPoLineLinks } from './so-converted-po';
 import { soDocNosWithDownstream } from './downstream-lock';
 import { summariseReadiness } from './so-readiness';
 import { todayMyt } from './my-time';
-import { unionSoLineChips } from './source-po-trace';
+import { unionSoLineChips, type ShippedDoLine } from './source-po-trace';
 import { warehouseLabel } from './warehouse-label';
 import { soDeliveredCounts } from './so-deliverable-remaining';
 import { computeSoLifecycle, soCurrentDocNo, soLineShippedSources } from '../routes/delivery-orders-mfg';
 import { derivePlanningState } from '../routes/delivery-planning';
 import { soExemptionExpiryOf } from './so-exemption-expiry';
 import { soReopenable } from './so-reopen';
-import { loadSoCardFacts } from './so-card-facts';
+import { loadSoCardFacts, type SoCardHeaderRow } from './so-card-facts';
 
 export type SoListRow = { doc_no?: string } & Record<string, unknown>;
 export type SoDeliverableMap = Awaited<ReturnType<typeof soDeliveredCounts>>;
@@ -37,7 +40,21 @@ export type SoListPrior = {
   deliverable: SoDeliverableMap | null;
   base: ReadResult<{ doc_no: string; linked_ac_docno: string | null }> | null;
   warehouses: ReadResult<{ id: string; code: string | null; name: string | null }> | null;
+  shared?: SoListLineReads;
 };
+/** What the `lines` option reads beside the rows. `poLines` is absent when the
+ *  links could not be read or no company is active, and attachSoLines reads them. */
+export type SoListLineReads = {
+  lines: { data: Array<Record<string, unknown> & { company_id: number | null }>; error: { message: string } | null };
+  doLines: Promise<{ data: SoListDoLine[]; error: string | null }>;
+  dos: SoFlowDo[];
+  poLines: { data: LinkedPoLine[]; error: null } | null;
+  staff: ReturnType<typeof readLineStaff>;
+  bindings: ReturnType<typeof readLineBindings>;
+};
+type SoListDoLine = ShippedDoLine & { id: string; qty: number | null; company_id: number | null };
+
+const SO_ROW_ITEM_COLS = 'id, doc_no, item_group, stock_status, cancelled, branding, item_code, warehouse_id, created_at, qty, allocated_batch_no';
 
 export { acExemptionExpiryByDoc };
 
@@ -45,31 +62,34 @@ export async function buildSoListRows(
   sb: Variables['supabase'],
   c: Context<{ Bindings: Env; Variables: Variables }>,
   rows: SoListRow[],
+  want: { lines: boolean },
 ): Promise<SoListPrior> {
   let deliverable: SoDeliverableMap | null = null;
   let baseRes: SoListPrior['base'] = null;
   let whRes: SoListPrior['warehouses'] = null;
+  let shared: SoListLineReads | undefined;
   const docNos = rows.map((r) => r.doc_no).filter((x): x is string => !!x);
   if (docNos.length > 0) {
     const payRowsProm = (async () =>
       (await chunkIn(docNos, (batch, from, to) => sb.from('mfg_sales_order_payments')
         .select('so_doc_no, method, online_type, approval_code, paid_at, created_at').in('so_doc_no', batch).order('so_doc_no').range(from, to))).data)();
-    const downstreamProm = Promise.all([
-      chunkIn(docNos, (batch, from, to) => sb.from('delivery_orders').select('id, so_doc_no, do_number, do_date, created_at').in('so_doc_no', batch).neq('status', 'CANCELLED').order('so_doc_no').range(from, to)),
-      chunkIn(docNos, (batch, from, to) => sb.from('sales_invoices').select('id, so_doc_no, invoice_number').in('so_doc_no', batch).neq('status', 'CANCELLED').order('so_doc_no').range(from, to)),
-    ]);
-    const deliverableProm = soDeliveredCounts(sb, docNos);
-    const lifecycleProm = Promise.all([
-      computeSoLifecycle(sb, docNos),
-      soCurrentDocNo(sb, docNos),
-    ]);
+    /* One read of the orders' delivery orders, invoices and returns, shared by
+       the DO No. column, the status badge, the current document, the card and
+       the delivered count. Each used to read them again (owner 2026-12-30). */
+    const flow = startSoFlowReads(sb, docNos);
+    const deliverableProm = eager(soDeliveredCounts(sb, docNos, flow.dos));
+    const lifecycleProm = eager(settleSoFlow(flow).then((docs) => Promise.all([
+      computeSoLifecycle(sb, docNos, docs),
+      soCurrentDocNo(sb, docNos, docs),
+    ])));
+    const staffProm = want.lines ? readLineStaff(sb as unknown as Sb, rows as Array<{ salesperson_id?: unknown }>) : null;
     const whRowsProm = (async () => {
       whRes = await sb.from('warehouses').select('id, code, name');
       return whRes.data ?? [];
     })();
     const baseRowsProm = (async () => {
       const res = await chunkIn(docNos, (batch, from, to) => sb.from('mfg_sales_orders')
-        .select('doc_no, delivery_state, amended_delivery_date, linked_ac_docno').in('doc_no', batch).order('doc_no').range(from, to));
+        .select('doc_no, delivery_state, amended_delivery_date, linked_ac_docno, on_hold, hold_reason, delivery_message_status, company_id').in('doc_no', batch).order('doc_no').range(from, to));
       baseRes = res as unknown as SoListPrior['base'];
       return res.data;
     })();
@@ -78,7 +98,13 @@ export async function buildSoListRows(
        every other enrichment above, so it rides the same concurrent wave.
        Since 2026-08-02 this is the TOOLTIP-only legacy raise-link — the visible
        chips come from source_po_union below. */
-    const convertedPoProm = soConvertedPoNumbers(sb, docNos, activeCompanyId(c) ?? null);
+    const poLinksProm = soPoLineLinks(sb, [...new Set(docNos)], activeCompanyId(c) ?? null).catch(() => null);
+    const acExpiryProm = eager(baseRowsProm.then((base) => {
+      const acDocNos = [...new Set((base as Array<{ linked_ac_docno?: string | null }>).map((b) => (b.linked_ac_docno ?? '').trim()).filter(Boolean))];
+      return chunkIn<{ doc_no: string | null; expiry_date: string | null }>(acDocNos, (batch, from, to) => scopeToCompany(
+        sb.schema('public').from('sales_orders').select('doc_no, expiry_date').in('doc_no', batch).order('doc_no'), c).range(from, to));
+    }));
+    const migratedProm = eager(baseRowsProm.then((base) => migratedSoListGate(c, base)));
     /* Source-PO union (owner 2026-08-02, "他拿的货是谁的货"): the list "PO No."
        column shows the union of per-line source chips the drill shows —
        SHIPPED/DELIVERED consumed batches ∪ READY projections. Only the SHIPPED
@@ -90,17 +116,31 @@ export async function buildSoListRows(
        later from GET /mfg-sales-orders/list-mrp-enrichment and merges them in
        (lib/so-list-mrp-enrichment.ts). */
 
-    const { data: itemRows } = await chunkIn<{ id: string; doc_no: string; item_group: string | null; stock_status: string | null; cancelled: boolean; branding: string | null; item_code: string | null; warehouse_id: string | null; created_at: string; qty: number | null; allocated_batch_no: string | null }>(docNos, (batch, from, to) => sb
-      .from('mfg_sales_order_items')
-      .select('id, doc_no, item_group, stock_status, cancelled, branding, item_code, warehouse_id, created_at, qty, allocated_batch_no')
-      .in('doc_no', batch)
-      .eq('cancelled', false)
-      .order('doc_no')
-      .order('line_no', { ascending: true, nullsFirst: false })
-      .order('created_at', { ascending: true })
-      .range(from, to));
-    const shippedTraceProm = soLineShippedSources(sb, itemRows.map((it) => it.id));
-    const cardFactsProm = loadSoCardFacts(sb, c, docNos, itemRows);
+    type ItemRow = { id: string; doc_no: string; item_group: string | null; stock_status: string | null; cancelled: boolean; branding: string | null; item_code: string | null; warehouse_id: string | null; created_at: string; qty: number | null; allocated_batch_no: string | null } & { company_id: number | null };
+    const itemRead = await chunkIn<ItemRow>(docNos, (batch, from, to) => {
+      const q = sb.from('mfg_sales_order_items')
+        .select(want.lines ? `${SO_LINE_READ_COLS}, cancelled, branding, allocated_batch_no, company_id` : SO_ROW_ITEM_COLS)
+        .in('doc_no', batch);
+      return (want.lines ? q : q.eq('cancelled', false))
+        .order('doc_no')
+        .order('line_no', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: true })
+        .order('id')
+        .range(from, to) as unknown as PromiseLike<ReadResult<ItemRow>>;
+    });
+    const itemRows = itemRead.data.filter((it) => it.cancelled === false);
+    const doLinesProm = readLinkedToLines<SoListDoLine>(itemRead.data.map((it) => it.id), () => (sb as unknown as Sb).from('delivery_order_items')
+      .select('id, so_item_id, delivery_order_id, qty, item_code, item_group, variants, company_id'));
+    const bindingsProm = want.lines ? readLineBindings(sb as unknown as Sb, c, rowsInCompany(itemRead.data, c).map((it) => it.item_code ?? '')) : null;
+    const shippedTraceProm = soLineShippedSources(sb, itemRows.map((it) => it.id), {
+      doLines: doLinesProm.then((r) => r.data),
+      companyOfDo: flow.dos.then((r) => new Map(r.data.map((d) => [d.id, d.company_id]))),
+    });
+    const cardFactsProm = eager(loadSoCardFacts(sb, c, docNos, itemRows, {
+      flow,
+      headers: baseRowsProm as unknown as Promise<Array<SoCardHeaderRow & { company_id: number | null }>>,
+      doLines: doLinesProm.then((r) => r.data),
+    }));
     const agg = new Map<string, Map<string, { total: number; ready: number }>>();
     const cats = new Map<string, Set<string>>();
     const firstWarehouseByDoc = new Map<string, string>();
@@ -177,10 +217,12 @@ export async function buildSoListRows(
       }
     }
 
-    const [doRowsRes, siRowsRes] = await downstreamProm;
-    const doNosBySo = doNosBySalesOrder(doRowsRes.data as unknown as DeliveryOrderNoRow[]);
-    const downRefsBySo = soDownstreamRefs(doRowsRes.data as unknown as DeliveryOrderNoRow[], siRowsRes.data);
-    const downstreamDocNos = soDocNosWithDownstream(doRowsRes.data, siRowsRes.data);
+    const allDos = (await flow.dos).data;
+    const liveDos = allDos.filter(isLiveDo);
+    const invoices = (await flow.invoices).data;
+    const doNosBySo = doNosBySalesOrder(liveDos);
+    const downRefsBySo = soDownstreamRefs(liveDos, invoices);
+    const downstreamDocNos = soDocNosWithDownstream(liveDos, invoices);
 
     /* B2C readiness summary per SO (Commander 2026-05-30) — derive the
        "Stock Remark" the operator's existing ERP shows: READY, PARTIAL
@@ -201,7 +243,7 @@ export async function buildSoListRows(
     const remainingTotal = new Map<string, number>();
     const fullyShippedItemIds = new Set<string>();
     {
-      const deliverableMap = await deliverableProm;
+      const deliverableMap = (await deliverableProm)();
       deliverable = deliverableMap;
       for (const [itemId, line] of deliverableMap.entries()) {
         if (line.remaining > 0) hasUndelivered.add(line.docNo);
@@ -211,8 +253,8 @@ export async function buildSoListRows(
       }
     }
 
-    const [lifecycleByDoc, currentByDoc] = await lifecycleProm;
-    const cardFactsByDoc = await cardFactsProm;
+    const [lifecycleByDoc, currentByDoc] = (await lifecycleProm)();
+    const cardFactsByDoc = (await cardFactsProm)();
 
     const whName = new Map<string, string>();
     {
@@ -242,25 +284,14 @@ export async function buildSoListRows(
         if (ac) linkedAcByDoc.set(b.doc_no, ac);
       }
     }
-    const acExemptionByDoc = new Map<string, string>();
-    {
-      const acDocNos = [...new Set(linkedAcByDoc.values())];
-      if (acDocNos.length > 0) {
-        const { data: acRows, error: acErr } = await chunkIn<{ doc_no: string | null; expiry_date: string | null }>(
-          acDocNos,
-          (batch, from, to) =>
-            scopeToCompany(
-              sb.schema('public').from('sales_orders').select('doc_no, expiry_date').in('doc_no', batch).order('doc_no'),
-              c,
-            ).range(from, to),
-        );
-        if (acErr) console.warn('[so-list] AutoCount exemption-expiry read failed, column left blank:', acErr.message);
-        else for (const [docNo, v] of acExemptionExpiryByDoc(linkedAcByDoc, acRows ?? [])) acExemptionByDoc.set(docNo, v);
-      }
-    }
+    const { data: acRows, error: acErr } = (await acExpiryProm)();
+    if (acErr) console.warn('[so-list] AutoCount exemption-expiry read failed, column left blank:', acErr.message);
+    const acExemptionByDoc = acErr ? new Map<string, string>() : acExemptionExpiryByDoc(linkedAcByDoc, acRows);
     const planningToday = todayMyt();
 
-    const [convertedPoByDoc, migratedGate] = await Promise.all([convertedPoProm, migratedSoListGate(c, await baseRowsProm)]);
+    const poLinks = await poLinksProm;
+    const convertedPoByDoc = convertedPoNumbersOf(poLinks);
+    const migratedGate = (await migratedProm)();
 
     const dsByDoc = new Map<string, Array<{ dsNo: string; rack: string | null }>>();
     {
@@ -359,6 +390,18 @@ export async function buildSoListRows(
       (r as Record<string, unknown>).ready_categories = ready;
       (r as Record<string, unknown>).is_fully_ready = allReady && perGroup.size > 0;
     }
+    if (staffProm && bindingsProm) {
+      shared = {
+        lines: itemRead,
+        doLines: doLinesProm,
+        dos: allDos,
+        poLines: poLinks && activeCompanyId(c) != null
+          ? { data: poLinks.map((l) => ({ so_item_id: l.so_item_id, delivery_date: l.delivery_date, po_number: l.po.po_number })), error: null }
+          : null,
+        staff: staffProm,
+        bindings: bindingsProm,
+      };
+    }
   }
 
   if (!canViewScmFinance(c)) {
@@ -366,5 +409,5 @@ export async function buildSoListRows(
       for (const k of SO_FINANCE_KEYS) delete (r as Record<string, unknown>)[k];
     }
   }
-  return { deliverable, base: baseRes, warehouses: whRes };
+  return { deliverable, base: baseRes, warehouses: whRes, shared };
 }
