@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 import health from "./systemHealth";
-import { connectionVerdict, lockWaitVerdict, longTransactionVerdict, POOLER_CONNECTION_CAP } from "./systemHealthDatabase";
+import { connectionsVerdict, connectionVerdict, lockWaitVerdict, longTransactionVerdict, POOLER_CONNECTION_CAP } from "./systemHealthDatabase";
 
 const { rows } = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown> | Error> }));
 vi.mock("../db/client", () => ({
@@ -44,6 +44,14 @@ describe("database load verdicts", () => {
     expect(connectionVerdict(54, POOLER_CONNECTION_CAP)).toBe("warning");
     expect(connectionVerdict(55, POOLER_CONNECTION_CAP)).toBe("critical");
   });
+
+  it("connections: all accounts share the database's limit, each account has its own pooler cap", () => {
+    expect(connectionsVerdict(57, 90, 38)).toBe("ok");
+    expect(connectionsVerdict(64, 90, 38)).toBe("warning");
+    expect(connectionsVerdict(82, 90, 38)).toBe("critical");
+    expect(connectionsVerdict(50, 90, 43)).toBe("warning");
+    expect(connectionsVerdict(60, 90, 55)).toBe("critical");
+  });
 });
 
 function appAs(permissions: string[]) {
@@ -66,7 +74,7 @@ describe("GET /database", () => {
     rows.push(
       { hidden: 2, count: 1, top: JSON.stringify([{ seconds: 400, state: "idle in transaction", waitEventType: null, query: "x" }]) },
       new Error("canceling statement due to statement timeout"),
-      { used: 50, hidden: 2, maxConnections: 100 },
+      { used: 50, hidden: 2, maxConnections: 100, accounts: JSON.stringify([{ account: "houzs_connect", used: 45 }, { account: "postgres", used: 5 }]) },
       { bytes: 1024, largest: "[]" },
       { tempFiles: 0, tempBytes: 0, statsReset: null },
     );
@@ -78,7 +86,7 @@ describe("GET /database", () => {
     expect(body.visibilityNote).toContain("2 other session");
     expect(body.longTransactions).toMatchObject({ ok: true, value: 1, verdict: "critical" });
     expect(body.lockWaits).toEqual({ ok: false, error: "canceling statement due to statement timeout" });
-    expect(body.connections).toMatchObject({ ok: true, value: 50, limit: 60, verdict: "warning", maxConnections: 100 });
+    expect(body.connections).toMatchObject({ ok: true, value: 50, limit: 100, verdict: "warning", maxConnections: 100 });
     expect(body.databaseSize).toMatchObject({ ok: true, verdict: "ok", largestTables: [] });
     expect(body.tempFiles).toMatchObject({ ok: true, verdict: "ok" });
   });
