@@ -209,6 +209,35 @@ describe("tms client: a write whose answer is lost", () => {
   });
 });
 
+describe("tms client: a question that saves nothing", () => {
+  test("goes as a POST without a key", async () => {
+    answers({ tmsAnswers: [() => json(200, { estimates: [] })], erpAnswer: erpRenews });
+    expect(await tms.ask("/parcels/fee-estimates", { courier: "SPX" })).toEqual({ estimates: [] });
+    const [call] = tmsCalls();
+    expect(call).toMatchObject({ path: "/api/tms/parcels/fee-estimates", method: "POST", body: '{"courier":"SPX"}' });
+    expect(call.headers.has("Idempotency-Key")).toBe(false);
+  });
+
+  test("gets 120 seconds, because the courier may take over 30", async () => {
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    answers({ tmsAnswers: [() => json(200, {})], erpAnswer: erpRenews });
+    await tms.ask("/parcels/fee-estimates", {});
+    expect(limit).toHaveBeenCalledWith(120_000);
+    limit.mockRestore();
+  });
+
+  test.each<[string, Answer]>([
+    ["the connection drops", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["a gateway answers", () => new Response("Bad gateway", { status: 502 })],
+    ["the TMS fails", () => json(500, { error: "server_error", message: "Please try again." })],
+  ])("%s: staff are not told to check whether it saved", async (_name, answer) => {
+    answers({ tmsAnswers: [answer], erpAnswer: erpRenews });
+    const error = await failureOf(tms.ask("/parcels/fee-estimates", {}));
+    expect(error.message).not.toMatch(/saved/);
+    expect(tmsCalls()).toHaveLength(1);
+  });
+});
+
 test("a key is a UUID on a browser without randomUUID, because the TMS refuses any other", () => {
   vi.stubGlobal("crypto", { getRandomValues: <T extends ArrayBufferView>(bytes: T) => globalThis.structuredClone(bytes) });
   expect(newIdempotencyKey()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);

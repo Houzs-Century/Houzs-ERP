@@ -6,9 +6,9 @@ export type ReadyLine = {
   soItemId: string; itemCode: string; description: string | null; qty: number; valueSen: number; warehouseId: string | null; warehouseName: string | null;
 };
 
-/** An SO that can go by courier now. `problem`: what to correct on the SO first. */
+/** An SO that can go by courier now. `address`: where its parcel goes, as one line. `problem`: what to correct on the SO first. */
 export type ReadySo = {
-  soNumber: string; customerName: string | null; phone: string | null; state: string | null; postcode: string | null; problem: string | null; lines: ReadyLine[];
+  soNumber: string; customerName: string | null; phone: string | null; address: string | null; state: string | null; postcode: string | null; problem: string | null; lines: ReadyLine[];
 };
 
 /** The parcel's `details` in the TMS contract. */

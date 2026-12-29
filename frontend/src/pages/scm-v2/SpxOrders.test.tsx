@@ -8,9 +8,9 @@ import type { BookingJob, BookingResult } from '../../vendor/scm/lib/courier-boo
 import type { ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), ask: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
-vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post } }));
+vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post, ask: h.ask } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: h.erp }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
@@ -20,7 +20,7 @@ import { CourierShipment } from './CourierShipment';
 import { MobileCourierShipment } from '../../mobile/MobileCourierShipment';
 
 const line = (soItemId: string, warehouse: string, valueSen = 5000) => ({ soItemId, itemCode: soItemId, description: `Pillow ${soItemId}`, qty: 2, valueSen, warehouseId: `wh-${warehouse}`, warehouseName: `${warehouse} Warehouse` });
-const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customerName: 'Tan Mei Ling', phone: '0123456789', state: 'Johor', postcode: '81300', problem: null, lines: [line('a', 'PG')], ...over });
+const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor Bahru, Johor', state: 'Johor', postcode: '81300', problem: null, lines: [line('a', 'PG')], ...over });
 const SLOTS = [{ start: '2026-12-29T02:00:00.000Z', end: '2026-12-29T05:00:00.000Z' }, { start: '2026-12-30T02:00:00.000Z', end: '2026-12-30T05:00:00.000Z' }];
 const result = (doId: string, over: Partial<BookingResult>): BookingResult => ({ doId, doNumber: `HC-DO-${doId}`, result: 'BOOKED', trackingNo: 'SPXMY1', feeEstimateSen: 950, error: null, note: null, ...over });
 const jobOf = (...parcels: BookingResult[]): BookingJob => ({ jobId: 'job-1', finishedAt: '2026-12-28T03:00:00.000Z', parcels });
@@ -79,6 +79,7 @@ beforeEach(() => {
     const list = path.includes('NOT_BOOKED') ? drafts : [];
     return { salesOrders: list.map((p) => ({ soNumber: p.soNumbers[0], parcels: [p] })), page: 1, pageSize: 50, totalSalesOrders: list.length, soNumbersComplete: true };
   });
+  h.ask.mockReset().mockImplementation(async (_path: string, { parcels }: { parcels: unknown[] }) => ({ estimates: parcels.map(() => ({ feeSen: 950, problem: null })) }));
   h.post.mockReset().mockImplementation(async (path: string) => (path === '/parcels' ? created() : job));
 });
 afterEach(cleanup);
@@ -209,6 +210,84 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     leave();
     refuse(new Error('SO-1 is on hold.'));
     await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ title: 'The SPX orders were not created', body: 'SO-1 is on hold.' })));
+  });
+  it('asks SPX for the fee when step 2 opens, and shows each fee and the total', async () => {
+    ready = [so('SO-1', { lines: [line('a', 'PG'), line('b', 'KL', 11800)] })];
+    h.ask.mockResolvedValue({ estimates: [{ feeSen: 950, problem: null }, { feeSen: 1205, problem: null }] });
+    open();
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    press('Create SPX Orders (1)');
+    type('Weight of parcel 1 of SO-1 (kg)', '1.5');
+    type('Weight of parcel 2 of SO-1 (kg)', '2');
+    expect(h.ask).not.toHaveBeenCalled();
+    press('Next: pickup and fee');
+    expect(await screen.findByText('Estimated shipping fee RM 21.55')).toBeTruthy();
+    expect(screen.getByText(/RM 9\.50$/)).toBeTruthy();
+    expect(screen.getByText(/RM 12\.05$/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    const recipient = { address: '12 Jalan ABC, Johor Bahru, Johor', postcode: '81300' };
+    const size = { lengthMm: null, widthMm: null, heightMm: null };
+    expect(h.ask.mock.calls).toEqual([['/parcels/fee-estimates', { courier: 'SPX', parcels: [
+      { warehouseId: 'wh-PG', recipient, details: { returnWarehouseId: 'wh-PG', weightG: 1500, ...size, declaredValueSen: 5000 } },
+      { warehouseId: 'wh-KL', recipient, details: { returnWarehouseId: 'wh-KL', weightG: 2000, ...size, declaredValueSen: 11800 } },
+    ] }]]);
+  });
+  it('shows why a parcel has no fee, leaves it out of the total, and still books', async () => {
+    ready = [so('SO-1', { lines: [line('a', 'PG'), line('b', 'KL')] })];
+    h.ask.mockResolvedValue({ estimates: [{ feeSen: 950, problem: null }, { feeSen: null, problem: 'SPX does not deliver to this postcode.' }] });
+    open();
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    press('Create SPX Orders (1)');
+    type('Weight of parcel 1 of SO-1 (kg)', '1');
+    type('Weight of parcel 2 of SO-1 (kg)', '1');
+    press('Next: pickup and fee');
+    expect(await screen.findByText('Estimated shipping fee RM 9.50')).toBeTruthy();
+    expect(screen.getByText(/SPX does not deliver to this postcode\.$/)).toBeTruthy();
+    expect(screen.getByText(/^1 of 2 parcels has no fee estimate and is not in this total\. You can still create the SPX orders\./)).toBeTruthy();
+    await screen.findByRole('option', { name: '10:00 - 13:00' });
+    press('Create SPX Orders (2)');
+    await waitFor(() => expect(sent('/parcels')).toHaveLength(1));
+  });
+  it('says when the estimate failed, still lets staff create, and asks again on a press', async () => {
+    h.ask.mockRejectedValueOnce(new Error('Courier is not available yet, please contact IT.'));
+    open();
+    await toStep2();
+    expect(await screen.findByText(/^The fee estimate could not be loaded\. Courier is not available yet, please contact IT\./)).toBeTruthy();
+    expect(button('Create SPX Orders (1)').disabled).toBe(false);
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    press('Ask again');
+    expect(await screen.findByText('Estimated shipping fee RM 9.50')).toBeTruthy();
+    expect(screen.queryByText(/could not be loaded/)).toBeNull();
+    expect(h.ask).toHaveBeenCalledTimes(2);
+  });
+  it('asks once for the same parcels, and anew after a change without showing the old fee', async () => {
+    open();
+    await toStep2();
+    await screen.findByText('Estimated shipping fee RM 9.50');
+    press('Back');
+    press('Next: pickup and fee');
+    expect(await screen.findByText('Estimated shipping fee RM 9.50')).toBeTruthy();
+    expect(h.ask).toHaveBeenCalledTimes(1);
+    press('Back');
+    type('Length of parcel 1 of SO-1 (cm)', '40');
+    type('Width of parcel 1 of SO-1 (cm)', '30');
+    type('Height of parcel 1 of SO-1 (cm)', '20');
+    let answer: (value: unknown) => void = () => {};
+    h.ask.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    press('Next: pickup and fee');
+    expect(await screen.findByText('Estimated shipping fee Asking SPX...')).toBeTruthy();
+    expect(screen.queryByText(/RM 9\.50/)).toBeNull();
+    answer({ estimates: [{ feeSen: 1400, problem: null }] });
+    expect(await screen.findByText('Estimated shipping fee RM 14.00')).toBeTruthy();
+    expect(h.ask.mock.calls[1]![1].parcels[0].details).toMatchObject({ lengthMm: 400, widthMm: 300, heightMm: 200 });
+  });
+  it('creates the orders while SPX has not answered with a fee', async () => {
+    h.ask.mockReturnValue(new Promise(() => {}));
+    open();
+    await toStep2();
+    expect(screen.getByText('You can create the SPX orders without waiting for the fee.')).toBeTruthy();
+    press('Create SPX Orders (1)');
+    expect(await screen.findByText('1 SPX order created.')).toBeTruthy();
   });
   it('says why there is no pickup slot, and does not book', async () => {
     couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: [], problem: 'SPX did not answer.' }];
