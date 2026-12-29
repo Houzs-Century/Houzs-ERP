@@ -190,19 +190,14 @@ export function doLineColumns<R extends { lines?: DoListLine[] }>(): Record<stri
   };
 }
 
-const DO_REST_KEYS: ReadonlySet<string> = new Set([
-  "source_pos", "invoiced_si_nos",
-  ...doChargeColumns().map((col) => col.key), ...Object.keys(doLineColumns()),
-]);
-
-export const isDoRestColumn = (key: string): boolean => key === "so_doc_no" || DO_REST_KEYS.has(key);
+export const doLineColumnKeys = (): string[] => [...doChargeColumns().map((col) => col.key), ...Object.keys(doLineColumns())];
 
 export function DoRestCell({ failed }: { failed: boolean }) {
   return <span className="text-[12px] text-ink-muted" title={failed ? "Not loaded" : "Loading"}>{failed ? "Not loaded" : "…"}</span>;
 }
 
-export function doRestAware<R extends { lines?: DoListLine[] }>(columns: Column<R, DoListLine>[], failed: boolean): Column<R, DoListLine>[] {
-  return columns.map((col) => (DO_REST_KEYS.has(col.key)
+export function doRestAware<R extends { lines?: DoListLine[] }>(columns: Column<R, DoListLine>[], restKeys: ReadonlySet<string>, failed: boolean): Column<R, DoListLine>[] {
+  return columns.map((col) => (restKeys.has(col.key)
     ? { ...col, render: (r, ...more) => (r.lines === undefined ? <DoRestCell failed={failed} /> : col.render(r, ...more)) }
     : col));
 }

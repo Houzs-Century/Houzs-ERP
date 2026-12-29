@@ -56,7 +56,7 @@ async function restOf(ids: string[], user: User | null = boss) {
   return { status: res.status, body: await res.json() as { rest: Record<string, Row>; error?: string } };
 }
 
-const own = () => tables().delivery_orders!.filter((r) => r.company_id === 1) as Array<{ id: string } & Row>;
+const own = () => tables().delivery_orders!.filter((r) => r.id !== 'do-3') as Array<{ id: string } & Row>;
 
 describe('the Delivery Orders list in two answers', () => {
   it('adds up to the one-answer row, for a finance viewer and for anyone else', async () => {
