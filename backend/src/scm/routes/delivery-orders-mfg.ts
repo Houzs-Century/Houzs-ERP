@@ -1840,7 +1840,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   }));
   const doCompanyId = activeCompanyId(c) ?? null;
   const [chainsByLine, downstreamMap] = await Promise.all([
-    resolveDoSourceChains(sb, doCompanyId, chainLines, () => doDetailMrp(sb, c, (h.data as { updated_at?: string | null }).updated_at ?? null, chainLines.map((l) => l.so_item_id), Date.now)),
+    resolveDoSourceChains(sb, doCompanyId, chainLines, () => doDetailMrp(sb, c, (h.data as { updated_at?: string | null }).updated_at ?? null, chainLines, Date.now)),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
   ]);
   const { lineWh, byLine: sourcesByLine } = await resolveWorkedOutSources(sb, [{
