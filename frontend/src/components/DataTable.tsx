@@ -1751,7 +1751,7 @@ function DataTableInner<T, L>({
       const rh = rowHeightRef.current || ROW_HEIGHT_ESTIMATE;
       const top = el.getBoundingClientRect().top / fit.scaleRef.current;
       const vh = window.innerHeight / fit.scaleRef.current;
-      const first = Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN);
+      const first = Math.min(renderList.length, Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN));
       const count = Math.ceil(vh / rh) + VIRTUAL_OVERSCAN * 2;
       const last = Math.min(renderList.length, first + count);
       setWinRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
