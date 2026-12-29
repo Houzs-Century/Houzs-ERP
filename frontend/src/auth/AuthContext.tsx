@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,14 +14,16 @@ import { NotOpenedError, type SignInProof } from "./notOpened";
 import { clearAll as clearApiCache } from "../api/cache";
 import { queryClient } from "../lib/queryClient";
 import { clearQuerySnapshots } from "../lib/query-persist";
-import { authTokenIsPersistent, subscribeAuthTokenChange } from "../lib/authToken";
+import { authTokenIsPersistent, markSignedOut, subscribeAuthTokenChange, wasSignedOut } from "../lib/authToken";
+import { allowNextUnload, leaveGuardActive } from "../lib/leaveGuard";
+import { holdRequests, releaseRequests, requestsHeld, setPageOpen } from "../lib/sessionHold";
+import { hasTypedWork } from "../lib/unsavedWork";
 import {
   bindBrowserStorageIdentity,
   clearBrowserStorageIdentity,
 } from "../lib/storageIdentity";
 import { clearAllScmHandoffs } from "../lib/scmHandoffStorage";
 import { writeRememberedEmail } from "../lib/rememberedEmail";
-import { hydrateTableLayouts } from "../lib/tableLayouts";
 import { headStartFailed } from "../lib/lazyPage";
 import { forgetNativeSession, inPhoneApp, rememberNativeSession } from "../lib/nativeSession";
 
@@ -43,19 +46,29 @@ function resetSessionCaches(): void {
   clearQuerySnapshots();
 }
 
+function clearForSignIn(): void {
+  if (!requestsHeld()) resetSessionCaches();
+}
+
+function somethingTyped(): boolean {
+  return hasTypedWork() || leaveGuardActive();
+}
+
 interface AuthState {
   user: AuthUser | null;
   loading: boolean;
   hasUsers: boolean | null;
   openFailed: boolean;
+  ended: { typed: boolean } | null;
+  leaving: boolean;
 }
 
-export type SessionOpen = "open" | "ended" | "failed";
+export type SessionOpen = "open" | "ended" | "failed" | "other";
 
 /** Login either completes, or stops at a 2FA challenge that needs a code. */
 export type LoginResult = { kind: "ok" } | { kind: "totp"; challenge: string };
 
-interface AuthContextValue extends AuthState {
+interface AuthContextValue extends Omit<AuthState, "leaving"> {
   login: (email: string, password: string, remember?: boolean) => Promise<LoginResult>;
   pinLogin: (login: string, pin: string, remember: boolean) => Promise<LoginResult>;
   verifyTotpLogin: (challenge: string, code: string, remember?: boolean) => Promise<void>;
@@ -96,21 +109,67 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading: true,
     hasUsers: null,
     openFailed: false,
+    ended: null,
+    leaving: false,
   });
+  const now = useRef(state);
+  useEffect(() => {
+    now.current = state;
+    setPageOpen(state.user !== null);
+    if (!state.leaving) return;
+    allowNextUnload();
+    window.location.reload();
+  }, [state]);
+
+  const dropPage = useCallback(() => {
+    resetSessionCaches();
+    setState((prev) => ({ ...prev, user: null, ended: null, loading: true, leaving: true }));
+  }, []);
+
+  const coverPage = useCallback(() => {
+    holdRequests();
+    const typed = somethingTyped();
+    setState((prev) => ({
+      ...prev,
+      user: prev.user?.password_change_required ? { ...prev.user, password_change_required: false } : prev.user,
+      openFailed: false,
+      ended: prev.ended ?? { typed },
+    }));
+  }, []);
+
+  const endSession = useCallback(() => {
+    const { user, ended } = now.current;
+    if (user && (ended || !user.password_change_required)) {
+      coverPage();
+      tokenStore.clear();
+      return;
+    }
+    tokenStore.clear();
+    resetSessionCaches();
+    setState((prev) => ({ ...prev, user: null, openFailed: false }));
+  }, [coverPage]);
 
   const fetchMe = useCallback(async (starting = false): Promise<SessionOpen> => {
     for (let attempt = 0; ; attempt++) {
       try {
         const res = await ((attempt === 0 ? takePrimedMe() : null) ?? api.get<{ user: AuthUser }>("/api/auth/me"));
+        const { user, ended } = now.current;
+        if (user && user.id !== res.user.id) return "other";
         bindBrowserStorageIdentity(res.user.id);
-        setState((prev) => ({ ...prev, user: res.user, loading: false, openFailed: false }));
+        const stillCovered = ended && res.user.password_change_required ? ended : null;
+        setState((prev) => ({ ...prev, user: res.user, loading: false, openFailed: false, ended: stillCovered }));
+        if (stillCovered) return "open";
+        releaseRequests();
+        if (ended && !ended.typed) {
+          clearApiCache();
+          void queryClient.invalidateQueries();
+        }
         return "open";
       } catch (e) {
         const status = (e as { status?: number })?.status;
         if (status === 401) {
-          tokenStore.clear();
-          resetSessionCaches();
-          setState((prev) => ({ ...prev, user: null, loading: false, openFailed: false }));
+          endSession();
+          setState((prev) => ({ ...prev, loading: false }));
           return "ended";
         }
         if (attempt < 2 && (starting || !(e instanceof NoAnswerError))) {
@@ -122,7 +181,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return "failed";
       }
     }
-  }, []);
+  }, [endSession]);
+
+  const openPage = useCallback(async (): Promise<SessionOpen> => {
+    const opened = await fetchMe();
+    if (opened === "other") {
+      const { user, ended } = now.current;
+      if (ended?.typed) {
+        tokenStore.clear();
+        throw new Error(`This page still holds what ${user?.name || user?.email} typed. To use another account, press "Not you?" below.`);
+      }
+      dropPage();
+    }
+    return opened;
+  }, [dropPage, fetchMe]);
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -135,11 +207,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const openAfterSignIn = useCallback(
     async (proof: SignInProof) => {
-      const opened = await fetchMe();
-      if (opened !== "open") throw new NotOpenedError(proof, opened === "ended");
+      const opened = await openPage();
+      if (opened === "ended" || opened === "failed") throw new NotOpenedError(proof, opened === "ended");
       await fetchStatus();
     },
-    [fetchMe, fetchStatus],
+    [openPage, fetchStatus],
   );
 
   useEffect(() => {
@@ -161,33 +233,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!state.user) return;
-    void hydrateTableLayouts();
+    void import("../lib/tableLayouts").then((m) => m.hydrateTableLayouts()).catch(headStartFailed);
   }, [state.user?.id]);
 
-  useEffect(() => {
-    return onUnauthorized(() => {
-      tokenStore.clear();
-      resetSessionCaches();
-      setState((prev) => ({ ...prev, user: null, openFailed: false }));
-    });
-  }, []);
+  useEffect(() => onUnauthorized(endSession), [endSession]);
 
   // Another tab logging in/out (a `storage`-sourced token change) reboots this
   // tab into the new session. A company switch in another tab deliberately does
   // NOT — each window owns its company for its whole lifetime (multi-window,
   // owner ask 2026-07-23; see lib/activeCompany.ts).
   useEffect(() => {
-    let reloading = false;
-    return subscribeAuthTokenChange((_token, source) => {
-      if (source !== "storage" || reloading) return;
-      reloading = true;
-      clearAllScmHandoffs();
-      clearBrowserStorageIdentity();
-      resetSessionCaches();
-      setState((prev) => ({ ...prev, user: null, loading: true }));
-      window.location.reload();
+    return subscribeAuthTokenChange((token, source) => {
+      if (source !== "storage" || now.current.leaving) return;
+      if (!now.current.user || (!token && wasSignedOut())) {
+        dropPage();
+        return;
+      }
+      if (!token) {
+        endSession();
+        return;
+      }
+      holdRequests();
+      void fetchMe().then((opened) => {
+        if (opened === "open") return;
+        const typed = now.current.ended?.typed ?? somethingTyped();
+        if (opened === "other" && !typed) dropPage();
+        else coverPage();
+      });
     });
-  }, []);
+  }, [coverPage, dropPage, endSession, fetchMe]);
 
   const login = useCallback(
     async (email: string, password: string, remember = true): Promise<LoginResult> => {
@@ -212,7 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (res.totp_required && res.challenge) {
         return { kind: "totp", challenge: res.challenge };
       }
-      resetSessionCaches();
+      clearForSignIn();
       tokenStore.set(res.token!, remember);
       storeSessionPass(res, remember);
       if (!res.password_change_required) rememberNativeSession(res.token!);
@@ -230,7 +304,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         { login, pin, remember },
       );
       if (res.totp_required && res.challenge) return { kind: "totp", challenge: res.challenge };
-      resetSessionCaches();
+      clearForSignIn();
       tokenStore.set(res.token!, remember);
       storeSessionPass(res, remember);
       void registerNativePush();
@@ -247,7 +321,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         code,
       });
       rememberDevice(res);
-      resetSessionCaches();
+      clearForSignIn();
       tokenStore.set(res.token, remember);
       storeSessionPass(res, remember);
       rememberNativeSession(res.token);
@@ -291,6 +365,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     unregisterNativePush();
+    markSignedOut();
     try {
       await api.post("/api/auth/logout");
     } catch {
@@ -352,11 +427,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await fetchMe();
   }, [fetchMe]);
 
-  const retryOpen = useCallback(() => fetchMe(), [fetchMe]);
-
   const signInAsSomeoneElse = useCallback(() => {
-    setState((prev) => ({ ...prev, openFailed: false }));
-  }, []);
+    if (now.current.ended) dropPage();
+    else setState((prev) => ({ ...prev, openFailed: false }));
+  }, [dropPage]);
 
   const completePasswordChange = useCallback(
     async (current: string, next: string) => {
@@ -367,7 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       rememberDevice(res);
       if (res.token) {
-        resetSessionCaches();
+        clearForSignIn();
         tokenStore.set(res.token, persistent);
         storeSessionPass(res, persistent);
         rememberNativeSession(res.token);
@@ -391,7 +465,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canAll,
       pageAccess,
       reload,
-      retryOpen,
+      retryOpen: openPage,
       signInAsSomeoneElse,
       completePasswordChange,
     }),
@@ -408,7 +482,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       canAll,
       pageAccess,
       reload,
-      retryOpen,
+      openPage,
       signInAsSomeoneElse,
       completePasswordChange,
     ],

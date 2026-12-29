@@ -5,7 +5,6 @@ import { allowedCompanyIds } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { assrStageLabel } from "../scm/shared/assr-stage-labels";
 import { fmtDate } from "../scm/shared/format";
-import { getDb } from "../db/client";
 import { alertProjectIds } from "./notifications";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -70,7 +69,7 @@ app.get("/", async (c) => {
 
   const allowedCo = allowedCompanyIds(c);
   let myProjects: Promise<number[] | null> | null = null;
-  const projectsOf = () => (myProjects ??= alertProjectIds(getDb(c.env), { id: userId, name: user?.name ?? null, permissions: perms }, allowedCo));
+  const projectsOf = () => (myProjects ??= alertProjectIds(c.env, { id: userId, name: user?.name ?? null, permissions: perms }, allowedCo));
   const [myTasks, reviewQueue, blockers, thisWeek] = await Promise.all([
     safe("my_tasks", () => loadMyTasks(c.env, userId, perms, isStar, allowedCo)),
     safe("review_queue", () => loadReviewQueue(c.env, userId, perms, isStar, allowedCo)),

@@ -4,6 +4,7 @@ import { companyHeader } from "./activeCompany";
 import { readAuthPass, readAuthToken, SESSION_PASS_HEADER } from "./authToken";
 import { reportAccessDenied, reportServerFailure, reportSlowRequest, reportTimedOutRequest } from "./errorReporter";
 import { correlateError, correlatedFetch, requestIdFromError, requestIdFromResponse } from "./requestCorrelation";
+import { NOTHING_SAVED, signedInAgain, writesPaused } from "./sessionHold";
 
 const TMS_ROOT = "/api/tms";
 const ORDINARY_ERP_CALL = "/api/companies";
@@ -57,6 +58,10 @@ interface Caller {
   company: Record<string, string>;
 }
 
+function currentCaller(): Caller {
+  return { token: readAuthToken(), company: companyHeader() };
+}
+
 function deadline(ms: number): AbortSignal | null {
   try {
     return AbortSignal.timeout(ms);
@@ -104,9 +109,11 @@ async function send(request: TmsRequest, caller: Caller): Promise<Response> {
 let renewal: Promise<void> | null = null;
 
 async function callErpOnce(): Promise<void> {
+  const token = readAuthToken();
   try {
     await api.get(ORDINARY_ERP_CALL, { signal: deadline(READ_TIMEOUT_MS) ?? new AbortController().signal });
   } catch (error) {
+    if (readAuthToken() !== token) return;
     const status = (error as { status?: unknown } | null)?.status;
     const answered = typeof status === "number" && error instanceof Error;
     throw new TmsError(answered ? error.message : NOT_RENEWED, { status: answered ? status : null, code: null, transient: false });
@@ -125,8 +132,9 @@ async function sendWithFreshPass(request: TmsRequest, caller: Caller): Promise<R
   if (first.status !== 401) return first;
   await renewPass();
   throwIfCancelled(request.signal);
-  if (readAuthToken() !== caller.token) return first;
-  return send(request, caller);
+  const now = currentCaller();
+  if (now.token === caller.token) return send(request, caller);
+  return request.method === "GET" && now.token !== "" ? send(request, now) : first;
 }
 
 function refusalIn(body: string): { code: string; message: string } | null {
@@ -155,7 +163,9 @@ async function failure(request: TmsRequest, response: Response): Promise<TmsErro
 }
 
 async function call<T>(request: TmsRequest): Promise<T> {
-  const caller: Caller = { token: readAuthToken(), company: companyHeader() };
+  if (request.method === "GET") await signedInAgain();
+  else if (writesPaused()) throw new TmsError(NOTHING_SAVED, { status: 401, code: null, transient: false });
+  const caller = currentCaller();
   if (caller.token === "") throw new TmsError(SESSION_EXPIRED, { status: 401, code: null, transient: false });
   const response = await sendWithFreshPass(request, caller);
   if (!response.ok) throw correlateError(await failure(request, response), requestIdFromResponse(response));
@@ -172,7 +182,8 @@ async function call<T>(request: TmsRequest): Promise<T> {
  * The one way ERP screens, desktop and phone, call the TMS. Paths start after `/api/tms`, for example `/parcels?page=2`.
  * Every failure is a `TmsError`, except a call its own `signal` cancelled. A 401 renews the session pass through the ERP
  * and sends the call once more: the TMS checks the pass before it does anything, so a write cannot run twice this way.
- * Nothing else is sent again, and no TMS answer signs anyone out.
+ * Nothing else is sent again, and no TMS answer signs anyone out. When the ERP says the session has ended, a read waits for
+ * the sign-in and is then sent; a write is never sent by itself afterwards.
  * `post` needs the `Idempotency-Key` for `/parcels`, one per form from `useIdempotencyKey`; pass null where the TMS takes none.
  */
 export const tms = {

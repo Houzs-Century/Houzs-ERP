@@ -10,6 +10,7 @@ import { parseAddressCheck, type AddressCheck } from './address-check';
 import { idempotentInit, newIdempotencyKey } from '../../../lib/idempotency';
 import { soExemptionExpiryOf } from '../../../lib/so-exemption-expiry';
 import { assrSeqOf } from './delivery-job';
+import { isDpRowKey } from './dp-message';
 import { allNotReadyDocs, convertBody, notReadyLinesOf, picksByDoc, type ConvertPick, type ConvertPickLine, type NotReadyChoice } from './convert-not-ready';
 import { isTargetRow, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
 export { isUndatedBalance, rowPartOf, rowRefOf, soRowTarget, sumPerOrder, type SoRowTarget } from '../../../../../shared/src/lib/fleet-day/row-target';
@@ -741,7 +742,7 @@ export function useSendDeliveryMessages() {
       const sent = res.sent.flatMap((s) => s.docNos);
       const assrStatus = body.kind === 'assr_arrangement' ? 'Done Send' : body.kind === 'driver_info' ? 'Done Driver Information' : null;
       const assrSent = sent.filter((d) => ASSR_ROW_KEY_RE.test(d));
-      if (body.kind !== 'assr_arrangement' && assrSent.length === 0) { scheduleRowRefresh(qc, sent); return; }
+      if (body.kind !== 'assr_arrangement' && assrSent.length === 0 && !sent.some(isDpRowKey)) { scheduleRowRefresh(qc, sent); return; }
       /* HC-0197: a Service Case leg's status after a send comes from the full
          board read (overlayAssrChatState), and the row refresh is SO-only. Show
          it now, then re-read the board (which re-reads any SO sent with it). */
@@ -807,10 +808,14 @@ export function useDeliveryMessageStatuses(docNos: string[]) {
   });
 }
 
+/** `onlyIfUndated` = refuse (409) when the order already has a delivery date: the board on screen may be older than the save.
+ *  `newRun` = refuse (409) when the lorry already has a run that day, instead of joining it. */
 export type ScheduleDeliveryVars = {
   type: 'so' | 'do' | 'assr' | 'dp';
   id: string;
   balanceOnly?: boolean;
+  onlyIfUndated?: boolean;
+  newRun?: boolean;
   scheduleDate?: string | null;
   deliveryState?: DeliveryState | null;
   driverId?: string | null;
@@ -841,9 +846,11 @@ export type ScheduleDeliveryResult = {
 export function useScheduleDelivery() {
   const qc = useQueryClient();
   return useMutation<ScheduleDeliveryResult, Error, ScheduleDeliveryVars, { snapshots: Array<[readonly unknown[], PlanningResponse]> }>({
-    mutationFn: ({ type, id, balanceOnly, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
+    mutationFn: ({ type, id, balanceOnly, onlyIfUndated, newRun, scheduleDate, deliveryState, assrLegStatus, driverId, lorryId, helper1Id, helper2Id, jobKind, assrSeq, warehouseId, tripId, tripDate, stopNo, etaOffsetS, legDistanceM, legDurationS, threePlCostSen }) => {
       const body: Record<string, unknown> = {};
       if (balanceOnly) body.balanceOnly = true;
+      if (onlyIfUndated) body.onlyIfUndated = true;
+      if (newRun) body.newRun = true;
       if (scheduleDate !== undefined) body.scheduleDate = scheduleDate;
       if (deliveryState !== undefined) body.deliveryState = deliveryState;
       if (assrLegStatus !== undefined) body.assrLegStatus = assrLegStatus;

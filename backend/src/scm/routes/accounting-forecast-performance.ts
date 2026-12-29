@@ -9,10 +9,13 @@
 //                                           | { bp } | null } }: one line in one month, all of
 //                                           it or none of it; null takes the typed figure off
 //
-// A typed figure is always a department's: what is typed on All departments is given out
-// by the page (shareOut) and sent here as one request. Lines, rules and arithmetic:
-// scm/shared/forecast-pnl.ts. scm.acc_forecast_performance is read by the Performance
-// view alone; nothing posts. Every read and write carries the company's predicate.
+// Selling at fairs, a typed figure is always a department's: what is typed on All
+// departments is given out by the page (shareOut) and sent here as one request. Selling in
+// showrooms (owner 2026-12-28: 「performance 要by each showroom + exhibition」) the departments
+// are the places, every line is an account's, a sales line is typed for a place that sells
+// alone, and what is typed on All departments is kept as typed ('all'). Lines, rules and
+// arithmetic: scm/shared/forecast-pnl.ts, forecast-places.ts. Actual's new orders follow the
+// sales typed here; nothing posts. Every read and write carries the company's predicate.
 // ----------------------------------------------------------------------------
 
 import type { Context } from 'hono';
@@ -20,36 +23,23 @@ import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId, scopeToCompanyId } from '../lib/companyScope';
 import { fairStandIns, loadFairSetup } from '../lib/forecast-fairs';
-import { paginateAll } from '../lib/paginate-all';
+import { TYPED_COLS, TYPED_TABLE, cellOfRow, loadTyped, type TypedRow } from '../lib/forecast-typed';
 import { runScmPgCommand } from '../lib/pg-supabase-transaction';
 import {
-  FORECAST_MONTH_RE, fairColumn, isAmountCell, lineOfId, standInCodes,
-  type ForecastAccount, type ForecastCell, type LineRef, type TypedGrid, type TypedLine,
+  FORECAST_MONTH_RE, fairColumn, isAmountCell, isSalesAccount, lineOfId, standInCodes,
+  type ForecastAccount, type ForecastCell, type LineRef, type TypedLine,
 } from '../shared/forecast-pnl';
-import { forecastColumns } from './acc-departments';
+import { WHOLE_COMPANY } from '../shared/forecast-places';
+import { groupAccounts } from '../lib/forecast-place-averages';
+import { forecastColumns, placeKeys } from './acc-departments';
 import { NO_READ, NO_WRITE, READ_PERM, WRITE_PERM, loadForecastAccounts, who } from './accounting-forecast';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 type Db = Variables['supabase'];
 type Tx = Parameters<Parameters<typeof runScmPgCommand>[1]>[0];
 
-const TABLE = 'acc_forecast_performance';
-const COLS = 'month, department, line, amount_sen, pct_bp';
 const MAX_SEN = 1_000_000_000_000;
 const MAX_BP = 1_000_000;
-
-type TypedRow = { month: string; department: string; line: string; amount_sen: number | string | null; pct_bp: number | string | null };
-const cellOfRow = (r: TypedRow): ForecastCell => (r.amount_sen !== null ? { amtSen: Number(r.amount_sen) } : { bp: Number(r.pct_bp) });
-
-/** The company's typed figures; a month or a line with none is not there. */
-export async function loadTyped(sb: Db, companyId: number): Promise<{ ok: true; months: TypedGrid } | { ok: false; reason: string }> {
-  const { data, error } = await paginateAll<TypedRow>((f, t) =>
-    scopeToCompanyId(sb.from(TABLE).select(COLS), companyId).order('month').order('line').order('department').range(f, t));
-  if (error) return { ok: false, reason: error.message };
-  const months: TypedGrid = {};
-  for (const r of data ?? []) ((months[r.month] ??= {})[r.line] ??= {})[r.department] = cellOfRow(r);
-  return { ok: true, months };
-}
 
 /** GET /accounting/forecast/performance */
 export const forecastTypedGetHandler = async (c: Ctx): Promise<Response> => {
@@ -114,6 +104,23 @@ export function refusedTyping(
   }
 }
 
+/** The same where the company sells in its showrooms: a column it has not, a line that is no account's, a sales figure that is
+    not an amount for a place that sells on one of the lines (`salesLines`) its products stand on. */
+export function refusedPlaceTyping(
+  { cells }: TypedChange, ref: LineRef, places: { keys: string[]; sell: string[] }, accounts: readonly ForecastAccount[], salesLines: ReadonlySet<string>,
+): string | null {
+  const typed = Object.entries(cells).filter((e): e is [string, ForecastCell] => e[1] !== null);
+  if (typed.length === 0) return null;
+  const stranger = typed.find(([key]) => key !== WHOLE_COMPANY && !places.keys.includes(key));
+  if (stranger) return `${stranger[0]} is not a place of this company.`;
+  const account = ref.kind === 'account' ? accounts.find((a) => a.code === ref.code) : undefined;
+  if (!account) return 'That is not a line of this forecast.';
+  if (!isSalesAccount(account)) return null;
+  if (!salesLines.has(account.code)) return `${account.name} is no product's sales line. Type the sales on the products' own.`;
+  if (typed.some(([key]) => !places.sell.includes(key))) return `${account.name} is typed for Exhibition or a showroom.`;
+  return typed.every(([, cell]) => isAmountCell(cell) && cell.amtSen >= 0) ? null : `${account.name} takes an amount of 0 or more.`;
+}
+
 const orRollBack = <T>({ data, error }: { data: T; error: { message: string } | null }): T => {
   if (error) throw new Error(error.message);
   return data;
@@ -124,15 +131,15 @@ const orRollBack = <T>({ data, error }: { data: T; error: { message: string } | 
 export async function saveTyped(c: Pick<Ctx, 'json'>, tx: Tx, companyId: number, by: string, { month, line, cells }: TypedChange): Promise<Response> {
   const cleared = Object.keys(cells).filter((d) => cells[d] === null);
   if (cleared.length > 0) {
-    orRollBack(await scopeToCompanyId(tx.from(TABLE).delete(), companyId).eq('month', month).eq('line', line).in('department', cleared));
+    orRollBack(await scopeToCompanyId(tx.from(TYPED_TABLE).delete(), companyId).eq('month', month).eq('line', line).in('department', cleared));
   }
   const updated_at = new Date().toISOString();
   const rows = Object.entries(cells).flatMap(([department, cell]) => (cell ? [{
     company_id: companyId, month, department, line,
     amount_sen: isAmountCell(cell) ? cell.amtSen : null, pct_bp: isAmountCell(cell) ? null : cell.bp, updated_at, updated_by: by,
   }] : []));
-  if (rows.length > 0) orRollBack(await tx.from(TABLE).upsert(rows, { onConflict: 'company_id,month,department,line' }));
-  const now = orRollBack(await scopeToCompanyId(tx.from(TABLE).select(COLS), companyId).eq('month', month).eq('line', line).order('department'));
+  if (rows.length > 0) orRollBack(await tx.from(TYPED_TABLE).upsert(rows, { onConflict: 'company_id,month,department,line' }));
+  const now = orRollBack(await scopeToCompanyId(tx.from(TYPED_TABLE).select(TYPED_COLS), companyId).eq('month', month).eq('line', line).order('department'));
   const stored: TypedLine = Object.fromEntries(((now ?? []) as TypedRow[]).map((r) => [r.department, cellOfRow(r)] as const));
   return c.json({ month, line, cells: stored });
 }
@@ -146,13 +153,23 @@ export const forecastTypedPutHandler = async (c: Ctx): Promise<Response> => {
   try { raw = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const read = readTypedChange(raw);
   if (!read.ok) return c.json({ error: 'bad_cell', message: read.message }, 400);
+  const { change, ref } = read;
   const sb = c.get('supabase');
-  const [accs, setup, columns] = await Promise.all([loadForecastAccounts(sb, co.companyId), loadFairSetup(sb, co.companyId), forecastColumns(sb, co.companyId)]);
+  const [accs, setup] = await Promise.all([loadForecastAccounts(sb, co.companyId), loadFairSetup(sb, co.companyId)]);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!setup.ok) return c.json({ error: 'load_failed', reason: setup.reason }, 500);
-  if (!columns.ok) return c.json({ error: 'load_failed', reason: columns.reason }, 500);
-  if (!setup.sellsAtFairs) return c.json({ error: 'no_performance_view', message: 'This company does not sell at fairs, so its forecast has no Performance view.' }, 409);
-  const refused = refusedTyping(read.change, read.ref, columns, accs.accounts, standInCodes(fairStandIns(accs.accounts, setup)));
+  let refused: string | null;
+  if (setup.sellsInShowrooms) {
+    const at = await placeKeys(c, co.companyId);
+    if (!at.ok) return c.json({ error: 'load_failed', reason: at.reason }, 500);
+    if (!at.places) return c.json({ error: 'no_performance_view', message: 'This company has no Showroom project yet, so its forecast has no Performance view.' }, 409);
+    refused = refusedPlaceTyping(change, ref, at.places, accs.accounts, new Set(Object.values(groupAccounts(setup.groups, accs.accounts)).map((g) => g.sales)));
+  } else {
+    if (!setup.sellsAtFairs) return c.json({ error: 'no_performance_view', message: 'This company sells neither at fairs nor in showrooms, so its forecast has no Performance view.' }, 409);
+    const columns = await forecastColumns(sb, co.companyId);
+    if (!columns.ok) return c.json({ error: 'load_failed', reason: columns.reason }, 500);
+    refused = refusedTyping(change, ref, columns, accs.accounts, standInCodes(fairStandIns(accs.accounts, setup)));
+  }
   if (refused) return c.json({ error: 'bad_line', message: refused }, 400);
-  return runScmPgCommand(c, (tx) => saveTyped(c, tx, co.companyId, who(c), read.change));
+  return runScmPgCommand(c, (tx) => saveTyped(c, tx, co.companyId, who(c), change));
 };

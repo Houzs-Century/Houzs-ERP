@@ -4,6 +4,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { CrewPinForm } from "./CrewPinForm";
 import { useAuth } from "./AuthContext";
 import { resetLinkErrorMessage, signInErrorMessage, signInStepMessage } from "./loginErrors";
+import type { EndedSession } from "./endedSession";
 import { SignInError } from "./SignInError";
 import { useSignInStep, useTryOpenAgain } from "./useSignInStep";
 import { Button } from "../components/Button";
@@ -194,20 +195,20 @@ function PasswordInput(
   );
 }
 
-export function LoginScreen() {
+export function LoginScreen({ cover }: { cover?: EndedSession }) {
   const { login, verifyTotpLogin, openFailed, signInAsSomeoneElse } = useAuth();
   // Remember the account: pre-fill the last email that signed in on THIS device
   // (owner: "remember me remember 不到我的户口"). Only the email is stored, never
   // the password — so the operator doesn't retype their account every time.
   const [email, setEmail] = useState(() => {
-    return readRememberedEmail();
+    return cover ? cover.email : readRememberedEmail();
   });
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const { busy, err, accepted, run, startOver, edited } = useSignInStep();
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
-  const [crew, setCrew] = useState(false);
+  const [crew, setCrew] = useState(cover?.crew ?? false);
   const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
   const onCrewTotp = (c: string, keep: boolean) => {
     setCrewRemember(keep);
@@ -282,10 +283,10 @@ export function LoginScreen() {
     return (
       <AuthShell
         eyebrow="Crew Sign In"
-        title="Staff code and PIN"
-        subtitle="For drivers and helpers. Opens the delivery and project crew screens."
+        title={cover?.typed ? "Sign in to carry on" : "Staff code and PIN"}
+        subtitle={cover ? endedText(cover) : "For drivers and helpers. Opens the delivery and project crew screens."}
       >
-        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} />
+        <CrewPinForm onTotp={onCrewTotp} onBack={() => setCrew(false)} onOther={cover?.typed ? cover.onOther : undefined} />
       </AuthShell>
     );
   }
@@ -293,8 +294,8 @@ export function LoginScreen() {
   return (
     <AuthShell
       eyebrow="Sign In"
-      title="Welcome back"
-      subtitle="Enter your credentials to access the workspace."
+      title={cover?.typed ? "Sign in to carry on" : "Welcome back"}
+      subtitle={cover ? endedText(cover) : "Enter your credentials to access the workspace."}
     >
       <form onSubmit={submit} className="space-y-4">
         <div>
@@ -310,6 +311,8 @@ export function LoginScreen() {
             }}
             placeholder="you@houzscentury.com"
             required
+            readOnly={cover?.typed}
+            className={cover?.typed ? "bg-surface-2 text-ink-secondary" : undefined}
             autoFocus={!email}
           />
         </div>
@@ -339,6 +342,11 @@ export function LoginScreen() {
             </label>
             <a
               href="#forgot"
+              onClick={(e) => {
+                if (!cover) return;
+                e.preventDefault();
+                cover.onForgot();
+              }}
               className="text-[11px] text-ink-muted underline-offset-2 transition-colors hover:text-accent hover:underline"
             >
               Forgot password?
@@ -353,12 +361,16 @@ export function LoginScreen() {
           <button
             type="button"
             onClick={() => {
+              if (cover?.typed) {
+                cover.onOther();
+                return;
+              }
               startOver();
               setCrew(true);
             }}
             className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
           >
-            Driver or helper? Sign in with staff code and PIN
+            {cover?.typed ? "Not you? Sign in with another account" : "Driver or helper? Sign in with staff code and PIN"}
           </button>
         </div>
         <div className="text-center">
@@ -369,6 +381,10 @@ export function LoginScreen() {
       </form>
     </AuthShell>
   );
+}
+
+function endedText(cover: EndedSession): string {
+  return cover.typed ? "Your session ended. What you typed is still here." : "Your session ended. Please sign in again.";
 }
 
 function CantReachScreen({ onOtherAccount }: { onOtherAccount: () => void }) {
@@ -396,12 +412,17 @@ function CantReachScreen({ onOtherAccount }: { onOtherAccount: () => void }) {
   );
 }
 
-export function ForgotPasswordScreen() {
+export function ForgotPasswordScreen({ onBack }: { onBack?: () => void }) {
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [mailOut, setMailOut] = useState<string | null>(null);
+  const goBack = (e: React.MouseEvent) => {
+    if (!onBack) return;
+    e.preventDefault();
+    onBack();
+  };
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -429,6 +450,7 @@ export function ForgotPasswordScreen() {
       >
         <a
           href="#"
+          onClick={goBack}
           className="text-[12px] font-semibold text-accent underline-offset-2 hover:underline"
         >
           Back to sign in
@@ -463,6 +485,7 @@ export function ForgotPasswordScreen() {
         <div className="text-center">
           <a
             href="#"
+            onClick={goBack}
             className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
           >
             Back to sign in

@@ -59,7 +59,7 @@ const NO_HISTORY: AutoHistory = {
 /* The line's other bookings come to 1,000.00 a month; the bedding purchases usually take 40% of the sales. */
 const inputs = (rebates: LineRebate[]): AutoInputs => ({
   current: MONTH, remainingFraction: 1, window: ['2026-10', '2026-11', '2026-12'], horizon: [MONTH, '2027-02'], history: NO_HISTORY,
-  newOrders: {}, newOrdersFrom: 'average', profile: { salesWeights: { '500-0001': 1 }, bp: { '601-0001': 4000 }, averageSen: { [INCOME]: 100_000 }, rebates },
+  newOrders: {}, newOrdersFrom: 'average', typedSales: {}, profile: { salesWeights: { '500-0001': 1 }, bp: { '601-0001': 4000 }, averageSen: { [INCOME]: 100_000 }, rebates },
 });
 const SALES = 80_000_000;
 const counted = (over: { typed?: ForecastGrid; suppliers?: SupplierGrid; purchases?: SupplierPurchases; autoFill?: Record<string, boolean>; rebates?: LineRebate[] }) =>

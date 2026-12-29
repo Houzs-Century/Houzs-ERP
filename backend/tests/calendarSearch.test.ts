@@ -60,23 +60,33 @@ describe("calendar all-dates search", () => {
 });
 
 describe("calendar visibility shared by the month feed and the search", () => {
-  const ctx = (user: unknown) => ({ get: () => user }) as unknown as Parameters<typeof calendarCrewScope>[0];
+  const ctx = (user: unknown, fleet: Array<{ name: string; full_name: string | null }> = []) => {
+    const stmt = { bind: () => stmt, all: async () => ({ results: fleet }) };
+    return { get: () => user, env: { DB: { prepare: () => stmt } } } as unknown as Parameters<typeof calendarCrewScope>[0];
+  };
   const base = { id: 42, name: "Ali", role_name: "Staff", position_name: null, permissions: [] as string[] };
 
-  it("fails closed with no session", () => {
-    expect(calendarCrewScope(ctx(undefined))).toEqual({ scopeWhere: " AND 1 = 0", scopeBinds: [] });
+  it("fails closed with no session", async () => {
+    expect(await calendarCrewScope(ctx(undefined))).toEqual({ scopeWhere: " AND 1 = 0", scopeBinds: [] });
   });
 
-  it("an admin or office user sees the whole company calendar", () => {
-    expect(calendarCrewScope(ctx({ ...base, permissions: ["*"] })).scopeWhere).toBe("");
-    expect(calendarCrewScope(ctx(base)).scopeWhere).toBe("");
+  it("an admin or office user sees the whole company calendar", async () => {
+    expect((await calendarCrewScope(ctx({ ...base, permissions: ["*"] }))).scopeWhere).toBe("");
+    expect((await calendarCrewScope(ctx(base))).scopeWhere).toBe("");
   });
 
-  it("a driver without projects.write sees only events they are crewed or attending on", () => {
-    const s = calendarCrewScope(ctx({ ...base, position_name: "Driver" }));
+  it("a driver without projects.write sees only events they are crewed or attending on", async () => {
+    const s = await calendarCrewScope(ctx({ ...base, position_name: "Driver" }));
     expect(s.scopeWhere).toContain("p.setup_driver_user_id = ?");
     expect(s.scopeWhere).toContain("project_sales_attendees");
     expect(s.scopeBinds).toEqual([42, 42, 42, 42, 42, 42, '%"ali"%', '%"ali"%', 42]);
-    expect(calendarCrewScope(ctx({ ...base, position_name: "Driver", permissions: ["projects.write"] })).scopeWhere).toBe("");
+    expect((await calendarCrewScope(ctx({ ...base, position_name: "Driver", permissions: ["projects.write"] }))).scopeWhere).toBe("");
+  });
+
+  it("a driver sees events crewed under either Fleet name", async () => {
+    const s = await calendarCrewScope(ctx({ ...base, name: "ZEDEKIAH BIN EXAMPLE", position_name: "Driver" }, [{ name: "Zed", full_name: "Zedekiah Bin Example" }]));
+    expect(s.scopeBinds).toContain('%"zed"%');
+    expect(s.scopeBinds).toContain('%"zedekiah bin example"%');
+    expect(s.scopeWhere.split("?").length - 1).toBe(s.scopeBinds.length);
   });
 });

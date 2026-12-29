@@ -8,7 +8,7 @@ import {
   type AssignConfig,
 } from './fleet-assign';
 
-const CFG: AssignConfig = { defaultMaxSets: 10, defaultMaxRevenueSen: 3_000_000 };
+const CFG: AssignConfig = { leaveOver: false, defaultMaxSets: 10, defaultMaxRevenueSen: 3_000_000 };
 
 function group(key: string, over: Partial<AssignGroup> = {}): AssignGroup {
   return {
@@ -34,6 +34,7 @@ function lorry(id: string, over: Partial<AssignLorry> = {}): AssignLorry {
     layer: 'SETS',
     driverId: null,
     driverName: null,
+    usualHelper: null,
     ...over,
   };
 }
@@ -102,6 +103,18 @@ describe('assignFleet — capacity fit', () => {
     expect(r.assignments[0].overCeiling).toBe(true);
     expect(r.assignments[0].lorryId).toBe('l1');
     expect(r.assignments[0].ceilingSets).toBe(10);
+  });
+
+  it('leaveOver: a run only a used-up bigger lorry could carry is left over; one too big for all is still assigned', () => {
+    const run = (sets: number[]) => assignFleet({
+      groups: sets.map((n, i) => group(`G${i}`, { sets: n })),
+      lorries: [lorry('big', { maxSets: 8, layer: 'SETS' }), lorry('small', { maxSets: 2, layer: 'SETS' })],
+      drivers: [], helpers: [], config: { ...CFG, leaveOver: true, maxTripsPerLorryPerDay: 1 },
+    });
+    const two = run([7, 6]);
+    expect(two.assignments.map((a) => a.lorryId)).toEqual(['big']);
+    expect(two.overflow).toMatchObject([{ key: 'G1', reason: 'the own lorries still free that day are too small' }]);
+    expect(run([20]).assignments).toMatchObject([{ overCeiling: true }]);
   });
 
   it('does not flag overCeiling when the group fits', () => {

@@ -88,6 +88,15 @@ function consumeOpenIntent(): { doc: boolean } | null {
   return pending !== null && Date.now() - pending.at <= OPEN_INTENT_TTL_MS ? pending : null;
 }
 
+/** For a move held back by a question (LeaveGuardBridge): the gesture just made, marked anew by the returned call.
+ *  Answered slowly, a document still opens in a tab of its own, whose Back returns to the page asked about. */
+export function holdWorkspaceOpenIntent(): () => void {
+  const held = consumeOpenIntent();
+  return () => {
+    if (held) markWorkspaceOpenIntent(held.doc);
+  };
+}
+
 
 function canonicalPath(pathname: string): string {
   const bare = (pathname || "/").split("?")[0].split("#")[0];

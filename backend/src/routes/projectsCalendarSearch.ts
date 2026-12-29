@@ -23,7 +23,7 @@ app.get("/", requirePageAccess("projects.calendar"), async (c) => {
     return c.json({ matches: [], total: 0, truncated: false, cap: CALENDAR_SEARCH_CAP });
   }
 
-  const { scopeWhere, scopeBinds } = calendarCrewScope(c);
+  const { scopeWhere, scopeBinds } = await calendarCrewScope(c);
   const coSql = activeCompanySql(c, "p.company_id");
   const where: string[] = [];
   const binds: unknown[] = [];

@@ -259,6 +259,7 @@ export function Trips() {
           startDate: g.date,
           departTime,
           depotWarehouseId: depot?.warehouseId ?? null,
+          dayPlan: false,
         });
         results.push(pinAssignToDate(r, g.date));
         if (!depot) gaps.push({ date: g.date, label: null });
@@ -469,6 +470,7 @@ export function Trips() {
       <JobDetailPanel target={jobPanel} onClose={() => setJobPanel(null)} />
       <DeliveryPlanningBoard
         orders={boardRows}
+        dateSuggestions={null}
         counts={pending.data?.counts ?? {}}
         regionTabs={pendingRegionTabs}
         activeRegion={pendingRegion}

@@ -51,31 +51,73 @@ export async function tripRatesResolver(db: Db, companyId: number): Promise<(ymd
   return (ymd) => resolveTripRatesAsOf(versions, ymd);
 }
 
-export type Person = { id: number; empNo: string; name: string; tripNames: string | null; userId: number | null; joinDate: string | null; resignedOn: string | null };
+export type Person = {
+  id: number;
+  empNo: string;
+  name: string;
+  tripNames: string | null;
+  userId: number | null;
+  joinDate: string | null;
+  resignedOn: string | null;
+  fleetNames: readonly string[];
+};
+
+type FleetNames = { name: string; full_name: string | null; user_id: number | null };
+
+/** Login -> the short and full names on its own Fleet driver / helper rows. A name
+ *  that another login's row, or a row with no login, also carries is left out: it
+ *  does not say which of them it is. Pure. */
+export function fleetNamesByUser(rows: ReadonlyArray<FleetNames>): Map<number, string[]> {
+  const holder = new Map<string, number | null>();
+  for (const r of rows) {
+    for (const key of new Set([normName(r.name), normName(r.full_name ?? "")])) {
+      if (key) holder.set(key, !holder.has(key) || holder.get(key) === r.user_id ? r.user_id : null);
+    }
+  }
+  const out = new Map<number, string[]>();
+  for (const [key, userId] of holder) if (userId != null) out.set(userId, [...(out.get(userId) ?? []), key]);
+  return out;
+}
+
+async function companyFleetNames(db: Db, companyId: number): Promise<Map<number, string[]>> {
+  return fleetNamesByUser(
+    await db.execute<FleetNames>(sql`
+      SELECT name, full_name, user_id FROM scm.drivers WHERE company_id = ${companyId}
+      UNION ALL
+      SELECT name, full_name, user_id FROM scm.helpers WHERE company_id = ${companyId}`),
+  );
+}
 
 export async function companyPeople(db: Db, companyId: number): Promise<Person[]> {
-  return db
-    .select({
-      id: hr_employees.id,
-      empNo: hr_employees.emp_no,
-      name: hr_employees.name,
-      tripNames: hr_employees.trip_names,
-      userId: hr_employees.user_id,
-      joinDate: hr_employees.join_date,
-      resignedOn: hr_employees.resigned_on,
-    })
-    .from(hr_employees)
-    .where(eq(hr_employees.company_id, companyId));
+  const [people, fleet] = await Promise.all([
+    db
+      .select({
+        id: hr_employees.id,
+        empNo: hr_employees.emp_no,
+        name: hr_employees.name,
+        tripNames: hr_employees.trip_names,
+        userId: hr_employees.user_id,
+        joinDate: hr_employees.join_date,
+        resignedOn: hr_employees.resigned_on,
+      })
+      .from(hr_employees)
+      .where(eq(hr_employees.company_id, companyId)),
+    companyFleetNames(db, companyId),
+  ]);
+  return people.map((p) => ({ ...p, fleetNames: p.userId == null ? [] : (fleet.get(p.userId) ?? []) }));
 }
 
 const wordsOf = (name: string) => normName(name).split(" ").sort().join(" ");
 
 /** Name -> employee: the sheet names HR typed on the employee, then the full name, then
- *  the same words in another order (owner 2026-12-25). A name two people share resolves
- *  to nobody, and so does one spelled differently. */
+ *  the same words in another order (owner 2026-12-25), then the short or full name on
+ *  the employee's own Fleet row (owner 2026-12-29: project crews are typed with the
+ *  short one). A name two people share resolves to nobody, and so does one spelled
+ *  differently. */
 export function nameIndex(people: ReadonlyArray<Person>): (name: string) => number | null {
   const by = new Map<string, number | null>();
   const byWords = new Map<string, number | null>();
+  const byFleet = new Map<string, number | null>();
   const add = (map: Map<string, number | null>, key: string, id: number) => {
     if (!key) return;
     const had = map.get(key);
@@ -85,10 +127,58 @@ export function nameIndex(people: ReadonlyArray<Person>): (name: string) => numb
   for (const p of people) for (const n of [p.name, ...(p.tripNames ?? "").split(",")]) add(byWords, wordsOf(n), p.id);
   for (const p of people) for (const n of (p.tripNames ?? "").split(",")) put(normName(n), p.id);
   for (const p of people) if (!by.has(normName(p.name))) put(normName(p.name), p.id);
+  for (const p of people) for (const n of p.fleetNames) add(byFleet, normName(n), p.id);
   return (name) => {
-    const exact = by.get(normName(name));
-    return exact === undefined ? (byWords.get(wordsOf(name)) ?? null) : exact;
+    for (const hit of [by.get(normName(name)), byWords.get(wordsOf(name)), byFleet.get(normName(name))]) if (hit !== undefined) return hit;
+    return null;
   };
+}
+
+type Seat = { name: string; employeeId: number | null };
+
+/** Which employee a crew seat is: the stored link while that employee is in the company,
+ *  else the name on the seat (`nameIndex`). A seat HR renamed, or whose Fleet crew record
+ *  has no user, carries a name and no link. */
+export function seatResolver(people: ReadonlyArray<Person>): (seat: Seat) => number | null {
+  const byName = nameIndex(people);
+  const ids = new Set(people.map((p) => p.id));
+  return (seat) => (seat.employeeId != null && ids.has(seat.employeeId) ? seat.employeeId : seat.name ? byName(seat.name) : null);
+}
+
+export type TripCrewDay = { tripDate: string; state: string | null; crew: number[] };
+
+/** The employees on each trip row of [fromYmd, toYmd], every seat resolved the way Trip
+ *  Pay pays it. The one reader of who was on a trip for Attendance and overtime. */
+export async function tripCrewDays(db: Db, companyId: number, fromYmd: string, toYmd: string): Promise<TripCrewDay[]> {
+  const [rows, people] = await Promise.all([
+    db
+      .select({
+        tripDate: hr_trip_rows.trip_date,
+        state: hr_trip_rows.state,
+        d1: hr_trip_rows.driver_1_name,
+        d1Id: hr_trip_rows.driver_1_employee_id,
+        d2: hr_trip_rows.driver_2_name,
+        d2Id: hr_trip_rows.driver_2_employee_id,
+        h1: hr_trip_rows.helper_1_name,
+        h1Id: hr_trip_rows.helper_1_employee_id,
+        h2: hr_trip_rows.helper_2_name,
+        h2Id: hr_trip_rows.helper_2_employee_id,
+      })
+      .from(hr_trip_rows)
+      .where(and(eq(hr_trip_rows.company_id, companyId), isNull(hr_trip_rows.removed_at), gte(hr_trip_rows.trip_date, fromYmd), lte(hr_trip_rows.trip_date, toYmd))),
+    companyPeople(db, companyId),
+  ]);
+  const employeeOf = seatResolver(people);
+  return rows.map((r) => ({
+    tripDate: r.tripDate,
+    state: r.state,
+    crew: [
+      { name: r.d1, employeeId: r.d1Id },
+      { name: r.d2, employeeId: r.d2Id },
+      { name: r.h1, employeeId: r.h1Id },
+      { name: r.h2, employeeId: r.h2Id },
+    ].flatMap((seat) => employeeOf(seat) ?? []),
+  }));
 }
 
 /** A row's job type: its own, else (a row stored before the redesign) read from its old kind. */
@@ -188,9 +278,7 @@ export async function loadTripMonth(db: Db, companyId: number, month: string, to
       .where(and(eq(hr_attendance.company_id, companyId), gte(hr_attendance.work_date, first), lte(hr_attendance.work_date, last), isNotNull(hr_attendance.clock_out_at))),
   ]);
   const rates = ratesOn(last);
-  const byName = nameIndex(people);
-  const ids = new Set(people.map((p) => p.id));
-  const employeeOf = (p: { name: string; employeeId: number | null }) => (p.employeeId != null && ids.has(p.employeeId) ? p.employeeId : p.name ? byName(p.name) : null);
+  const employeeOf = seatResolver(people);
   const tripRows = rows.map(tripRowOf);
 
   const unmatchedCount = new Map<string, number>();
@@ -324,8 +412,6 @@ export type PlanningStop = {
   h1: string | null;
   h2: string | null;
 };
-
-type Seat = { name: string; employeeId: number | null };
 
 /** What a read from Delivery Planning writes into hr_trip_rows (the source columns only). */
 export type SourceRow = {

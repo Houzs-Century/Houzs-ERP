@@ -4,6 +4,7 @@ import { useAuth } from "../auth/AuthContext";
 import { signInErrorMessage, signInStepMessage } from "../auth/loginErrors";
 import { useSignInStep, useTryOpenAgain } from "../auth/useSignInStep";
 import { CrewPinForm } from "../auth/CrewPinForm";
+import type { EndedSession } from "../auth/endedSession";
 import { AmbientSnow } from "../components/AmbientSnow";
 import { readRememberedEmail } from "../lib/rememberedEmail";
 import {
@@ -19,9 +20,9 @@ import { PRIVACY_POLICY_URL } from "../lib/privacyPolicy";
  *  glows, ambient snow particles, staggered entrance. Wired to the real auth:
  *  Remember me persists the email, Forgot password opens the reset flow, Sign in
  *  authenticates (incl. 2FA challenge). */
-export function MobileLogin() {
+export function MobileLogin({ cover }: { cover?: EndedSession }) {
   const { login, verifyTotpLogin, openFailed, signInAsSomeoneElse } = useAuth();
-  const [email, setEmail] = useState(() => readRememberedEmail());
+  const [email, setEmail] = useState(() => (cover ? cover.email : readRememberedEmail()));
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(true);
   const { busy, err, accepted, run, startOver, edited } = useSignInStep();
@@ -29,7 +30,7 @@ export function MobileLogin() {
   const [challenge, setChallenge] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [showPw, setShowPw] = useState(false);
-  const [crew, setCrew] = useState(false);
+  const [crew, setCrew] = useState(cover?.crew ?? false);
   const [crewRemember, setCrewRemember] = useState<boolean | null>(null);
 
   async function onSignIn() {
@@ -82,7 +83,12 @@ export function MobileLogin() {
               <div style={{ fontSize: 20, fontWeight: 800, color: "#fff", lineHeight: 1.3, marginBottom: 8 }}>Can't reach the ERP</div>
               You are still signed in. Check your internet, then try again.
             </>
-          ) : challenge ? "Enter the 6-digit code from your authenticator app, or a backup code" : "Sign in to your workspace"}
+          ) : challenge ? "Enter the 6-digit code from your authenticator app, or a backup code" : cover ? (
+            <>
+              <div style={{ fontSize: 20, fontWeight: 800, color: "#fff", lineHeight: 1.3, marginBottom: 8 }}>Your session ended</div>
+              {cover.typed ? "What you typed is still here. Sign in to go back to it." : "Please sign in again."}
+            </>
+          ) : "Sign in to your workspace"}
         </div>
 
         {openFailed ? (
@@ -96,7 +102,7 @@ export function MobileLogin() {
           </>
         ) : !challenge && crew ? (
           <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18, background: "var(--hz-c-surface)", borderRadius: 14, padding: 16 }}>
-            <CrewPinForm onTotp={(c, keep) => { setCrewRemember(keep); setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} />
+            <CrewPinForm onTotp={(c, keep) => { setCrewRemember(keep); setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} onOther={cover?.typed ? cover.onOther : undefined} />
           </div>
         ) : !challenge ? (
           <>
@@ -104,7 +110,7 @@ export function MobileLogin() {
               <label style={{ display: "block" }}>
                 <span style={labelStyle}>Email</span>
                 <input value={email} onChange={(e) => { setEmail(e.target.value); edited(); }} name="email" autoComplete="username" autoCapitalize="none" autoCorrect="off" inputMode="email"
-                  onKeyDown={(e) => { if (e.key === "Enter") document.getElementById("hz-pw")?.focus(); }} style={inputStyle} placeholder="you@houzscentury.com" />
+                  onKeyDown={(e) => { if (e.key === "Enter") document.getElementById("hz-pw")?.focus(); }} readOnly={cover?.typed} style={cover?.typed ? { ...inputStyle, color: "rgba(231,234,228,.6)" } : inputStyle} placeholder="you@houzscentury.com" />
               </label>
               <label style={{ display: "block" }}>
                 <span style={labelStyle}>Password</span>
@@ -134,14 +140,14 @@ export function MobileLogin() {
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 17, height: 17, accentColor: "var(--teal)", cursor: "pointer" }} />
                 <span style={{ fontSize: 12.5, color: "rgba(231,234,228,.72)" }}>Remember me</span>
               </label>
-              <span onClick={() => { window.location.hash = "#forgot"; }} style={{ fontSize: 12.5, fontWeight: 600, color: "var(--gold)", cursor: "pointer" }}>Forgot password?</span>
+              <span onClick={() => { if (cover) cover.onForgot(); else window.location.hash = "#forgot"; }} style={{ fontSize: 12.5, fontWeight: 600, color: "var(--gold)", cursor: "pointer" }}>Forgot password?</span>
             </div>
             {err && <div role="alert" className="hz-lg-item" style={{ ...delay(4), ...errorStyle }}>{err}</div>}
             <button onClick={onSignIn} disabled={busy} className="hz-lg-item lg-btn" style={{ ...delay(5), width: "100%", marginTop: 18, textAlign: "center", fontSize: 15, fontWeight: 800, color: "#fff", background: "var(--teal)", border: "none", borderRadius: 13, padding: 15, cursor: busy ? "default" : "pointer", fontFamily: "inherit", opacity: busy ? 0.7 : 1 }}>
               {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
             </button>
-            <button type="button" onClick={() => { startOver(); setCrew(true); }} style={{ width: "100%", marginTop: 12, background: "none", border: "none", color: "var(--gold)", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-              Driver or helper? Sign in with staff code and PIN
+            <button type="button" onClick={() => { if (cover?.typed) { cover.onOther(); return; } startOver(); setCrew(true); }} style={{ width: "100%", marginTop: 12, background: "none", border: "none", color: "var(--gold)", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
+              {cover?.typed ? "Not you? Sign in with another account" : "Driver or helper? Sign in with staff code and PIN"}
             </button>
           </>
         ) : (

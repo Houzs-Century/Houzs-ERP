@@ -30,12 +30,14 @@ export interface SequencedStop {
   legDurationS: number;
 }
 
+/** `endsNextDay` = the lorry is back after midnight; the clock times then stop at 23:59. */
 export interface SequenceProposal {
   departTime: string | null;
   sequence: SequencedStop[];
   totalTravelMinutes: number;
   totalDistanceMetres: number;
   returnTime: string | null;
+  endsNextDay: boolean;
   windowViolations: number;
 }
 
@@ -85,6 +87,7 @@ export function buildSequenceProposal(input: {
     totalTravelMinutes: route.totalTravelMinutes,
     totalDistanceMetres: route.totalDistanceMetres,
     returnTime: minutesToTime(route.returnMin),
+    endsNextDay: route.returnMin >= 24 * 60,
     windowViolations: route.windowViolations,
   };
 }

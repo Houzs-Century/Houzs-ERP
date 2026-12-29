@@ -1,6 +1,7 @@
 
 import { humanApiError } from './authed-fetch';
 import { readAuthToken } from '../../../lib/authToken';
+import { NOTHING_SAVED, writesPaused } from '../../../lib/sessionHold';
 import {
   consumeCorrelated,
   correlateError,
@@ -27,6 +28,7 @@ const SLIP_UPLOAD_TIMEOUT_MS = 120_000;
 const SLIP_TIMEOUT_MS = 60_000;
 
 async function slipFetch(input: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  if (init.method && writesPaused()) throw new Error(NOTHING_SAVED);
   let signal: AbortSignal | undefined;
   try { signal = AbortSignal.timeout(timeoutMs); } catch { signal = undefined; }
   try {

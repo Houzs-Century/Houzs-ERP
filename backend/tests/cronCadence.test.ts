@@ -1,11 +1,36 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { cachedSwr, writeSwr } from '../src/scm/lib/kv-swr';
 import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
 import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
-import { PROCOV_SOFT_SECONDS } from '../src/scm/routes/procurement-overview';
+import { PROCOV_HARD_SECONDS, PROCOV_SOFT_SECONDS } from '../src/scm/routes/procurement-overview';
+
+const started = vi.hoisted(() => [] as string[]);
+vi.mock('../src/services/jobRuns', () => ({
+  jobTracker: () => async (job: string) => { started.push(job); return {}; },
+  markStaleJobRuns: vi.fn(),
+  purgeOldJobRuns: vi.fn(),
+}));
+const worker = (await import('../src/index')).default;
 
 const at = (iso: string) => Date.parse(iso);
+const quarterHours = (from: string, n: number) => Array.from({ length: n }, (_, i) => at(from) + i * 15 * 60_000);
 
-describe('schedule A: MRP and Procurement Overview cadence', () => {
+async function ticksStarting(job: string, ticks: number[]): Promise<number[]> {
+  const due: number[] = [];
+  for (const scheduledTime of ticks) {
+    started.length = 0;
+    const pending: Promise<unknown>[] = [];
+    await worker.scheduled(
+      { cron: '*/15 * * * *', scheduledTime } as never, {} as never,
+      { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException() {} } as never,
+    );
+    await Promise.all(pending);
+    if (started.includes(job)) due.push(scheduledTime);
+  }
+  return due;
+}
+
+describe('schedule A: MRP cadence', () => {
   it('runs every 30 min Mon-Sat 08:00-20:00 MYT (00:00-12:00 UTC), YH 14 Dec 2026', () => {
     expect(planningRefreshDue(at('2026-12-02T00:00:00Z'))).toBe(true);
     expect(planningRefreshDue(at('2026-12-02T03:30:00Z'))).toBe(true);
@@ -23,22 +48,56 @@ describe('schedule A: MRP and Procurement Overview cadence', () => {
   });
 
   it('counts 24 + 12 runs on a weekday and 24 on Sunday', () => {
-    const runs = (day: string) => Array.from({ length: 96 }, (_, i) => at(`${day}T00:00:00Z`) + i * 15 * 60_000).filter(planningRefreshDue).length;
+    const runs = (day: string) => quarterHours(`${day}T00:00:00Z`, 96).filter(planningRefreshDue).length;
     expect(runs('2026-12-02')).toBe(36);
     expect(runs('2026-12-06')).toBe(24);
   });
 
   it('never leaves a gap longer than the cadence System Health expects', () => {
-    const due = Array.from({ length: 96 * 7 }, (_, i) => at('2026-11-30T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+    const due = quarterHours('2026-11-30T00:00:00Z', 96 * 7).filter(planningRefreshDue);
     const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]) / 60_000));
     expect(gapMin).toBe(60);
     expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
-    expect(JOB_CADENCE_MIN['procurement-overview']).toBe(gapMin);
   });
 
-  it('keeps the Procurement Overview cache fresh across the longest office-hours gap', () => {
-    const due = Array.from({ length: 48 }, (_, i) => at('2026-12-02T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
-    const gapSec = Math.max(...due.slice(1).map((t, i) => (t - due[i]!) / 1000));
-    expect(PROCOV_SOFT_SECONDS).toBeGreaterThan(gapSec);
+  it('is what the worker runs mrp-snapshot on', async () => {
+    const day = quarterHours('2026-12-02T00:00:00Z', 96);
+    expect(await ticksStarting('mrp-snapshot', day)).toEqual(day.filter(planningRefreshDue));
+  });
+});
+
+describe('the Procurement Overview is rebuilt once an hour, day and night', () => {
+  it('starts 24 times on a weekday and on a Sunday, on the :00 tick', async () => {
+    for (const day of ['2026-12-02', '2026-12-06']) {
+      const due = await ticksStarting('procurement-overview', quarterHours(`${day}T00:00:00Z`, 96));
+      expect(due).toHaveLength(24);
+      expect(due.every((t) => new Date(t).getUTCMinutes() === 0)).toBe(true);
+    }
+  });
+
+  it('never leaves a gap longer than System Health expects or the cached copy stays fresh', async () => {
+    const due = await ticksStarting('procurement-overview', quarterHours('2026-11-30T00:00:00Z', 96 * 7));
+    const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]!) / 60_000));
+    expect(gapMin).toBe(60);
+    expect(JOB_CADENCE_MIN['procurement-overview']).toBe(gapMin);
+    expect(PROCOV_SOFT_SECONDS).toBeGreaterThan(gapMin * 60);
+  });
+
+  it('serves a copy 60 minutes old without a rebuild', async () => {
+    const store = new Map<string, string>();
+    const kv = {
+      get: async (k: string) => JSON.parse(store.get(k) ?? 'null'),
+      put: async (k: string, v: string) => void store.set(k, v),
+    } as unknown as KVNamespace;
+    await writeSwr(kv, 'k', 'kept', PROCOV_SOFT_SECONDS, PROCOV_HARD_SECONDS, 0);
+    const compute = vi.fn(async () => 'rebuilt');
+    const waitUntil = vi.fn();
+    const r = await cachedSwr({
+      kv, key: 'k', softSeconds: PROCOV_SOFT_SECONDS, hardSeconds: PROCOV_HARD_SECONDS,
+      compute, cacheable: () => true, waitUntil, now: () => 60 * 60_000,
+    });
+    expect(r).toMatchObject({ result: 'kept', source: 'fresh' });
+    expect(compute).not.toHaveBeenCalled();
+    expect(waitUntil).not.toHaveBeenCalled();
   });
 });

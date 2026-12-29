@@ -276,10 +276,14 @@ describe('GET /accounting/forecast/fairs', () => {
     expect(await res.json()).toEqual({ error: 'load_failed', reason: 'the fairs\' figures: boom' });
   });
 
-  test('the grid\'s read says whether the company sells at fairs; with no plan of its own it does (the default sells through Exhibition)', async () => {
-    const read = async (settings: Row | null) => ((await (await harness(READ, settings).request('/accounting/forecast')).json()) as { sellsAtFairs: boolean }).sellsAtFairs;
-    expect(await read(AT_FAIRS)).toBe(true);
-    expect(await read(IN_SHOWROOM)).toBe(false);
-    expect(await read(null)).toBe(true);
+  test('the grid\'s read says how the company sells: at fairs, as with no plan of its own (the default sells through Exhibition), or in its showrooms', async () => {
+    const read = async (settings: Row | null) => {
+      const r = (await (await harness(READ, settings).request('/accounting/forecast')).json()) as { sellsAtFairs: boolean; sellsInShowrooms: boolean };
+      return [r.sellsAtFairs, r.sellsInShowrooms];
+    };
+    expect(await read(AT_FAIRS)).toEqual([true, false]);
+    expect(await read(null)).toEqual([true, false]);
+    expect(await read(IN_SHOWROOM)).toEqual([false, true]);
+    expect(await read({ plan: { departments: ['exhibition', 'showroom', 'ga'], selling: 'showroom' }, charges: null })).toEqual([false, false]);
   });
 });

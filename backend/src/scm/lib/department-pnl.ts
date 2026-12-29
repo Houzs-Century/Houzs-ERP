@@ -44,7 +44,7 @@
 
 import type { RegionCode } from './logistics-cost';
 import { incomeRowOf, monthNamed, type BillLine, type IncomeRow, type Leg } from './logistics-pnl';
-import { layOutBlock, type LaidLine, type LaidNode, type LayoutItem } from '../../acc/report-layout';
+import { laidSum, layOutPnl, type LaidLine, type LaidNode, type LayoutBlocks, type LayoutItem, type PnlBlock, type PnlLaid } from '../../acc/report-layout';
 import type { DeptBasis, MonthCharges } from './department-charges';
 import { betweenCells, columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import { fmtMoneySen } from '../shared/format';
@@ -88,7 +88,7 @@ export type SplitLeg = { accountCode: string; notes: string | null; debitSen: nu
 /** The P&L's blocks, how each reads (debit- or credit-positive) and the nature of a
     line nothing else places: sales and cost of sales are the selling department's,
     other income and taxation G&A's; an expense nothing places is in no department yet. */
-export type PnlBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
+export type { PnlBlock };
 export const PNL_BLOCKS: ReadonlyArray<{ block: PnlBlock; sign: 1 | -1; recharge: boolean; fallback: Nature | 'none' }> = [
   { block: 'tradingIncome', sign: -1, recharge: false, fallback: 'sales' },
   { block: 'costOfSales', sign: 1, recharge: false, fallback: 'sales' },
@@ -553,7 +553,7 @@ export type DeptViewMonth = {
   netSen: number;
 };
 export type DeptView = {
-  dept: DeptColumn; basis: DeptBasis; months: string[]; perMonth: DeptViewMonth[]; tree: Record<PnlBlock, LaidNode[]>;
+  dept: DeptColumn; basis: DeptBasis; months: string[]; perMonth: DeptViewMonth[]; tree: PnlLaid;
   between: LaidNode[];
   orders: { counted: number; notDelivered: number } | null;
   estimated: Estimated;
@@ -725,37 +725,26 @@ export function deptLines(input: DeptLinesInput): DeptLines {
   return { blocks, between, estimated: keptEstimates(estimated, (key, m) => (shown.get(key)?.[m] ?? 0) !== 0), orders: counted };
 }
 
-/** Figures added up by month. */
-export const byMonthOf = (xs: ReadonlyArray<{ cells?: Record<string, number> }>): Record<string, number> => {
-  const out: Record<string, number> = {};
-  for (const x of xs) for (const [m, v] of Object.entries(x.cells ?? {})) out[m] = (out[m] ?? 0) + v;
-  return out;
-};
-
 /** One column's own P&L laid on the P&L's tree, month by month: its blocks, the charges
     between departments, its profit — the same figures All adds up for its column. */
 export function buildDeptView(input: DeptLinesInput & {
-  basis: DeptBasis; layout: Readonly<Record<string, readonly LayoutItem[]>>; companyId: number; base: ReadonlyMap<string, number> | null;
+  basis: DeptBasis; layout: LayoutBlocks; companyId: number; base: ReadonlyMap<string, number> | null;
 }): DeptView {
   const dl = deptLines(input);
-  const tree = {} as Record<PnlBlock, LaidNode[]>;
-  for (const { block } of PNL_BLOCKS) {
-    const b = dl.blocks[block];
-    tree[block] = [...layOutBlock([...(input.layout[block] ?? [])] as LayoutItem[], b.lines, input.companyId, null), ...b.figures];
-  }
-  const perMonth = viewMonths(dl, input.months, input.base);
+  const tree = layOutPnl(dl.blocks, input.layout, input.companyId, null);
+  const perMonth = viewMonths({ tree, between: dl.between, cell: (m) => m }, input.months, input.base);
   return { dept: input.dept, basis: input.basis, months: [...input.months], perMonth, tree, between: dl.between, orders: dl.orders, estimated: dl.estimated };
 }
 
-/** A P&L's months in a few figures: sales, cost, gross, other income, expenses, charges, profit. */
-export function viewMonths(dl: DeptLines, months: readonly string[], base: ReadonlyMap<string, number> | null): DeptViewMonth[] {
-  const perBlock = {} as Record<PnlBlock, Record<string, number>>;
-  for (const { block } of PNL_BLOCKS) perBlock[block] = byMonthOf([...dl.blocks[block].lines, ...dl.blocks[block].figures]);
-  const between = byMonthOf(dl.between);
+/** A laid P&L's months in a few figures: sales, cost, gross, other income, expenses, charges, profit. `cell`: the key a
+    month's figures stand under. */
+export function viewMonths(
+  { tree, between, cell }: { tree: PnlLaid; between: readonly LaidNode[]; cell: (month: string) => string }, months: readonly string[], base: ReadonlyMap<string, number> | null,
+): DeptViewMonth[] {
   return months.map((month) => {
-    const v = (b: PnlBlock) => perBlock[b][month] ?? 0;
+    const v = (b: PnlBlock) => laidSum(tree[b], cell(month));
     const grossSen = v('tradingIncome') - v('costOfSales');
-    const betweenSen = between[month] ?? 0;
+    const betweenSen = laidSum(between, cell(month));
     return {
       month, salesSen: v('tradingIncome'), costOfSalesSen: v('costOfSales'), grossSen, otherIncomeSen: v('otherIncome'),
       expensesSen: v('expenses'), taxationSen: v('taxation'), betweenSen,

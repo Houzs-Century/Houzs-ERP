@@ -6,6 +6,9 @@ import { usersOnDeskFor } from "./permissionHolders";
 
 const RETENTION_DAYS = 90;
 
+/** SQL: a client_errors row that is a crashed screen. The table also holds slow and failed requests, far more of them. */
+export const IS_SCREEN_CRASH = "(message LIKE '[route-crash]%' OR message LIKE '[stale-chunk-persisted]%')";
+
 /**
  * Daily: one in-app notice to the IT desk when the last 24 hours had screen
  * crashes (count and the three worst screens), then the retention sweep.
@@ -18,7 +21,7 @@ export async function runClientErrorDigest(
   const res = await env.DB.prepare(
     `SELECT route, SUM(count) AS n
        FROM client_errors
-      WHERE last_seen_at >= ?
+      WHERE last_seen_at >= ? AND ${IS_SCREEN_CRASH}
       GROUP BY route
       ORDER BY n DESC`,
   )

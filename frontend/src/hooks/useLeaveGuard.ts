@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { confirmLeaving, holdLeaveGuard } from "../lib/leaveGuard";
+import { confirmLeaving, holdLeaveGuard, type GuardedWork } from "../lib/leaveGuard";
 import { holdUnsavedWork } from "../lib/unsavedWork";
 
 /**
@@ -16,7 +16,7 @@ export function useLeaveGuard(dirty: boolean, placeParams: readonly string[] | n
   const paramsKey = (placeParams ?? []).join("&");
   useEffect(() => {
     if (!dirty) return;
-    const releaseGuard = holdLeaveGuard(paramsKey === "" ? [] : paramsKey.split("&"));
+    const releaseGuard = holdLeaveGuard(paramsKey === "" ? [] : paramsKey.split("&"), null);
     const releaseWork = holdUnsavedWork();
     const release = () => {
       releaseGuard();
@@ -32,6 +32,27 @@ export function useLeaveGuard(dirty: boolean, placeParams: readonly string[] | n
     releaseRef.current?.();
   }, []);
   return { allowLeave };
+}
+
+/** While `dirty`, leaving the page asks whether to save first, and `work` does it. */
+export function useSaveOnLeave(dirty: boolean, placeParams: readonly string[], work: GuardedWork): void {
+  const latest = useRef(work);
+  useEffect(() => {
+    latest.current = work;
+  });
+  const paramsKey = placeParams.join("&");
+  useEffect(() => {
+    if (!dirty) return;
+    const releaseGuard = holdLeaveGuard(paramsKey.split("&"), {
+      save: () => latest.current.save(),
+      discard: () => latest.current.discard(),
+    });
+    const releaseWork = holdUnsavedWork();
+    return () => {
+      releaseGuard();
+      releaseWork();
+    };
+  }, [dirty, paramsKey]);
 }
 
 /**

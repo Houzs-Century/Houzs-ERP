@@ -2,6 +2,7 @@
 import { useEffect } from "react";
 
 const holders = new Set<symbol>();
+let hasTypedText = () => false;
 const releaseListeners = new Set<() => void>();
 
 /** Run `listener` each time a hold is released, until the returned stop runs. */
@@ -32,6 +33,15 @@ export function isEditorUrl(location: { pathname: string; search: string }): boo
   return location.pathname
     .split("/")
     .some((segment) => segment === "new" || segment === "edit" || segment.startsWith("from-"));
+}
+
+/** The lazy field watcher (mobile/workInProgress.ts) says what it has seen typed. */
+export function setTypedTextCheck(check: () => boolean): void {
+  hasTypedText = check;
+}
+
+export function hasTypedWork(): boolean {
+  return hasUnsavedWork(window.location) || hasTypedText();
 }
 
 export function hasUnsavedWork(location: { pathname: string; search: string }): boolean {

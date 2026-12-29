@@ -83,7 +83,7 @@ import { resolveRoles } from '../../acc/rules';
 import { depositCostAccruals } from '../../acc/deposit-cost';
 import { legsByParty, type PartyControls } from '../../acc/cash-flow-parties';
 import { customerPartyCode } from '../../acc/payments';
-import { codesUnder, layOutBlock, layOutCashFlow, type LaidNode, type LayoutItem, type SplitTo } from '../../acc/report-layout';
+import { codesUnder, layOutBlock, layOutCashRows, type LaidNode, type LayoutItem, type SplitTo } from '../../acc/report-layout';
 import { loadOrderPaymentFacts, paymentKinds } from '../../acc/order-payment-kind';
 import { STAFF_COST_CATEGORY_ID } from '../../acc/dashboard';
 import {
@@ -113,10 +113,10 @@ import {
   type ForecastAccount, type ForecastGrid, type SupplierGrid, type SupplierPurchases,
 } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
-import { allowedIds, resolveLayout } from './accounting-report-layouts';
+import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import { buildBalanceSheet, dbSources, type BalanceSheetReport, type ReportSources } from './accounting-reports';
 import { FC_PROFIT, bsDeltas, capReceipts, cumulate, forecastSheet, type Accrual, type BsMove, type Side, type StartSheet } from '../../acc/forecast-balance-sheet';
-import { buildReceiptsPayments, cashFlowLines, rpDbSources, type RpEntry, type RpRow } from './accounting-rp';
+import { buildReceiptsPayments, rpDbSources, type RpEntry, type RpRow } from './accounting-rp';
 import { loadCountedForecast, loadSupplierMaster, type CountedForecast, type SupplierMasterRow } from './accounting-forecast';
 import { RATES_TABLE, loadCollectionPlan, loadMeasured, loadTypedRates, type CollectionRead } from './accounting-cashflow-rates';
 import { validateTypedRates, type CollectedMonth, type MeasuredCollection, type TypedRates } from '../../acc/cashflow-collection';
@@ -148,7 +148,7 @@ export type ForecastMonthReport = {
   columns: Array<{ code: string; name: string }>;
   opening: Record<string, number>;
   receipts: RpRow[]; payments: RpRow[];
-  layout: { stored: boolean; tree: LaidNode[]; inSen: number; outSen: number };
+  layout: { stored: boolean; asOf: string; tree: LaidNode[]; inSen: number; outSen: number };
   totals: {
     receipts: Record<string, number>; payments: Record<string, number>; closing: Record<string, number>;
     openingTotalSen: number; receiptsTotalSen: number; paymentsTotalSen: number; closingTotalSen: number;
@@ -195,7 +195,7 @@ const monthEnd = (ym: string): string => {
 
 /** One month's legs as the report's rows, entries, tree and totals. `parties`: the control accounts to lay the money
     under by debtor / creditor; null lays it by account. */
-export function forecastMonthReport(month: string, legs: readonly CashLeg[], tree: LayoutItem[], stored: boolean, companyId: number, columnName: string, parties: PartyControls | null): ForecastMonthReport {
+export function forecastMonthReport(month: string, legs: readonly CashLeg[], laid: ResolvedLayout, companyId: number, columnName: string, parties: PartyControls | null): ForecastMonthReport {
   const receipts = new Map<string, RpRow>();
   const payments = new Map<string, RpRow>();
   const entries: RpEntry[] = [];
@@ -207,7 +207,7 @@ export function forecastMonthReport(month: string, legs: readonly CashLeg[], tre
     row.totalSen += l.sen;
     book.set(l.key, row);
     entries.push({
-      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, narration: l.note,
+      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, orderNo: l.source === 'order' ? l.ref : null, narration: l.note,
       party: l.party, side: l.flow === 'in' ? 'R' : 'P', rowKey: l.key, column: FORECAST_COLUMN, sen: l.sen,
     });
   }
@@ -216,15 +216,16 @@ export function forecastMonthReport(month: string, legs: readonly CashLeg[], tre
     .sort((a, b) => String(a.code ?? '').localeCompare(String(b.code ?? '')) || rank(a) - rank(b) || (parties === null ? 0 : a.name.localeCompare(b.name)) || a.key.localeCompare(b.key));
   const receiptRows = byKey(receipts);
   const paymentRows = byKey(payments);
-  const cf = layOutCashFlow(tree, cashFlowLines(receiptRows), cashFlowLines(paymentRows), companyId);
+  const columns = [{ code: FORECAST_COLUMN, name: columnName }];
+  const cf = layOutCashRows(blockOf(laid.layout.blocks, 'accounts'), { columns, receipts: receiptRows, payments: paymentRows }, companyId);
   const inSen = receiptRows.reduce((s, r) => s + r.totalSen, 0);
   const outSen = paymentRows.reduce((s, r) => s + r.totalSen, 0);
   return {
     from: `${month}-01`, to: monthEnd(month), byParty: parties !== null,
-    columns: [{ code: FORECAST_COLUMN, name: columnName }],
+    columns,
     opening: { [FORECAST_COLUMN]: 0 },
     receipts: receiptRows, payments: paymentRows,
-    layout: { stored, tree: cf.nodes, inSen: cf.inSen, outSen: cf.outSen },
+    layout: { stored: laid.stored, asOf: laid.asOf, tree: cf.nodes, inSen: cf.inSen, outSen: cf.outSen },
     totals: {
       receipts: { [FORECAST_COLUMN]: inSen }, payments: { [FORECAST_COLUMN]: outSen }, closing: { [FORECAST_COLUMN]: inSen - outSen },
       openingTotalSen: 0, receiptsTotalSen: inSen, paymentsTotalSen: outSen, closingTotalSen: inSen - outSen,
@@ -471,7 +472,7 @@ async function loadDocsFacts(sb: Sb, companyId: number, a: {
 }
 
 function docsColumn(companyId: number, facts: DocsFacts, a: {
-  currentMonth: string; ar: string; ap: string; nameOf: (code: string) => string; tree: LayoutItem[]; stored: boolean; costs: CashLeg[]; inputs: CashLeg[];
+  currentMonth: string; ar: string; ap: string; nameOf: (code: string) => string; laid: ResolvedLayout; costs: CashLeg[]; inputs: CashLeg[];
   parties: PartyControls | null;
 }): NonNullable<CashFlowForecastPayload['docs']> {
   const built = buildDocsLegs({
@@ -484,7 +485,7 @@ function docsColumn(companyId: number, facts: DocsFacts, a: {
   return {
     months: built.months.map((month) => ({
       month, future: month > a.currentMonth,
-      report: forecastMonthReport(month, built.legs.filter((l) => l.ym === month), a.tree, a.stored, companyId, DOCS_COLUMN_NAME, a.parties),
+      report: forecastMonthReport(month, built.legs.filter((l) => l.ym === month), a.laid, companyId, DOCS_COLUMN_NAME, a.parties),
     })),
     asAt: `${a.currentMonth}-01`, undated: built.undated, beyond: built.beyond, flagged: built.flagged,
   };
@@ -680,7 +681,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const byId = new Map(master.rows.map((s) => [String(s.id), s]));
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const termOf = (s: SupplierMasterRow | undefined): TermInfo => parseTermMonths(s?.payment_terms ?? null);
-  const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
+  const salaryCodes = new Set(codesUnder(Object.values(pnlLayout.layout.blocks).flat(), STAFF_COST_CATEGORY_ID));
   const costAccrual = depositCostAccruals(roles);
   const built = buildPnlCashLegs({
     grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, rebates: grid.rebates, accounts: accs.accounts, arCode: roles.AR,
@@ -736,7 +737,6 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const accs = { accounts: b.accounts };
   const grid = { grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, rebates: b.rebates };
   const receipts = { mix: b.receiptMix };
-  const tree = blockOf(rpLayout.layout.blocks, 'accounts');
   const control = (code: string): { code: string; name: string } => ({ code, name: nameOf(code) });
   const parties: PartyControls | null = byParty ? { ar: control(roles.AR), ap: control(roles.AP), apOther: control(roles.AP_OTHER) } : null;
 
@@ -790,10 +790,10 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   const inShown = new Set(shown.map((m) => m.month));
   const placed = [...legs, ...b.instalmentLegs.filter((l) => inShown.has(l.ym))];
   const months = shown.map(({ month, future }) => ({
-    month, future, report: forecastMonthReport(month, placed.filter((l) => l.ym === month), tree, rpLayout.stored, companyId, PNL_COLUMN_NAME, parties),
+    month, future, report: forecastMonthReport(month, placed.filter((l) => l.ym === month), rpLayout, companyId, PNL_COLUMN_NAME, parties),
   }));
   const docs = facts == null ? null : docsColumn(companyId, facts, {
-    currentMonth, ar: roles.AR, ap: roles.AP, nameOf, tree, stored: rpLayout.stored,
+    currentMonth, ar: roles.AR, ap: roles.AP, nameOf, laid: rpLayout,
     costs: [...pnlLegs.filter(isCost), ...(books?.payroll ?? []), ...b.instalmentLegs],
     inputs: [...inputLegs, ...tf.legs], parties,
   });
@@ -826,7 +826,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
       books: books?.summary ?? null,
       current: upcoming === null || actual === null ? null : {
         month: currentMonth, asAt: today, balanceSen: actual.closingSen, passed: upcoming.passed,
-        upcoming: forecastMonthReport(currentMonth, upcoming.legs, tree, rpLayout.stored, companyId, UPCOMING_COLUMN_NAME, parties),
+        upcoming: forecastMonthReport(currentMonth, upcoming.legs, rpLayout, companyId, UPCOMING_COLUMN_NAME, parties),
       },
     },
   };
@@ -1214,7 +1214,7 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
     return {
       asOf: monthEnd(ym), assets: f.assets, liabilities: f.liabilities, equity: f.equity,
       stock: sheet.report.stock,
-      layout: { stored: laid.stored, baseSen, assets: onTree('assets', f.assets), liabilities: onTree('liabilities', f.liabilities), equity: onTree('equity', f.equity) },
+      layout: { stored: laid.stored, asOf: laid.asOf, baseSen, assets: onTree('assets', f.assets), liabilities: onTree('liabilities', f.liabilities), equity: onTree('equity', f.equity) },
       totals: { assetsSen, liabilitiesSen, equitySen, earningsSen: f.earningsSen, checkSen: assetsSen - liabilitiesSen - equitySen - f.earningsSen },
     };
   };

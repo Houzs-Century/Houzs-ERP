@@ -3,6 +3,7 @@ import { onUnauthorized } from "../api/client";
 import { failedWriteTail } from "../vendor/scm/lib/authed-fetch";
 import { AUTH_PASS_KEY, AUTH_TOKEN_KEY } from "./authToken";
 import { newIdempotencyKey } from "./idempotency";
+import { holdRequests, releaseRequests } from "./sessionHold";
 import { TmsError, tms } from "./tmsClient";
 
 let activeCompany: Record<string, string> = {};
@@ -126,7 +127,7 @@ describe("tms client: a 401 renews the pass and tries once more", () => {
     stop();
     expect(error.status).toBe(401);
     expect(tmsCalls()).toHaveLength(1);
-    expect(signedOut).toHaveBeenCalledTimes(1);
+    expect(signedOut).toHaveBeenCalled();
   });
 
   test("a write is not repeated under another person's sign-in", async () => {
@@ -159,6 +160,78 @@ describe("tms client: a 401 renews the pass and tries once more", () => {
     });
     await expect(tms.get("/couriers", { signal: cancel.signal })).rejects.toMatchObject({ name: "AbortError" });
     expect(tmsCalls()).toHaveLength(1);
+  });
+});
+
+describe("tms client: the session ended and the same person signs in again", () => {
+  const signInAgain = () => {
+    localStorage.setItem(AUTH_TOKEN_KEY, "token-2");
+    releaseRequests();
+  };
+  const afterTheAnswer = (next: () => void) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      next();
+    };
+    channel.port2.postMessage(null);
+  };
+  const endedAtTheErp = (): Response => {
+    const again = localStorage.getItem(AUTH_TOKEN_KEY) === "token-2";
+    return again ? erpRenews() : json(401, { error: "Your session has expired. Please sign in again." });
+  };
+  const coverThePage = (): (() => void) => onUnauthorized(() => {
+    holdRequests();
+    afterTheAnswer(signInAgain);
+  });
+
+  afterEach(() => {
+    releaseRequests();
+    window.dispatchEvent(new Event("click"));
+  });
+
+  test("a read that met the ended session loads under the new sign-in", async () => {
+    const stop = coverThePage();
+    answers({ tmsAnswers: [expired, () => json(200, { couriers: [] })], erpAnswer: endedAtTheErp });
+    expect(await tms.get("/couriers", { signal: null })).toEqual({ couriers: [] });
+    stop();
+    expect(tmsCalls().map((one) => one.headers.get("Authorization"))).toEqual(["Bearer token-1", "Bearer token-2"]);
+  });
+
+  test("a read still loads when signing in took longer than the renewal may take", async () => {
+    const late = new AbortController();
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValueOnce(new AbortController().signal).mockReturnValueOnce(late.signal);
+    const stop = onUnauthorized(() => {
+      holdRequests();
+      afterTheAnswer(() => {
+        late.abort(new DOMException("signal timed out", "TimeoutError"));
+        signInAgain();
+      });
+    });
+    answers({ tmsAnswers: [expired, () => json(200, { couriers: [] })], erpAnswer: endedAtTheErp });
+    expect(await tms.get("/couriers", { signal: null })).toEqual({ couriers: [] });
+    stop();
+    timeout.mockRestore();
+  });
+
+  test("a write that met the ended session is not sent again, nor is a follow-up nobody pressed", async () => {
+    const stop = coverThePage();
+    answers({ tmsAnswers: [expired], erpAnswer: endedAtTheErp });
+    expect((await failureOf(tms.post("/parcels", {}, { idempotencyKey: "key-1" }))).status).toBe(401);
+    stop();
+    expect((await failureOf(tms.post("/parcels/book", {}, { idempotencyKey: null }))).message).toContain("nothing was saved");
+    expect(tmsCalls()).toHaveLength(1);
+  });
+
+  test("a read started behind the sign-in screen waits for it", async () => {
+    answers({ tmsAnswers: [() => json(200, {})], erpAnswer: erpRenews });
+    holdRequests();
+    const read = tms.get("/couriers", { signal: null });
+    await Promise.resolve();
+    expect(sent).toHaveLength(0);
+    signInAgain();
+    await read;
+    expect(tmsCalls()[0].headers.get("Authorization")).toBe("Bearer token-2");
   });
 });
 

@@ -110,6 +110,7 @@ const NOT_IN_SCOPE = new Set([
   'mobile/MobileOvertime.tsx',                         // overtime-claim status (HC-0125) — not a document rung
   'pages/hr/OvertimeTab.tsx',                          // overtime-claim status (HC-0125, desktop) — not a document rung
   'pages/hr/OtRequestsPage.tsx',                       // overtime-claim status (HC-0125, redesign) — not a document rung
+  'pages/hr/KpiTab.tsx',                               // KPI review status (HC-0125) — not a document rung
   'vendor/scm/lib/status-pill.ts',
   'mobile/MobileModuleList.tsx',
 ]);

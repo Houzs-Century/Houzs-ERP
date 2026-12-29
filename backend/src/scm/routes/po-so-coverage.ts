@@ -54,7 +54,7 @@ import { mrpReverseCoverage } from './mrp';
 import { tracePoDeliveredLedger } from '../lib/source-po-trace';
 import { shelfStockOfPo, tracePoGoods, type PoGoodsTrace, type PoGoodsWhere, type ShelfStock } from '../lib/po-goods-trace';
 import { sharedLiveMrp } from '../lib/live-mrp-memo';
-import { listMrpResult, type ListMrp } from '../lib/list-mrp-source';
+import { coverageMrp, listMrpResult, type ListMrp } from '../lib/list-mrp-source';
 import { chunkIn, UUID_CHUNK } from '../lib/paginate-all';
 import { eager } from '../lib/concurrency';
 import type { Env, Variables } from '../env';
@@ -64,23 +64,27 @@ poSoCoverage.use('*', supabaseAuth);
 
 const TYPES = new Set(['po', 'grn', 'pi']);
 
+const laterOf = (a: string | null, b: string | null): string | null =>
+  (a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : a ?? b);
+
 async function resolvePo(
   sb: any,
   c: Context<any>,
   type: string,
   id: string,
-): Promise<{ poId: string; poNumber: string } | null> {
+): Promise<{ poId: string; poNumber: string; savedAt: string | null } | null> {
   if (type === 'po') {
     const { data } = await scopeToCompany(
-      sb.from('purchase_orders').select('id, po_number').eq('id', id), c,
+      sb.from('purchase_orders').select('id, po_number, updated_at').eq('id', id), c,
     ).maybeSingle();
-    return data?.id ? { poId: data.id, poNumber: data.po_number ?? '' } : null;
+    return data?.id ? { poId: data.id, poNumber: data.po_number ?? '', savedAt: data.updated_at ?? null } : null;
   }
   if (type === 'grn') {
     const { data } = await scopeToCompany(
-      sb.from('grns').select('purchase_order_id').eq('id', id), c,
+      sb.from('grns').select('purchase_order_id, updated_at').eq('id', id), c,
     ).maybeSingle();
-    return data?.purchase_order_id ? resolvePo(sb, c, 'po', data.purchase_order_id) : null;
+    const po = data?.purchase_order_id ? await resolvePo(sb, c, 'po', data.purchase_order_id) : null;
+    return po && { ...po, savedAt: laterOf(po.savedAt, data.updated_at ?? null) };
   }
   const { data } = await scopeToCompany(
     sb.from('purchase_invoices').select('grn_id').eq('id', id), c,
@@ -328,8 +332,9 @@ poSoCoverage.get('/:type/:id', async (c) => {
     if (!po) {
       return c.json({ poNumber: null, poId: null, origins: [] as SkuOrigin[], delivered: [] as Array<{ itemCode: string; dos: DeliveredDo[] }>, onShelf: [] as ShelfStock[] });
     }
+    const plan = coverageMrp(sb, c, po.savedAt, Date.now).then((result) => ({ result }), () => ({ result: null }));
     const [perSku, deliveredBySku, onShelf] = await Promise.all([
-      resolvePoSoCoveragePerSkuForPos(sb, c, [po.poId], null),
+      resolvePoSoCoveragePerSkuForPos(sb, c, [po.poId], plan),
       resolveDeliveredBySkuForPo(sb, c, po.poNumber),
       shelfStockOfPo(sb, c, po.poNumber),
     ]);
@@ -393,7 +398,7 @@ export async function resolvePoSoCoveragePerSkuForPos(
   sb: any,
   c: Context<any>,
   poIds: Array<string | null | undefined>,
-  listMrp: Promise<ListMrp> | null,
+  listMrp: Promise<Pick<ListMrp, 'result'>> | null,
 ): Promise<Map<string, SkuOrigin[]>> {
   const out = new Map<string, SkuOrigin[]>();
   const ids = [...new Set(poIds.filter((x): x is string => !!x))];

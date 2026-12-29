@@ -6,7 +6,8 @@ import { Button } from '@2990s/design-system';
 import { PageHeader } from '../../components/Layout';
 import { fmtDateTime } from '../../../../shared/src/vendor/shared/format';
 import { returnToWorkspaceOpener, useWorkspaceOpener } from '../../lib/useWorkspaceOpener';
-import { KIND_WORD, NoteActions, NoteBody, NoteForm, noteEditValues, useNoteDoc, type FormValues } from './CreditNotes';
+import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { KIND_WORD, NoteActions, NoteBody, NoteForm, noteEditValues, postedNoteOf, useNoteDoc, type FormValues, type PostedNote } from './CreditNotes';
 import { VoucherTaskDrawer } from './PvDocParts';
 import styles from './SalesOrderDetail.module.css';
 import mo from './MoneyOut.module.css';
@@ -16,7 +17,8 @@ export function NotePage({ side }: { side: 'AR' | 'AP' }) {
   const navigate = useNavigate();
   const cameFrom = useWorkspaceOpener();
   const doc = useNoteDoc(id);
-  const [editing, setEditing] = useState<FormValues | null>(null);
+  const notify = useNotify();
+  const [editing, setEditing] = useState<{ values: FormValues; posted: PostedNote | null } | null>(null);
   const [addingTask, setAddingTask] = useState(false);
   const n = doc.n;
   const area = side === 'AP' ? 'Finance · Money out' : 'Finance · Money in';
@@ -51,7 +53,7 @@ export function NotePage({ side }: { side: 'AR' | 'AP' }) {
         actions={(
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
             <span className={`${mo.tag} ${tag.tone}`}>{tag.text}</span>
-            <NoteActions doc={doc} onEdit={(note, lines, allocations) => setEditing(noteEditValues(note, lines, allocations))} />
+            <NoteActions doc={doc} onEdit={(note, lines, allocations) => setEditing({ values: noteEditValues(note, lines, allocations), posted: postedNoteOf(note, allocations) })} />
             <Button variant="ghost" size="sm" onClick={() => setAddingTask(true)}><ListPlus size={16} strokeWidth={1.75} /> Add task</Button>
           </div>
         )}
@@ -82,7 +84,11 @@ export function NotePage({ side }: { side: 'AR' | 'AP' }) {
           link={{ type: KIND_WORD[n.kind], no: n.note_number, name: n.party_name ?? '', to: path }} />
       )}
       {editing && (
-        <NoteForm mode="edit" id={n.id} kinds={[n.kind]} initial={editing} onClose={() => setEditing(null)} onSaved={() => setEditing(null)} />
+        <NoteForm mode="edit" id={n.id} posted={editing.posted} kinds={[n.kind]} initial={editing.values} onClose={() => setEditing(null)}
+          onSaved={(_, done) => {
+            setEditing(null);
+            if (done?.rebookedAs) void notify({ title: `${n.note_number} saved`, body: `The note was re-posted — the old journal got its contra and ${done.rebookedAs} books it as saved.`, tone: 'info' });
+          }} />
       )}
     </div>
   );

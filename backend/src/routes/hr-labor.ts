@@ -11,7 +11,8 @@
 //   GET    /labor-cost?from&to               cost and hours by department / employee
 //   GET    /hour-deductions?period=YYYY-MM   the month's docks
 //   POST   /hour-deductions/settle {period}  re-dock the month (Hookka settle-period)
-//   DELETE /hour-deductions/:id              undo a dock
+//   DELETE /hour-deductions/:id              cancel a dock: kept, not paid from, never re-docked
+//   POST   /hour-deductions/:id/restore      put a cancelled dock back
 //
 // Hookka's production-only pieces are not here: SOFA / BEDFRAME categories,
 // production revenue, line-scan splits, non-production hour requests.
@@ -21,7 +22,7 @@ import type { Context } from "hono";
 import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { departments, hr_attendance, hr_employee_salary_history, hr_employees, hr_hour_deductions, hr_public_holidays, hr_working_hours } from "../db/schema";
+import { departments, hr_attendance, hr_employee_salary_history, hr_employees, hr_public_holidays, hr_working_hours } from "../db/schema";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
@@ -31,7 +32,7 @@ import { punchDayHours, punchLateMinutes, rulesForEmployeeHours } from "../scm/s
 import { asDate } from "./lib/hr-attendance-view";
 import { payRulesResolver } from "./lib/hr-attendance-store";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
-import { loadDeductions, redockDay, settlePeriod } from "./lib/hr-labor-store";
+import { loadDeductions, markDockCancelled, redockDay, settlePeriod } from "./lib/hr-labor-store";
 import { laborCost } from "./lib/hr-labor-cost";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
 
@@ -304,8 +305,8 @@ hrLabor.get("/hour-deductions", async (c) => {
   const rows = await loadDeductions(getDb(c.env), co.companyId, b.first, b.last);
   return c.json({
     period,
-    deductions: rows.map((r) => ({ id: r.id, employeeId: r.employee_id, empNo: r.emp_no, name: r.name, workDate: r.work_date, hours: Number(r.hours), source: r.source, note: r.note })),
-    totalHours: Math.round(rows.reduce((s, r) => s + Number(r.hours), 0) * 100) / 100,
+    deductions: rows.map((r) => ({ id: r.id, employeeId: r.employee_id, empNo: r.emp_no, name: r.name, workDate: r.work_date, hours: Number(r.hours), source: r.source, note: r.note, cancelledAt: r.cancelled_at })),
+    totalHours: Math.round(rows.reduce((s, r) => s + (r.cancelled_at ? 0 : Number(r.hours)), 0) * 100) / 100,
     canManage: canManage(c),
   });
 });
@@ -330,11 +331,20 @@ hrLabor.delete("/hour-deductions/:id", async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
-  const done = await getDb(c.env)
-    .delete(hr_hour_deductions)
-    .where(and(eq(hr_hour_deductions.company_id, co.companyId), eq(hr_hour_deductions.id, id)))
-    .returning({ employee_id: hr_hour_deductions.employee_id, work_date: hr_hour_deductions.work_date, hours: hr_hour_deductions.hours, source: hr_hour_deductions.source });
-  if (!done.length) return c.json({ error: "not_found_in_company" }, 404);
-  await audit(c, { action: "hr.hour_deductions.undo", entityType: "hr_employee", entityId: done[0].employee_id, summary: `Undid ${done[0].hours}h dock on ${done[0].work_date}`, meta: done[0] });
+  const done = await markDockCancelled(getDb(c.env), co.companyId, id, c.get("user").id);
+  if (!done) return c.json({ error: "not_found_in_company" }, 404);
+  await audit(c, { action: "hr.hour_deductions.undo", entityType: "hr_employee", entityId: done.employee_id, summary: `Undid ${done.hours}h dock on ${done.work_date}`, meta: done });
+  return c.json({ ok: true });
+});
+
+hrLabor.post("/hour-deductions/:id/restore", async (c) => {
+  if (!canManage(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: "bad_id" }, 400);
+  const done = await markDockCancelled(getDb(c.env), co.companyId, id, null);
+  if (!done) return c.json({ error: "not_found_in_company" }, 404);
+  await audit(c, { action: "hr.hour_deductions.restore", entityType: "hr_employee", entityId: done.employee_id, summary: `Put back ${done.hours}h dock on ${done.work_date}`, meta: done });
   return c.json({ ok: true });
 });

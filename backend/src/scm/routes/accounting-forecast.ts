@@ -34,7 +34,9 @@
 //   GET /accounting/forecast/departments           the Performance view's departments (owner
 //                                                  2026-12-11): the 3-month averages of what the
 //                                                  fairs do not carry, by department, and the
-//                                                  charges between departments
+//                                                  charges between departments; for a company that
+//                                                  sells in its showrooms by place (owner
+//                                                  2026-12-28)
 //   GET /accounting/forecast/actual-departments    the Actual view's departments, either company's
 //                                                  (owner 2026-12-21): the Department P&L's Actual
 //                                                  over the last 3 whole months, a month's average
@@ -60,10 +62,11 @@ import { todayMyt } from '../lib/my-time';
 import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
-import { fairStandIns, loadFairSetup, loadSellsAtFairs } from '../lib/forecast-fairs';
+import { fairStandIns, loadFairSetup, loadHowItSells } from '../lib/forecast-fairs';
+import { placeDepartments } from '../lib/forecast-place-averages';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
 import { averageWindow, forecastAverages, forecastBetween, rebatesOnCost, salesShares, teamAverages } from '../lib/forecast-averages';
-import { actualColumnsOver, forecastColumns, performanceColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
+import { actualColumnsOver, forecastColumns, performanceColumnsOver, placeColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
 import { keptFor, loadAutoInputs } from '../lib/forecast-auto';
 import { loadPast, onListed, savePast, validatePast } from '../lib/forecast-past';
 import type { Env } from '../../types';
@@ -367,19 +370,19 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
   const today = todayMyt();
-  const [read, laid, master, bills, fairs, typedPast] = await Promise.all([
+  const [read, laid, master, bills, sells, typedPast] = await Promise.all([
     readForecast(c.env, sb, co.companyId, today),
     resolveLayout(sb, allowedIds(c), 'pnl'),
     loadSupplierMaster(sb, co.companyId),
     loadSupplierBills(sb, co.companyId, recentFrom(today), null),
-    loadSellsAtFairs(sb, co.companyId),
+    loadHowItSells(sb, co.companyId),
     loadPast(sb, co.companyId),
   ]);
   if (!read.ok) return c.json({ error: 'load_failed', reason: read.reason }, 500);
   if (!laid.ok) return c.json({ error: 'load_failed', reason: laid.reason }, 500);
   if (!master.ok) return c.json({ error: 'load_failed', reason: master.reason }, 500);
   if (!bills.ok) return c.json({ error: 'load_failed', reason: bills.reason }, 500);
-  if (!fairs.ok) return c.json({ error: 'load_failed', reason: fairs.reason }, 500);
+  if (!sells.ok) return c.json({ error: 'load_failed', reason: sells.reason }, 500);
   if (!typedPast.ok) return c.json({ error: 'load_failed', reason: typedPast.reason }, 500);
   return c.json({
     months: read.stored.grid,
@@ -390,10 +393,11 @@ export const forecastGetHandler = async (c: Ctx): Promise<Response> => {
     past: onListed(typedPast.past, read.accounts),
     auto: read.auto,
     accounts: read.accounts,
-    layout: { stored: laid.stored, blocks: laid.layout.blocks },
+    layout: { stored: laid.stored, asOf: laid.asOf, blocks: laid.layout.blocks },
     supplierList: forecastSuppliersOf(master.rows, bills.rows, read.accounts),
     purchases: supplierPurchases(master.rows, bills.rows, read.accounts, averageWindow(today).months),
-    sellsAtFairs: fairs.sellsAtFairs,
+    sellsAtFairs: sells.sellsAtFairs,
+    sellsInShowrooms: sells.sellsInShowrooms,
   });
 };
 
@@ -540,8 +544,9 @@ export const forecastFairsHandler = async (c: Ctx): Promise<Response> => {
     months before this one (MYT), each department's month-average of every line the fairs do not
     carry, where a keyed line with no average goes, the suppliers' rebates against the mattress and
     sofa cost, and the charges between departments (lib/forecast-averages.ts), and G&A's HQ teams at
-    theirs. A company that does not sell at fairs has no Performance
-    view: null. */
+    theirs. A company that sells in its showrooms (owner 2026-12-28) has its places in their stead,
+    the orders on their products' accounts (lib/forecast-place-averages.ts). One that sells neither
+    way, or has no Showroom project yet, has no Performance view: null. */
 export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
   const co = requireActiveCompanyId(c);
@@ -549,10 +554,16 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   const sb = c.get('supabase');
   const setup = await loadFairSetup(sb, co.companyId);
   if (!setup.ok) return c.json({ error: 'load_failed', reason: setup.reason }, 500);
-  if (!setup.sellsAtFairs) return c.json({ departments: null });
+  if (!setup.sellsAtFairs && !setup.sellsInShowrooms) return c.json({ departments: null });
   const accs = await loadForecastAccounts(sb, co.companyId);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   const window = averageWindow(todayMyt());
+  if (setup.sellsInShowrooms) {
+    const places = await placeColumnsOver(c, co.companyId, window.from, window.to);
+    if (!places.ok) return places.res;
+    if (!places.read) return c.json({ departments: null });
+    return c.json({ departments: placeDepartments(places.read, setup.groups, accs.accounts), teams: teamAverages(places.read.teams, places.read.months) });
+  }
   const read = await performanceColumnsOver(c, co.companyId, window.from, window.to);
   if (!read.ok) return read.res;
   const p = read.read;
@@ -572,6 +583,7 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
     between: forecastBetween(p.rated, p.between, p.months),
     salesShares: selling ? salesShares(p.months, selling) : {},
     rebates,
+    places: null,
   };
   return c.json({ departments, teams: teamAverages(p.teams, p.months) });
 };

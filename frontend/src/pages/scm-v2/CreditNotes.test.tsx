@@ -42,8 +42,9 @@ const NOTES: CreditNote[] = [
 ];
 const createMutate = vi.fn(async (body: unknown) => ({ ok: true, note: { ...NOTES[0]!, id: 'n3', note_number: '2990-CN-2609-002', ...(body as object) } }));
 const postMutate = vi.fn(async (_id?: string) => ({ ok: true, jeNo: '2990-JE-2609-0008', status: 'posted' }));
-const updateMutate = vi.fn(async (_body: unknown) => ({ ok: true }));
+const updateMutate = vi.fn(async (_body: unknown): Promise<{ ok: boolean; reposted?: boolean; jeNo?: string }> => ({ ok: true }));
 const cancelMutate = vi.fn(async () => ({ ok: true }));
+const notifySpy = vi.fn();
 /* Scan supplier CN (owner 2026-10-01): the reader's answer for Diglant's display-discount note. */
 const SCAN = {
   ok: true,
@@ -123,7 +124,7 @@ vi.mock('../../vendor/scm/lib/credit-note-queries', async (importOriginal) => ({
 }));
 vi.mock('../../vendor/scm/components/NotifyDialog', async (importOriginal) => ({
   ...(await importOriginal() as object),
-  useNotify: () => vi.fn(),
+  useNotify: () => notifySpy,
 }));
 vi.mock('../../vendor/scm/lib/payment-voucher-queries', async (importOriginal) => ({
   ...(await importOriginal() as object),
@@ -199,6 +200,13 @@ describe('the Credit & Debit Notes page', () => {
     expect(within(dialog).queryByText('Cancel note')).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'Credit notes' }));
     expect(lastList.value).toBe('AP|ALL|ALL|exclude');
+  });
+
+  test('an opening note has no Edit', async () => {
+    render(<MemoryRouter><ConfirmProvider><CreditNotes side="AP" /></ConfirmProvider></MemoryRouter>);
+    fireEvent.click(screen.getByText('HC-SCN-2601-010'));
+    const dialog = await screen.findByLabelText('Credit or debit note');
+    expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
   test('a note opens to its lines, and a draft posts', async () => {
@@ -494,6 +502,35 @@ describe('a note as its own page', () => {
     expect(screen.getByText('Cancel note')).toBeTruthy();
     expect(screen.getByText('Add task')).toBeTruthy();
     expect(screen.getByText('Knocked off 2990-PI-2609-004')).toBeTruthy();
+  });
+
+  /* Owner 2026-12-29: 「可以做了」 — a posted note is edited the way a posted bill is. */
+  test('a posted note is edited on its page: its account changes, its knock-off is not on the form, and it says which entry books it', async () => {
+    updateMutate.mockResolvedValueOnce({ ok: true, reposted: true, jeNo: '2990-JE-2609-0011' });
+    render(
+      <MemoryRouter initialEntries={['/scm/supplier-notes/n2']}>
+        <ConfirmProvider><Routes><Route path="/scm/supplier-notes/:id" element={<NotePage side="AP" />} /></Routes></ConfirmProvider>
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByLabelText('Note form');
+    expect(within(dialog).getByRole('note', { name: 'Already on the books' }).textContent)
+      .toBe('This note is on the books — saving re-posts it: the old journal gets a contra, a fresh one books what you save. RM 200.00 of it is already knocked off, so the total cannot fall below that; what it knocks off is changed on the note itself.');
+    expect(within(dialog).queryByText('Save & post')).toBeNull();
+    expect(within(dialog).queryByText('2990-PI-2609-004')).toBeNull();
+    const save = within(dialog).getByText('Save & re-post').closest('button') as HTMLButtonElement;
+    fireEvent.change(within(dialog).getByLabelText('Line 1 amount'), { target: { value: '199.99' } });
+    expect(save.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Line 1 amount'), { target: { value: '200' } });
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(notifySpy).toHaveBeenCalledWith({
+      title: '2990-SCN-2609-001 saved', body: 'The note was re-posted — the old journal got its contra and 2990-JE-2609-0011 books it as saved.', tone: 'info',
+    }));
+    expect(updateMutate).toHaveBeenLastCalledWith({
+      id: 'n2', noteDate: '2026-09-03', reason: null, sourceDocNo: 'PRT-2609-003', lines: [{ description: 'Scratched leg — goodwill', accountCode: '510-0000', amountSen: 20_000 }],
+    });
+    expect(screen.queryByLabelText('Note form')).toBeNull();
   });
 });
 

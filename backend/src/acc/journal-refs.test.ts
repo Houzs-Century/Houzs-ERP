@@ -7,7 +7,8 @@
    a failed read is a refusal, never a blank. The general ledger's two handles
    (docs/bugs/0924): doc = the receipt or the order, the voucher, the invoice,
    "<acquirer> settlement dd/mm/yyyy", "Stock mm/yyyy"; doc2 = the order, the
-   supplier's own ref, the merchant's ref, the bank ref, what a refund refunds. */
+   supplier's own ref, the merchant's ref, the bank ref, what a refund refunds.
+   document = the page the entry opens (owner 2026-12-29: 点那个pi和pv打开看是什么). */
 
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../scm/lib/fake-postgrest';
@@ -32,12 +33,20 @@ const world = (over: Record<string, Row[]> = {}) => fakeSb({
   acc_settlement_receipts: [{ id: 54, company_id: CO, batch_id: 60, received_on: '2026-08-26', bank_ref: 'HLB-77123' }, { id: 55, company_id: CO, batch_id: 61, received_on: '2026-09-02', bank_ref: 'GHL-3128' }],
   acc_settlement_rows: [{ id: 103, company_id: CO, batch_id: 61, acquirer_code: 'GHL', txn_date: '2026-06-02', ref: '615318040666' }],
   acc_settlement_payout_batches: [{ id: 4, company_id: CO, batch_id: 61, settled_on: '2026-06-06' }],
-  purchase_invoices: [{ company_id: CO, invoice_number: '2990-PI-2607-001', supplier_invoice_ref: 'INV-8891' }],
-  ap_invoices: [{ company_id: CO, invoice_number: '2990-API-2602-001', supplier_invoice_ref: '2602/024' }],
-  sales_invoices: [{ company_id: CO, invoice_number: '2990-SI-2609-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
-  acc_deposit_invoices: [{ company_id: CO, di_number: '2990-DI-2606-001', so_doc_no: '2990-SO-2606-014', party_name: 'Ah Meng' }],
-  acc_credit_notes: [{ company_id: CO, note_number: '2990-CN-2609-001', so_doc_no: '2990-SO-2608-067', party_name: 'NG KAH YEE' }],
-  payment_vouchers: [{ company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }, { company_id: CO, pv_number: '2990-HPV-2606-025', payee_name: 'THE CONTS', refund_source_doc_no: '2990-HRF-2606-001' }],
+  purchase_invoices: [{ id: 'pi-1', company_id: CO, invoice_number: '2990-PI-2607-001', supplier_invoice_ref: 'INV-8891' }],
+  ap_invoices: [{ id: 'api-1', company_id: CO, invoice_number: '2990-API-2602-001', supplier_invoice_ref: '2602/024' }],
+  sales_invoices: [{ id: 'si-1', company_id: CO, invoice_number: '2990-SI-2609-001', so_doc_no: '2990-SO-2608-067', debtor_name: 'NG KAH YEE' }],
+  acc_deposit_invoices: [{ id: 'di-1', company_id: CO, di_number: '2990-DI-2606-001', so_doc_no: '2990-SO-2606-014', party_name: 'Ah Meng' }],
+  acc_credit_notes: [
+    { id: 'cn-1', company_id: CO, note_number: '2990-CN-2609-001', so_doc_no: '2990-SO-2608-067', party_name: 'NG KAH YEE' },
+    { id: 'scn-1', company_id: CO, note_number: '2990-SCN-2610-002', so_doc_no: null, party_name: 'A SUPPLIER' },
+    { id: 'ocn-1', company_id: CO, note_number: '2990-OCN-2610-001', so_doc_no: null, party_name: 'A DEBTOR' },
+  ],
+  acc_receipts: [{ id: 'rct-1', company_id: CO, receipt_number: '2990-OR-2604-001' }],
+  acc_debtor_receipts: [{ id: 'odr-1', company_id: CO, receipt_number: '2990-ODR-2610-001' }],
+  acc_debtor_bills: [{ id: 'odb-1', company_id: CO, bill_number: '2990-ODB-2610-001' }],
+  sales_invoice_payments: [{ id: 'sip-1', company_id: CO, sales_invoice_id: 'si-1' }],
+  payment_vouchers: [{ id: 'pv-1', company_id: CO, pv_number: '2990-HPV-2608-017', payee_name: 'LOO WEN WEI', refund_source_doc_no: null }, { id: 'pv-2', company_id: CO, pv_number: '2990-HPV-2606-025', payee_name: 'THE CONTS', refund_source_doc_no: '2990-HRF-2606-001' }],
   ...over,
 });
 
@@ -76,14 +85,14 @@ describe('resolveJournalRefs', () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     const at = (je: string) => r.refs.get(je);
-    expect(at('JE-1')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null });
-    expect(at('JE-2')).toEqual({ reference: '2990DraftOR-2608-003 · 2990-SO-2608-067', who: 'NG KAH YEE', doc: '2990DraftOR-2608-003', doc2: '2990-SO-2608-067' });
-    expect(at('JE-3')).toEqual({ reference: '2990-HPV-2608-017', who: 'LOO WEN WEI', doc: '2990-HPV-2608-017', doc2: null });
-    expect(at('JE-4')).toEqual({ reference: 'HLB payout 2026/08/26', who: 'HLB', doc: 'HLB payout 2026/08/26', doc2: 'HLB-77123' });
-    expect(at('JE-5')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null });
-    expect(at('JE-6')).toEqual({ reference: 'pay-gone', who: 'a payment the tables no longer hold', doc: 'pay-gone', doc2: null });
-    expect(at('JE-7')).toEqual({ reference: null, who: 'Opening balance', doc: null, doc2: null });
-    expect(at('JE-8')).toEqual({ reference: '2990-OR-2604-001', who: 'HOUZS VENTURE', doc: '2990-OR-2604-001', doc2: null });
+    expect(at('JE-1')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null, document: { kind: 'SO', id: '2990-SO-2606-014', number: '2990-SO-2606-014' } });
+    expect(at('JE-2')).toEqual({ reference: '2990DraftOR-2608-003 · 2990-SO-2608-067', who: 'NG KAH YEE', doc: '2990DraftOR-2608-003', doc2: '2990-SO-2608-067', document: { kind: 'SO', id: '2990-SO-2608-067', number: '2990-SO-2608-067' } });
+    expect(at('JE-3')).toEqual({ reference: '2990-HPV-2608-017', who: 'LOO WEN WEI', doc: '2990-HPV-2608-017', doc2: null, document: { kind: 'PV', id: 'pv-1', number: '2990-HPV-2608-017' } });
+    expect(at('JE-4')).toEqual({ reference: 'HLB payout 2026/08/26', who: 'HLB', doc: 'HLB payout 2026/08/26', doc2: 'HLB-77123', document: null });
+    expect(at('JE-5')).toEqual({ reference: '2990-SO-2606-014', who: 'Ah Meng', doc: '2990-SO-2606-014', doc2: null, document: { kind: 'SO', id: '2990-SO-2606-014', number: '2990-SO-2606-014' } });
+    expect(at('JE-6')).toEqual({ reference: 'pay-gone', who: 'a payment the tables no longer hold', doc: 'pay-gone', doc2: null, document: null });
+    expect(at('JE-7')).toEqual({ reference: null, who: 'Opening balance', doc: null, doc2: null, document: null });
+    expect(at('JE-8')).toEqual({ reference: '2990-OR-2604-001', who: 'HOUZS VENTURE', doc: '2990-OR-2604-001', doc2: null, document: { kind: 'RCT', id: 'rct-1', number: '2990-OR-2604-001' } });
   });
 
   test('the general ledger\'s two handles, per kind of document (docs/bugs/0924)', async () => {
@@ -107,12 +116,44 @@ describe('resolveJournalRefs', () => {
     expect(r.refs.get('D-CONV')?.reference).toBe('2990-SO-2608-067 ← 2990-SO-2607-010');
   });
 
+  test('the document each entry opens: its own, a payment’s order or invoice, none for a settlement, the stock or a hand-keyed journal', async () => {
+    const more = [
+      { jeNo: 'D-SCN', sourceType: 'SCN', sourceDocNo: '2990-SCN-2610-002' },
+      { jeNo: 'D-OCN', sourceType: 'OCN', sourceDocNo: '2990-OCN-2610-001' },
+      { jeNo: 'D-ODR', sourceType: 'ODR', sourceDocNo: '2990-ODR-2610-001' },
+      { jeNo: 'D-ODB', sourceType: 'ODB_REVERSAL', sourceDocNo: '2990-ODB-2610-001' },
+      { jeNo: 'D-SIP', sourceType: 'SIPAY', sourceDocNo: 'sip-1' },
+      { jeNo: 'D-GONE', sourceType: 'PI', sourceDocNo: '2990-PI-2607-999' },
+    ];
+    const r = await resolveJournalRefs(world(), CO, [...ENTRIES, ...DOCS, ...more]);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const opens = Object.fromEntries([...r.refs].map(([je, x]) => [je, x.document && `${x.document.kind} ${x.document.id} ${x.document.number}`]));
+    expect(opens).toEqual({
+      'JE-1': 'SO 2990-SO-2606-014 2990-SO-2606-014', 'JE-2': 'SO 2990-SO-2608-067 2990-SO-2608-067', 'JE-3': 'PV pv-1 2990-HPV-2608-017',
+      'JE-4': null, 'JE-5': 'SO 2990-SO-2606-014 2990-SO-2606-014', 'JE-6': null, 'JE-7': null, 'JE-8': 'RCT rct-1 2990-OR-2604-001',
+      'D-PI': 'PI pi-1 2990-PI-2607-001', 'D-API': 'API api-1 2990-API-2602-001', 'D-SI': 'SI si-1 2990-SI-2609-001', 'D-DI': 'DI di-1 2990-DI-2606-001',
+      'D-CN': 'NOTE cn-1 2990-CN-2609-001', 'D-PVR': 'PV pv-2 2990-HPV-2606-025', 'D-SET': null, 'D-MOVE': null, 'D-CHG': null, 'D-KEPT': null,
+      'D-STK': null, 'D-STKR': null, 'D-CONV': 'SO 2990-SO-2608-067 2990-SO-2608-067',
+      'D-SCN': 'SUPPLIER_NOTE scn-1 2990-SCN-2610-002', 'D-OCN': 'NOTE ocn-1 2990-OCN-2610-001', 'D-ODR': 'ODR odr-1 2990-ODR-2610-001',
+      'D-ODB': 'ODB odb-1 2990-ODB-2610-001', 'D-SIP': 'SI si-1 2990-SI-2609-001', 'D-GONE': null,
+    });
+    expect(r.refs.get('D-SCN')).toMatchObject({ doc: '2990-SCN-2610-002', doc2: null, who: null });
+  });
+
+  test('more documents than one read names are all found', async () => {
+    const many = Array.from({ length: 400 }, (_, i) => `2990-PI-26-${i}`);
+    const r = await resolveJournalRefs(world({ purchase_invoices: many.map((n) => ({ id: `id ${n}`, company_id: CO, invoice_number: n, supplier_invoice_ref: null })) }), CO,
+      many.map((n) => ({ jeNo: `JE ${n}`, sourceType: 'PI', sourceDocNo: n })));
+    expect(r.ok && many.every((n) => r.refs.get(`JE ${n}`)?.document?.id === `id ${n}`)).toBe(true);
+  });
+
   test('reads only inside the company; nothing to resolve means no read at all', async () => {
     const sb = world();
     const r = await resolveJournalRefs(sb, 1, [{ jeNo: 'X', sourceType: 'SOPAY', sourceDocNo: 'pay-1', partyName: null, notes: null }]);
-    expect(r.ok && r.refs.get('X')).toEqual({ reference: 'pay-1', who: null, doc: 'pay-1', doc2: null });
+    expect(r.ok && r.refs.get('X')).toEqual({ reference: 'pay-1', who: null, doc: 'pay-1', doc2: null, document: null });
     const none = await resolveJournalRefs(fakeSb({}), CO, [{ jeNo: 'Y', sourceType: 'PV', sourceDocNo: 'PV-1', partyName: 'TNB', notes: null }]);
-    expect(none.ok && none.refs.get('Y')).toEqual({ reference: 'PV-1', who: 'TNB', doc: 'PV-1', doc2: null });
+    expect(none.ok && none.refs.get('Y')).toEqual({ reference: 'PV-1', who: 'TNB', doc: 'PV-1', doc2: null, document: null });
   });
 
   test('withJournalRefs writes the two onto the entries; a failed read refuses rather than blanks', async () => {

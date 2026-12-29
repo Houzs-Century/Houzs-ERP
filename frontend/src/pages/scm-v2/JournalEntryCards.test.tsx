@@ -54,7 +54,7 @@ vi.mock('./accounting-phase1-queries', () => ({
   useEditJournalEntry: () => ({ mutateAsync: editMutateAsync, isPending: false }),
 }));
 
-import { JeDetailCard, NewJournalForm, seedFromEntry, editSeedFromEntry, senToRm, rmToSen, journalDocumentHref, type DraftSeed, type EditSeed } from './JournalEntryCards';
+import { JeDetailCard, NewJournalForm, seedFromEntry, editSeedFromEntry, senToRm, rmToSen, type DraftSeed, type EditSeed } from './JournalEntryCards';
 
 const wrap = (ui: ReactNode) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{ui}</QueryClientProvider>
@@ -110,19 +110,10 @@ describe('an entry opened', () => {
     render(wrap(<JeDetailCard id="je-9" onClose={() => {}} onCopy={() => {}} onEdit={() => {}} onOpenDocument={onOpenDocument} />));
     for (const label of ['Post', 'Edit', 'Copy', 'Reverse']) expect(screen.queryByRole('button', { name: label })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Open 2990-SI-2609-001' }));
-    expect(onOpenDocument).toHaveBeenCalledWith('/scm/sales-invoices/si-1');
+    expect(onOpenDocument).toHaveBeenCalledWith('/scm/ar-invoices/sales/si-1');
     expect(screen.getByText('SI · Sales invoice')).toBeTruthy();
     expect(screen.getByText(/Written by its document/)).toBeTruthy();
     detail = { journalEntry: JE, lines: LINES };
-  });
-
-  test('where each kind of document opens', () => {
-    expect(journalDocumentHref({ kind: 'SO', id: 'HC-SO-2610-001', number: 'HC-SO-2610-001' })).toBe('/scm/sales-orders/HC-SO-2610-001');
-    expect(journalDocumentHref({ kind: 'PV', id: 'pv-1', number: 'HPV-1' })).toBe('/scm/payment-vouchers/pv-1');
-    expect(journalDocumentHref({ kind: 'PI', id: 'pi-1', number: 'PI-1' })).toBe('/scm/purchase-invoices/pi-1');
-    expect(journalDocumentHref({ kind: 'API', id: 'api-1', number: 'API-1' })).toBe('/scm/ap-invoices/api-1');
-    expect(journalDocumentHref({ kind: 'NOTE', id: 'cn-1', number: 'CN-1' })).toBe('/scm/credit-notes/cn-1');
-    expect(journalDocumentHref({ kind: 'SUPPLIER_NOTE', id: 'scn-1', number: 'SCN-1' })).toBe('/scm/supplier-notes/scn-1');
   });
 
   test('a draft manual journal offers Post; a posted one Reverse; a reversed one only Copy', () => {

@@ -70,15 +70,31 @@ export type ReliefDriver = { name: string; drops: number };
 
 const nameKey = (n: string | null | undefined): string => (n ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
+/** Folds a driver's short and full Fleet name into one key. A name two drivers
+ *  share stays itself: it cannot say which of them is meant. PURE. */
+export function driverKeyOf(drivers: Iterable<Pick<FleetDayDriver, 'id' | 'name' | 'full_name'>>): (name: string | null | undefined) => string {
+  const idByName = new Map<string, string | null>();
+  for (const d of drivers) {
+    for (const key of new Set([nameKey(d.name), nameKey(d.full_name)])) {
+      if (key) idByName.set(key, idByName.has(key) ? null : d.id);
+    }
+  }
+  return (name) => {
+    const key = nameKey(name);
+    const id = idByName.get(key);
+    return id ? `id:${id}` : key;
+  };
+}
+
 /** Who else drove this lorry today. Crew is kept per delivery order, so a lorry
  *  whose driver was replaced mid-day has two names across its drops while the card
- *  header shows one. Lists every other name, in drop order. PURE. */
-export function reliefDriversOf(headerDriver: string | null, docs: readonly FleetDocRow[]): ReliefDriver[] {
-  const header = nameKey(headerDriver);
+ *  header shows one. Lists every other driver, in drop order. PURE. */
+export function reliefDriversOf(headerDriver: string | null, docs: readonly FleetDocRow[], keyOf: (name: string | null | undefined) => string): ReliefDriver[] {
+  const header = keyOf(headerDriver);
   const byKey = new Map<string, ReliefDriver>();
   for (const d of docs) {
     const name = (d.order.crew?.driver_1_name ?? d.order.crew?.driver ?? '').trim();
-    const key = nameKey(name);
+    const key = keyOf(name);
     if (!key || key === header) continue;
     const seen = byKey.get(key);
     if (seen) seen.drops += 1;
@@ -98,15 +114,6 @@ export function platekey(plate: string | null | undefined): string {
 }
 
 const unitsOf = (o: PlanningOrder): number => o.delivered_qty + o.remaining_qty;
-
-/** The latest live (non-draft/cancelled) DO id for an order — the POD/crew target. */
-export function latestLiveDoId(o: Pick<PlanningOrder, 'delivery_orders'>): string | null {
-  const live = o.delivery_orders.filter((d) => {
-    const s = d.status.toUpperCase();
-    return s !== 'DRAFT' && s !== 'CANCELLED';
-  });
-  return live.length > 0 ? live[live.length - 1]!.id : null;
-}
 
 /** One board row -> a doc row, given its already-computed stop status + the clock. */
 export function toFleetDocRow(o: PlanningOrder, status: StopStatus, clock: DayClock, progress: JobProgress | null): FleetDocRow {
@@ -206,7 +213,7 @@ function makeLorryRun(args: {
     driverIc: master?.ic_number ?? crew?.driver_1_ic ?? null,
     driverPhone: master?.phone ?? crew?.driver_1_contact ?? null,
     driver2Name,
-    reliefDrivers: reliefDriversOf(driverName, docs),
+    reliefDrivers: reliefDriversOf(driverName, docs, driverKeyOf(driversById.values())),
     helpers,
     status: runStatusOf(statuses),
     rollup: rollupRun(statuses, totalSen, withPod),

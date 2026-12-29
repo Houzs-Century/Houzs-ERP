@@ -8,6 +8,8 @@
 //     (a second save replaces, never duplicates), and a tick belonging to a
 //     company outside the caller's grants rides through the save untouched;
 //   • DELETE puts the chart's tree back;
+//   • the P&L's editor lists the supplier rebates Performance estimates beside
+//     the accounts, for the tree to place (owner 2026-12-28); no other report's does;
 //   • the P&L hands its figures back on the stored tree — % of sales on
 //     every line, the unplaced under Unassigned — and on the chart's tree
 //     when nothing is stored.
@@ -51,13 +53,14 @@ const marketing = (hiddenFor?: number[]) => ({
   },
 });
 
-function harness(opts: { perms?: string[]; allowed?: number[]; layouts?: Row[]; gl?: Row[] } = {}) {
+function harness(opts: { perms?: string[]; allowed?: number[]; layouts?: Row[]; gl?: Row[]; rebates?: Row[]; missing?: Record<string, string[]> } = {}) {
   const tables: Record<string, Row[]> = {
     accounts: CHART.map((r) => ({ ...r })),
     acc_report_layouts: opts.layouts ?? [],
     v_gl_entries: opts.gl ?? [],
+    acc_department_settings: opts.rebates ?? [],
   };
-  const sb = fakeSb(tables);
+  const sb = fakeSb(tables, opts.missing ?? {});
   const app = new Hono();
   app.use('*', async (c, next) => {
     c.set('supabase' as never, sb as never);
@@ -250,6 +253,48 @@ describe('the layout routes', () => {
   });
 });
 
+/* A made-up supplier's made-up terms: a sponsor rebate and a display discount, no sales rebate. */
+const RULE = { supplierCode: '400-R001', label: 'REBATE CO', sponsorBp: 1200, namedWords: [], accessoryWords: [], salesTiers: [], displayDiscountBp: 4000 };
+const SPONSOR = 'rebate:400-R001:sponsor';
+const DISPLAY = 'rebate:400-R001:display';
+
+describe("the supplier rebates Performance estimates, on the P&L's tree", () => {
+  const settings = [{ company_id: 1, supplier_rebates: [RULE] }, { company_id: 2, supplier_rebates: null }];
+  const listed = async (app: Hono, report = 'pnl') => {
+    const res = await app.request(`/accounting/reports/layout?report=${report}`);
+    return ((await res.json()) as { accounts: Array<Record<string, unknown> & { code: string }> }).accounts.filter((a) => a.code.startsWith('rebate:'));
+  };
+
+  test('listed after the accounts, a line for each rebate the terms give, under other income, for the company that has them', async () => {
+    const { app } = harness({ rebates: settings });
+    expect(await listed(app)).toEqual([
+      { code: SPONSOR, name: 'REBATE CO sponsor rebate (estimate)', type: 'INCOME', parentCode: null, section: 'OTHER INCOMES', perCompany: { 1: { active: true } } },
+      { code: DISPLAY, name: 'REBATE CO display discount (estimate)', type: 'INCOME', parentCode: null, section: 'OTHER INCOMES', perCompany: { 1: { active: true } } },
+    ]);
+    for (const report of ['performance', 'balance_sheet', 'rp']) expect(await listed(app, report), report).toEqual([]);
+    expect(await listed(harness({ rebates: settings, allowed: [2] }).app)).toEqual([]);
+  });
+
+  test('one placed is saved and read back; the P&L of the books, which has no such line, prints as before', async () => {
+    const { app } = harness({ rebates: settings, gl: WORLD });
+    const tree = marketing();
+    tree.blocks.otherIncome.push({ kind: 'category', id: 'cat:reb', label: 'Rebates', children: [{ kind: 'account', code: SPONSOR }, { kind: 'account', code: DISPLAY }] } as never);
+    expect((await put(app, tree)).status).toBe(200);
+    const back = (await (await app.request('/accounting/reports/layout?report=pnl')).json()) as { layout: { blocks: Record<string, Item[]> } };
+    expect(shape(back.layout.blocks.otherIncome!)).toEqual([{ 'cat:reb': [SPONSOR, DISPLAY] }]);
+    const books = (await (await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as { layout: { otherIncome: Laid[] } };
+    expect(books.layout.otherIncome).toEqual([]);
+  });
+
+  test('the terms not read: the editor says so, it does not open without them', async () => {
+    const { app } = harness({ rebates: settings, missing: { acc_department_settings: ['supplier_rebates'] } });
+    const res = await app.request('/accounting/reports/layout?report=pnl');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ error: 'load_failed', reason: expect.stringContaining('supplier rebates') });
+    expect((await app.request('/accounting/reports/layout?report=rp')).status).toBe(200);
+  });
+});
+
 type Laid = { kind: string; label: string; code?: string; amountSen: number; pct: number | null; children: Laid[] };
 const flat = (nodes: Laid[]): unknown[] =>
   nodes.map((n) => [n.kind, n.label, n.amountSen, n.pct, ...(n.children.length > 0 ? [flat(n.children)] : [])]);
@@ -271,6 +316,18 @@ describe('the P&L on its layout', () => {
     expect(flat(b.layout.tradingIncome)).toEqual([['unassigned', 'Unassigned', 100_000, 100, [['account', '501-0000 · 501-0000', 100_000, 100]]]]);
   });
 
+  test("a line the tree has in another block prints there and that block's total has it; its % and the net profit are what they were (owner 2026-12-28: 「P&L 也要能随便拖， total sub total会自动算」)", async () => {
+    const report = async (tree: unknown) => (await (await harness({ gl: WORLD, layouts: [{ report: 'pnl', tree, updated_at: null, updated_by: 'T' }] })
+      .app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as Record<string, any>;
+    const { expenses, ...rest } = marketing().blocks;
+    const [was, now] = [await report(marketing()), await report({ version: 1, blocks: { ...rest, costOfSales: expenses, expenses: [] } })];
+    expect(now.layout.costOfSales).toEqual([{ ...was.layout.expenses[0], children: [{ ...was.layout.expenses[0].children[0], home: 'expenses' }] }]);
+    expect(flat(now.layout.expenses)).toEqual([['unassigned', 'Unassigned', 3_000, 3, [['account', '900-A014 · 900-A014', 3_000, 3]]]]);
+    expect(now.totals).toEqual({ ...was.totals, costOfSalesSen: 12_000, grossProfitSen: 88_000, expensesSen: 3_000 });
+    expect(now.layout.baseSen).toBe(was.layout.baseSen);
+    expect([now.expenses, now.costOfSales]).toEqual([was.expenses, was.costOfSales]);
+  });
+
   test('nothing stored: the chart\'s own tree, headers as categories with subtotals', async () => {
     const { app } = harness({ gl: WORLD });
     const b = (await (await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as { layout: { stored: boolean; expenses: Laid[] } };
@@ -289,5 +346,17 @@ describe('the P&L on its layout', () => {
     expect(b.layout.baseSen).toBeNull();
     expect(b.layout.expenses[0]!.pct).toBeNull();
     expect(b.layout.expenses[0]!.children.every((n) => n.pct === null)).toBe(true);
+  });
+
+  test('it says when its layout was saved, or, on the chart\'s own, when it was read: a page holding a later one lays it again (owner 2026-12-28)', async () => {
+    const asOf = async (layouts: Row[]) => {
+      const b = (await (await harness({ gl: WORLD, layouts }).app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as { layout: { asOf: string } };
+      return b.layout.asOf;
+    };
+    expect(await asOf([{ report: 'pnl', tree: marketing(), updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' }])).toBe('2026-09-14T10:00:00Z');
+    const before = new Date().toISOString();
+    for (const layouts of [[], [{ report: 'pnl', tree: marketing(), updated_at: null, updated_by: 'T' }], [{ report: 'rp', tree: marketing(), updated_at: '2026-09-14T10:00:00Z', updated_by: 'T' }]]) {
+      expect((await asOf(layouts)) >= before).toBe(true);
+    }
   });
 });

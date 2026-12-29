@@ -44,6 +44,7 @@ import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-sib
 import { todayMyt } from '../lib/my-time';
 import { pickedDoDates } from '../lib/do-own-date';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
+import { loadDpMessageRows, markDpSentStatus, parseDpRowKey } from '../lib/dp-delivery-message';
 import {
   isConnectConfigured,
   buildDeliveryFollowUp,
@@ -131,10 +132,13 @@ export async function sendDeliveryMessageForDocs(
     c,
   );
   if (readErr) return { sent: [], failed: [], skipped: [], notLogged: [], readError: { code: 'load_failed', reason: readErr.message } };
-  const rows = ((rowsRaw ?? []) as Array<Record<string, unknown>>).map((r) => {
+  const dp = await loadDpMessageRows(c, docNos, kind);
+  if (dp.error) return { sent: [], failed: [], skipped: [], notLogged: [], readError: { code: 'load_failed', reason: dp.error } };
+  const soRows = ((rowsRaw ?? []) as Array<Record<string, unknown>>).map((r) => {
     const own = extras.doDates?.get(String(r.doc_no));
     return own ? { ...r, amended_delivery_date: own } : r;
   });
+  const rows = [...soRows, ...dp.rows];
 
   const isEmKind = kind === 'eastmy_prep' || kind === 'eastmy_shipped' || kind === 'eastmy_arrived';
 
@@ -161,7 +165,7 @@ export async function sendDeliveryMessageForDocs(
   const byPhoneCompany = new Map<string, { phone: string; companyId: number | null; rows: Array<Record<string, unknown>> }>();
   for (const docNo of docNos) {
     const r = byDoc.get(docNo);
-    if (!r) { skipped.push({ docNo, reason: 'not_found' }); continue; }
+    if (!r) { skipped.push({ docNo, reason: dp.skipReasons.get(docNo) ?? 'not_found' }); continue; }
     const phone = blastPhone(r.phone);
     if (!phone) { skipped.push({ docNo, reason: 'no_phone' }); continue; }
     if (isEmKind && salesLocationRegion(r.sales_location as string | null, r.address3 as string | null, r.customer_country as string | null) !== 'EAST') {
@@ -240,7 +244,7 @@ export async function sendDeliveryMessageForDocs(
       // number an older / imported order may also carry; the chat-callback still
       // resolves either, so an in-flight conversation opened under the old rule
       // is unaffected.
-      ref: String(r.doc_no ?? ''),
+      ref: String(r.message_ref ?? r.doc_no ?? ''),
       orderRef: salesOrderRefOf(r),
       branding: String(r.branding ?? ''),
       deliveryDate: payloadDate(effectiveSoDelivery(r as SoDeliveryDateRow)),
@@ -508,10 +512,14 @@ deliveryMessages.post('/send', async (c) => {
 
   const result = await sendDeliveryMessageForDocs(c, soDocNos, kind, extras);
   if (result.readError) return c.json({ error: result.readError.code, reason: result.readError.reason }, 500);
+  const sentDocs = result.sent.flatMap((s) => s.docNos);
   const statusNotMoved = movesDeliveryStatus(kind)
-    ? await markSentStatus(
-        c, result.sent.flatMap((s) => s.docNos), KIND_AFTER_STATUS[kind], KIND_AUTOMATION[kind], result.statusAtSend,
-      )
+    ? [
+        ...await markSentStatus(
+          c, sentDocs.filter((d) => !parseDpRowKey(d)), KIND_AFTER_STATUS[kind], KIND_AUTOMATION[kind], result.statusAtSend,
+        ),
+        ...await markDpSentStatus(c, sentDocs.filter((d) => parseDpRowKey(d)), KIND_AFTER_STATUS[kind], result.statusAtSend ?? new Map()),
+      ]
     : [];
   return c.json({
     sent: [...assrResult.sent, ...result.sent],

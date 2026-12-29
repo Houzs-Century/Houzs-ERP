@@ -11,7 +11,7 @@
 //   POST   /kpi/config/seed-default         fill the default template when empty
 //   POST   /kpi/metrics  PATCH|DELETE /kpi/metrics/:id
 //   POST   /kpi/tiers    PATCH|DELETE /kpi/tiers/:id
-//   GET    /kpi/reviews?period=YYYY-MM      everyone's appraisal that month
+//   GET    /kpi/reviews?period=YYYY-MM      everyone's appraisal that month, and who its payroll pays
 //   GET    /kpi/review?employeeId=&period=  one appraisal (grid + computed)
 //   PUT    /kpi/review                      save a DRAFT (recomputed server-side)
 //   POST   /kpi/review/confirm              book the KPI allowance, lock to CONFIRMED
@@ -30,7 +30,8 @@ import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { todayMyt } from "../scm/lib/my-time";
 import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
-import { lockedPeriods } from "./lib/hr-payroll-store";
+import { cutoffDayResolver, lockedPeriods } from "./lib/hr-payroll-store";
+import { payrollPeople } from "./lib/hr-payslip";
 import {
   computeKpi,
   KPI_RATING_MAX_X100,
@@ -286,9 +287,18 @@ hrKpi.get("/kpi/reviews", async (c) => {
     .innerJoin(hr_employees, eq(hr_employees.id, hr_kpi_reviews.employee_id))
     .where(and(eq(hr_kpi_reviews.company_id, co.companyId), eq(hr_kpi_reviews.period, period)))
     .orderBy(asc(hr_employees.emp_no));
-  const locked = (await lockedPeriods(db, co.companyId)).has(period);
+  const [lockedMonths, cutoffDayOf, employees] = await Promise.all([
+    lockedPeriods(db, co.companyId),
+    cutoffDayResolver(db, co.companyId),
+    db
+      .select({ id: hr_employees.id, status: hr_employees.status, join_date: hr_employees.join_date, resigned_on: hr_employees.resigned_on })
+      .from(hr_employees)
+      .where(eq(hr_employees.company_id, co.companyId)),
+  ]);
+  const locked = lockedMonths.has(period);
   return c.json({
     period,
+    people: payrollPeople(employees.map((e) => ({ id: e.id, status: e.status, joinDate: e.join_date ?? "", resignedOn: e.resigned_on ?? "" })), period, cutoffDayOf(period)),
     reviews: rows.map(({ r, emp_no, name }) => ({ ...reviewOut(r), empNo: emp_no, name })),
     locked,
     canManage: canManage(c),

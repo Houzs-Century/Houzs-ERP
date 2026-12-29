@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeDoLifecycle } from '../routes/delivery-orders-mfg';
 import { buildDoListRows } from './do-list-rows';
+import { attachDoLines } from './do-list-lines';
 import { fakeSb, type Row } from './fake-postgrest';
 
 const { resolveListMrp, soLineReadySourcePos } = vi.hoisted(() => ({
@@ -126,5 +127,55 @@ describe('buildDoListRows: a gift its order\'s invoice lists to follow (owner 20
       const { rows } = await buildDoListRows(sbOf(withGift(status)), c, [{ id: 'do-gift' }], { financeKeys: [] }, false);
       expect(rows[0], status).toMatchObject({ has_children: false, lifecycle_state: 'shipped', invoiced_si_nos: [] });
     }
+  });
+});
+
+describe('the list page reads a set of rows once', () => {
+  const c = { get: (k: string) => (k === 'companyId' ? 1 : undefined), env: {} } as unknown as Args[1];
+  const line = (id: string, over: Row = {}): Row => ({ id, delivery_order_id: 'do-1', company_id: 1, item_code: 'PILLOW', item_group: 'ACCESSORY', variants: null, qty: 1, so_item_id: null, ...over });
+  const soLine = (id: string, doc: string, company = 1): Row => ({ id, company_id: company, doc_no: doc, allocated_batch_no: null, qty: 1, item_group: 'ACCESSORY', stock_status: null });
+  const world = (): Record<string, Row[]> => ({
+    ...tables(),
+    delivery_orders: [{ id: 'do-1', company_id: 1, do_number: 'DO-1', status: 'DELIVERED' }],
+    delivery_order_items: [line('dl-1', { so_item_id: 'soi-b' }), line('dl-2', { so_item_id: 'soi-a' }), line('dl-3', { so_item_id: 'soi-a' }), line('dl-4'), line('dl-5', { so_item_id: 'soi-x' })],
+    mfg_sales_order_items: [soLine('soi-a', 'SO-A'), soLine('soi-b', 'SO-B'), soLine('soi-x', 'SO-X', 2)],
+    sales_invoices: [
+      { id: 'si-9', company_id: 1, delivery_order_id: 'do-main', invoice_number: 'SI-9', status: 'SENT' },
+      { id: 'si-x', company_id: 2, delivery_order_id: 'do-main', invoice_number: 'SI-X', status: 'SENT' },
+    ],
+    sales_invoice_items: [
+      { id: 'sii-9', company_id: 1, sales_invoice_id: 'si-9', so_item_id: 'soi-a', do_item_id: null, qty: 2, to_follow: true },
+      { id: 'sii-x', company_id: 2, sales_invoice_id: 'si-x', so_item_id: 'soi-x', do_item_id: null, qty: 1, to_follow: true },
+    ],
+  });
+
+  beforeEach(() => {
+    resolveListMrp.mockReset();
+    soLineReadySourcePos.mockReset();
+    resolveListMrp.mockResolvedValue({ result: {}, meta: null });
+    soLineReadySourcePos.mockResolvedValue(new Map());
+  });
+
+  it('names every order the lines draw on, each once and in order', async () => {
+    const { rows } = await buildDoListRows(sbOf(world()), c, [{ id: 'do-1' }, { id: 'do-none' }], { financeKeys: [] }, false);
+    expect(rows.map((r) => r.source_sos)).toEqual([['SO-A', 'SO-B', 'SO-X'], []]);
+  });
+
+  it('attaches the same lines with the gift invoices handed over as when it reads them itself', async () => {
+    const run = async (handOver: boolean) => {
+      const sb = sbOf(world());
+      const built = await buildDoListRows(sb, c, [{ id: 'do-1' }], { financeKeys: [] }, false);
+      const from = sb as unknown as { from: (t: string) => unknown };
+      const real = from.from.bind(sb);
+      const asked: string[] = [];
+      from.from = (t: string) => { asked.push(t); return real(t); };
+      const res = await attachDoLines(sb, c, built.rows, { charges: false, followed: handOver ? built.followed : undefined });
+      expect(res.error).toBeNull();
+      return { lines: built.rows[0]!.lines as Array<{ id: string; invoice_nos: string[] }>, invoiceReads: asked.filter((t) => t === 'sales_invoice_items').length };
+    };
+    const [own, handed] = [await run(false), await run(true)];
+    expect(handed.lines).toEqual(own.lines);
+    expect(Object.fromEntries(handed.lines.map((l) => [l.id, l.invoice_nos]))).toEqual({ 'dl-1': [], 'dl-2': ['SI-9'], 'dl-3': ['SI-9'], 'dl-4': [], 'dl-5': ['SI-X'] });
+    expect(handed.invoiceReads).toBe(own.invoiceReads - 1);
   });
 });

@@ -39,6 +39,12 @@ describe("normalizePayRules", () => {
     expect(r.dayRateDivisorMode).toBe("fixed26");
   });
 
+  test("a version saved with the old flat RM amounts takes the statutory rates of the law", () => {
+    const r = normalizePayRules({ epfEmployeePct: 11, socsoEmployeeSen: 745, eisEmployeeSen: 390 });
+    expect(r).toMatchObject({ epfEmployerHighPct: 12, socsoEmployeePct: 0.5, socsoEmployerPct: 1.75, skbbkEmployeePct: 0.75, eisEmployeePct: 0.2, eisEmployerPct: 0.2, socsoWageCeilingSen: 600000 });
+    expect(Object.keys(r)).not.toContain("socsoEmployeeSen");
+  });
+
   test("only an explicit false turns the forgotten punch-in leniency off", () => {
     expect(normalizePayRules({}).brokenPunchCreditsFullDay).toBe(true);
     expect(normalizePayRules({ brokenPunchCreditsFullDay: false }).brokenPunchCreditsFullDay).toBe(false);
@@ -60,6 +66,8 @@ describe("payRulesProblem", () => {
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, shiftEndMin: 480 })).toMatch(/after shift start/);
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, shiftStartMin: 720, shiftEndMin: 780, lunchMin: 60 })).toMatch(/Lunch/);
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, epfEmployeePct: 110 })).toMatch(/EPF/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, skbbkEmployeePct: 110 })).toMatch(/SKBBK/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, socsoWageCeilingSen: 605000 })).toMatch(/wage ceiling/);
   });
 });
 
@@ -103,6 +111,19 @@ describe("restDayOtUnits (owner 2026-12-19)", () => {
   test("public holiday: first 8h x2.0, past 8h x3.0", () => {
     expect(restDayOtUnits(5, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(10);
     expect(restDayOtUnits(10, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(22);
+  });
+  test("three holiday bands and lower Sunday bands price each hour at its own band (owner 2026-12-28)", () => {
+    const cfg = normalizePayRules({
+      ...DEFAULT_PAY_RULES,
+      sundayOtTier1Multiplier: 0.5, sundayOtTier2Multiplier: 1, sundayOtMultiplier: 2,
+      holidayOtTier1Hours: 4, holidayOtTier1Multiplier: 1, holidayOtTier2Hours: 8, holidayOtTier2Multiplier: 1.5, holidayOtMultiplier: 2,
+    });
+    expect([4, 8, 10].map((h) => restDayOtUnits(h, "SUNDAY", cfg))).toEqual([2, 6, 10]);
+    expect([4, 8, 10].map((h) => restDayOtUnits(h, "HOLIDAY", cfg))).toEqual([4, 10, 14]);
+  });
+  test("a version saved before the second holiday band existed keeps its two bands", () => {
+    const { holidayOtTier2Hours: _h, holidayOtTier2Multiplier: _x, ...stored } = DEFAULT_PAY_RULES;
+    expect(restDayOtUnits(10, "HOLIDAY", normalizePayRules(stored))).toBe(22);
   });
   test("a version saved before the bands keeps flat x2 / x3 and needs no confirm", () => {
     const old = normalizePayRules({ sundayOtMultiplier: 2, holidayOtMultiplier: 3 });

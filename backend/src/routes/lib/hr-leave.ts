@@ -160,9 +160,11 @@ export function normalizeLeaveAttachments(raw: unknown): LeaveAttachment[] {
 }
 
 /** The payroll month an approved claim is paid in: the approval month, or the
- *  first later month whose payslip is not already approved or paid. */
-export function claimPayrollPeriod(approvedYmd: string, closedPeriods: ReadonlySet<string>): string {
-  let [y, m] = approvedYmd.slice(0, 7).split("-").map(Number);
+ *  first later month whose payslip is not already approved or paid. Never before
+ *  the employee's first payroll month. */
+export function claimPayrollPeriod(approvedYmd: string, closedPeriods: ReadonlySet<string>, firstPeriod: string | null): string {
+  const own = approvedYmd.slice(0, 7);
+  let [y, m] = (firstPeriod && firstPeriod > own ? firstPeriod : own).split("-").map(Number);
   for (let i = 0; i < 24; i++) {
     const period = `${y}-${String(m).padStart(2, "0")}`;
     if (!closedPeriods.has(period)) return period;

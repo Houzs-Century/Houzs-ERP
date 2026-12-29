@@ -1,5 +1,5 @@
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { useAccountBalances, type AccountBalance } from '../../vendor/scm/lib/accounting-queries';
@@ -8,9 +8,11 @@ import { ledgerHref, linesVisible } from '../../vendor/scm/lib/report-layout';
 import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { fmtDate, fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { isIsoDay, monthStart } from '../../lib/dateRangePresets';
+import { noteReturn, useReturnState } from '../../lib/returnState';
 import { DataTable, type Column } from '../../components/DataTable';
 import { ResizableDrawer } from '../../components/ResizableDrawer';
 import { DateField } from '../../vendor/scm/components/DateField';
+import { REF_COLUMNS } from './finance/JournalDocLink';
 import { useReportTree } from './ReportLayoutTree';
 import { useReportRange } from './reports/useReportRange';
 import {
@@ -77,8 +79,8 @@ export const TrialBalanceTab = () => {
   const r = useReportRange();
   const asAt = isIsoDay(r.to) ? r.to : r.today;
   const q = useAccountBalances(asAt);
-  const [withZero, setWithZero] = useState(false);
-  const [opened, setOpened] = useState<{ code: string; name: string } | null>(null);
+  const [withZero, setWithZero] = useReturnState('withZero', false);
+  const [opened, setOpened] = useReturnState<{ code: string; name: string } | null>('opened', null);
   const tree = useReportTree('all');
   const rows = useMemo(() => q.data?.balances ?? [], [q.data]);
   const { lines, totals } = useMemo(() => trialBalanceLines(rows, withZero), [rows, withZero]);
@@ -142,6 +144,7 @@ export const TrialBalanceTab = () => {
           note="Double-click an account, or press its name, for its lines this month to the day."
           drillKey={asAt}
           ariaLabel="Trial balance"
+          drag={null}
         />
       )}
       {opened && <TbLinesDrawer code={opened.code} name={opened.name} asAt={asAt} onClose={() => setOpened(null)} />}
@@ -151,11 +154,11 @@ export const TrialBalanceTab = () => {
 
 const DRILL_COLUMNS: Column<LedgerLine>[] = [
   { key: 'date', label: 'Date', width: '96px', getValue: (l) => l.date, render: (l) => fmtDate(l.date) },
+  REF_COLUMNS.ref1,
+  REF_COLUMNS.ref2,
   { key: 'entry', label: 'Entry', getValue: (l) => l.jeNo, render: (l) => l.jeNo },
   { key: 'description', label: 'Description', getValue: (l) => l.description ?? '', render: (l) => l.description ?? '—' },
   { key: 'other', label: 'Other side', getValue: (l) => counterLabel(l.counter), render: (l) => counterLabel(l.counter) || '—' },
-  { key: 'ref1', label: 'Ref. 1', getValue: (l) => l.doc ?? '', render: (l) => l.doc ?? '—' },
-  { key: 'ref2', label: 'Ref. 2', getValue: (l) => l.doc2 ?? '', render: (l) => l.doc2 ?? '—', defaultHidden: true },
   { key: 'debit', label: 'Debit', align: 'right', getValue: (l) => l.debitSen / 100, render: (l) => fmtSide(l.debitSen), total: (rows) => fmtLedger(rows.reduce((t, l) => t + l.debitSen, 0)) },
   { key: 'credit', label: 'Credit', align: 'right', getValue: (l) => l.creditSen / 100, render: (l) => fmtSide(l.creditSen), total: (rows) => fmtLedger(rows.reduce((t, l) => t + l.creditSen, 0)) },
   { key: 'balance', label: 'Balance', align: 'right', getValue: (l) => l.balanceSen / 100, render: (l) => fmtLedger(l.balanceSen) },
@@ -175,7 +178,7 @@ function TbLinesDrawer({ code, name, asAt, onClose }: { code: string; name: stri
       ariaLabel={`Lines of ${code} ${name}`}
       storageKey="panel-tb-lines.v1"
       headerActions={(
-        <Link to={`${ledgerHref([code], from, asAt)}&in=reports`} state={{ back }} className={s.linesGl}>
+        <Link to={`${ledgerHref([code], from, asAt)}&in=reports`} state={{ back }} className={s.linesGl} onClick={noteReturn}>
           Open in General ledger<ChevronRight size={13} strokeWidth={2} aria-hidden />
         </Link>
       )}

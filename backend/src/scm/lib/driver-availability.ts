@@ -96,8 +96,8 @@ function dual<T = unknown>(r: Row, camel: string, snake: string): T | undefined 
 /**
  * Load driver-leave ranges overlapping [from, to] and the excluded-driver
  * display list (name-resolved). `sb` is the scm-scoped PostgREST client
- * (c.get('supabase')). A missing table (fresh env) degrades to "no leave" — the
- * safe direction (no driver is wrongly excluded), never a throw.
+ * (c.get('supabase')). A failed read never throws: it comes back as "no leave"
+ * with `error` saying why.
  *
  * Overlap test: a range [start_date, end_date] overlaps the window when
  * start_date <= to AND end_date >= from.
@@ -111,20 +111,23 @@ export async function loadDriverLeave(
   excludedDrivers: ExcludedDriver[];
   helperRanges: HelperLeaveRange[];
   excludedHelpers: ExcludedHelper[];
+  error: string | null;
 }> {
   const { from, to } = opts;
   const EMPTY = { ranges: [], excludedDrivers: [], helperRanges: [], excludedHelpers: [] };
   let leaveRows: Row[] = [];
+  let error: string | null = null;
   try {
-    const { data } = await sb.from('driver_leave')
+    const { data, error: readError } = await sb.from('driver_leave')
       .select('driver_id, helper_id, start_date, end_date, reason')
       .lte('start_date', to)
       .gte('end_date', from);
     leaveRows = (data ?? []) as Row[];
-  } catch {
-    leaveRows = [];
+    error = readError?.message ?? null;
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
   }
-  if (leaveRows.length === 0) return EMPTY;
+  if (leaveRows.length === 0) return { ...EMPTY, error };
 
   const ranges: DriverLeaveRange[] = [];
   const helperRanges: HelperLeaveRange[] = [];
@@ -158,5 +161,5 @@ export async function loadDriverLeave(
     id: r.helperId, name: helperNames.get(r.helperId) ?? null, from: r.from, to: r.to, reason: r.reason,
   }));
 
-  return { ranges, excludedDrivers, helperRanges, excludedHelpers };
+  return { ranges, excludedDrivers, helperRanges, excludedHelpers, error };
 }

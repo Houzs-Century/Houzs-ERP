@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AUTH_TOKEN_KEY, writeAuthToken } from "./authToken";
+import { AUTH_TOKEN_KEY, clearAuthToken, writeAuthToken } from "./authToken";
 import {
   ACTIVE_COMPANY_BY_USER_KEY,
   adoptActiveCompanyForUser,
@@ -9,6 +9,7 @@ import {
   setActiveCompanyId,
 } from "./activeCompany";
 import { installQueryPersist } from "./query-persist";
+import { holdRequests, releaseRequests, setPageOpen } from "./sessionHold";
 
 const originalRequestIdle = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
 const originalCancelIdle = Object.getOwnPropertyDescriptor(window, "cancelIdleCallback");
@@ -25,6 +26,8 @@ function snapshotKeys(): string[] {
 }
 
 afterEach(() => {
+  releaseRequests();
+  setPageOpen(false);
   disposePersist?.();
   disposePersist = undefined;
   vi.useRealTimers();
@@ -37,6 +40,46 @@ afterEach(() => {
   if (originalCancelIdle) Object.defineProperty(window, "cancelIdleCallback", originalCancelIdle);
   else delete (window as { cancelIdleCallback?: Window["cancelIdleCallback"] }).cancelIdleCallback;
   if (originalVisibilityState) Object.defineProperty(document, "visibilityState", originalVisibilityState);
+});
+
+describe("the lists a page is showing when the session ends", () => {
+  const list = ["mfg-sales-orders", "all"];
+
+  it.each([
+    ["stay while the same person signs in again", true, true],
+    ["go when the token changes for any other reason", false, false],
+  ])("%s", (_name, held, kept) => {
+    writeAuthToken("first-session", true);
+    const qc = new QueryClient();
+    install(qc);
+    qc.setQueryData(list, [{ id: "ZZTEST-SO" }]);
+    if (held) holdRequests();
+    clearAuthToken();
+    writeAuthToken("second-session", true);
+    releaseRequests();
+    expect(qc.getQueryData(list) !== undefined).toBe(kept);
+  });
+
+  it("another tab signs in: the rows stay on the page, and are stored for nobody until it is the same person", () => {
+    writeAuthToken("first-session", true);
+    setActiveCompanyId(7);
+    const qc = new QueryClient();
+    install(qc);
+    setPageOpen(true);
+    qc.setQueryData(list, [{ id: "FIRST-USER-SO" }]);
+    localStorage.setItem(AUTH_TOKEN_KEY, "second-session");
+    window.dispatchEvent(new StorageEvent("storage", { key: AUTH_TOKEN_KEY, newValue: "second-session", storageArea: localStorage }));
+    holdRequests();
+    const stored = () => {
+      window.dispatchEvent(new Event("pagehide"));
+      return snapshotKeys().map((key) => localStorage.getItem(key) ?? "").join("");
+    };
+
+    expect(qc.getQueryData(list)).toBeTruthy();
+    expect(stored()).not.toContain("FIRST-USER-SO");
+    releaseRequests();
+    expect(stored()).toContain("FIRST-USER-SO");
+  });
 });
 
 describe("query snapshot scheduling", () => {

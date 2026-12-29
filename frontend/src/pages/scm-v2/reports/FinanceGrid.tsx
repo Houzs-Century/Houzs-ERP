@@ -19,8 +19,9 @@
 
 import { useIsMobile } from '../../../mobile/useIsMobile';
 import { FinanceGridPhone } from './FinanceGridPhone';
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { ChevronDown, ChevronRight, GripVertical, Info } from 'lucide-react';
+import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
@@ -51,7 +52,8 @@ export type GridValue = number | null | GridNode | GridFigure | undefined;
 export type GridRowKind = 'row' | 'group' | 'block' | 'sub' | 'strong' | 'final' | 'ratio' | 'warn' | 'check' | 'bad';
 /** A row, or a group with its `kids` (`totalLabel`: its total row's name while it stands open, null for none, its one row
     printing the same). `under`: rows of its own one step in, under a line that keeps its figures; the page opens and closes
-    them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. */
+    them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. `moves`: the page
+    lets it be dragged by its name to another place (DragRows.tsx), as long as the table is not sorted. */
 export type GridRow = {
   id: string;
   label: string;
@@ -69,6 +71,7 @@ export type GridRow = {
   under?: GridRow[];
   lead?: ReactNode;
   screenOnly?: boolean;
+  moves?: true;
   span?: boolean;
   detail?: (colKey: string, close: () => void) => ReactNode | null;
   /** The hover text of each column whose figure holds an estimate (owner 2026-12-02); such a cell is shaded. */
@@ -79,6 +82,10 @@ export type GridRow = {
     (useReportTree). Null on a table without levels, where every group stands open until it is closed. */
 export type GridFold = { level: Level; open: Readonly<Record<string, boolean>>; toggle: (id: string, openNow: boolean) => void };
 
+/** A touch screen narrower than this reads the table as FinanceGridPhone.tsx draws it: no widths, no menus, nothing dragged. */
+export const GRID_PHONE_WIDTH = 700;
+/** How far from the row's edge a name of this depth begins. */
+export const gridNameAt = (depth: number): number => 16 + depth * 18;
 const NAME = '__name';
 const isNode = (v: GridValue): v is GridNode => v != null && typeof v === 'object' && 'node' in v;
 const isDressed = (v: GridValue): v is GridFigure => v != null && typeof v === 'object' && 'sen' in v;
@@ -165,21 +172,24 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     return l;
   }), [layoutKey]);
 
-  const phone = useIsMobile(700);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const phone = useIsMobile(GRID_PHONE_WIDTH);
+  const [closed, setClosed] = useReturnState<Set<string>>(`closed:${layoutKey}`, new Set());
+  const [sort, setSort] = useReturnState<{ key: string; dir: 1 | -1 } | null>(`sort:${layoutKey}`, null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  const [drill, setDrill] = useState<{ row: string; col: string; at: 'title' | 'total' } | null>(null);
-  const closeDrill = useCallback(() => setDrill(null), []);
+  const [drill, setDrill] = useReturnState<{ row: string; col: string; at: 'title' | 'total' } | null>(`drill:${layoutKey}`, null);
+  const closeDrill = useCallback(() => setDrill(null), [setDrill]);
   const [dropAt, setDropAt] = useState<string | null>(null);
-  useEffect(() => { setDrill(null); setClosed(new Set()); }, [drillKey]);
+  useWhenChanged(drillKey ?? '', () => { setDrill(null); setClosed(new Set()); });
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = scrollRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(() => setVisible(el.clientWidth));
+    if (!el) return undefined;
+    const measure = () => setVisible(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
@@ -352,8 +362,11 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     const nameCell = (span: number) => {
       const fz = frozenStyle(NAME);
       const two = r.capBelow && r.cap && isTitle;
+      const moves = r.moves && isTitle && !sort;
       return (
-        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls}`} style={{ ...fz.style, paddingLeft: 16 + depth * 18 }}>
+        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls} ${moves ? s.moves : ''}`} style={{ ...fz.style, paddingLeft: gridNameAt(depth) }}
+          draggable={moves}>
+          {moves && <span className={s.grip} data-screen="" aria-hidden><GripVertical size={12} strokeWidth={2} /></span>}
           <span className={s.nameInner}>
             {r.kids && isTitle ? (
               <button type="button" className={s.chev} aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${r.label}`} onClick={() => toggle(r.id, open)}>
@@ -419,7 +432,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
       );
     });
     body.push(<tr key={rowKey(`${r.id}|${at}`)} className={rowClass(kind)} data-row={isTitle ? r.id : `total:${r.id}`} data-screen={r.screenOnly ? '' : undefined}>{cells}</tr>);
-    if (drill?.row === r.id && drill.at === at && r.detail) {
+    if (visible !== null && drill?.row === r.id && drill.at === at && r.detail) {
       const d = r.detail(drill.col, closeDrill);
       if (d != null) body.push(<tr key={rowKey(`${r.id}|${at}|detail`)} className={s.detailRow}><td colSpan={colCount}><div className={s.detail}>{d}</div></td></tr>);
     }
@@ -487,7 +500,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   if (phone) {
     return (
       <section className={s.card} aria-label={ariaLabel}>
-        <FinanceGridPhone columns={shown} rows={tree} isOpen={isOpen} toggle={toggle} showPct={showPct} />
+        <FinanceGridPhone layoutKey={layoutKey} columns={shown} rows={tree} isOpen={isOpen} toggle={toggle} showPct={showPct} />
         {foot && <div className={s.foot}>{foot}</div>}
       </section>
     );
@@ -495,7 +508,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
 
   return (
     <section className={s.card} aria-label={ariaLabel}>
-      <div className={s.scroll} ref={scrollRef} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
+      <div className={s.scroll} ref={scrollRef} {...returnBox(layoutKey)} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
         <table ref={tableRef} className={`${s.table} ${typing ? s.typed : ''}`} style={{ width: widths.reduce((a, b) => a + b, 0) }} aria-label={ariaLabel}>
           <colgroup>{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
           <thead>

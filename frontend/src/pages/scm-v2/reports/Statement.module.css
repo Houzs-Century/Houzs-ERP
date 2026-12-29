@@ -49,6 +49,13 @@
   box-shadow: inset -1px 0 0 var(--fin-rule-soft);
 }
 .nameInner { display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* A name that drags its row to another place (DragRows.tsx): the grip shows under the mouse, in the edge before the name. */
+.moves { cursor: grab; }
+.grip {
+  position: absolute; inset: 0 auto 0 0; display: grid; place-items: center; width: 12px; color: var(--fin-muted); opacity: 0;
+}
+tr:hover > .moves > .grip { opacity: 1; }
+@media (hover: none) { .grip { opacity: 0.6; } }
 .table .name, .table .nameText, .table .nameBtn { white-space: nowrap; }
 .tableWrapNames .name, .tableWrapNames .nameText, .tableWrapNames .nameBtn { white-space: normal; text-wrap: pretty; }
 .chev {
@@ -172,6 +179,7 @@
   font-size: 12px; color: var(--fin-muted);
 }
 .footNote { flex: 1; min-width: 0; }
+.dragHint { display: block; margin-bottom: 4px; }
 .resetLink {
   flex: none; padding: 0; border: 0; background: none; font: 600 12px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-petrol);
   cursor: pointer; white-space: nowrap;

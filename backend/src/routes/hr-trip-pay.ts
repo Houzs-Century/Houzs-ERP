@@ -365,7 +365,7 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
   if (tripMonthOf(r.tripDate) !== cur.trip_month) return c.json({ error: "validation_failed", message: `The date must stay inside trip month ${cur.trip_month}.` }, 400);
   if (await tripMonthLocked(db, co.companyId, cur.trip_month)) return c.json(LOCKED(cur.trip_month), 409);
   const byName = nameIndex(await companyPeople(db, co.companyId));
-  const keep = (name: string, was: string, id: number | null) => (name === was ? id : null);
+  const linkOf = (name: string, was: string, id: number | null) => (name === was ? id : byName(name));
   const kind: TripKind = r.jobType === jobTypeOfRow(cur) ? (cur.kind as TripKind) : kindOfJobType(r.jobType);
   await db
     .update(hr_trip_rows)
@@ -386,10 +386,10 @@ hrTripPay.patch("/trip-pay/rows/:id", async (c) => {
       ...r.names,
       hr_edited: true,
       source_kept_at: planningStateOf(cur, byName).status === "DIFFERS" ? null : new Date().toISOString(),
-      driver_1_employee_id: keep(r.names.driver_1_name, cur.driver_1_name, cur.driver_1_employee_id),
-      driver_2_employee_id: keep(r.names.driver_2_name, cur.driver_2_name, cur.driver_2_employee_id),
-      helper_1_employee_id: keep(r.names.helper_1_name, cur.helper_1_name, cur.helper_1_employee_id),
-      helper_2_employee_id: keep(r.names.helper_2_name, cur.helper_2_name, cur.helper_2_employee_id),
+      driver_1_employee_id: linkOf(r.names.driver_1_name, cur.driver_1_name, cur.driver_1_employee_id),
+      driver_2_employee_id: linkOf(r.names.driver_2_name, cur.driver_2_name, cur.driver_2_employee_id),
+      helper_1_employee_id: linkOf(r.names.helper_1_name, cur.helper_1_name, cur.helper_1_employee_id),
+      helper_2_employee_id: linkOf(r.names.helper_2_name, cur.helper_2_name, cur.helper_2_employee_id),
       updated_at: new Date().toISOString(),
     })
     .where(eq(hr_trip_rows.id, id));

@@ -7,3 +7,10 @@ export function readBuildId(doc: Document | undefined): string {
 }
 
 export const BUILD_ID = readBuildId(typeof document === "undefined" ? undefined : document);
+
+const JUST_RELEASED_MS = 10 * 60_000;
+
+/** A build id is its build time in base 36 (vite.config.ts). */
+export function isJustReleased(now: number, buildId = BUILD_ID): boolean {
+  return Math.abs(now - parseInt(buildId, 36)) < JUST_RELEASED_MS;
+}

@@ -54,6 +54,7 @@ export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   { id: "auth-pass", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "auth:pass (session pass, mirrors auth:token store)", matches: exact("auth:pass") },
   { id: "known-device", classification: "AUTH", storage: ["localStorage"], keyFamily: "hz-known-devices (email -> the pass of a device that signed in before; ends with the password)", matches: exact("hz-known-devices") },
   { id: "auth-local-suppression", classification: "AUTH", storage: ["sessionStorage"], keyFamily: "auth:local-token-suppressed", matches: exact("auth:local-token-suppressed") },
+  { id: "auth-signed-out", classification: "AUTH", storage: ["localStorage"], keyFamily: "auth:signed-out", matches: exact("auth:signed-out") },
   { id: "active-company", classification: "AUTH", storage: ["localStorage", "sessionStorage"], keyFamily: "houzs.activeCompanyId.v2 (durable, keyed u<user>) + houzs.activeCompanyId.tab (this tab) + pre-v2 ownerless keys, cleanup only", matches: prefix("houzs.activeCompanyId") },
   { id: "remembered-login", classification: "AUTH", storage: ["localStorage"], keyFamily: "houzs:login:lastEmail:v1 (+ legacy aliases)", matches: (key) => ["houzs:login:lastEmail:v1", "auth:lastEmail", "houzs_remember_email"].includes(key) },
   { id: "mail-drafts", classification: "DRAFT_UI", storage: ["localStorage"], keyFamily: "houzs-mail-local:v1|v2:u<user>:c<company>", matches: (key) => key === "houzs-mail-local:v1" || key.startsWith("houzs-mail-local:v2:") },
@@ -73,6 +74,10 @@ export const BROWSER_STORAGE_KEY_REGISTRY: readonly StorageKeyRegistration[] = [
   // journal numbers a page had ticked when an order was opened from it, given back once
   // on return — ids and document numbers only, no identity data.
   { id: "return-picks", classification: "TRANSIENT", storage: ["sessionStorage"], keyFamily: "houzs.returnPicks.v1 (what a page had ticked when a document was opened from it, per address, taken once on return; last 20, 30 minutes)", matches: exact("houzs.returnPicks.v1") }, // gitleaks:allow — a sessionStorage key's name, not a credential
+  // Owner 2026-12-29 (a report's lines: 点开看是什么，然后退回也是退回从哪里打开): the view,
+  // the groups and the figure a report had open when a document was opened from it, and
+  // where it was scrolled — account codes, row and column keys only, no identity data.
+  { id: "return-state", classification: "TRANSIENT", storage: ["sessionStorage"], keyFamily: "houzs.returnState.v1 (how a report stood when a document was opened from it, per address, taken once on return; last 20, 30 minutes)", matches: exact("houzs.returnState.v1") },
   { id: "project-overview-scroll", classification: "TRANSIENT", storage: ["sessionStorage"], keyFamily: "houzs.projectOverview.scroll (where a project's Back goes — the Projects address it was opened from — and the Project Overview page + table scroll per address, given back once; last 20 entries, 30 minutes)", matches: exact("houzs.projectOverview.scroll") },
   { id: "assr-list-filter", classification: "TRANSIENT", storage: ["sessionStorage"], keyFamily: "houzs.assrListFilter.v1 (per-tab Service Cases search + stage, for detail Back)", matches: exact("houzs.assrListFilter.v1") },
   // Owner 2026-08-24: "i want make it my filter didnt close until i manually
@@ -197,6 +202,7 @@ export const PRODUCTION_STORAGE_CALLERS = [
   // Return scroll (return-scroll, owner 2026-10-21): where a page was scrolled
   // when an order was opened from it, so its Back lands on the same spot.
   "lib/returnScroll.ts",
+  "lib/returnState.ts",
   "pages/announcements/ComposerModal.tsx",
   "pages/scm-v2/finance/useColumnWidths.ts",
   "pages/scm-v2/useColumnOrder.ts",

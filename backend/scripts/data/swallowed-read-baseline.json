@@ -78,15 +78,11 @@
       "catches": 0
     },
     "backend/src/scm/lib/driver-availability.ts": {
-      "reads": 2,
+      "reads": 1,
       "catches": 0
     },
     "backend/src/scm/lib/fabric-supplier-code.ts": {
       "reads": 2,
-      "catches": 0
-    },
-    "backend/src/scm/lib/fleet-availability.ts": {
-      "reads": 1,
       "catches": 0
     },
     "backend/src/scm/lib/free-gift-reconcile.ts": {
@@ -206,7 +202,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/source-po-trace.ts": {
-      "reads": 13,
+      "reads": 10,
       "catches": 0
     },
     "backend/src/scm/lib/venue-binding.ts": {
@@ -250,7 +246,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-zones.ts": {
-      "reads": 7,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/document-flow.ts": {

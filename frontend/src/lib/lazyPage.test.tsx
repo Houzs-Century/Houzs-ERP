@@ -26,6 +26,17 @@ describe("lazyPage", () => {
     expect(factory).toHaveBeenCalledTimes(1);
   });
 
+  it("shows a page whose code is already here at once, with no loading screen in between", async () => {
+    const Shell = lazyPage(() => Promise.resolve({ default: ({ children }: { children: ReactNode }) => <>{children}</> }));
+    const Page = lazyPage(() => Promise.resolve({ default: Hello }));
+    await Promise.all([Shell.preload(), Page.preload()]);
+    const loading = vi.fn(() => <p>loading</p>);
+    const Loading = () => loading();
+    render(<Suspense fallback={<Loading />}><Shell><Page /></Shell></Suspense>);
+    expect(screen.getByText("hello")).toBeTruthy();
+    expect(loading).not.toHaveBeenCalled();
+  });
+
   it("a failed load is retried by the next caller, not replayed", async () => {
     const factory = vi
       .fn<() => Promise<{ default: typeof Hello }>>()

@@ -3,13 +3,14 @@
    what is typed; what a line's figure says on hover, typed or not, for a department or the company, to someone who may
    type and to someone who may not; the same for a supplier's figure under a purchase line, and in the panel it opens;
    the same again in a month gone by (owner 2026-12-23), where an emptied box goes back to the forecast kept; how a
-   supplier's rebates come to the line they are on (owner 2026-12-28). */
+   supplier's rebates come to the line they are on, and the sales of a month switched off whose places' sales are
+   typed on Performance (owner 2026-12-28). */
 import { describe, expect, test } from 'vitest';
 import { effectiveForecast, type AutoInputs, type MonthRebate } from '../../vendor/shared/forecast-auto';
 import type { DepartmentShares } from '../../vendor/shared/forecast-departments';
 import type { ForecastAccount, SupplierFigure, SupplierPurchases } from '../../vendor/shared/forecast-pnl';
 import {
-  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, type ActualLine,
+  actualByDepartment, companyAlone, fmtBp, keptAt, lineBoxes, lineTitle, pastSupplierTitle, pastTitle, supplierHow, supplierTitle, windowName, workedOut, workedSales, type ActualLine,
 } from './forecastActualView';
 import { viewOf } from './forecastPerformanceView';
 
@@ -26,7 +27,7 @@ const SHARES: DepartmentShares = {
 const INPUTS: AutoInputs = {
   current: '2026-12', remainingFraction: 1, window: WINDOW, horizon: ['2026-12'],
   history: { revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 1 }], ordersByMonth: { '2026-09': 1 }, poolOwedAtStart: {}, lagSen: {}, openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 } },
-  newOrders: { '2026-12': 10_000 }, newOrdersFrom: 'average', profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 5250 }, averageSen: { '900-S001': 400 }, rebates: [] },
+  newOrders: { '2026-12': 10_000 }, newOrdersFrom: 'average', typedSales: {}, profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 5250 }, averageSen: { '900-S001': 400 }, rebates: [] },
 };
 const PURCHASES: SupplierPurchases = { months: WINDOW, lines: { '601-0003': { 'sup-a': { '2026-09': 100_000, '2026-11': 200_000 }, 'sup-b': { '2026-10': 100_000 } } } };
 const TYPED = { grid: { '2027-01': { '500-0003': { amtSen: 9_000 }, '601-0003': { bp: 5000 } } }, sup: { '2026-12': { '601-0003': { other: { amtSen: 100 } } } }, departments: {} };
@@ -71,6 +72,15 @@ describe('a line’s two boxes', () => {
       { sen: 400, how: 'Its monthly average over Sep 2026 – Nov 2026.' },
     ]);
     expect(workedAt({ ...SALARY, code: '900-X001' })).toEqual({ sen: 0, how: 'Its monthly average over Sep 2026 – Nov 2026.' });
+  });
+
+  /* Owner 2026-12-28: a showrooms company's month switched off takes its sales from what is typed for its places. */
+  test('a month switched off whose places’ sales are typed: its sales lines alone are worked out, by those sales', () => {
+    const BEDDING = { ...SALES, code: '500-0001' };
+    const at = workedSales(10_000, { '500-0003': 60_000, '500-0001': 20_000 }, [BEDDING, ...ACCOUNTS]);
+    const how = "Its part of the sales worked out above, by the products' sales typed on Performance.";
+    expect([SALES, BEDDING, { ...SALES, code: '509-0000' }].map(at)).toEqual([{ sen: 7_500, how }, { sen: 2_500, how }, { sen: 0, how }]);
+    expect([GOODS, SALARY].map(at)).toEqual([null, null]);
   });
 
   /* Owner 2026-12-28. */

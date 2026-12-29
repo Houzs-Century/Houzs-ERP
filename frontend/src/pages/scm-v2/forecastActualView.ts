@@ -101,6 +101,13 @@ export function workedOut(
   };
 }
 
+/** The same for a month switched off whose places' sales are typed on the Performance view (`placed`, by sales account): its
+    sales lines, and no other. */
+export function workedSales(revenueSen: number, placed: Readonly<Record<string, number>>, accounts: readonly ForecastAccount[]): (a: ForecastAccount) => WorkedOut | null {
+  const sales = splitSales(revenueSen, placed, salesHome(accounts));
+  return (a) => (isSalesAccount(a) ? { sen: ownOf(sales, a.code) ?? 0, how: "Its part of the sales worked out above, by the products' sales typed on Performance." } : null);
+}
+
 /** What a line's figure says on hover: typed, for whom and what stands there otherwise; not typed, where it comes from.
     `cell` and `cells`: what is typed on the line for the company and for single departments; `companySen`: the company's
     figure the department has its part of; `worked`: the month's worked-out figure for it, null in a month that takes none. */
@@ -167,7 +174,8 @@ export function keptAt(kept: DepartmentMonth, salesSen: number, at: PastAt): (co
   };
 }
 
-const typedOver = (what: string, sen: number, canType: boolean): string => {
+/** What a typed figure says of what it stands over, `sen`. */
+export const typedOver = (what: string, sen: number, canType: boolean): string => {
   if (!canType) return sen === 0 ? `${what}.` : `${what}, over ${fmtSenPlain(sen)}.`;
   return sen === 0 ? `${what}. Empty the box to take it off.` : `${what}. Empty the box to go back to ${fmtSenPlain(sen)}.`;
 };

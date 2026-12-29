@@ -9,7 +9,8 @@
 //         account (PURCHASES RETURN by default).
 // A note is DRAFT until posted; posting writes ONE journal through the engine,
 // keyed (source_type = kind, source_doc_no = note number), so a second post
-// echoes; cancel writes the contra. The customer comes from the sales order
+// echoes; cancel writes the contra; an edit after posting re-posts (owner
+// 2026-12-29). The customer comes from the sales order
 // or the invoice the note answers (the same party code a payment carries —
 // docs/bugs/0788, one customer one code), else the name typed.
 //
@@ -44,7 +45,7 @@ import { apControlRole, resolveRoles, type NoteParty } from '../../acc/rules';
 import { customerPartyCode } from '../../acc/payments';
 import {
   CREDIT_NOTE_HEADER as HEADER, CREDIT_NOTE_LINE as LINE, NOTE_KINDS as KINDS, NOTE_KIND_WORD as KIND_WORD,
-  apInvoiceEventLines, cancelCreditNote, eventsFromApInvoice, insertCreditNote, postCreditNote, type NoteKind as Kind,
+  apInvoiceEventLines, cancelCreditNote, eventsFromApInvoice, insertCreditNote, postCreditNote, replaceNoteLines, repostCreditNote, type NoteKind as Kind,
 } from '../../acc/credit-notes';
 import { parseEventId, unknownEventRefusal } from '../lib/event-tags';
 import { requireLeafAccount } from './accounting-chart';
@@ -56,12 +57,13 @@ import {
   type CreditParty, type CreditTarget, type KnockOffMove,
 } from '../../acc/credit-note-allocations';
 import { assertAuditWritable, auditUnavailableBody, compactChanges, fieldChange, recordEntityAudit, statusChange, type AuditAction } from '../lib/entity-audit';
-import { depositPapers } from '../../acc/credit-note-si';
+import { depositPaperEditRefusal, depositPapers } from '../../acc/credit-note-si';
 import { deleteCreditNoteFileHandler, listCreditNoteFilesHandler, streamCreditNoteFileHandler, uploadCreditNoteFileHandler } from './credit-note-files';
 import { fmtSen } from '../shared/format';
 import { openingDocumentRefusal } from '../../acc/books-opening';
 import { checkReturnLines, loadReturnCredit, type ReturnCredit } from '../lib/cn-from-return';
 import { noWriteUntilMarked, writesFromHere } from '../lib/no-write-refusal';
+import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
 
 type Row = Record<string, any>;
 const NO_PERM = (what: string) => ({ error: `You don't have permission to ${what}.` });
@@ -69,7 +71,7 @@ const NO_PERM = (what: string) => ({ error: `You don't have permission to ${what
    acc/credit-notes.ts (docs/bugs/0831): the deposit-invoice close-out raises
    a note from inside the posting path with no request to hand, so the core
    may not live here. This file keeps the caller's half: permissions, the
-   party lookup, the leaf check on a typed account, the draft edit. */
+   party lookup, the leaf check on a typed account, the edit. */
 
 /** projectId: the event the line's money is for (owner 2026-10-22) — null = none. */
 type CleanLine = { description: string | null; code: string | null; amountSen: number; projectId: number | null; returnItemId: string | null; qty: number | null };
@@ -465,6 +467,31 @@ export const createCreditNoteHandler = async (c: any): Promise<Response> => {
   return c.json({ ok: true, note: raised.note }, 201);
 };
 
+const linesText = (lines: ReadonlyArray<{ code: string | null; amountSen: number }>): string =>
+  lines.map((l) => `${l.code ?? '—'} ${fmtSen(l.amountSen)}`).join(', ');
+
+async function depositEditRefusal(c: any, companyId: number, note: Row, patch: Row): Promise<Response | null> {
+  if (note.kind !== 'CN') return null;
+  const sb = c.get('supabase');
+  const paperOf = async (as: Row) => depositPapers(sb, companyId, [as]);
+  const now = await paperOf(note);
+  if (!now.ok) return c.json({ error: 'load_failed', reason: now.reason }, 500);
+  const paper = now.value.get(String(note.id));
+  if (paper) return c.json({ error: 'deposit_note', message: depositPaperEditRefusal(String(note.note_number), paper) }, 409);
+  if (patch.source_doc_no === undefined || patch.source_doc_no === note.source_doc_no) return null;
+  const saved = await paperOf({ ...note, ...patch });
+  if (!saved.ok) return c.json({ error: 'load_failed', reason: saved.reason }, 500);
+  return saved.value.has(String(note.id))
+    ? c.json({ error: 'deposit_reference', message: `${patch.source_doc_no} is a deposit's reference — a posted note cannot be made to answer a deposit. Write it in the reason instead.` }, 409)
+    : null;
+}
+
+/* PATCH /:id — a DRAFT simply changes. A POSTED note RE-POSTS (owner
+   2026-12-29: 「可以做了」), as a posted AP bill does: the contra voids the old
+   entry on the note's old date, a fresh entry books what is saved on the date
+   it now has, all in one transaction. Its party and its knock-off stay: the
+   total cannot fall below what is knocked off, and the ticks are changed on
+   the note (PUT /:id/allocations). */
 export const updateCreditNoteHandler = async (c: any): Promise<Response> => {
   if (!hasHouzsPerm(c, 'scm.payment_voucher.create') && !hasHouzsPerm(c, 'scm.payment_voucher.write')) {
     return c.json(NO_PERM('edit a credit or debit note'), 403);
@@ -475,12 +502,24 @@ export const updateCreditNoteHandler = async (c: any): Promise<Response> => {
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const found = await loadNote(c, c.req.param('id'));
   if ('resp' in found) return found.resp;
-  const note = found.note;
-  if (note.opening === true) return c.json(openingDocumentRefusal(String(note.note_number)), 409);
-  if (note.status !== 'DRAFT') {
-    return c.json({ error: 'not_editable', message: `${note.note_number} is ${String(note.status).toLowerCase()} — cancel it and raise it again.` }, 409);
+  const note: Row = { ...found.note };
+  const no = String(note.note_number);
+  if (note.opening === true) return c.json(openingDocumentRefusal(no), 409);
+  if (note.status === 'CANCELLED') return c.json({ error: 'cancelled', message: `${no} is cancelled — raise it again instead.` }, 409);
+  const posted = note.status === 'POSTED';
+  if (posted && body.allocations !== undefined) {
+    return c.json({ error: 'knock_off_on_note', message: `${no} is posted — change what it knocks off on the note itself, under Knock off.` }, 409);
   }
   const sb = c.get('supabase');
+  const patch: Row = { updated_at: new Date().toISOString() };
+  if (body.noteDate !== undefined) patch.note_date = dateOrNull(body.noteDate) ?? note.note_date;
+  if (body.reason !== undefined) patch.reason = String(body.reason ?? '').trim() || null;
+  if (body.notes !== undefined) patch.notes = String(body.notes ?? '').trim() || null;
+  if (body.sourceDocNo !== undefined) patch.source_doc_no = String(body.sourceDocNo ?? '').trim() || null;
+  if (posted) {
+    const refusal = await depositEditRefusal(c, co.companyId, note, patch) ?? await knockOffAuditRefusal(c, co.companyId, note, 'UPDATE');
+    if (refusal) return refusal;
+  }
   const roles = await resolveRoles(sb, co.companyId);
   const built = body.lines !== undefined ? buildLines(body.lines) : null;
   if (built && 'error' in built) return c.json({ error: built.error, message: built.message }, 400);
@@ -496,28 +535,28 @@ export const updateCreditNoteHandler = async (c: any): Promise<Response> => {
       if (paper.refusal) return c.json({ error: paper.refusal.error, message: paper.refusal.message }, 409);
     }
     const checked = await checkKnockOff(sb, {
-      companyId: co.companyId, label: String(note.note_number), party, totalSen: newTotal, posted: false, targets: plan, current: new Map(),
+      companyId: co.companyId, label: no, party, totalSen: newTotal, posted: false, targets: plan, current: new Map(),
     });
     if (!checked.ok) return c.json({ error: checked.refusal.error, message: checked.refusal.message }, checked.refusal.status);
   } else if (party && built) {
     const al = await noteAllocations(sb, co.companyId, note);
     if (!al.ok) return c.json({ error: 'load_failed', reason: al.reason }, 500);
+    if (posted && al.appliedSen > newTotal) {
+      return c.json({ error: 'total_below_applied', message: `${no} has already knocked off ${fmtSen(al.appliedSen)} — its total cannot fall below that. Take some back under Knock off first.` }, 409);
+    }
     const planned = al.allocations.reduce((s, a) => s + a.amountSen, 0);
-    if (planned > newTotal) {
+    if (!posted && planned > newTotal) {
       return c.json({ error: 'over_credit', message: `The knock-off planned (${fmtSen(planned)}) is more than the note's new total (${fmtSen(newTotal)}) — untick some first.` }, 409);
     }
   }
-  const patch: Row = { updated_at: new Date().toISOString() };
-  if (body.noteDate !== undefined) patch.note_date = dateOrNull(body.noteDate) ?? note.note_date;
-  if (body.reason !== undefined) patch.reason = String(body.reason ?? '').trim() || null;
-  if (body.notes !== undefined) patch.notes = String(body.notes ?? '').trim() || null;
-  if (body.sourceDocNo !== undefined) patch.source_doc_no = String(body.sourceDocNo ?? '').trim() || null;
   if (built && note.delivery_return_id) {
     const checked = await checkedReturn(c, co.companyId, String(note.delivery_return_id), built.lines, String(note.id));
     if ('resp' in checked) return checked.resp;
   } else if (built && built.lines.some((l) => l.returnItemId)) {
-    return c.json({ error: 'return_required', message: `${note.note_number} answers no delivery return — its lines cannot name return lines.` }, 400);
+    return c.json({ error: 'return_required', message: `${no} answers no delivery return — its lines cannot name return lines.` }, 400);
   }
+  let lines: Array<CleanLine & { code: string }> | null = null;
+  let linesWere = '';
   if (built) {
     if (note.kind === 'OCN' && built.lines.some((l) => !l.code)) {
       return c.json({ error: 'account_required', message: 'Each line of an other-debtor credit note names its account (e.g. 520-0000 DISCOUNT ALLOWED).' }, 400);
@@ -540,26 +579,55 @@ export const updateCreditNoteHandler = async (c: any): Promise<Response> => {
       }
       if (note.ap_invoice_id) sources.push(String(note.ap_invoice_id));
     }
-    const lines = sources.length > 0 ? eventsFromApInvoice(typed, await apInvoiceEventLines(sb, co.companyId, sources)) : typed;
-    const { error: delErr } = await sb.from('acc_credit_note_lines').delete().eq('company_id', co.companyId).eq('note_id', note.id);
-    if (delErr) return c.json({ error: 'save_failed', reason: delErr.message }, 500);
-    const { error: insErr } = await sb.from('acc_credit_note_lines').insert(lines.map((l, i) => ({
-      company_id: co.companyId, note_id: note.id, line_no: i + 1, description: l.description, account_code: l.code, amount_sen: l.amountSen,
-      project_id: l.projectId, delivery_return_item_id: l.returnItemId, qty: l.returnItemId ? l.qty : null,
-    })));
-    if (insErr) {
-      if (overReturnFromDb(insErr.message)) return c.json({ error: 'over_return_credit', message: 'Another credit note took these returned units first — open the return again to see what is left.' }, 409);
-      return c.json({ error: 'save_failed', reason: insErr.message }, 500);
-    }
+    lines = sources.length > 0 ? eventsFromApInvoice(typed, await apInvoiceEventLines(sb, co.companyId, sources)) : typed;
     patch.total_sen = built.total;
+    if (posted) {
+      const { data: were, error: wereErr } = await sb.from('acc_credit_note_lines').select(LINE)
+        .eq('company_id', co.companyId).eq('note_id', note.id).order('line_no');
+      if (wereErr) return c.json({ error: 'load_failed', reason: wereErr.message }, 500);
+      linesWere = linesText(((were ?? []) as Row[]).map((l) => ({ code: l.account_code, amountSen: Number(l.amount_sen) })));
+    }
   }
-  const { data: saved, error: upErr } = await sb.from('acc_credit_notes').update(patch).eq('company_id', co.companyId).eq('id', note.id).select(HEADER).single();
-  if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
-  if (plan) {
-    const written = await writePlan(sb, { companyId: co.companyId, noteId: String(note.id), targets: plan, actor: who(c) });
-    if (!written.ok) return c.json({ error: 'save_failed', reason: written.reason }, 500);
-  }
-  return c.json({ ok: true, note: saved });
+
+  const write = async (db: any): Promise<Response> => {
+    const { data: saved, error: upErr } = await db.from('acc_credit_notes').update(patch)
+      .eq('company_id', co.companyId).eq('id', note.id).eq('status', note.status).select(HEADER).maybeSingle();
+    if (upErr) return c.json({ error: 'save_failed', reason: upErr.message }, 500);
+    if (!saved) return c.json({ error: 'changed', message: `${no} was posted or cancelled while you were editing it. Reload and try again.` }, 409);
+    if (lines) {
+      const refused = await replaceNoteLines(db, { companyId: co.companyId, noteId: String(note.id), lines });
+      if (refused !== null) {
+        if (overReturnFromDb(refused)) return c.json({ error: 'over_return_credit', message: 'Another credit note took these returned units first — open the return again to see what is left.' }, 409);
+        return c.json({ error: 'save_failed', reason: refused }, 500);
+      }
+    }
+    if (plan) {
+      const written = await writePlan(db, { companyId: co.companyId, noteId: String(note.id), targets: plan, actor: who(c) });
+      if (!written.ok) return c.json({ error: 'save_failed', reason: written.reason }, 500);
+    }
+    if (!posted) return c.json({ ok: true, note: saved });
+
+    const again = await repostCreditNote(db, { companyId: co.companyId, note: saved as Row, oldDate: String(note.note_date) });
+    if (!again.ok) return c.json({ error: 'post_failed', status: again.status, reason: again.reason }, 500);
+    const after = again.note;
+    deferScmAfterCommit(c, async () => {
+      await recordEntityAudit(sb, {
+        entityType: 'CREDIT_NOTE', entityId: String(note.id), entityDocNo: no, action: 'UPDATE',
+        actor: c.get('houzsUser'), companyId: co.companyId, statusSnapshot: 'POSTED',
+        fieldChanges: compactChanges([
+          fieldChange('noteDate', note.note_date, after.note_date),
+          fieldChange('reason', note.reason, after.reason),
+          fieldChange('sourceDocNo', note.source_doc_no, after.source_doc_no),
+          fieldChange('notes', note.notes, after.notes),
+          fieldChange('totalSen', Number(note.total_sen), Number(after.total_sen)),
+          lines ? fieldChange('lines', linesWere, linesText(lines)) : null,
+          fieldChange('jeNo', note.je_no, again.jeNo),
+        ]),
+      });
+    });
+    return c.json({ ok: true, note: after, reposted: true, jeNo: again.jeNo });
+  };
+  return posted ? runScmPgCommand(c, write) : write(sb);
 };
 
 export const postCreditNoteHandler = async (c: any): Promise<Response> => {

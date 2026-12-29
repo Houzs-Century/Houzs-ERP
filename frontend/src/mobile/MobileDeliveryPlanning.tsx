@@ -41,11 +41,14 @@ import { LEG_LABEL } from "../vendor/scm/lib/delivery-job";
 import { useLocalities, postcodeIndex, postcodeLabel } from "../vendor/scm/lib/localities-queries";
 import { isEastMalaysiaOrSingaporeStop } from "../vendor/scm/lib/last-mile";
 import { isDispatched } from "./runSheetDispatch";
+import { runSheetDrivers } from "./runSheetDrivers";
+import { useDrivers } from "../vendor/scm/lib/drivers-queries";
 import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
 import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
 import { navLinks } from "../vendor/scm/lib/nav-links";
 import { POSTAGE_TAB_LABEL } from "../vendor/scm/lib/postage-planning";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { FullPageButton } from "./FullPageButton";
 
 /* ------------------------------------------------------------------ *
@@ -266,13 +269,15 @@ export function MobileDeliveryPlanning({
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
 
-  const { data, isLoading, error } = useQuery({
+  const boardQ = useQuery({
     queryKey: ["mobile-delivery-planning", "ALL"],
     queryFn: () =>
       authedFetch<BoardResponse>(`/delivery-planning?region=ALL&state=ALL`),
     select: (d: BoardResponse) => withSavedCrew(d),
     staleTime: 30_000,
   });
+  const { data } = boardQ;
+  const boardRead = readStateOf(boardQ);
 
   const progressMap = useJobProgressMap();
   // East Malaysia + Singapore ride their own freight channel, not the local
@@ -290,13 +295,14 @@ export function MobileDeliveryPlanning({
      the rows the server already returned, so a driver (whose rows are only their
      own jobs, resolveDeliveryScope) gets a single name and no filter. */
   const [driverFilter, setDriverFilter] = useState("");
-  const driverNames = useMemo(
-    () => [...new Set(allOrders.filter(isDispatched).map((o) => o.crew?.driver).filter(Boolean) as string[])].sort(),
-    [allOrders],
-  );
+  const crewDrivers = useMemo(() => [...new Set(allOrders.filter(isDispatched).map((o) => o.crew?.driver))], [allOrders]);
+  const { data: fleet } = useDrivers({ enabled: crewDrivers.filter(Boolean).length > 1 });
+  const driversOf = useMemo(() => runSheetDrivers(fleet ?? []), [fleet]);
+  const driverChoices = useMemo(() => driversOf.choices(crewDrivers), [driversOf, crewDrivers]);
+  const pickedDriver = driversOf.keyOf(driverFilter);
   const shownOrders = useMemo(
-    () => (driverFilter ? allOrders.filter((o) => o.crew?.driver === driverFilter) : allOrders),
-    [allOrders, driverFilter],
+    () => (pickedDriver ? allOrders.filter((o) => driversOf.keyOf(o.crew?.driver) === pickedDriver) : allOrders),
+    [allOrders, driversOf, pickedDriver],
   );
 
   const { todayKey, tomorrowKey } = useMemo(() => ({ todayKey: todayMyt(), tomorrowKey: todayMyt(1) }), []);
@@ -580,15 +586,15 @@ export function MobileDeliveryPlanning({
           ))}
           {onPostage && <button type="button" className="chip" onClick={onPostage}>{POSTAGE_TAB_LABEL}</button>}
         </div>
-        {driverNames.length > 1 && (
+        {driverChoices.length > 1 && (
           <select
             aria-label="Filter by driver"
-            value={driverFilter}
+            value={driverChoices.find((d) => d.key === pickedDriver)?.label ?? ""}
             onChange={(e) => setDriverFilter(e.target.value)}
             style={{ marginTop: 9, width: "100%", height: 34, borderRadius: 8, border: "1px solid var(--line)", padding: "0 8px", fontSize: 13, background: "var(--hz-c-surface)" }}
           >
             <option value="">All drivers</option>
-            {driverNames.map((n) => <option key={n} value={n}>{n}</option>)}
+            {driverChoices.map((d) => <option key={d.key} value={d.label}>{d.label}</option>)}
           </select>
         )}
       </header>
@@ -615,7 +621,7 @@ export function MobileDeliveryPlanning({
           delivered — the photo time becomes the completion time.
         </div>
 
-        {isLoading && (
+        {boardRead.loading && (
           <div
             style={{
               textAlign: "center",
@@ -627,20 +633,19 @@ export function MobileDeliveryPlanning({
             Loading…
           </div>
         )}
-        {error && (
+        {boardRead.failed && (
           <div
             style={{
               textAlign: "center",
-              color: "var(--red)",
               fontSize: 12,
               padding: "26px 0",
             }}
           >
-            Couldn't load delivery planning. Pull down to try again.
+            <PhoneRetry text="Couldn't load delivery planning." retrying={boardRead.retrying} onRetry={boardRead.retry} />
           </div>
         )}
 
-        {!isLoading && !error && (
+        {!boardRead.loading && !boardRead.failed && (
           <>
             {list.length > 0 && (
               <MobileVirtualList

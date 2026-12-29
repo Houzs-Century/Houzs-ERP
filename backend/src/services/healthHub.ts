@@ -4,6 +4,7 @@ import { getDb, type DB } from "../db/client";
 import { aiServiceQuery, readJobs, readQueues, type JobRow, type QueueRow } from "./healthMeasures";
 import { scrubError, serviceVerdict, type ServiceStats } from "./serviceHealth";
 import { hubTarget } from "./itHub";
+import { IS_SCREEN_CRASH } from "./clientErrors";
 import { failedLoginsSummary, type LoginsVerdict } from "./failedLogins";
 import { readDatabaseLoad } from "../routes/systemHealthDatabase";
 import { readServices, type ServiceRow } from "../routes/systemHealthServices";
@@ -324,7 +325,7 @@ async function readCrashes(db: DB, cutoffIso: string) {
     WITH crash AS (
       SELECT user_id, route FROM public.client_errors
        WHERE last_seen_at >= ${cutoffIso}
-         AND (message LIKE '[route-crash]%' OR message LIKE '[stale-chunk-persisted]%')
+         AND ${sql.raw(IS_SCREEN_CRASH)}
     )
     SELECT count(DISTINCT user_id)::int AS users, count(DISTINCT route)::int AS pages,
            (SELECT route FROM crash GROUP BY route ORDER BY count(*) DESC, route LIMIT 1) AS top
@@ -381,7 +382,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   }
   try {
     if (!db) throw new Error("no database");
-    jobs = await readJobs(db, nowMs);
+    jobs = await readJobs(db, env, nowMs);
     checks.push(jobsCheck(jobs));
     counts.jobs_failing = jobs.filter((j) => j.job !== HEALTH_HUB_JOB && j.verdict !== "ok").length;
   } catch {

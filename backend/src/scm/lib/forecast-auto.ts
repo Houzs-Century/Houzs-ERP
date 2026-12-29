@@ -4,9 +4,12 @@ import { loadFairSetup } from './forecast-fairs';
 import { paginateAll } from './paginate-all';
 import { readAutoHistory } from './forecast-auto-read';
 import { loadLineRebates, type LineRebates } from './forecast-line-rebates';
+import { readPlaceSales } from './forecast-place-orders';
+import { loadTyped } from './forecast-typed';
 import { fairForecastByMonth, fairSalesAsAt } from '../../services/fairForecastMonths';
 import { lineProfile, monthsFrom, type AutoInputs } from '../shared/forecast-auto';
-import { LINE_ID, blockOfSection, isSalesAccount, type FairMonth, type ForecastAccount } from '../shared/forecast-pnl';
+import { placeSales, typedPlaceSales, typedPlaces } from '../shared/forecast-places';
+import { LINE_ID, blockOfSection, isSalesAccount, type FairMonth, type ForecastAccount, type TypedGrid } from '../shared/forecast-pnl';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client is untyped here, as in the accounting routes that pass it
 type Sb = any;
@@ -57,6 +60,26 @@ export function averageNewOrders(horizon: readonly string[], window: readonly st
   return Object.fromEntries(horizon.map((m) => [m, avg]));
 }
 
+/** A company that sells in its showrooms: each month's new orders as the Performance view counts its sales, place by place,
+    and the sales typed there alone (`typedSales`). A month with none typed keeps `average`, the company's own; `placeAverages`
+    (each place's) is read only when some month has any. */
+export async function placeNewOrders(p: {
+  average: Readonly<Record<string, number>>; typed: TypedGrid; accounts: readonly ForecastAccount[];
+  placeAverages: () => Promise<Read<{ averages: Record<string, Record<string, number>> }>>;
+}): Promise<Read<Pick<AutoInputs, 'newOrders' | 'typedSales'>>> {
+  const months = Object.keys(p.average).filter((m) => typedPlaces(p.typed[m], p.accounts).size > 0);
+  if (months.length === 0) return { ok: true, newOrders: { ...p.average }, typedSales: {} };
+  const read = await p.placeAverages();
+  if (!read.ok) return read;
+  const soldIn = (m: string): number => [...placeSales({ typed: p.typed[m], averages: read.averages, accounts: p.accounts, auto: true }).values()]
+    .flatMap((at) => Object.values(at)).reduce((s, sen) => s + sen, 0);
+  return {
+    ok: true,
+    newOrders: { ...p.average, ...Object.fromEntries(months.map((m) => [m, soldIn(m)] as const)) },
+    typedSales: Object.fromEntries(months.map((m) => [m, typedPlaceSales(p.typed[m], p.accounts)] as const)),
+  };
+}
+
 const TTL_MS = 60_000;
 const MAX_KEPT = 32;
 const kept = new Map<string, { at: number; got: Promise<{ ok: boolean }> }>();
@@ -76,8 +99,9 @@ export function keptFor<T extends { ok: boolean }>(key: string, read: () => Prom
   return got;
 }
 
-/** What the worked-out forecast is made from for the company on `today`: the books', the fairs' and the suppliers' rebates'
-    reads are kept a minute, the setup and the Performance view's typed figures read each time. A failed read says why. */
+/** What the worked-out forecast is made from for the company on `today`: the books', the fairs', the places' orders' and the
+    suppliers' rebates' reads are kept a minute, the setup and the Performance view's typed figures read each time. A failed
+    read says why. */
 export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accounts: ForecastAccount[], today: string): Promise<Read<{ inputs: AutoInputs }>> {
   try {
     const window = averageWindow(today);
@@ -99,6 +123,7 @@ export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accoun
     if (!read.ok) return { ok: false, reason: `the books: ${read.reason}` };
     if (!rebates.ok) return rebates;
     let newOrders = averageNewOrders(horizon, window.months, read.history.ordersByMonth);
+    let typedSales: AutoInputs['typedSales'] = {};
     if (setup.sellsAtFairs) {
       const [fairs, typed] = await Promise.all([
         keptFor(`fairs|${companyId}|${today}`, () => fairForecastByMonth(env, companyId, horizon[0]!, horizon[horizon.length - 1]!, today)),
@@ -108,7 +133,18 @@ export async function loadAutoInputs(env: Env, sb: Sb, companyId: number, accoun
       if (!typed.ok) return typed;
       newOrders = performanceNewOrders(horizon, fairs.months, typed.byMonth);
     }
-    return { ok: true, inputs: inputsOf({ today, window: window.months, horizon, setup, read, rebates, newOrders, accounts }) };
+    if (setup.sellsInShowrooms) {
+      const typed = await loadTyped(sb, companyId);
+      if (!typed.ok) return { ok: false, reason: `the Performance view's typed figures: ${typed.reason}` };
+      const placed = await placeNewOrders({
+        average: newOrders, typed: typed.months, accounts,
+        placeAverages: () => keptFor(`places|${companyId}|${today}|${JSON.stringify(setup.groups)}|${salesCodes.join(',')}`,
+          () => readPlaceSales(env, sb, companyId, { bound: setup.groups, accounts, window })),
+      });
+      if (!placed.ok) return placed;
+      ({ newOrders, typedSales } = placed);
+    }
+    return { ok: true, inputs: inputsOf({ today, window: window.months, horizon, setup, read, rebates, newOrders, typedSales, accounts }) };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }
@@ -124,15 +160,17 @@ async function rebatesOver(sb: Sb, companyId: number, setup: Setup, accounts: Fo
   return got.ok ? got : { ok: false, reason: `the suppliers' rebates: ${got.reason}` };
 }
 
+const newOrdersFrom = (s: Setup): AutoInputs['newOrdersFrom'] => (s.sellsAtFairs ? 'performance' : s.sellsInShowrooms ? 'places' : 'average');
 function inputsOf(p: {
-  today: string; window: string[]; horizon: string[]; setup: Setup; read: History; rebates: LineRebates; newOrders: Record<string, number>; accounts: ForecastAccount[];
+  today: string; window: string[]; horizon: string[]; setup: Setup; read: History; rebates: LineRebates;
+  newOrders: Record<string, number>; typedSales: AutoInputs['typedSales']; accounts: ForecastAccount[];
 }): AutoInputs {
   const follows = new Set([...p.setup.pmsRows.filter((r) => r.pms_row === 'commission').map((r) => r.account_code), ...p.setup.merchandise]);
   const drByAccount = { ...p.read.drByAccount };
   for (const [code, sen] of Object.entries(p.rebates.drByAccount)) drByAccount[code] = (drByAccount[code] ?? 0) - sen;
   return {
     current: p.today.slice(0, 7), remainingFraction: remainingFraction(p.today), window: p.window, horizon: p.horizon, history: p.read.history,
-    newOrders: p.newOrders, newOrdersFrom: p.setup.sellsAtFairs ? 'performance' : 'average',
+    newOrders: p.newOrders, newOrdersFrom: newOrdersFrom(p.setup), typedSales: p.typedSales,
     profile: lineProfile({ accounts: p.accounts, months: p.window.length, drByAccount, follows, rebates: p.rebates.rebates }),
   };
 }
@@ -164,7 +202,7 @@ export async function loadAutoInputsAsAt(
       if (!fairs.ok) return { ok: false, reason: `the fairs: ${fairs.reason}` };
       newOrders = { [month]: fairs.sen };
     }
-    return { ok: true, inputs: inputsOf({ today: asAt, window: window.months, horizon: [month], setup, read, rebates, newOrders, accounts }) };
+    return { ok: true, inputs: inputsOf({ today: asAt, window: window.months, horizon: [month], setup, read, rebates, newOrders, typedSales: {}, accounts }) };
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
   }

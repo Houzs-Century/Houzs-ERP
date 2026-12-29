@@ -4,8 +4,8 @@
  *   applyDayDock      the one rule for an AUTO dock (Hookka maybeApplyAutoDayDock)
  *   settlePeriod      re-dock a month from the punches and the logged hours
  *   runForgottenPunchSweep  the cron: put each forgotten open punch on Working Hours
- * An AUTO row is never written over a MANUAL one, hours or dock. */
-import { and, eq, gte, lte, or, sql } from "drizzle-orm";
+ * An AUTO row is never written over a MANUAL one, hours or dock, nor over a dock HR cancelled. */
+import { and, eq, gte, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import type { Env } from "../../types";
 import { getDb } from "../../db/client";
 import { hr_attendance, hr_employees, hr_hour_deductions, hr_ot_claims, hr_public_holidays, hr_working_hours } from "../../db/schema";
@@ -27,23 +27,24 @@ export function afterHalfDayLeave(shortfallHours: number, halfLeaveStatus: strin
   return isPaidLeaveStatus(halfLeaveStatus) ? Math.max(0, round2(shortfallHours - standardWorkMin / 120)) : shortfallHours;
 }
 
-export type DockReason = "applied" | "manual-exists" | "absent-day" | "no-shortfall";
+export type DockReason = "applied" | "cancelled" | "manual-exists" | "absent-day" | "no-shortfall";
 
 export async function applyDayDock(db: Db, companyId: number, employeeId: number, workDate: string, shortfallHours: number, note: string): Promise<DockReason> {
   const existing = (
     await db
-      .select({ id: hr_hour_deductions.id, source: hr_hour_deductions.source })
+      .select({ id: hr_hour_deductions.id, source: hr_hour_deductions.source, cancelled_at: hr_hour_deductions.cancelled_at })
       .from(hr_hour_deductions)
       .where(and(eq(hr_hour_deductions.company_id, companyId), eq(hr_hour_deductions.employee_id, employeeId), eq(hr_hour_deductions.work_date, workDate)))
       .limit(1)
   ).at(0);
+  if (existing?.cancelled_at) return "cancelled";
   if (existing?.source === "MANUAL") return "manual-exists";
   const [{ logged }] = await db
     .select({ logged: sql<string>`COALESCE(SUM(${hr_working_hours.hours}), 0)` })
     .from(hr_working_hours)
     .where(and(eq(hr_working_hours.company_id, companyId), eq(hr_working_hours.employee_id, employeeId), eq(hr_working_hours.work_date, workDate)));
   const removeAuto = async () => {
-    if (existing) await db.delete(hr_hour_deductions).where(eq(hr_hour_deductions.id, existing.id));
+    if (existing) await db.delete(hr_hour_deductions).where(and(eq(hr_hour_deductions.id, existing.id), isNull(hr_hour_deductions.cancelled_at)));
   };
   if (Number(logged) <= 0) {
     await removeAuto();
@@ -55,7 +56,7 @@ export async function applyDayDock(db: Db, companyId: number, employeeId: number
   }
   const hours = String(round2(Math.min(24, shortfallHours)));
   if (existing) {
-    await db.update(hr_hour_deductions).set({ hours, note, updated_at: new Date().toISOString() }).where(eq(hr_hour_deductions.id, existing.id));
+    await db.update(hr_hour_deductions).set({ hours, note, updated_at: new Date().toISOString() }).where(and(eq(hr_hour_deductions.id, existing.id), isNull(hr_hour_deductions.cancelled_at)));
   } else {
     await db.insert(hr_hour_deductions).values({ company_id: companyId, employee_id: employeeId, work_date: workDate, hours, source: "AUTO", note });
   }
@@ -199,7 +200,7 @@ export async function runForgottenPunchSweep(env: Env): Promise<{ companies: num
   return { companies: companies.length, flagged };
 }
 
-export type SettleResult = { period: string; employees: number; days: number; docked: number; cleared: number; manualKept: number };
+export type SettleResult = { period: string; employees: number; days: number; docked: number; cleared: number; manualKept: number; cancelledKept: number };
 
 export async function settlePeriod(db: Db, companyId: number, period: string, today: string, now: Date): Promise<SettleResult> {
   const [y, m] = period.split("-").map(Number);
@@ -233,7 +234,7 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
   const manualWh = new Set(manualWhRows.map((r) => `${r.employee_id}|${r.work_date}`));
   const logged = new Map(hours.map((h) => [`${h.employee_id}|${h.work_date}`, Number(h.hours)]));
   const punches = new Map(days.map((d) => [`${d.employee_id}|${d.work_date}`, d]));
-  const result: SettleResult = { period, employees: employees.length, days: 0, docked: 0, cleared: 0, manualKept: 0 };
+  const result: SettleResult = { period, employees: employees.length, days: 0, docked: 0, cleared: 0, manualKept: 0, cancelledKept: 0 };
   for (let d = 1; d <= lastDay; d++) {
     const ymd = `${period}-${String(d).padStart(2, "0")}`;
     if (ymd > until || !isWorkingDay(ymd, holidaySet)) continue;
@@ -262,13 +263,34 @@ export async function settlePeriod(db: Db, companyId: number, period: string, to
       const reason = await applyDayDock(db, companyId, e.id, ymd, short, noteReason);
       if (reason === "applied") result.docked++;
       else if (reason === "manual-exists") result.manualKept++;
+      else if (reason === "cancelled") result.cancelledKept++;
       else result.cleared++;
     }
   }
   return result;
 }
 
-/** Docks of a month with the employee, newest first. */
+/** Hours docked per employee and day; a dock HR cancelled is not one. */
+export async function dockedHours(db: Db, companyId: number, from: string, to: string) {
+  return db
+    .select({ employee_id: hr_hour_deductions.employee_id, date: hr_hour_deductions.work_date, hours: hr_hour_deductions.hours })
+    .from(hr_hour_deductions)
+    .where(and(eq(hr_hour_deductions.company_id, companyId), isNull(hr_hour_deductions.cancelled_at), gte(hr_hour_deductions.work_date, from), lte(hr_hour_deductions.work_date, to)));
+}
+
+/** HR cancels a dock (`by` = who), or puts a cancelled one back (`by` = null). Undefined when there is none to change. */
+export async function markDockCancelled(db: Db, companyId: number, id: number, by: number | null) {
+  const now = new Date().toISOString();
+  const { cancelled_at } = hr_hour_deductions;
+  const done = await db
+    .update(hr_hour_deductions)
+    .set({ cancelled_at: by == null ? null : now, cancelled_by: by, updated_at: now })
+    .where(and(eq(hr_hour_deductions.company_id, companyId), eq(hr_hour_deductions.id, id), by == null ? isNotNull(cancelled_at) : isNull(cancelled_at)))
+    .returning({ employee_id: hr_hour_deductions.employee_id, work_date: hr_hour_deductions.work_date, hours: hr_hour_deductions.hours, source: hr_hour_deductions.source });
+  return done.at(0);
+}
+
+/** Docks of a month with the employee, newest first; the cancelled ones too. */
 export async function loadDeductions(db: Db, companyId: number, first: string, last: string) {
   return db
     .select({
@@ -280,6 +302,7 @@ export async function loadDeductions(db: Db, companyId: number, first: string, l
       hours: hr_hour_deductions.hours,
       source: hr_hour_deductions.source,
       note: hr_hour_deductions.note,
+      cancelled_at: hr_hour_deductions.cancelled_at,
     })
     .from(hr_hour_deductions)
     .innerJoin(hr_employees, eq(hr_employees.id, hr_hour_deductions.employee_id))
