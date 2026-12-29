@@ -10,6 +10,7 @@ import { formatDate } from "../lib/utils";
 import { fmtSen } from "../../../shared/src/vendor/shared/format";
 import { generatePayslipPdf } from "../pages/hr/payslipPdf";
 import type { Payslip } from "../pages/hr/hrApi";
+import { statutoryAgeNote, type StatutoryAge } from "../vendor/shared/hr-payroll";
 import { otDayHours, otDayKind, otMultiplierRows, type OtDayDetail } from "../pages/hr/otDetail";
 
 type Pay =
@@ -36,6 +37,7 @@ type Pay =
         allowances: { label: string; amountSen: number }[];
         grossSen: number;
         statutoryEmployeeSen: number;
+        statutoryAge: StatutoryAge | null;
         pcbKnown: boolean;
         advanceSen: number;
         backpaySen: number;
@@ -118,6 +120,7 @@ export function MyPayBody() {
               ))}
             </div>
           )}
+          {statutoryAgeNote(e.statutoryAge) && <div style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 6 }}>{statutoryAgeNote(e.statutoryAge)}</div>}
           {!e.pcbKnown && <div style={{ fontSize: 11.5, color: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", marginTop: 6 }}>Income tax is not worked out yet; HR is completing your tax details.</div>}
           <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>
             Changes until HR approves the month. A missed day counts as absent only after two working days. A month's pay runs from the 23rd of last month to the 22nd.

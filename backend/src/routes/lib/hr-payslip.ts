@@ -5,7 +5,7 @@
  * allowances and the backpay deduction.
  * Statutory wages (owner 2026-12-29, as the outside payroll system): the whole
  * gross less reimbursed claims; EPF also leaves overtime out. */
-import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
+import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryAgeOf, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow, type StatutoryAge } from "../../scm/shared/hr-payroll";
 import { resolvePcb, type PcbCategory, type PcbStatus } from "../../scm/shared/hr-pcb";
 import type { PayRulesConfig } from "../../scm/shared/hr-pay-rules";
 import type { TripPay } from "../../scm/shared/hr-trip-pay";
@@ -37,6 +37,7 @@ export type PayslipEmployee = {
   otMultiplier: number;
   resignedOn: string;
   joinDate: string;
+  icNumber: string;
   paymentMethod: "TRANSFER" | "CASH";
   bankName: string;
   bankAccount: string;
@@ -71,6 +72,8 @@ export type PayslipFigures = {
   backpaySen: number;
   grossSen: number;
   statutory: ReturnType<typeof statutoryFor>;
+  /** The age rule the deductions followed; null when no statutory switch is on. */
+  statutoryAge: StatutoryAge | null;
   pcbSen: number;
   pcbStatus: PcbStatus;
   pcbNote: string;
@@ -203,7 +206,8 @@ export function buildPayslip(input: {
   const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const grossSen = pay.grossSen + commissionSen + tripAllowanceSen + allowancesSen;
   const taxableSen = grossSen - claimsSen(allowanceLines);
-  const statutory = statutoryFor({ epfSen: taxableSen - pay.otPaySen, socsoSen: taxableSen }, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);
+  const age = statutoryAgeOf(e.icNumber, period);
+  const statutory = statutoryFor({ epfSen: taxableSen - pay.otPaySen, socsoSen: taxableSen }, { epf: e.epf, socso: e.socso, eis: e.eis }, age, cfgEnd);
   const pcb = resolvePcb({
     pcbEnabled: e.pcb,
     year,
@@ -238,6 +242,7 @@ export function buildPayslip(input: {
     backpaySen,
     grossSen,
     statutory,
+    statutoryAge: e.epf || e.socso || e.eis ? age : null,
     pcbSen: pcb.pcbSen,
     pcbStatus: pcb.status,
     pcbNote: pcb.note,
