@@ -119,11 +119,18 @@ pick Store Reviewer there for another company: the script then stops.
 
 ## Before each submission
 
-**Run the setup script again shortly before each submission** (`STEP=setup`,
-`MODE=plan`, then `MODE=apply`). It moves `DEMO-SO-1`, `DEMO-DO-1` and
-`DEMO-TRIP-1` to today; the phone's run sheet shows the current month only, so an
-older delivery disappears from it. It adds no second copy and does not reset the
-delivery's status: after a reviewer has completed it, it still shows as done.
+**Run the setup script again shortly before each submission, and again whenever
+a reviewer has completed the demo delivery.** Actions, **Run a backend script on
+production** (`run-script.yml`), with the same four inputs as the first setup
+below: `script` `setup-store-review-demo.mjs`, `env`
+`STORE_REVIEW_COMPANY_CODE=DEMO`, `mode` `plan` first, then `apply` with
+`confirm` `CREATE THE STORE REVIEW DEMO`.
+
+It brings the demo stop back to "today, not yet delivered": `DEMO-SO-1`,
+`DEMO-DO-1` and `DEMO-TRIP-1` are dated today (the phone's run sheet shows the
+current month only), the delivery's arrival, signature, photos and location are
+cleared, and a problem reported on it is removed. It adds no second copy and
+touches the `DEMO` company only.
 
 ## Setting it up, in order
 

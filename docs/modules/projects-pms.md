@@ -371,3 +371,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `PageGuard.tsx`, `roleLabelAdmits.ts`, `crewScope.ts`,
   `frontend/src/vendor/scm/lib/pms-ledger-categories.ts`,
   `pms-reviewable-titles.ts`, `pms-project-status.ts`.
+
+## Reporting chat messages
+
+Messages by other people carry Report links, and a first post asks for the chat rules: `docs/modules/content-reports.md`.

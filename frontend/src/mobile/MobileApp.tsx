@@ -91,6 +91,7 @@ const MobileProductRequests = lazyPage(() => import("./MobileProductRequests").t
 const MobileFairReport = lazyPage(() => import("./MobileFairReport").then((m) => ({ default: m.MobileFairReport })));
 const MobileAutoCountSync = lazyPage(() => import("./MobileAutoCountSync").then((m) => ({ default: m.MobileAutoCountSync })));
 const MobileVenturePortalFeed = lazyPage(() => import("./MobileVenturePortalFeed").then((m) => ({ default: m.MobileVenturePortalFeed })));
+const StaffReports = lazyPage(() => import("../components/StaffReports").then((m) => ({ default: m.StaffReports })));
 const MobileChangeLog = lazyPage(() => import("./MobileChangeLog").then((m) => ({ default: m.MobileChangeLog })));
 const MobileDriverProblems = lazyPage(() => import("./MobileDriverProblems").then((m) => ({ default: m.MobileDriverProblems })));
 const MobileItSupport = lazyPage(() => import("./MobileItSupport").then((m) => ({ default: m.MobileItSupport })));
@@ -120,6 +121,7 @@ type Screen =
   | { t: "autocount-sync" }
   | { t: "venture-portal-feed" }
   | { t: "change-log" }
+  | { t: "staff-reports" }
   | { t: "driver-problems"; view?: "open" | "done"; focusId?: string; fromInbox?: true }
   | { t: "new-so"; mode: "new" | "edit" | "edit-draft"; docNo?: string; scanPrefill?: MobileScanPrefill; addLine?: boolean; convertFrom?: MobileConvertPrefill; loaner?: { kind: "cn" | "co"; key: string } }
   | { t: "scan" }
@@ -206,6 +208,7 @@ export function destinationScreen(to: string, label: string): DestinationTarget 
   if (path === "/hr/punch") return { t: "punch" };
   if (path === "/team") {
     const tab = new URLSearchParams((to.split("?")[1] || "")).get("tab");
+    if (tab === "reports") return { t: "staff-reports" };
     const teamKey =
       tab === "directory" || tab === "members"
         ? "members"
@@ -718,6 +721,21 @@ function MobileAppInner() {
     const maySee = can("*") || can("scm.changelog.read") || can("settings.manage");
     overlay = !maySee ? <TabLocked title="Change Log" /> : <MobileChangeLog onBack={back} />;
   }
+  else if (screen.t === "staff-reports") {
+    overlay = !can("users.manage") ? (
+      <TabLocked title="Staff reports" />
+    ) : (
+      <div className="hz-m" style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", background: "var(--app-bg)" }}>
+        <header style={{ background: "var(--hz-c-surface)", borderBottom: "1px solid var(--line)", padding: "calc(env(safe-area-inset-top) + 16px) 16px 14px" }}>
+          <button onClick={back} style={{ display: "flex", alignItems: "center", gap: 4, background: "none", border: "none", color: "var(--teal)", fontFamily: "inherit", fontSize: 13, fontWeight: 600 }}>‹ Back</button>
+          <div style={{ fontSize: 19, fontWeight: 800, color: "var(--ink)", marginTop: 6 }}>Staff reports</div>
+        </header>
+        <div style={{ flex: 1, overflow: "auto", WebkitOverflowScrolling: "touch", padding: 12 }}>
+          <StaffReports />
+        </div>
+      </div>
+    );
+  }
   else if (screen.t === "autocount-sync") {
     const mayRead = can("*") || can("scm.autocount.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="AutoCount Sync" /> : <MobileAutoCountSync onBack={back} />;
@@ -1016,7 +1034,7 @@ function MobileAppInner() {
               focusProjectId={calJump?.projectId}
             />
           ) : <TabLocked title="Calendar" />)}
-          {tab === "profile" && <MobileProfile onLogout={logout} orgItems={withoutUnconnectedItSupport(profileOrgItems, itConnected)} onOpenOrg={openRoute} />}
+          {tab === "profile" && <MobileProfile onLogout={logout} orgItems={[...withoutUnconnectedItSupport(profileOrgItems, itConnected), ...(can("users.manage") ? [{ to: "/team?tab=reports", label: "Staff reports" }] : [])]} onOpenOrg={openRoute} />}
         </FullPageContext.Provider>
         </MobileCrashBoundary>
       </div>
