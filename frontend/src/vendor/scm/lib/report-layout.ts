@@ -183,6 +183,16 @@ const withSpares = (move: LayoutMove, { report, layout, blocks, accounts }: Repo
   if (item.kind !== 'block' || !block) return move;
   return { ...move, item: { ...item, loose: [...new Set([...item.loose, ...unplacedAccounts(report, layout, block, accounts).map((a) => a.code)])] } };
 };
+/** The moves made, in their order, on a report's layout as the server gave it. `still`: the ones that can be made on it. */
+export const movesOn = (now: ReportLayoutResponse, moves: readonly LayoutMove[]): { layout: Layout; still: LayoutMove[] } => {
+  let { layout } = now;
+  const still = moves.filter((move) => {
+    const next = moved(layout, withSpares(move, { ...now, layout }));
+    layout = next ?? layout;
+    return next !== null;
+  });
+  return { layout, still };
+};
 /** Saves the moves, in the order they were made, on a report's layout as the server has it now, so a page open for long puts
     nobody's change back. The answer is kept as this browser's read of the layout: a page lays the rows it has read on it
     itself, with none of its figures read again. */
@@ -193,12 +203,7 @@ export const useMovesOnLayout = (report: ReportKey) => {
     scope: { id: `report-layout-${report}` },
     mutationFn: async (moves: readonly LayoutMove[]) => {
       const now = await qc.fetchQuery({ ...read, staleTime: 0 });
-      let { layout } = now;
-      const still = moves.filter((move) => {
-        const next = moved(layout, withSpares(move, { ...now, layout }));
-        layout = next ?? layout;
-        return next !== null;
-      });
+      const { layout, still } = movesOn(now, moves);
       if (still.length < moves.length) throw new LayoutChangedMeanwhile(still);
       return sameTree(layout, now.layout) ? now : putLayout(report, layout);
     },

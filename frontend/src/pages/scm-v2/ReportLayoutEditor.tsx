@@ -37,7 +37,7 @@ import { useSaveOnLeave } from '../../hooks/useLeaveGuard';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import {
-  REPORT_TITLES, SPLIT_MAX_PART, addCategory, addSubtotal, categoryIds, crossesBlocks, itemKey, moveWithinSiblings, newCategoryId, newSubtotalId, removeCategory, removeSubtotal,
+  REPORT_TITLES, SPLIT_MAX_PART, addCategory, addSubtotal, categoryIds, crossesBlocks, itemKey, moveWithinSiblings, movesOn, newCategoryId, newSubtotalId, removeCategory, removeSubtotal,
   renameCategory, setAccountFlow, setAccountSplit, setCategoryFlow, setCategorySplit, setCategoryTick, setTotalLabel, splitChoice, splitOfChoice, splitPart, splitWord, unplaceAccount,
   unplacedAccounts, useReportLayout, useResetReportLayout, useSaveReportLayout, withMove,
   type CashSplit, type DropTarget, type Flow, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutCompany, type LayoutItem, type LayoutMove, type ReportKey,
@@ -98,7 +98,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   useEffect(() => {
     if (!data) return;
     if (!dirty) setDraft(data.layout);
-    else setDraft((now) => now ?? brought.reduce((layout, move) => withMove(layout, move) ?? layout, data.layout));
+    else setDraft((now) => now ?? movesOn(data, brought).layout);
   }, [data, dirty, brought]);
 
   const names = useMemo(() => new Map((data?.accounts ?? []).map((a) => [a.code, a])), [data]);
