@@ -124,6 +124,7 @@ import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
+import { isLiveDo, settleSoFlow, startSoFlowReads, type SoFlowDocs } from '../lib/so-flow-docs';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -1537,6 +1538,7 @@ export type SoLifecycle = 'none' | 'delivered' | 'invoiced' | 'returned';
 export async function computeSoLifecycle(
   sb: any,
   docNos: string[],
+  flow?: SoFlowDocs,
 ): Promise<Map<string, SoLifecycle>> {
   const out = new Map<string, SoLifecycle>();
   const ids = [...new Set(docNos.filter(Boolean))];
@@ -1551,38 +1553,18 @@ export async function computeSoLifecycle(
     events.set(doc, arr);
   };
 
-  const [doRes, siRes] = await Promise.all([
-    sb.from('delivery_orders')
-      .select('id, so_doc_no, do_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-    sb.from('sales_invoices')
-      .select('so_doc_no, invoice_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-  ]);
-  if (doRes.error || siRes.error) throw readFailureError('so_lifecycle', doRes.error ?? siRes.error);
-
+  const { dos, invoices, returns } = flow ?? await settleSoFlow(startSoFlowReads(sb, ids));
   const doToSo = new Map<string, string>();
-  for (const d of (doRes.data ?? []) as Array<{ id: string; so_doc_no: string | null; do_date: string | null; created_at: string | null }>) {
+  for (const d of dos.filter(isLiveDo)) {
     if (d.so_doc_no) doToSo.set(d.id, d.so_doc_no);
     push(d.so_doc_no, { date: d.do_date ?? d.created_at ?? '', createdAt: d.created_at ?? '', kind: 'delivered' });
   }
-  for (const s of (siRes.data ?? []) as Array<{ so_doc_no: string | null; invoice_date: string | null; created_at: string | null }>) {
+  for (const s of invoices) {
     push(s.so_doc_no, { date: s.invoice_date ?? s.created_at ?? '', createdAt: s.created_at ?? '', kind: 'invoiced' });
   }
-
-  const doIds = [...doToSo.keys()];
-  if (doIds.length > 0) {
-    const { data: drRows, error: drErr } = await sb.from('delivery_returns')
-      .select('delivery_order_id, return_date, created_at, status')
-      .in('delivery_order_id', doIds)
-      .neq('status', 'CANCELLED');
-    if (drErr) throw readFailureError('so_lifecycle', drErr);
-    for (const r of (drRows ?? []) as Array<{ delivery_order_id: string | null; return_date: string | null; created_at: string | null }>) {
-      const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
-      push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', kind: 'returned' });
-    }
+  for (const r of returns) {
+    const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
+    push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', kind: 'returned' });
   }
 
   const priority: Record<SoLifecycle, number> = { none: 0, delivered: 1, invoiced: 2, returned: 3 };
@@ -1627,6 +1609,7 @@ export async function computeDoLifecycle(
 export async function soCurrentDocNo(
   sb: any,
   docNos: string[],
+  flow?: SoFlowDocs,
 ): Promise<Map<string, string>> {
   const ids = [...new Set(docNos.filter(Boolean))];
   if (ids.length === 0) return new Map();
@@ -1639,38 +1622,18 @@ export async function soCurrentDocNo(
     byKey.set(doc, arr);
   };
 
-  const [doRes, siRes] = await Promise.all([
-    sb.from('delivery_orders')
-      .select('id, so_doc_no, do_number, do_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-    sb.from('sales_invoices')
-      .select('so_doc_no, invoice_number, invoice_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-  ]);
-  if (doRes.error || siRes.error) throw readFailureError('so_lifecycle', doRes.error ?? siRes.error);
-
+  const { dos, invoices, returns } = flow ?? await settleSoFlow(startSoFlowReads(sb, ids));
   const doToSo = new Map<string, string>();
-  for (const d of (doRes.data ?? []) as Array<{ id: string; so_doc_no: string | null; do_number: string | null; do_date: string | null; created_at: string | null }>) {
+  for (const d of dos.filter(isLiveDo)) {
     if (d.so_doc_no) doToSo.set(d.id, d.so_doc_no);
     push(d.so_doc_no, { date: d.do_date ?? d.created_at ?? '', createdAt: d.created_at ?? '', rank: 1, docNumber: d.do_number ?? '—' });
   }
-  for (const s of (siRes.data ?? []) as Array<{ so_doc_no: string | null; invoice_number: string | null; invoice_date: string | null; created_at: string | null }>) {
+  for (const s of invoices) {
     push(s.so_doc_no, { date: s.invoice_date ?? s.created_at ?? '', createdAt: s.created_at ?? '', rank: 2, docNumber: s.invoice_number ?? '—' });
   }
-
-  const doIds = [...doToSo.keys()];
-  if (doIds.length > 0) {
-    const { data: drRows, error: drErr } = await sb.from('delivery_returns')
-      .select('delivery_order_id, return_number, return_date, created_at, status')
-      .in('delivery_order_id', doIds)
-      .neq('status', 'CANCELLED');
-    if (drErr) throw readFailureError('so_lifecycle', drErr);
-    for (const r of (drRows ?? []) as Array<{ delivery_order_id: string | null; return_number: string | null; return_date: string | null; created_at: string | null }>) {
-      const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
-      push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', rank: 3, docNumber: r.return_number ?? '—' });
-    }
+  for (const r of returns) {
+    const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
+    push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', rank: 3, docNumber: r.return_number ?? '—' });
   }
 
   return currentDocNoByKey(byKey);
