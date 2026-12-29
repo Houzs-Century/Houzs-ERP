@@ -1712,7 +1712,7 @@ function DataTableInner<T, L>({
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const rowHeightRef = useRef(ROW_HEIGHT_ESTIMATE);
   const firstDrawDone = useRef(false);
-  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen() }));
+  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen(0) }));
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   useEffect(() => {
@@ -1736,6 +1736,12 @@ function DataTableInner<T, L>({
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires per nonce, not per render
   }, [scrollToRow?.nonce]);
+  useEffect(() => {
+    const body = tbodyRef.current;
+    if (effectiveLoading && !firstDrawDone.current && body) {
+      setWinRange({ start: 0, end: rowsToFillScreen(body.getBoundingClientRect().top) });
+    }
+  }, [effectiveLoading]);
   useEffect(() => {
     if (!canVirtualize) return;
     let raf = 0;
