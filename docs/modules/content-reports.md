@@ -24,7 +24,9 @@ list at **Team, Staff reports** (`/team?tab=reports`; on the phone, Profile,
 Staff reports). The person reported gets no notice and does not see the report
 about themselves. **Remove message** takes a chat message out of the chat (the
 row is archived, not deleted; a screen already open drops it on reload).
-**Mark done** only closes the report. To stop a person, disable the account in
+A message that holds sales numbers
+is neither copied into the report nor removed from here: it is voided in the
+project, by the people who may do that. **Mark done** only closes the report. To stop a person, disable the account in
 Team.
 
 ## API (`backend/src/routes/content-reports.ts`, `/api/content-reports`)

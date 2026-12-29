@@ -44,13 +44,20 @@ const FIXTURE = `
   INSERT INTO public.assistant_messages VALUES ('a1', '2', 'assistant', 'an answer'), ('a2', '3', 'assistant', 'theirs');
 `;
 
+/** The tables that say who stands at an event, so may read its sales report messages. */
+const SALES_PEOPLE = `
+  CREATE TABLE public.sales_reps (id serial PRIMARY KEY, user_id integer);
+  CREATE TABLE public.project_sales_attendees (project_id integer, sales_rep_id integer);
+  ALTER TABLE public.projects ADD COLUMN pic_id integer;
+`;
+
 let admin: Sql;
 let sql: Sql;
 
-async function call(method: string, path: string, body?: unknown, who = 2, permissions: string[] = ['*']) {
+async function call(method: string, path: string, body?: unknown, who = 2, permissions: string[] = ['*'], position = '') {
   const app = new Hono();
   app.use('*', async (c, next) => {
-    c.set('user' as never, { id: who, permissions, permissions_set: new Set(permissions), page_access: {} } as never);
+    c.set('user' as never, { id: who, position_name: position, permissions, permissions_set: new Set(permissions), page_access: {} } as never);
     c.set('companyId' as never, 1 as never);
     c.set('allowedCompanyIds' as never, [1] as never);
     await next();
@@ -149,5 +156,20 @@ describePg('content reports', () => {
     expect((await call('POST', '/1/done', { remove: true }, 1)).status).toBe(200);
     expect((await sql`SELECT id FROM project_activity WHERE archived_at IS NOT NULL`).map((r) => r.id)).toEqual([1]);
     expect((await call('GET', '', undefined, 1)).json.data[0].handled_at).not.toBeNull();
+  });
+
+  test('a message with sales numbers is not copied into the report and is not removed from here', async () => {
+    await sql`UPDATE project_activity SET note = '10/10\n1. HC13316 RM3388 Shawn' WHERE id = 1`;
+    await sql.unsafe(SALES_PEOPLE);
+    await sql`UPDATE users SET email = 'reporter@example.test' WHERE id = 2`;
+    expect((await call('POST', '/project-chat', { activityId: 1, reason: 'rude' }, 2)).status).toBe(404);
+    expect((await call('POST', '/project-chat', { activityId: 1, reason: 'rude' }, 2, ['*'], 'Finance Manager')).status).toBe(200);
+    const [row] = (await call('GET', '', undefined, 1)).json.data;
+    expect(row.excerpt).not.toContain('3388');
+    expect((await notices())[0]!.body).not.toContain('3388');
+    expect((await call('POST', '/1/done', { remove: true }, 1)).status).toBe(409);
+    expect(await sql`SELECT id FROM project_activity WHERE archived_at IS NOT NULL`).toHaveLength(0);
+    expect((await call('GET', '', undefined, 1)).json.data[0].handled_at).toBeNull();
+    expect((await call('POST', '/1/done', {}, 1)).status).toBe(200);
   });
 });

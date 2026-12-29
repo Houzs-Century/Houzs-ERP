@@ -7,6 +7,7 @@ import type { AuthUser } from "../services/auth";
 import { usersHoldingPermission, usersOnDeskFor } from "../services/permissionHolders";
 import { postPersonalNotice } from "../services/personalNotice";
 import { visibleProjectActivity } from "./lib/project-activity-visibility";
+import { isSalesReportNote } from "./lib/sales-report-bills";
 
 /** Reports about staff messages and AI answers, and the chat rules acceptance (docs/modules/content-reports.md). */
 export const REPORT_REASONS = {
@@ -134,6 +135,10 @@ async function tellManagers(env: Env, reportId: number, r: Report): Promise<void
 
 const SENT = { ok: true, message: "Thank you. Your report was sent to the management." };
 const TOO_MANY = { error: "You have sent many reports. Please try again later." };
+const SALES_EXCERPT = "Sales report message. Open the project to read it.";
+const SALES_NOT_HERE = {
+  error: "This message holds sales numbers, so it cannot be removed here. Ask Finance or the Sales Director to void it in the project.",
+};
 const GONE = { error: "That message could not be found." };
 
 app.post("/project-chat", requirePageAccess("projects.list"), async (c) => {
@@ -169,7 +174,7 @@ app.post("/project-chat", requirePageAccess("projects.list"), async (c) => {
     projectId: Number(row.project_id),
     reportedUserId: author,
     reportedName: row.user_name,
-    excerpt: (row.note ?? "").slice(0, 1000),
+    excerpt: isSalesReportNote(row.note) ? SALES_EXCERPT : (row.note ?? "").slice(0, 1000),
     reason: input.reason,
     note: input.note,
   });
@@ -232,12 +237,25 @@ app.post("/:id/done", requirePermission("users.manage"), async (c) => {
   const company = requireActiveCompanyId(c);
   if (!company.ok) return c.json(company.refusal, 409);
   const body = await bodyOf(c);
+  const id = Number(c.req.param("id")) || 0;
+  if (body?.remove === true) {
+    // Sales figures are read from these messages; only the project's own void, with its own people and trail, may drop one.
+    const message = await c.env.DB.prepare(
+      `SELECT act.note FROM content_reports r
+         JOIN project_activity act ON r.surface = 'project_chat' AND r.message_ref = CAST(act.id AS text)
+        WHERE r.id = ? AND r.company_id = ? AND act.archived_at IS NULL
+          AND (r.reported_user_id IS NULL OR r.reported_user_id <> ?)`,
+    )
+      .bind(id, company.companyId, user.id)
+      .first<{ note: string | null }>();
+    if (isSalesReportNote(message?.note)) return c.json(SALES_NOT_HERE, 409);
+  }
   const report = await c.env.DB.prepare(
     `UPDATE content_reports SET handled_at = now(), handled_by = ?
       WHERE id = ? AND company_id = ? AND (reported_user_id IS NULL OR reported_user_id <> ?)
       RETURNING surface, target_kind, message_ref`,
   )
-    .bind(user.id, Number(c.req.param("id")) || 0, company.companyId, user.id)
+    .bind(user.id, id, company.companyId, user.id)
     .first<{ surface: string; target_kind: string; message_ref: string }>();
   if (!report) return c.json({ error: "That report could not be found." }, 404);
   if (body?.remove === true && report.surface === "project_chat") {
