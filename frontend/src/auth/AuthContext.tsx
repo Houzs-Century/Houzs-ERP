@@ -130,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const coverPage = useCallback(() => {
     holdRequests();
+    void dropPrintPreviews();
     const typed = somethingTyped();
     setState((prev) => ({
       ...prev,
