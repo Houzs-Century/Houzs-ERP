@@ -41,6 +41,7 @@
 // ----------------------------------------------------------------------------
 
 import { ofBp, workRebates, type RebateKind, type RebateTerms, type WorkedRebates } from './forecast-rebates';
+import type { OpexRate } from './opex-rate';
 
 export type ForecastCell = { bp: number } | { amtSen: number };
 /** One month's keyed lines: account code → the cell. A line not keyed is not a line. */
@@ -448,7 +449,8 @@ export type ForecastDepartments = {
     每个地方的sales 不一样」), each place a column of its own: `sell`, those whose sales are typed, in the page's order, `fairs`
     the one among them that is no showroom; `others`, what names no place; `department`, the one department Actual knows them
     all by; `service`, the sales accounts the rates between departments leave out; `groups`, the accounts a product group of
-    the orders sells and costs on. */
+    the orders sells and costs on; `opex`, the account its operating and logistics are on with the rates each place pays them at
+    (opex-rate.ts), null where they are as booked. */
 export type ForecastPlaces = {
   sell: string[];
   fairs: string;
@@ -456,6 +458,7 @@ export type ForecastPlaces = {
   department: string;
   service: string[];
   groups: Record<string, { sales: string; cost: string }>;
+  opex: (OpexRate & { code: string }) | null;
 };
 /** A supplier's rebates in the Performance view (owner 2026-12-28: by the month's own mattress cost), each kind on its line:
     its terms, the goods bought from it in basis points of the fairs' mattress & sofa cost, and its display discount in basis

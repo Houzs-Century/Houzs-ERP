@@ -11,6 +11,8 @@
      • a place's own page, a showroom's the one ticked alone: its sales product by product, every % of its own sales, G&A
        paid on them;
      • any other line typed on All departments is the company's, kept as typed and given out; over a place's own it asks first;
+     • operating and logistics (owner 2026-12-29) are in grey at the month's rate of each place's own sales, following what is
+       typed, or Finance's figure on Actual given out by them;
      • a month with Auto off on Actual counts only what is typed, and the page says which;
      • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in;
      • the files hold the places as the page does, a place's named after it;
@@ -36,7 +38,7 @@ const xlsx = vi.fn();
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 
 import { ForecastPnl } from './ForecastPnl';
-import { PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
+import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
 import { cellAt, figures, months, row, rowIds, shares } from './forecastTable.testutil';
 import f from './reports/Forecast.module.css';
 
@@ -411,6 +413,50 @@ describe('any other line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Where RENTAL NORTH, Dec 2026 comes from' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show the lines booked over Sep 2026 – Nov 2026' }));
     await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=performance&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11&keys=900-R048'));
+  });
+});
+
+describe("operating and logistics at the month's rate (owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」)", () => {
+  const OPEX = '900-O001';
+  const LINE = `${OPEX} · OPERATING`;
+  const SET = "the rate under Settings on the Department P&L's Performance.";
+  beforeEach(() => {
+    forecast = { ...forecast, accounts: [...PLACE_ACCOUNTS, { code: OPEX, name: 'OPERATING', section: 'EXPENSES', type: 'EXPENSE' }] };
+    departments = { departments: { ...PLACE_DEPTS, homes: { ...PLACE_DEPTS.homes, [OPEX]: 'others' }, places: { ...PLACES, opex: { code: OPEX, rateBp: 1600, above: { sen: 22_000_000, bp: 1400 } } } } };
+  });
+  const byShowroom = () => ['North', 'South'].map((place) => box(`2026-12 ${LINE}, ${place} amount`).value);
+
+  test('in grey, a share of what each place sells; the second rate once what is typed takes the month above the amount', async () => {
+    await draw();
+    expect(pair(`2026-12 ${LINE}`)).toEqual(['32,000.00', '15.7%']);
+    expect(box(`2026-12 ${LINE} amount`).classList.contains(f.averaged!)).toBe(true);
+    expect(box(`2026-12 ${LINE} amount`).title).toBe(`Dec 2026. Operating and logistics at 16% of the month's sales excluding service: ${SET}`);
+    expect(screen.getByText(/Operating and logistics go by each place's sales excluding service/)).toBeTruthy();
+    type(`2026-12 ${SOFA}, South amount`, '40000');
+    expect([dec(`acc:${OPEX}`), months(`acc:${OPEX}`)[1]]).toEqual(['33,600.00', '32,000.00']);
+    department('Showroom');
+    fireEvent.click(screen.getByRole('button', { name: `Show the showrooms of ${OPEX}` }));
+    expect(byShowroom()).toEqual(['16,800.00', '5,600.00']);
+    expect(box(`2026-12 ${LINE}, South amount`).title).toBe(`Dec 2026. Operating and logistics at 14% of its own sales excluding service, the company selling more than RM 220,000 in the month: ${SET}`);
+  });
+
+  test("Finance's figure on Actual stands, each place's part by its own sales; what it opens names no booked line", async () => {
+    forecast = { ...forecast, months: { '2026-12': { [OPEX]: { amtSen: 4_000_000 } } } };
+    await draw();
+    expect([dec(`acc:${OPEX}`), months(`acc:${OPEX}`)[1]]).toEqual(['40,000.00', '32,000.00']);
+    department('Showroom');
+    fireEvent.click(screen.getByRole('button', { name: `Show the showrooms of ${OPEX}` }));
+    expect(byShowroom()).toEqual(['24,000.00', '']);
+    expect(box(`2026-12 ${LINE}, North amount`).title).toBe("Dec 2026. Its part of what is keyed on Actual, by each place's sales excluding service.");
+    fireEvent.click(within(cellAt(`acc:${OPEX}`, '2027-01')).getByRole('button'));
+    expect(screen.getAllByText(`Operating and logistics at 16% of its own sales excluding service: ${SET}`)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Show the lines booked/ })).toBeNull();
+  });
+
+  test('a company with no such rate says nothing of it', async () => {
+    departments = { departments: PLACE_DEPTS };
+    await draw();
+    expect([row(`acc:${OPEX}`), screen.queryByText(/Operating and logistics go by/)]).toEqual([null, null]);
   });
 });
 

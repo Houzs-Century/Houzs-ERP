@@ -9,7 +9,8 @@
    GET /accounting/reports/performance?from&to;
    POST /accounting/reports/performance/settings {rateBp, account, also}.
    `also`: the other accounts the rate covers (owner 2026-10-06: 2990's
-   transport is inside the 16%), each with the accounts under it.
+   transport is inside the 16%), each with the accounts under it, less the ones
+   the chart gives another department (scm/lib/department-opex.ts coveredBeside).
    The arithmetic is acc/performance-pnl.ts; see accounting.md. */
 
 import type { Context } from 'hono';
@@ -21,10 +22,11 @@ import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { loadAccounts, loadSums, sectionResolver, type AccountRow, type SumRow } from './accounting-reports';
 import { allowedIds, resolveLayout, type ResolvedLayout } from './accounting-report-layouts';
 import {
-  accountsUnder, buildPerformanceReport, loadPerformanceSettings, normaliseAlso, performanceLayout, savePerformanceSettings,
+  buildPerformanceReport, loadPerformanceSettings, normaliseAlso, performanceLayout, savePerformanceSettings,
   type PerfExpense, type PerfLine, type PerfOrder, type PerformanceLayout, type PerformanceReport, type PerformanceSettings,
 } from '../../acc/performance-pnl';
 import { commissionForPeriod, loadCommissionFacts, type CommissionFacts } from '../../acc/performance-commission';
+import { coveredBeside } from '../lib/department-opex';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 const requirePerm = (c: Ctx): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
@@ -122,7 +124,7 @@ export async function buildPerformance(companyId: number, from: string, to: stri
   /* The account part on the report's own layout (docs/bugs/0912). */
   const laid = await src.layout();
   if (!laid.ok) return { ok: false, reason: laid.reason };
-  const alsoCodes = accountsUnder(st.settings.also, accs.accounts);
+  const alsoCodes = coveredBeside(st.settings, accs.accounts);
   const nameOf = new Map(accs.accounts.map((a) => [a.account_code, a.account_name ?? null]));
   const alsoNamed = st.settings.also.map((code) => ({ code, name: nameOf.get(code) ?? null }));
   const cf = await src.commission();

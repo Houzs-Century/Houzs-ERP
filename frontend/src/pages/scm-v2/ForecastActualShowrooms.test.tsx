@@ -90,7 +90,7 @@ const NOTHING_BOOKED = { month: NOV, salesSen: 0, costOfSalesSen: 0, grossSen: 0
 const EMPTY = { tradingIncome: [], costOfSales: [], otherIncome: [], expenses: [], taxation: [] };
 const SHOWROOM_BOOKS: DepartmentView = {
   from: '2026-11-01', to: '2026-12-31', dept: 'showroom', label: 'Showroom', months: [NOV], basis: 'actual', rates: {} as DepartmentView['rates'], selling: 'showroom', orders: null,
-  merchandiseAccounts: [], rebateRules: null, logisticsProblem: null, releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, betweenRows: [],
+  merchandiseAccounts: [], rebateRules: null, logisticsProblem: null, releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, operating: null, betweenRows: [],
   perMonth: [NOTHING_BOOKED], tree: EMPTY, between: [], estimated: {}, teams: null,
   showrooms: {
     units: [{ key: '11', label: 'North' }, { key: '12', label: 'South' }, { key: 'others', label: 'Others' }],

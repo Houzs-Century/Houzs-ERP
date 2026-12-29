@@ -17,6 +17,7 @@ export const PLACE_ACCOUNTS: ForecastAccount[] = [
 ];
 
 export const PLACES: ForecastPlaces = {
+  opex: null,
   sell: ['exhibition', '11', '12'], fairs: 'exhibition', others: 'others', department: 'showroom', service: ['503-0000'],
   groups: {
     mattress: { sales: '500-0001', cost: '601-0001' }, bedframe: { sales: '500-0001', cost: '601-0001' },

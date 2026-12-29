@@ -20,9 +20,12 @@
        refused by name when out of range; a bad range is refused; the
        permission gate answers at this end;
      • the rate may also cover other accounts (owner 2026-10-06: 2990's
-       transport is inside the 16%), each with every account under it: left
-       out of the expenses, printed at nil where they sit, named on the rate's
-       line; a company that names none (Houzs) keeps them as booked.
+       transport is inside the 16%), each with every account under it but one
+       the chart gives another department: left out of the expenses, printed at
+       nil where they sit, named on the rate's line; a company that names none
+       (Houzs) keeps them as booked;
+     • a month above an amount takes a second rate, the whole month (owner
+       2026-12-29: above 400k 14%), each month of a longer report at its own.
    Real handlers, fake PostgREST (fakeSb). */
 
 import { Hono } from 'hono';
@@ -138,7 +141,7 @@ describe('the Performance P&L', () => {
     ]);
     expect(body.totals).toEqual({ salesSen: 523000, cogsSen: 301000, gpSen: 222000, gpPct: 42.4, salesExServiceSen: 500000 });
     expect(body.operatingExpense).toEqual({
-      rateBp: 1600, baseSen: 500000, amountSen: 80000,
+      rateBp: 1600, above: null, baseSen: 500000, amountSen: 80000,
       account: '900-O001', accountName: 'OPERATIING EXPENSE', accountFound: true, bookedSen: 243550,
       also: [], alsoBookedSen: 0,
     });
@@ -152,7 +155,7 @@ describe('the Performance P&L', () => {
     expect(body.otherIncomeSen).toBe(50000);
     expect(body.netSen).toBe(222000 + 50000 - 80000 - 4600000);
     expect(body.netPct).toBe(-842.8);
-    expect(body.settings).toEqual({ rateBp: 1600, account: '900-O001', also: [] });
+    expect(body.settings).toEqual({ rateBp: 1600, account: '900-O001', also: [], above: null });
     /* The account part on the report's tree (docs/bugs/0912): the chart's
        own — every expense at the root here — the computed operating expense
        standing where 900-O001 sits, under its own sentence, % of SALES on
@@ -198,7 +201,7 @@ describe('the Performance P&L', () => {
     const { app } = harness([GL_PERM], [{ company_id: CO, performance_opex_rate_bp: 2000, performance_opex_account: '900-Z999' }]);
     const { body } = await read(app, 'from=2026-07-01&to=2026-07-31');
     expect(body.operatingExpense).toEqual({
-      rateBp: 2000, baseSen: 500000, amountSen: 100000,
+      rateBp: 2000, above: null, baseSen: 500000, amountSen: 100000,
       account: '900-Z999', accountName: null, accountFound: false, bookedSen: 0,
       also: [], alsoBookedSen: 0,
     });
@@ -252,7 +255,7 @@ describe('the Performance P&L', () => {
       orders: [{ doc_no: 'SO-9', so_date: '2026-07-03', status: 'DELIVERED', delivery_fee_sen: null }],
       lines: [{ doc_no: 'SO-9', item_group: 'sofa', item_code: 'SOFA-L3', qty: 2, total_sen: 200000, unit_cost_sen: 70000, line_cost_sen: null, cancelled: false }],
       expenses: [],
-      settings: { rateBp: 1600, account: '900-O001', also: [] },
+      settings: { rateBp: 1600, account: '900-O001', also: [], above: null },
       account: { code: '900-O001', name: 'OPERATIING EXPENSE' },
     });
     expect(r.groups.map((g) => g.key)).toEqual(['bedframe', 'mattress', 'sofa', 'dining', 'accessory', 'service']);
@@ -276,15 +279,17 @@ describe('the rate also covers other accounts', () => {
       { ...acct('900-T004', 'TRANSPORTATION FEE', 'EXPENSE', 'EXPENSES'), parent_code: '900-0000' },
       { ...acct('900-T006', 'TRANSPORT (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSE', 'EXPENSES'), parent_code: '900-T004' },
       { ...acct('900-T008', 'TRANSPORTATION FEES - OTHERS', 'EXPENSE', 'EXPENSES'), parent_code: '900-0000' },
+      { ...acct('900-T030', 'TRANSPORT FAIR', 'EXPENSE', 'EXPENSES'), parent_code: '900-T004', department_row: 'exhibition' },
     );
     (sb.tables.v_gl_entries as Row[]).push(
       gl('900-T006', 'TRANSPORT (KL, SLG, MLK, JHR, OTHERS)', 'EXPENSE', '2026-07-10', 1260720, 0),
       gl('900-T008', 'TRANSPORTATION FEES - OTHERS', 'EXPENSE', '2026-07-12', 19090, 0),
+      gl('900-T030', 'TRANSPORT FAIR', 'EXPENSE', '2026-07-13', 2500, 0),
     );
   };
   const flat = (nodes: any[]): any[] => nodes.flatMap((n) => [n, ...flat(n.children ?? [])]);
 
-  test('the covered account — and the ones under it — leave the expenses, print at nil, and the rate names it; 900-T008 stays as booked', async () => {
+  test('the covered account — and the ones under it — leave the expenses, print at nil, and the rate names it; 900-T008 and a fair\'s transport stay as booked', async () => {
     const { app, sb } = harness([GL_PERM], [ALSO]);
     transport(sb);
     const { body } = await read(app, 'from=2026-07-01&to=2026-07-31');
@@ -294,8 +299,8 @@ describe('the rate also covers other accounts', () => {
       alsoBookedSen: 1260720,
     });
     expect(body.inRate.map((e: any) => [e.code, e.amountSen])).toEqual([['900-T006', 1260720]]);
-    expect(body.otherExpenses.map((e: any) => e.code)).toEqual(['900-A014', '900-R048', '900-T008']);
-    expect(body.netSen).toBe(222000 + 50000 - 80000 - 4600000 - 19090);
+    expect(body.otherExpenses.map((e: any) => e.code)).toEqual(['900-A014', '900-R048', '900-T008', '900-T030']);
+    expect(body.netSen).toBe(222000 + 50000 - 80000 - 4600000 - 19090 - 2500);
     const lines = flat(body.layout.expenses);
     expect(lines.find((n) => n.code === '900-T006')?.amountSen).toBe(0);
     expect(lines.find((n) => n.code === '900-T008')?.amountSen).toBe(19090);
@@ -308,7 +313,7 @@ describe('the rate also covers other accounts', () => {
     transport(sb);
     const { body } = await read(app, 'from=2026-07-01&to=2026-07-31');
     expect(body.inRate).toEqual([]);
-    expect(body.otherExpenses.map((e: any) => e.code)).toEqual(['900-A014', '900-R048', '900-T006', '900-T008']);
+    expect(body.otherExpenses.map((e: any) => e.code)).toEqual(['900-A014', '900-R048', '900-T006', '900-T008', '900-T030']);
   });
 
   test('the settings take the list — codes upper-cased, once each, never the rate\'s own account; a bad code is refused', async () => {
@@ -320,6 +325,30 @@ describe('the rate also covers other accounts', () => {
     const bad = await post(app, { rateBp: 1600, account: '900-O001', also: ['900-T004', 'DROP TABLE;'] });
     expect(bad.status).toBe(400);
     expect((await bad.json() as { error: string }).error).toBe('bad_also');
+  });
+});
+
+/* July sells 5,000.00 excluding service, August 7,777.00: under the made-up amount and above it. */
+describe('a second rate for a month above an amount', () => {
+  const ABOVE = { performance_opex_above_sen: 600_000, performance_opex_above_rate_bp: 1000 };
+  const RATES = { company_id: CO, performance_opex_rate_bp: 1600, performance_opex_account: '900-O001', ...ABOVE };
+
+  test('each month at its own, whole; the line names both', async () => {
+    const { app } = harness([GL_PERM], [RATES]);
+    const at = async (qs: string) => (await read(app, qs)).body.operatingExpense;
+    expect(await at('from=2026-07-01&to=2026-07-31')).toMatchObject({ rateBp: 1600, above: { sen: 600_000, bp: 1000 }, baseSen: 500_000, amountSen: 80_000 });
+    expect(await at('from=2026-08-01&to=2026-08-31')).toMatchObject({ baseSen: 777_700, amountSen: 77_770 });
+    const { body } = await read(app, 'from=2026-07-01&to=2026-08-31');
+    expect(body.operatingExpense).toMatchObject({ baseSen: 1_277_700, amountSen: 157_770 });
+    expect(body.settings).toEqual({ rateBp: 1600, account: '900-O001', also: [], above: { sen: 600_000, bp: 1000 } });
+    expect(body.layout.expenses.find((n: any) => n.key === '900-O001').label)
+      .toBe('Operating expense — 16.00% of sales excluding service (12,777.00), 10.00% in a month above 6,000.00, in place of 900-O001 OPERATIING EXPENSE');
+  });
+
+  test('saving the first rate and its accounts here leaves the second as it is', async () => {
+    const { app, sb } = harness([GL_PERM], [RATES]);
+    expect((await post(app, { rateBp: 1800, account: '900-O001' })).status).toBe(200);
+    expect(sb.tables.acc_company_settings).toEqual([expect.objectContaining({ performance_opex_rate_bp: 1800, ...ABOVE })]);
   });
 });
 

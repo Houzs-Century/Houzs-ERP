@@ -34,7 +34,7 @@ import { useForecastDepartment } from './ForecastTools';
 import { hasFigure, typedRow, useTypeOver, type TypedTable } from './ForecastTypedRow';
 import { windowName } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentChoices, departmentMonths, performanceRange, placeMonths, viewOf } from './forecastPerformanceView';
-import { isAveraged, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
+import { isAveraged, isOpex, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
 import { printingOf, type PrintedLine, type PrintedMonth } from './forecastPrinted';
 import { chargesAsOne, othersNotTicked, showroomChoices, showroomParts, withShowroomsAdded } from './forecastShowrooms';
 import { forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
@@ -43,10 +43,12 @@ import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import f from './reports/Forecast.module.css';
 
 const WORDS = "the sales of each place and Finance's other lines";
-const noteOf = (over: string): string =>
+const noteOf = (over: string, opex: boolean): string =>
   `Performance: a showroom, or Exhibition, sells what is typed for it in the month, product by product; with nothing typed for it, its orders averaged over ${over}, in grey. `
   + '0 typed for Exhibition is a month with no fair. '
-  + "The cost of goods follows each place's sales of the product. Every other line is Finance's as keyed on Actual, given out to the places, else its average over the same months. "
+  + "The cost of goods follows each place's sales of the product. "
+  + (opex ? "Operating and logistics go by each place's sales excluding service: Finance's figure on Actual given out by them, else the rate set on the Department P&L. " : '')
+  + "Every other line is Finance's as keyed on Actual, given out to the places, else its average over the same months. "
   + 'A figure typed here, in RM or as a %, stands in place of all that: for one place, or on All departments for the company; its box emptied, the figure under it is back. '
   + 'What names no place is under Others. '
   + "The sales here are Actual's new orders, so its sales and the Cash Flow follow them; no other line typed here leaves this view. "
@@ -120,7 +122,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const saysOf = (m: string, on: string, a: ForecastAccount, line: PrintedLine, typing: boolean): string =>
     (several && on === dept ? showroomsSay({ account: a, of: several, cells: cellsOn(m, a), typedAt: typedAt.get(m) ?? NONE, over }) : placeSays({
       line, account: a, on, cells: cellsOn(m, a), onActual: ownOf(ownOf(actual.departments, m), a.code) ?? {}, typedAt: typedAt.get(m) ?? NONE, auto: actual.autoFill[m] !== false,
-      over, columns: depts.columns, canType: typing,
+      over, columns: depts.columns, canType: typing, places, companySen: ownOf(byMonth, m)?.baseSen ?? 0,
     }));
   const sources = tableSources({
     basis: 'performance', dept, label: deptLabel, scopes, views, between: depts.between, averaged: `Its monthly average over ${over}.`, averagedOver: depts.months,
@@ -134,7 +136,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
       return its.flatMap((d) => { const line = lineOf(m, d.key, a.code); return line && hasFigure(line) ? [{ m, d, line }] : []; });
     });
     if (from.length === 0) return null;
-    const usual = from.find(({ m, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)));
+    const usual = isOpex(a, places) ? undefined : from.find(({ m, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)));
     return (
       <SourcePanel title={name} sub={sources.sub(key)} onClose={close}
         ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, home: usual.line.home, key: a.code, months: depts.months, parts, ticked: ticked ?? [] }) : null}
@@ -183,7 +185,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
     <ForecastSheet
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange} blocks={blocks}
       department={{ ...chosen, selling, choices, hint: placeHint(dept, places, canType) }} leftOut={ticked ? othersNotTicked(shown.map((m) => ownOf(byMonth, m)), ticked) : null}
-      every={months} months={shown} views={views} columns={columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over)}
+      every={months} months={shown} views={views} columns={columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over, places.opex != null)}
       about={off ? [ABOUT, off] : [ABOUT]} save={null} extra={null}
       display={canType ? <ReportSwitch on={showEmpty} onChange={setShowEmpty}>Empty lines</ReportSwitch> : null}
       bar={canType && tools.mode === 'single' && shown.length > 1 ? <p className={f.empty}>Whole range only shows: pick By month to type.</p> : null}

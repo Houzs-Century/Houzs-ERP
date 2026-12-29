@@ -9,7 +9,8 @@
      • what names no showroom is in Others, said while it is not ticked;
      • the fairs are a department of their own;
      • Actual has the same, its sales and purchases opening their lines, a part of a bill saying so;
-     • the accounts kept to one showroom are set here, checked before they are sent. */
+     • the accounts kept to one showroom are set here, checked before they are sent;
+     • so are, in Performance, the rate of operating and logistics and the one of a month above an amount (owner 2026-12-29). */
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -18,13 +19,15 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import fixture from './DepartmentPnlShowrooms.fixture.json';
 
-const { fetchMock, xlsx } = vi.hoisted(() => ({ fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })), xlsx: vi.fn() }));
+const { fetchMock, xlsx, notify } = vi.hoisted(() => ({ fetchMock: vi.fn(async (_path: string, _init?: RequestInit): Promise<unknown> => ({ ok: true })), xlsx: vi.fn(), notify: vi.fn() }));
+vi.mock('../../vendor/scm/lib/dialog-service', async (real) => ({ ...(await real<object>()), serviceNotify: (...a: unknown[]) => { notify(...a); return Promise.resolve(); } }));
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init) }));
 vi.mock('./Reports', () => ({ PnLTab: ({ departmentPicker }: { departmentPicker: ReactNode }) => <section aria-label="The company's P&L">{departmentPicker}</section> }));
 
 import { DepartmentPnlTab } from './DepartmentPnl';
+import { operatingDraft, operatingToSave } from './DepartmentOpex';
 import { accountChoices, accountsToSave } from './DepartmentShowroomAccounts';
 import type { Account } from '../../vendor/scm/lib/accounting-queries';
 
@@ -261,6 +264,79 @@ describe('the departments beside it', () => {
     draw(PAGE);
     expect(await screen.findByText('The report is being updated — reload the page in a minute.')).toBeTruthy();
     expect(screen.queryByRole('table')).toBeNull();
+  });
+});
+
+describe('operating and logistics at a rate (owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」)', () => {
+  const OPERATING = { rateBp: 1600, above: { sen: 40_000_000, bp: 1400 }, accounts: ['900-O001', '900-T004'] };
+  const PCT = 'Operating and logistics percent';
+  const SECOND = 'Percent of a month above the amount';
+  const AMOUNT = 'Amount above which the second percent applies, in RM';
+  const sent = () => fetchMock.mock.calls.filter(([p, i]) => p === '/acc-events/departments/rate' && i?.method === 'PUT').map(([, i]) => JSON.parse(String(i!.body)));
+  const group = () => screen.getByRole('group', { name: 'Operating and logistics' });
+  const values = () => [PCT, SECOND, AMOUNT].map((name) => (within(group()).getByLabelText(name) as HTMLInputElement).value);
+  const fill = (name: string, value: string) => fireEvent.change(within(group()).getByLabelText(name), { target: { value } });
+  const save = () => within(group()).queryByRole('button', { name: 'Save' });
+  const settings = async () => { draw(PAGE); await theTable(); fireEvent.click(screen.getByRole('button', { name: 'Settings' })); };
+
+  test('both rates and the amount under Settings, in words; changed, they are saved together and the page is read again', async () => {
+    showroom = { ...SHOWROOM, operating: OPERATING };
+    await settings();
+    expect(group().textContent).toBe('Operating & logistics (in place of 900-O001, 900-T004) = sales excluding service × %,or  %in a month above RM ');
+    expect([values(), save()]).toEqual([['16', '14', '400,000'], null]);
+    expect(screen.getByText(/by journal date, operating and logistics at the month's rate of sales excluding service in place of their bills\./)).toBeTruthy();
+    const reads = asked('/acc-events/departments/dept?d=showroom&').length;
+    fill(SECOND, '13.5');
+    fill(AMOUNT, '450,000');
+    showroom = { ...SHOWROOM, operating: { ...OPERATING, above: { sen: 45_000_000, bp: 1350 } } };
+    fireEvent.click(save()!);
+    await waitFor(() => expect(sent()).toEqual([{ dept: 'operating', pct: 16, above: { sen: 45_000_000, pct: 13.5 } }]));
+    await waitFor(() => expect([asked('/acc-events/departments/dept?d=showroom&').length > reads, values(), save()]).toEqual([true, ['16', '13.5', '450,000'], null]));
+  });
+
+  test('the second rate and its amount emptied, one rate; one of them alone, or no rate, is said and not sent', async () => {
+    showroom = { ...SHOWROOM, operating: OPERATING };
+    await settings();
+    fill(AMOUNT, '');
+    expect([within(group()).getByRole('alert').textContent, (save() as HTMLButtonElement).disabled])
+      .toEqual(['The second rate needs both its % and its amount; empty both for one rate whatever the month sells.', true]);
+    fill(SECOND, '');
+    expect(within(group()).queryByRole('alert')).toBeNull();
+    fireEvent.click(save()!);
+    await waitFor(() => expect(sent()).toEqual([{ dept: 'operating', pct: 16, above: null }]));
+    fill(PCT, '160');
+    expect(within(group()).getByRole('alert').textContent).toBe('The rate is a percentage from 0 to 100, two decimals at most.');
+  });
+
+  test('a refused save says why and keeps what is typed', async () => {
+    showroom = { ...SHOWROOM, operating: OPERATING };
+    await settings();
+    const answer = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((path, init) => (init?.method === 'PUT' ? Promise.reject(new Error('The rate could not be saved — try again.')) : answer(path, init)));
+    fill(PCT, '15');
+    fireEvent.click(save()!);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith({ title: 'Rate not saved', body: 'The rate could not be saved — try again.', tone: 'error' }));
+    expect(values()[0]).toBe('15');
+  });
+
+  test('none in Actual, on a company without it, nor from an older server', async () => {
+    for (const [search, operating] of [['&dv=showroom&dpct=0', undefined], [PAGE, null], [PAGE, undefined]] as const) {
+      showroom = { ...SHOWROOM, operating };
+      const shown = draw(search);
+      await theTable();
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect([screen.queryByRole('group', { name: 'Operating and logistics' }), screen.queryByText(/operating and logistics at the month's rate/)], `${search} ${operating}`).toEqual([null, null]);
+      shown.unmount();
+    }
+  });
+
+  test('what the box takes: any percentage of two decimals and an amount above 0', () => {
+    const box = (pct: string, abovePct = '', aboveRm = '') => operatingToSave({ pct, abovePct, aboveRm });
+    expect(operatingDraft(OPERATING)).toEqual({ pct: '16', abovePct: '14', aboveRm: '400,000' });
+    expect(operatingToSave(operatingDraft({ rateBp: 1625, above: { sen: 40_000_050, bp: 7 } }))).toEqual({ ok: true, rate: { rateBp: 1625, above: { sen: 40_000_050, bp: 7 } } });
+    expect(['0', '0.07', '1.1', '2.01', '100', ' 16 '].map((v) => { const r = box(v); return r.ok && r.rate.rateBp; })).toEqual([0, 7, 110, 201, 10_000, 1_600]);
+    for (const bad of ['', '-1', '100.01', '16.005', '16%', 'abc', '1e1']) expect(box(bad).ok, bad).toBe(false);
+    for (const [pct, rm] of [['14', '0'], ['14', ''], ['', '400000'], ['14', '-5'], ['101', '400000'], ['14', 'x']] as const) expect(box('16', pct, rm).ok, `${pct} ${rm}`).toBe(false);
   });
 });
 

@@ -137,7 +137,7 @@ const node = (n: Pick<DeptNode, 'id' | 'label'> & Partial<DeptNode>): DeptNode =
 const GA: DepartmentView = {
   from: '2026-09-01', to: '2026-12-31', dept: 'ga', label: 'G&A', months: ['2026-09', '2026-10', '2026-11', '2026-12'], basis: 'actual',
   rates: {} as DepartmentView['rates'], selling: 'exhibition', orders: null, merchandiseAccounts: [], rebateRules: null, logisticsProblem: null,
-  releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, showrooms: null, betweenRows: [],
+  releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, operating: null, showrooms: null, betweenRows: [],
   perMonth: ['2026-09', '2026-10', '2026-11', '2026-12'].map((month, i) => ({
     month, salesSen: 0, costOfSalesSen: 0, grossSen: 0, otherIncomeSen: 0, expensesSen: [400_000, 450_000, 480_000, 0][i]!, taxationSen: 0,
     betweenSen: [300_000, 300_000, 300_000, 100_000][i]!, baseSen: 0, netSen: [-100_000, -150_000, -180_000, 100_000][i]!,

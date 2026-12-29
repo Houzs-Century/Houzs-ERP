@@ -7,9 +7,12 @@
 // ForecastPlaces.tsx.
 // ----------------------------------------------------------------------------
 
+import { fmtMoneySen } from '../../../../shared/src/vendor/shared/format';
 import { isSalesAccount, ownOf, type ForecastAccount, type ForecastDepartments, type ForecastPlaces, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import { atSecondRate, opexRateBp, type OpexRate } from '../../vendor/shared/opex-rate';
 import type { ShowroomUnit } from '../../vendor/scm/lib/department-queries';
 import { namesOf } from './departmentPnlPage';
+import { rateText } from './departmentPnlParts';
 import { typedOver, type ActualLine } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentHint } from './forecastPerformanceView';
 import { isPlace } from './forecastShowrooms';
@@ -46,14 +49,23 @@ function salesSay({ on, typed, typedAt, auto, over, columns, canType }: {
   return `The orders taken here, averaged over ${over}.${canType ? ` Once ${once}.` : ''}`;
 }
 
+/** Whether a line is the one operating and logistics are on, at the month's rate (owner 2026-12-29). */
+export const isOpex = (a: ForecastAccount, places: ForecastPlaces): boolean => a.code === places.opex?.code;
+
+const opexSays = (opex: OpexRate, companySen: number, all: boolean): string => {
+  const why = atSecondRate(opex, companySen) ? `, the company selling more than ${fmtMoneySen(opex.above!.sen).replace(/\.00$/, '')} in the month` : '';
+  return `Operating and logistics at ${rateText(opexRateBp(opex, companySen))}% of ${all ? "the month's" : 'its own'} sales excluding service${why}: the rate under Settings on the Department P&L's Performance.`;
+};
+
 /** What a figure says on hover. `on`: the column it is in, or All departments; `cells`: what is typed on the view on the line
     that month, `onActual` what Actual has typed on it for single departments; `typedAt`: the places with sales typed that
-    month; `auto`: whether it takes the averages; `over`: the months averaged. */
+    month; `auto`: whether it takes the averages; `over`: the months averaged; `companySen`: what the company sells in it
+    excluding service. */
 export function placeSays(p: {
   line: ActualLine; account: ForecastAccount; on: string; cells: TypedLine; onActual: TypedLine; typedAt: ReadonlySet<string>; auto: boolean; over: string;
-  columns: ForecastDepartments['columns']; canType: boolean;
+  columns: ForecastDepartments['columns']; canType: boolean; places: ForecastPlaces; companySen: number;
 }): string {
-  const { line, account, on, cells, onActual, typedAt, over, columns, canType } = p;
+  const { line, account, on, cells, onActual, typedAt, over, columns, canType, places, companySen } = p;
   const all = on === ALL_DEPARTMENTS;
   if (isSalesAccount(account)) return salesSay({ ...p, typed: line.typed !== null });
   if (line.typed) {
@@ -63,14 +75,16 @@ export function placeSays(p: {
     return `Typed for ${whose}, over the figure typed on All departments.${canType ? ' Empty the box to take both off.' : ''}`;
   }
   if (ownOf(cells, ALL_DEPARTMENTS) !== undefined) return 'Its part of the figure typed on All departments.';
+  const opex = isOpex(account, places) ? places.opex : null;
   if (line.keyed === 'average') {
+    if (opex) return opexSays(opex, companySen, all);
     if (byProduct(account) && typedAt.has(on)) return `The cost of the sales typed here for the product, at the share of its sales it was over ${over}.`;
     if (byProduct(account) && all && typedAt.size > 0) return `The places added up: the cost of the sales typed, at the share of them it was over ${over}; any other place's monthly average.`;
     return `Its monthly average over ${over}, not keyed on Actual.`;
   }
   if (all) return line.keyed === 'suppliers' ? 'As keyed on Actual, for its suppliers.' : 'As keyed on Actual.';
   if (on in onActual) return 'As keyed on Actual for this department.';
-  return `Its part of what is keyed on Actual, by ${byProduct(account) ? "each place's sales of the product" : `each one's usual share over ${over}`}.`;
+  return `Its part of what is keyed on Actual, by ${opex ? "each place's sales excluding service" : byProduct(account) ? "each place's sales of the product" : `each one's usual share over ${over}`}.`;
 }
 
 /** What a figure of showrooms added up says on hover: of these (`of`), whose is typed. */
