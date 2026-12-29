@@ -482,5 +482,15 @@ binding = "SESSION_CACHE"
 # Created 2026-06-30 via `wrangler kv namespace create SESSION_CACHE --env staging`.
 id = "5f33988b7dc64e96837a1d76eec615e8"
 
+# The TMS (Houzs-IT/houzs-tms). Staging only: production has neither binding until courier is switched on there.
+[[env.staging.services]]
+binding = "TMS"
+service = "houzs-tms-staging"
+entrypoint = "ErpInternalEntrypoint"
+
+[[env.staging.services]]
+binding = "TMS_API"
+service = "houzs-tms-staging"
+
 [env.staging.triggers]
 crons = []
