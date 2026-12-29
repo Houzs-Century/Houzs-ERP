@@ -6,10 +6,6 @@ type Balance = Pick<InventoryBalance, 'item_code' | 'warehouse_id' | 'qty' | 'la
 /** What a movement adds to the stock; negative when stock goes out. */
 export const signedQty = (m: Pick<Movement, 'movement_type' | 'qty'>): number => (m.movement_type === 'OUT' ? -m.qty : m.qty);
 
-/**
- * Stock on hand right after the newest listed movement. The balances and the movements load
- * separately, so movements newer than the balances are added; null when that cannot be told.
- */
 function stockAfterNewest(newestFirst: readonly Movement[], balances: readonly Balance[]): number | null {
   const asOf = balances.reduce((latest, b) => (b.last_movement_at && b.last_movement_at > latest ? b.last_movement_at : latest), '');
   if (newestFirst.length > 0 && asOf > newestFirst[0].created_at) return null;
@@ -20,6 +16,8 @@ function stockAfterNewest(newestFirst: readonly Movement[], balances: readonly B
 /**
  * Adds the stock left after each movement of one SKU, in one warehouse or in all. It counts back
  * from the stock on hand: the list holds only the newest movements, so it cannot start from 0.
+ * The balances and the movements load separately, so movements newer than the balances are added;
+ * the balance is null when the balances are missing or newer than the list.
  */
 export function withRunningBalance<T extends Movement>(
   newestFirst: readonly T[],
