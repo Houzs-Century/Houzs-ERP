@@ -16,7 +16,7 @@ import { asShown, chargesAsOne, chargesByPlace, isPlace, othersNotTicked, showro
 const PARTS = showroomParts(PLACES, PLACE_DEPTS.columns)!;
 const month = (typed: TypedMonth = {}): DepartmentMonth =>
   placeMonthFigures({ lines: {}, suppliers: {}, own: {}, typed, auto: true, accounts: PLACE_ACCOUNTS, purchases: NO_PURCHASES, d: PLACE_DEPTS, places: PLACES });
-const added = (keys: string[], typed: TypedMonth = {}) => viewOf(withShowroomsAdded(month(typed), PARTS, keys), 'showroom');
+const added = (keys: string[], typed: TypedMonth = {}) => viewOf(withShowroomsAdded(month(typed), PARTS, keys, PLACE_ACCOUNTS), 'showroom');
 const amounts = (v: ReturnType<typeof added>) => Object.fromEntries(v.lines.map((l) => [l.code, l.amountSen]));
 
 test('the parts: each showroom, then Others; none for a company that tells none apart', () => {
@@ -49,7 +49,7 @@ describe('those ticked, added up', () => {
     expect(v.totals.netProfitSen).toBe(16_400_000 - 7_700_000 - 1_890_000 - 1_280_000);
     const line = (code: string) => v.lines.find((l) => l.code === code)!;
     expect([line('900-R048').typed, line('900-R048').systemSen, line('900-R048').bp, line('500-0003').typed, line('500-0001').typed]).toEqual(['mixed', 800_000, null, 'amount', null]);
-    expect([line('601-0003').basisSen, line('900-R048').basisSen]).toEqual([14_000_000, 12_400_000 + 4_000_000]);
+    expect(['601-0001', '601-0003', '900-R048', '900-A014'].map((code) => line(code).basisSen)).toEqual([2_000_000, 14_000_000, 16_400_000, 16_400_000]);
   });
 
   test('a purchase line’s suppliers are added up too', () => {
@@ -60,7 +60,7 @@ describe('those ticked, added up', () => {
     };
     const departments = at.departments.map((d) => (d.key === '11' ? bought('11', 'sup-a', 300) : d.key === 'exhibition' ? bought('exhibition', 'sup-a', 50) : d));
     const south = { ...departments.find((d) => d.key === '12')!, lines: bought('11', 'sup-b', 20).lines.map((l) => ({ ...l, bySupplier: [...l.bySupplier, { supplierId: 'sup-a', amountSen: 5, bp: 1, keyed: 'share' as const, shareSen: 5 }] })) };
-    const sum = viewOf(withShowroomsAdded({ ...at, departments: departments.map((d) => (d.key === '12' ? south : d)) }, PARTS, ['11', '12']), 'showroom');
+    const sum = viewOf(withShowroomsAdded({ ...at, departments: departments.map((d) => (d.key === '12' ? south : d)) }, PARTS, ['11', '12'], PLACE_ACCOUNTS), 'showroom');
     expect(sum.lines.find((l) => l.code === '601-0003')!.bySupplier.map((x) => [x.supplierId, x.amountSen, x.shareSen, x.bp])).toEqual([['sup-a', 305, 305, null], ['sup-b', 20, 20, null]]);
   });
 
@@ -94,8 +94,8 @@ describe('on Actual', () => {
   test('whose figures a page has: its own and, for showrooms added up, each one’s; one alone, or any other page, its own', () => {
     expect([shownOn('showroom', { parts: PARTS, ticked: units('11', '12') }), shownOn('11', { parts: PARTS, ticked: units('11') }), shownOn('ga', null)]).toEqual([['showroom', '11', '12'], ['11'], ['ga']]);
     const at = month();
-    expect(asShown(at, { parts: PARTS, ticked: units('11', '12') })).toEqual(withShowroomsAdded(at, PARTS, ['11', '12']));
-    for (const rooms of [null, { parts: PARTS, ticked: units('11') }]) expect(asShown(at, rooms)).toBe(at);
+    expect(asShown(at, { parts: PARTS, ticked: units('11', '12') }, PLACE_ACCOUNTS)).toEqual(withShowroomsAdded(at, PARTS, ['11', '12'], PLACE_ACCOUNTS));
+    for (const rooms of [null, { parts: PARTS, ticked: units('11') }]) expect(asShown(at, rooms, PLACE_ACCOUNTS)).toBe(at);
   });
 
   test('each place stands in front of the Showroom, and pays what it pays', () => {

@@ -102,7 +102,7 @@ export function useForecastCompare(at: {
     const out: Record<string, MonthView> = {};
     for (const p of past) {
       const now = forecasts.get(p.month)?.now;
-      const forecast = now ? viewOf(asShown(now, at.rooms), on) : p.typed ? at.live[on]?.[p.month] : undefined;
+      const forecast = now ? viewOf(asShown(now, at.rooms, accounts), on) : p.typed ? at.live[on]?.[p.month] : undefined;
       if (forecast) out[p.month] = forecast;
     }
     for (const m of read) {
@@ -113,7 +113,7 @@ export function useForecastCompare(at: {
       if (f && (m === at.current || past.some((p) => p.month === m && (p.kept || p.typed)))) out[differenceKey(m)] = differenceView(a, f);
     }
     return [on, out] as const;
-  })), [whose, past, forecasts, at.rooms, at.live, read, actual, at.current]);
+  })), [whose, past, forecasts, at.rooms, accounts, at.live, read, actual, at.current]);
 
   const revenue = useMemo(() => new Map<string, AutoRevenueMonth>(past.flatMap((p) => {
     const r = kept.data?.months.find((x) => x.month === p.month)?.revenue;

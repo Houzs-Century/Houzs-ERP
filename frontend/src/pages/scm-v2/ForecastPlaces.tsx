@@ -85,8 +85,8 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const ticked = chosen.showrooms?.ticked ?? null;
   const several = ticked !== null && dept === parts?.key ? ticked : null;
   const atMonth = useMemo(
-    () => (parts && several ? Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, withShowroomsAdded(x, parts, several.map((u) => u.key))])) : byMonth),
-    [byMonth, parts, several],
+    () => (parts && several ? Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, withShowroomsAdded(x, parts, several.map((u) => u.key), accounts)])) : byMonth),
+    [byMonth, parts, several, accounts],
   );
   const views = useMemo<Record<string, PrintedMonth | undefined>>(
     () => Object.fromEntries(Object.entries(atMonth).map(([m, x]) => [m, printing.month(viewOf(x, dept))])),

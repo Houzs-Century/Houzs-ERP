@@ -23,7 +23,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { DialogProvider } from '../../hooks/useDialog';
-import { unitMonth, type DepartmentView, type DeptNode } from '../../vendor/scm/lib/department-queries';
+import { unitMonth, type DepartmentView, type DeptLines, type DeptNode } from '../../vendor/scm/lib/department-queries';
 import {
   withTyping, type ActualPnl, type ForecastActualDepartmentsResponse, type ForecastKeptResponse, type ForecastResponse, type ForecastSave, type ForecastTyping,
 } from '../../vendor/scm/lib/forecast-queries';
@@ -133,6 +133,7 @@ beforeEach(() => {
   asked = [];
   kept = keptWith(SPLIT);
   window.localStorage.clear();
+  window.sessionStorage.clear();
   xlsx.mockReset();
   fetched.mockReset();
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
@@ -263,6 +264,16 @@ describe('the Showroom', () => {
     expect(pair(`2026-12 ${RENT} North`)).toEqual(['5,000.00', '12.5%']);
   });
 
+  test('added up, a line’s % is of the sales of all those ticked, whichever of them has the line', async () => {
+    await draw('&fdept=showroom');
+    type(`2026-12 ${SOFA} South amount`, '10000');
+    const pct = (...ids: string[]) => ids.map((id) => shares(id)[1]);
+    expect([dec('total:tradingIncome'), ...pct('acc:500-0001', `acc:${SOFA}`, `acc:${RENT}`, 'total:expenses')]).toEqual(['50,000.00', '20.0%', '80.0%', '10.0%', '10.0%']);
+    expect([dec('acc:500-0001'), dec('acc:601-0001'), dec('acc:601-0003'), ...pct('acc:601-0001', 'acc:601-0003')]).toEqual(['10,000.00', '6,000.00', '18,666.67', '60.0%', '46.7%']);
+    tick('Others');
+    expect(pct('acc:900-A014', `acc:${RENT}`, 'total:expenses')).toEqual(['12.0%', '10.0%', '22.0%']);
+  });
+
   test('what was typed for the showrooms and Exhibition as one is each one’s part of it; one typed over, the others keep theirs', async () => {
     stored = { ...stored, departments: { '2026-12': { '900-A014': { showroom: { amtSen: 1_600_000 } } } } };
     await draw('&fdept=exhibition');
@@ -367,7 +378,22 @@ describe('the Showroom', () => {
     expect([document.querySelector('table input[type="text"]'), sales()]).toEqual([null, ['acc:500-0001', 'acc:500-0001:11', 'acc:500-0003', 'acc:500-0003:11']]);
     press('About these figures');
     expect(screen.getByText('The showrooms ticked, added up. A showroom’s % is of its own sales.')).toBeTruthy();
+    press('Display');
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
+    expect(row('acc:900-N001')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show the showrooms of 900-N001' })).toBeNull();
+    expect(screen.getByRole('button', { name: `Show the showrooms of ${RENT}` })).toBeTruthy();
   });
+});
+
+test('the showrooms of a line stay open while the other view is looked at', async () => {
+  await draw('&fdept=showroom');
+  press(`Show the showrooms of ${RENT}`);
+  view('Performance');
+  await screen.findByRole('table', { name: /^Forecast P&L, Performance/ });
+  view('Actual');
+  await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
+  expect(row(`acc:${RENT}:11`)).not.toBeNull();
 });
 
 test('sales typed for a showroom on Performance are its new orders here', async () => {
@@ -422,6 +448,25 @@ describe('beside the forecast', () => {
     expect(box(`${NOV} ${SOFA} amount`).title).toBe(`Its part of the company's 35,000.00. ${SAID}`);
     press('About these figures');
     expect(screen.getByText(SAID)).toBeTruthy();
+  });
+
+  test('Back from a document opened under a showroom’s figure: its row stands open, with the same lines under it', async () => {
+    const line = {
+      id: 'l1', month: NOV, day: '2026-11-03', accountCode: RENT, accountName: 'RENTAL NORTH', ref: 'JE-1', doc: 'PV-0001', document: { kind: 'PV', id: 'pv-1', number: 'PV-0001' },
+      text: 'November rent', dept: 'showroom', team: null, sen: 500_000, source: 'ledger',
+    } satisfies DeptLines['lines'][number];
+    const others = fetched.getMockImplementation()!;
+    fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) =>
+      (path.startsWith('/acc-events/departments/lines?') ? Promise.resolve({ lines: [line], totalSen: 500_000, releaseEstimate: null } satisfies DeptLines) : others(path, init)));
+    const first = page('ffrom=2026-11-01&fto=2026-12-31&fdept=showroom');
+    await waitFor(() => expect(cellAt(`acc:${RENT}`, `A:${NOV}`).textContent).not.toBe(''));
+    press(`Show the showrooms of ${RENT}`);
+    fireEvent.click(within(cellAt(`acc:${RENT}:11`, `A:${NOV}`)).getByRole('button'));
+    fireEvent.click(await screen.findByRole('link', { name: 'PV-0001' }));
+    first.unmount();
+    await open('&fdept=showroom');
+    expect(row(`acc:${RENT}:11`)).not.toBeNull();
+    expect(await screen.findByRole('link', { name: 'PV-0001' })).toBeTruthy();
   });
 
   test('a month gone by is typed for one showroom too, the others keeping the forecast kept', async () => {

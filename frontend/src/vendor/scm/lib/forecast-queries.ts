@@ -109,17 +109,20 @@ export const useForecastFairs = (from: string, to: string, enabled: boolean) => 
   retry: retryUnlessClientError,
 });
 
+const DEPARTMENTS_KEY = 'forecast-pnl-departments';
+const SPLIT_KEY = 'forecast-pnl-actual-departments';
+/** The reads that stand on what is set on the Department P&L: its rates, its rebates, the accounts kept to a showroom. */
+export const FORECAST_SPLITS = [[DEPARTMENTS_KEY], [SPLIT_KEY]] as const;
 /** The departments and the 3-month averages of the Performance view (GET /accounting/forecast/departments),
     read only while it is open. Not under the grid's key: a save does not change them. */
 export const useForecastDepartments = (enabled: boolean) => useQuery({
-  queryKey: ['forecast-pnl-departments'],
+  queryKey: [DEPARTMENTS_KEY],
   queryFn: () => authedFetch<ForecastDepartmentsResponse>('/accounting/forecast/departments'),
   enabled,
   staleTime: 5 * 60_000,
   retry: retryUnlessClientError,
 });
 
-const SPLIT_KEY = 'forecast-pnl-actual-departments';
 /** How Actual is split by department (GET /accounting/forecast/actual-departments), for either company, read while Actual
     is open. Not under the grid's key: a save does not change it; the sales typed for a showroom on Performance do. */
 export const useForecastActualDepartments = (enabled: boolean) => useQuery({

@@ -249,7 +249,6 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const [otherMonth, setOtherMonth] = useState('');
   const [refusal, setRefusal] = useState<{ message: string; unread: string | null } | null>(null);
   const [goal, setGoal] = useState<{ box: string; month: string; dept: string } | null>(null);
-  const [openRooms, setOpenRooms] = useState<Readonly<Record<string, boolean>>>({});
   const { accounts } = read;
   const purchases = read.purchases ?? NO_PURCHASES;
   const { change } = grid;
@@ -278,7 +277,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const editable = canType && all;
   const waiting = !shares && (asked || [typed.departments, typed.past.departments].some((g) => Object.keys(g).length > 0));
   const views = useMemo<Readonly<Record<string, Months>>>(() => {
-    const atMonth = byDept && new Map(held.map((m) => [m, asShown(byDept.months[m]!, rooms)] as const));
+    const atMonth = byDept && new Map(held.map((m) => [m, asShown(byDept.months[m]!, rooms, accounts)] as const));
     return Object.fromEntries(whose.map((on) => [on, Object.fromEntries(held.map((m) => [m, atMonth ? viewOf(atMonth.get(m)!, on) : companyAlone(m, base, typed, accounts, purchases)]))]));
   }, [held, byDept, rooms, whose, base, typed, accounts, purchases]);
   const shown = useMemo(() => monthsWithin(months, tools.from, tools.to), [months, tools.from, tools.to]);
@@ -396,7 +395,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
     const beneath = several?.some((u) => u.key === under) ?? false;
     for (const id of driver ? ['auto'] : groupsOver(blocks, code)) tools.fold.toggle(id, false);
     if (code && !leftOn.has(code) && !onScreen.some((m) => lineOf(dept, m, code))) grid.setHideEmpty(false);
-    if (beneath) setOpenRooms((cur) => ({ ...cur, [code]: true }));
+    if (beneath) grid.openShowrooms(code, true);
     else if (under && !own) grid.openSuppliers(code, true);
     const offered = choices.some((c) => c.value === under) || (parts?.units.some((u) => u.key === under) ?? false);
     const at = beneath ? dept : offered ? under : ALL_DEPARTMENTS;
@@ -639,12 +638,11 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
       onClick={() => turn(!open)}>{open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}</button>
   );
   const withRooms = (a: ForecastAccount, units: readonly ShowroomUnit[]): Omit<GridRow, 'id' | 'label'> => {
-    const open = ownOf(openRooms, a.code) ?? isSalesAccount(a);
-    const under = units.filter((u) => canType || cols.some((m) => lineOf(u.key, m, a.code))).map((u): GridRow => ({ id: `${LINE_ID.account(a.code)}:${u.key}`, label: u.label, ...rowOf(u.key, a) }));
-    return {
-      ...rowOf(dept, a), ...(open ? { under } : {}),
-      lead: arrow('showrooms', a.code, open, (on) => setOpenRooms((cur) => ({ ...cur, [a.code]: on }))),
-    };
+    const its = units.filter((u) => canType || cols.some((m) => lineOf(u.key, m, a.code)));
+    if (its.length === 0) return rowOf(dept, a);
+    const open = ownOf(grid.openRooms, a.code) ?? isSalesAccount(a);
+    const under = its.map((u): GridRow => ({ id: `${LINE_ID.account(a.code)}:${u.key}`, label: u.label, ...rowOf(u.key, a) }));
+    return { ...rowOf(dept, a), ...(open ? { under } : {}), lead: arrow('showrooms', a.code, open, (on) => grid.openShowrooms(a.code, on)) };
   };
   const lineRow = (a: ForecastAccount): Omit<GridRow, 'id' | 'label'> => {
     if (several) return withRooms(a, several);

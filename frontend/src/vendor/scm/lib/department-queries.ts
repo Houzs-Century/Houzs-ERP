@@ -14,6 +14,7 @@ import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } f
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import type { LaidNode, PnlBlock, PnlLaid } from '../../shared/report-laying';
 import { authedFetch } from './authed-fetch';
+import { FORECAST_SPLITS } from './forecast-queries';
 import type { JournalDocument } from './journal-refs';
 import { writeFailedAs } from './mutation-error';
 
@@ -284,35 +285,37 @@ export function useDepartmentsOperation(from: string, to: string, enabled: boole
   });
 }
 
+const useSettingSaved = () => {
+  const qc = useQueryClient();
+  return async (): Promise<void> => { await Promise.all([KEY, ...FORECAST_SPLITS].map((queryKey) => qc.invalidateQueries({ queryKey }))); };
+};
+
 /** G&A's share, Operation's rate or merchandise's, each of the sales excluding service, in percent. */
 export type RateKey = 'ga' | 'operation' | 'merchandise';
 export function useSaveDepartmentRate() {
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { dept: RateKey; pct: number }) => authedFetch<{ ok: true }>('/acc-events/departments/rate', { method: 'PUT', body: JSON.stringify(body) }),
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+    onSuccess: useSettingSaved(),
     onError: writeFailedAs('Rate not saved'),
   });
 }
 
 /** The company's supplier rebate rules, replaced whole (owner 2026-11-27: 「做设定框」). */
 export function useSaveSupplierRebates() {
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: (rules: SupplierRebateRule[]) =>
       authedFetch<{ ok: true; rules: SupplierRebateRule[] }>('/acc-events/departments/rebates', { method: 'PUT', body: JSON.stringify({ rules }) }),
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+    onSuccess: useSettingSaved(),
     onError: writeFailedAs('Supplier rebates not saved'),
   });
 }
 
 /** The accounts kept to one showroom, its rent say, replaced whole (owner 2026-12-16). */
 export function useSaveShowroomAccounts() {
-  const qc = useQueryClient();
   return useMutation({
     mutationFn: (accounts: Array<Pick<ShowroomAccount, 'code' | 'showroom'>>) =>
       authedFetch<{ ok: true }>('/acc-events/departments/showroom-accounts', { method: 'PUT', body: JSON.stringify({ accounts }) }),
-    onSuccess: async () => { await qc.invalidateQueries({ queryKey: KEY }); },
+    onSuccess: useSettingSaved(),
     onError: writeFailedAs('Showroom accounts not saved'),
   });
 }

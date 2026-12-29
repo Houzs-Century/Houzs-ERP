@@ -2,7 +2,7 @@ import { OTHERS, type DepartmentView, type DeptMonth, type DeptNode, type Showro
 import { leftOutOf, monthsIn, type LeftOut } from './departmentPnlPage';
 import type { DepartmentShares } from '../../vendor/shared/forecast-departments';
 import {
-  ownOf, type DepartmentFigures, type DepartmentMonth, type DepartmentTotals, type ForecastDepartments, type ForecastPlaces, type SupplierFigure, type TypedAs, type TypedMark,
+  ownOf, type DepartmentFigures, type DepartmentMonth, type DepartmentTotals, type ForecastAccount, type ForecastDepartments, type ForecastPlaces, type SupplierFigure, type TypedAs, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 
 /** The one department a company's showrooms are (owner 2026-12-29: 「我希望是我点showroom然后才会有each showroom 给我填」): its key in
@@ -57,28 +57,31 @@ const totalsAdded = (rows: readonly DepartmentTotals[]): DepartmentTotals => {
   };
 };
 
-/** A month with one more department beside its own: these showrooms added up, on the sales they have together. */
-export function withShowroomsAdded(month: DepartmentMonth, parts: ShowroomParts, keys: readonly string[]): DepartmentMonth {
+/** A month with one more department beside its own: these showrooms added up, on the sales they have together, a purchase
+    line's % of those of its product. */
+export function withShowroomsAdded(month: DepartmentMonth, parts: ShowroomParts, keys: readonly string[], accounts: readonly ForecastAccount[]): DepartmentMonth {
   const its = month.departments.filter((d) => keys.includes(d.key));
-  const byLine = new Map(byId(its.flatMap((d) => d.lines), (l) => l.code).map((of) => [
-    of[0]!.code, { basisSen: total(of, (l) => l.basisSen), bySupplier: suppliersAdded(of.flatMap((l) => l.bySupplier)) },
-  ] as const));
+  const totals = totalsAdded(its.map((d) => d.totals));
+  const products = new Map(accounts.map((a) => [a.code, a.basis ?? []] as const));
+  const soldOf = (codes: readonly string[]): number => total(its.flatMap((d) => d.lines).filter((l) => codes.includes(l.code)), (l) => l.amountSen);
+  const basisOf = (code: string): number => { const of = products.get(code) ?? []; return of.length > 0 ? soldOf(of) : totals.tradingIncomeSen; };
+  const suppliers = new Map(byId(its.flatMap((d) => d.lines), (l) => l.code).map((of) => [of[0]!.code, suppliersAdded(of.flatMap((l) => l.bySupplier))] as const));
   const added: DepartmentFigures = {
     key: parts.key, label: parts.label,
     fairs: figuresAdded(its.flatMap((d) => d.fairs), (x) => x.key),
-    lines: figuresAdded(its.flatMap((d) => d.lines), (l) => l.code).map((l) => ({ ...l, ...byLine.get(l.code)! })),
+    lines: figuresAdded(its.flatMap((d) => d.lines), (l) => l.code).map((l) => ({ ...l, basisSen: basisOf(l.code), bySupplier: suppliers.get(l.code)! })),
     figures: figuresAdded(its.flatMap((d) => d.figures), (x) => x.id),
     between: byId(its.flatMap((d) => d.between), (b) => b.id).map((of) => ({ ...of[0]!, amountSen: total(of, (b) => b.amountSen), averaged: of.some((b) => b.averaged) })),
-    totals: totalsAdded(its.map((d) => d.totals)),
+    totals,
   };
   const baseSen = total(keys, (key) => ownOf(month.ownSales, key)?.baseSen ?? 0);
-  return { ...month, departments: [...month.departments, added], ownSales: { ...month.ownSales, [parts.key]: { salesSen: added.totals.tradingIncomeSen, baseSen } } };
+  return { ...month, departments: [...month.departments, added], ownSales: { ...month.ownSales, [parts.key]: { salesSen: totals.tradingIncomeSen, baseSen } } };
 }
 
 /** The month a page with these showrooms reads: with them added up beside its own departments, where it does not show one
     alone; as it is on any other page (`rooms` null). */
-export const asShown = (month: DepartmentMonth, rooms: ShowroomsShown | null): DepartmentMonth =>
-  (rooms && rooms.ticked.length !== 1 ? withShowroomsAdded(month, rooms.parts, rooms.ticked.map((u) => u.key)) : month);
+export const asShown = (month: DepartmentMonth, rooms: ShowroomsShown | null, accounts: readonly ForecastAccount[]): DepartmentMonth =>
+  (rooms && rooms.ticked.length !== 1 ? withShowroomsAdded(month, rooms.parts, rooms.ticked.map((u) => u.key), accounts) : month);
 
 /** Whose figures a page has: its department's and, where that is showrooms added up, each ticked one's. */
 export const shownOn = (dept: string, rooms: ShowroomsShown | null): string[] => [dept, ...(rooms && dept === rooms.parts.key ? rooms.ticked.map((u) => u.key) : [])];
