@@ -281,7 +281,7 @@ export const journalRefsReport = async (c: any): Promise<Response> => {
   }
   const byBill: Record<string, JournalDocument> = {};
   for (const no of billNos) {
-    const [d] = BILL_TYPES.flatMap((type) => refs.refs.get(`${type}:${no}`)?.document ?? []);
+    const d = BILL_TYPES.map((type) => refs.refs.get(`${type}:${no}`)?.document ?? null).find((x) => x !== null);
     if (d) byBill[no] = d;
   }
   return c.json({ entries: byEntry, bills: byBill });

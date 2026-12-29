@@ -70,8 +70,6 @@ export type JournalRef = {
   document: JournalDocument | null;
 };
 
-/** The documents that post under their own number: where each is found by it, the column that is its Ref. 2, the one
-    that says whose it is where the entry names nobody, and whether it is a bill. */
 type Paper = { kind: JournalDocumentKind; table: string; number: string; second: string | null; whose: string | null; label: string; bill: boolean };
 const NOTE = { table: 'acc_credit_notes', number: 'note_number', label: 'credit notes', bill: false };
 const PAPERS: Readonly<Record<string, Paper>> = {
