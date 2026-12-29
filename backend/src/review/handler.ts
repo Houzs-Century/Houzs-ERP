@@ -5,6 +5,7 @@ import { setEgressPolicy } from "./install-guard";
 import { readProof, type Proof, type ReviewAccount } from "./proof";
 import { changesReviewAccount, isClosed } from "./refusals";
 import { marked, unmarked } from "./session";
+import { standInEnv, useStandInDatabase } from "./stand-ins";
 
 type App = { fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> };
 
@@ -39,7 +40,8 @@ export function reviewHandler(app: App, prove: (env: ReviewBindings) => Promise<
       if (changesReviewAccount(request.method, path, proved.account)) {
         return refuse(403, "The review account and its password cannot be changed in the review copy.");
       }
-      const response = await app.fetch(unmarked(request), reviewEnv(env), ctx);
+      useStandInDatabase(env.HYPERDRIVE!.connectionString);
+      const response = await app.fetch(unmarked(request), standInEnv(reviewEnv(env)), ctx);
       return await marked(path, request, response);
     } catch (err) {
       console.error("[review] request failed:", err instanceof Error ? err.message : String(err));

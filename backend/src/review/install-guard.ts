@@ -1,4 +1,5 @@
 import { guardedFetch, type EgressPolicy } from "./fetch-guard";
+import { standingIn } from "./stand-ins";
 
 let policy: EgressPolicy | null = null;
 
@@ -8,7 +9,7 @@ export function setEgressPolicy(next: EgressPolicy | null): void {
   policy = next;
 }
 
-globalThis.fetch = guardedFetch(globalThis.fetch.bind(globalThis), () => policy);
+globalThis.fetch = standingIn(guardedFetch(globalThis.fetch.bind(globalThis), () => policy));
 
 const noCache = { match: async () => undefined, put: async () => {}, delete: async () => false };
 Object.defineProperty(globalThis, "caches", {
