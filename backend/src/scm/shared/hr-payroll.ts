@@ -203,13 +203,14 @@ export function computeMonthlyPay(input: {
   let otWeekdayHours = 0;
   let otSundayHours = 0;
   let otHolidayHours = 0;
-  const exactSen = { WEEKDAY: 0, SUNDAY: 0, HOLIDAY: 0 };
+  const exactSen = new Map<OtDay["kind"], number>();
+  const otPaidSen = (kind: OtDay["kind"]) => Math.round(exactSen.get(kind) ?? 0);
   const otDays: OtDay[] = [];
   const addOtDay = (date: string, kind: OtDay["kind"], baseSen: number, bands: ReadonlyArray<{ hours: number; multiplier: number }>) => {
     const paid = bands.map((b) => {
-      const before = Math.round(exactSen[kind]);
-      exactSen[kind] += b.hours * b.multiplier * baseSen;
-      return { hours: round2(b.hours), multiplier: b.multiplier, paySen: Math.round(exactSen[kind]) - before };
+      const before = otPaidSen(kind);
+      exactSen.set(kind, (exactSen.get(kind) ?? 0) + b.hours * b.multiplier * baseSen);
+      return { hours: round2(b.hours), multiplier: b.multiplier, paySen: otPaidSen(kind) - before };
     });
     otDays.push({ date, hours: round2(bands.reduce((s, b) => s + b.hours, 0)), kind, paySen: paid.reduce((s, b) => s + b.paySen, 0), bands: paid });
   };
@@ -267,9 +268,9 @@ export function computeMonthlyPay(input: {
   const basicEarnedSen = daily
     ? Math.max(0, Math.round(daysWorked * e.dailyRateSen) - shortHourDeductionSen)
     : Math.max(0, Math.max(0, e.salarySen + daysAfterCyclePaySen - absenceDeductionSen) - shortHourDeductionSen);
-  const otWeekdayPaySen = Math.round(exactSen.WEEKDAY);
-  const otSundayPaySen = Math.round(exactSen.SUNDAY);
-  const otHolidayPaySen = Math.round(exactSen.HOLIDAY);
+  const otWeekdayPaySen = otPaidSen("WEEKDAY");
+  const otSundayPaySen = otPaidSen("SUNDAY");
+  const otHolidayPaySen = otPaidSen("HOLIDAY");
   const otPaySen = otWeekdayPaySen + otSundayPaySen + otHolidayPaySen;
   return {
     daysWorked,
