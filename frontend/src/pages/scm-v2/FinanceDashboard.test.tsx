@@ -365,6 +365,20 @@ describe('the Financial Dashboard page', () => {
     expect(september.textContent).toContain('RM 4,000.00 below forecast');
   });
 
+  /* Owner 2026-12-29 「PNL 大组拖着大组分类可以做了」: a line the layout has among the income changes the revenue printed,
+     never what a figure's % is of. */
+  test("with other lines among the income, every % stays of the company's own sales", () => {
+    const own = AUG.actual!;
+    AUG.actual = { ...own, baseSen: own.salesSen, salesSen: 10_400_000, grossProfitSen: 4_600_000 };
+    try {
+      render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
+      expect([side('is:revenue')[0], side('is:cogs')[0], side('is:gp')[0], side('is:net')[0]]).toEqual(['104,000.00', '58,000.00 58.0%', '46,000.00 46.0%', '19,000.00 19.0%']);
+      expect(screen.getByRole('group', { name: 'Result of Aug 2026' }).textContent).toContain('Gross profitRM 46,000.0046.0% of revenue');
+    } finally {
+      AUG.actual = own;
+    }
+  });
+
   test('an explanation stays closed until it is asked for', () => {
     render(<MemoryRouter><FinanceDashboard /></MemoryRouter>);
     expect(screen.queryByText(/The two dashed lines are forecasts/)).toBeNull();

@@ -268,10 +268,10 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
       "The Delivery Return's credit-note card changes to Drafted or Issued.",
     ],
     warnings: [
-      "A posted note can never be edited; only cancelled (contra journal).",
+      "Editing a posted note books it again: the old journal gets a contra and a fresh one books what is saved. Its total cannot fall below what it has already knocked off, and a note that answers a deposit is not edited.",
       "While a note holds a return's units, that return cannot be cancelled or reduced.",
     ],
-    undo: `A draft can be edited. A posted note is cancelled from its row menu (Cancel note), which needs scm.payment_voucher.cancel and books a contra; then raise a correct one.`,
+    undo: `A draft or a posted note can be edited (Edit on its row menu or its page; a posted one is booked again). To take a posted note back, cancel it from its row menu (Cancel note), which needs scm.payment_voucher.cancel and books a contra.`,
     approvals: ["None in the system beyond the permission to post (scm.payment_voucher.post)."],
     deadlines: ["Post before the month is closed; a closed bank month needs an approver to unlock."],
     commonMistakes: [
@@ -551,7 +551,7 @@ export const AFTERSALES_GUIDES: HowtoGuide[] = [
     ],
     warnings: [
       "Close Case emails the customer the satisfaction survey.",
-      "Create Delivery Return moves stock; Save & post books the credit note to the ledger and cannot be edited after.",
+      "Create Delivery Return moves stock; Save & post books the credit note to the ledger; an edit after that books it again.",
     ],
     undo: `Stages: pick an earlier stage in Change to, or Reopen a closed case for a new complaint. Return: Cancel return (final, after cancelling any credit note). Credit note: cancel it (scm.payment_voucher.cancel).`,
     approvals: ["None for case stages; credit note posting needs scm.payment_voucher.post."],

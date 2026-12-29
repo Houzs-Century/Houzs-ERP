@@ -926,6 +926,7 @@ dpOrders.post('/:id/crew', async (c) => {
   const d = dp as Record<string, unknown>;
   const requestedDate = (d.requested_date as string | null) ?? null;
   let tripId = (d.trip_id as string | null) ?? null;
+  const alreadyOnRun = tripId !== null;
 
   let tripStop: { id: string | null; failed: boolean; reason?: string } = { id: null, failed: false };
   if (!tripId) {
@@ -952,7 +953,7 @@ dpOrders.post('/:id/crew', async (c) => {
      exists); a driver/helper change with no lorry peels onto a FRESH lorryless run,
      so the board shows this job needing its own lorry rather than silently
      splitting the shared one. */
-  if (tripId && requestedDate) {
+  if (alreadyOnRun && requestedDate) {
     let otherQ = sb.from('trip_stops').select('id').eq('trip_id', tripId).limit(1);
     if (d.trip_stop_id) otherQ = otherQ.neq('id', d.trip_stop_id as string);
     const { data: otherStops, error: othErr } = await scopeToAllowedCompanies(otherQ, c);

@@ -11,8 +11,9 @@
                          Order, one Delivery Order crewed to that user and one
                          trip with one stop, one service case and one calendar
                          event. Every value is invented; no phone, no email, no
-                         lorry. A later run moves the Sales Order, Delivery Order
-                         and trip to today: run it shortly before a submission.
+                         lorry. A later run brings the demo delivery back to
+                         "today, not yet delivered": run it shortly before a
+                         submission.
    STEP=retire-driver    after the password is set: the Fleet driver row the
                          account was given goes inactive, so it leaves the real
                          pickers. The driver's own job list does not read
@@ -32,10 +33,13 @@
    log of a workflow in this repository is public. On run-script.yml it comes
    from the Actions secret STORE_REVIEW_EMAIL, never from the `env` input.
 
-   RE-RUN: safe, no duplicates. Every row is looked up first. The dates of
-   DEMO-SO-1, DEMO-DO-1 and DEMO-TRIP-1 are set to today (an amended delivery
-   date on them is cleared); status, proof of delivery and every other row are
-   left as they are. An employee already linked to the login is never changed.
+   RE-RUN: safe, no duplicates. Every row is looked up first. DEMO-SO-1,
+   DEMO-DO-1 and DEMO-TRIP-1 are dated today (an amended delivery date on them is
+   cleared) and set back to not delivered: the order to CONFIRMED, the delivery
+   to LOADED with its arrival, signature, photos and location cleared, the trip
+   to IN_PROGRESS, and problems reported on DEMO-DO-1 are removed. All of it is
+   held to the DEMO company. Every other row is left as it is, and an employee
+   already linked to the login is never changed.
    It stops without writing when the address belongs to an account that is not
    the one this script makes (another role, or any company besides DEMO), when
    the login is linked to an employee of another company, or when a demo number
@@ -210,30 +214,35 @@ async function setup(tx) {
     say('trip DEMO-TRIP-1 created');
   }
 
-  await moveToToday(tx, co, driver.id, today);
+  await resetDelivery(tx, co, driver.id, today);
 }
 
-/** The phone's run sheet shows the current month only. Each statement names the
- *  DEMO company and this script's own number, customer or crew; one that does
- *  not match exactly one row stops the run with nothing kept. */
-async function moveToToday(tx, co, driverId, today) {
+/** The phone's run sheet shows the current month only, and a reviewer may have
+ *  completed the stop. Puts the demo delivery back to "today, not delivered".
+ *  Each statement names the DEMO company and this script's own number, customer
+ *  or crew; one that does not match exactly one row stops the run with nothing
+ *  kept. */
+async function resetDelivery(tx, co, driverId, today) {
   const orders = await tx`UPDATE scm.mfg_sales_orders
-    SET so_date = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL
+    SET so_date = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL, status = 'CONFIRMED'
     WHERE doc_no = 'DEMO-SO-1' AND company_id = ${co} AND debtor_name = 'Demo Customer'
     RETURNING doc_no`;
   const deliveries = await tx`UPDATE scm.delivery_orders o
-    SET do_date = ${today}, expected_delivery_at = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL
+    SET do_date = ${today}, expected_delivery_at = ${today}, customer_delivery_date = ${today}, amended_delivery_date = NULL,
+        status = 'LOADED', delivered_at = NULL, signed_at = NULL, customer_delivered_date = NULL, departure_at = NULL,
+        arrival_at = NULL, signature_data = NULL, pod_r2_key = NULL, pod_photo_keys = '[]'::jsonb, pod_lat = NULL,
+        pod_lng = NULL, pod_accuracy_m = NULL, pod_located_at = NULL
     WHERE o.do_number = 'DEMO-DO-1' AND o.company_id = ${co}
       AND EXISTS (SELECT 1 FROM scm.delivery_order_crew k WHERE k.do_id = o.id AND k.driver_1_id = ${driverId})
-    RETURNING o.id, o.status::text AS status`;
-  const trips = await tx`UPDATE scm.trips SET trip_date = ${today}
+    RETURNING o.id`;
+  const trips = await tx`UPDATE scm.trips SET trip_date = ${today}, status = 'IN_PROGRESS'
     WHERE trip_no = 'DEMO-TRIP-1' AND company_id = ${co} AND driver_id = ${driverId}
     RETURNING id`;
   if (orders.length !== 1 || deliveries.length !== 1 || trips.length !== 1) {
     throw new Error('DEMO-SO-1, DEMO-DO-1 or DEMO-TRIP-1 is no longer the script\'s own record; nothing changed');
   }
-  say('demo delivery dated today');
-  if (deliveries[0].status !== 'LOADED') say(`note: DEMO-DO-1 is ${deliveries[0].status}; the script does not reset it`);
+  await tx`DELETE FROM scm.delivery_issues WHERE company_id = ${co} AND delivery_order_id = ${deliveries[0].id}`;
+  say('demo delivery: dated today, not yet delivered');
 }
 
 async function retireDriver(tx) {
@@ -287,6 +296,9 @@ async function verify(db) {
              (SELECT count(*)::int FROM scm.trips r JOIN public.companies c ON c.id = r.company_id, t
                WHERE r.trip_no = 'DEMO-TRIP-1' AND c.code = ${CODE} AND left(r.trip_date::text, 10) = t.d) AS trip`;
     if (dated.so !== 1 || dated.delivery !== 1 || dated.trip !== 1) wrong.push('the demo delivery is not dated today');
+    const [open] = await db`SELECT count(*)::int AS n FROM scm.delivery_orders o JOIN public.companies c ON c.id = o.company_id
+      WHERE o.do_number = 'DEMO-DO-1' AND c.code = ${CODE} AND o.status::text = 'LOADED' AND o.delivered_at IS NULL`;
+    if (open.n !== 1) wrong.push('the demo delivery is not waiting to be delivered');
   }
   return wrong;
 }

@@ -316,6 +316,18 @@ describe('the P&L on its layout', () => {
     expect(flat(b.layout.tradingIncome)).toEqual([['unassigned', 'Unassigned', 100_000, 100, [['account', '501-0000 · 501-0000', 100_000, 100]]]]);
   });
 
+  test("a line the tree has in another block prints there and that block's total has it; its % and the net profit are what they were (owner 2026-12-28: 「P&L 也要能随便拖， total sub total会自动算」)", async () => {
+    const report = async (tree: unknown) => (await (await harness({ gl: WORLD, layouts: [{ report: 'pnl', tree, updated_at: null, updated_by: 'T' }] })
+      .app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as Record<string, any>;
+    const { expenses, ...rest } = marketing().blocks;
+    const [was, now] = [await report(marketing()), await report({ version: 1, blocks: { ...rest, costOfSales: expenses, expenses: [] } })];
+    expect(now.layout.costOfSales).toEqual([{ ...was.layout.expenses[0], children: [{ ...was.layout.expenses[0].children[0], home: 'expenses' }] }]);
+    expect(flat(now.layout.expenses)).toEqual([['unassigned', 'Unassigned', 3_000, 3, [['account', '900-A014 · 900-A014', 3_000, 3]]]]);
+    expect(now.totals).toEqual({ ...was.totals, costOfSalesSen: 12_000, grossProfitSen: 88_000, expensesSen: 3_000 });
+    expect(now.layout.baseSen).toBe(was.layout.baseSen);
+    expect([now.expenses, now.costOfSales]).toEqual([was.expenses, was.costOfSales]);
+  });
+
   test('nothing stored: the chart\'s own tree, headers as categories with subtotals', async () => {
     const { app } = harness({ gl: WORLD });
     const b = (await (await app.request('/accounting/reports/pnl?from=2026-08-01&to=2026-08-31')).json()) as { layout: { stored: boolean; expenses: Laid[] } };

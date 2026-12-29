@@ -46,14 +46,15 @@ import { dayBefore } from '../../acc/books-opening';
 import { monthsShownIn, type Estimate } from '../../acc/expense-estimates';
 import { resolveRoles, type RoleCodes } from '../../acc/rules';
 import { bucketByWarehouse, foldStockByBucket, foldStockByItem, loadOwnedMovementsUpTo, type OwnedMovement } from '../../acc/stock-close';
-import { codesUnder, type LaidNode, type Layout, type ReportKey } from '../../acc/report-layout';
+import type { LaidNode, Layout, ReportKey } from '../../acc/report-layout';
+import { forecastOnPnl, type PnlViewSide } from '../../acc/pnl-views';
 import { PERFORMANCE_GROUPS, type PerfLine, type PerformanceSettings } from '../../acc/performance-pnl';
 import { monthFigures, sortedMonths, type ForecastAccount } from '../shared/forecast-pnl';
 import { SO_NOT_AN_ORDER } from '../shared/so-deliverable-states';
 import { allowedIds, resolveLayout } from './accounting-report-layouts';
 import {
   buildBalanceSheet, buildPnl, dbSources, estimatesOn, LAST_DAY, loadTeamSums, monthSumsFor, once, sectionResolver,
-  type AccountRow, type PnlReport, type ReportLine, type ReportSources, type SumRow,
+  type AccountRow, type ReportLine, type ReportSources, type SumRow,
 } from './accounting-reports';
 import type { CardPayoutFacts } from '../../acc/card-in-bank';
 import type { OrderPaymentFacts } from '../../acc/order-payment-kind';
@@ -64,7 +65,7 @@ import { loadCountedForecast, type CountedForecast } from './accounting-forecast
 import { loadPastStored, withPast } from '../lib/forecast-kept';
 import { buildBalanceSheetForecast } from './accounting-cashflow-forecast';
 import {
-  COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, addFigures, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
+  COMPARE_GROUPS, COST_GROUPS, MONTH_RE, STAFF_COST_CATEGORY_ID, compareAccountsOf, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure,
   monthsBetween, pct1, periodsFor, ratiosOf,
   type BalanceSummary, type CompareAccounts, type CompareGroup, type CompareHas, type CompareTotals, type CostGroupKey, type CostStructureGroup, type DashboardPeriod, type Figures,
@@ -141,7 +142,7 @@ type Window = { from: string; to: string };
 type Preload = {
   months: LedgerMonthSum[];
   accounts: AccountRow[];
-  staffCodes: Set<string>;
+  pnlLayout: Layout;
   moves: OwnedMovement[];
   categoryOfItem: Map<string, string | null>;
   purchaseAccountsOf: Map<CostGroupKey, Set<string>>;
@@ -150,8 +151,6 @@ type Preload = {
   perf: { settings: PerformanceSettings; orders: WindowOrder[]; lines: PerfLine[]; rateAccount: { code: string; name: string } | null; commission: CommissionFacts | null };
   rp: { cash: CashLine[]; roles: RoleCodes; moneyAccounts: Array<{ code: string; name: string }>; splits: Map<string, RpSplit[]>; acquirerTransits: string[]; cardPayouts: CardPayoutFacts; orderPayments: OrderPaymentFacts };
 };
-
-const staffCodesOf = (layout: Layout): Set<string> => new Set(codesUnder(layout.blocks.expenses ?? [], STAFF_COST_CATEGORY_ID));
 
 async function readClosings(sb: Sb, companyId: number): Promise<{ ok: true; months: Set<string> } | Fail> {
   const { data, error } = await sb.from('journal_entries').select('source_doc_no, reversed').eq('company_id', companyId).eq('source_type', 'STOCKADJ');
@@ -270,7 +269,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
     if (!accs.ok) return accs;
     if (!laid.ok) return laid;
     return {
-      ok: true as const, months: m.sums, accounts: accs.accounts, staffCodes: staffCodesOf(laid.layout),
+      ok: true as const, months: m.sums, accounts: accs.accounts, pnlLayout: laid.layout,
       window: windowFrom(firstSalesMonth(m.sums, sectionResolver(accs.accounts), today.slice(0, 7))),
     };
   })();
@@ -316,7 +315,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
   return {
     ok: true,
     pre: {
-      months: at.months, accounts: at.accounts, staffCodes: at.staffCodes, moves: st.moves, categoryOfItem: st.categoryOfItem,
+      months: at.months, accounts: at.accounts, pnlLayout: at.pnlLayout, moves: st.moves, categoryOfItem: st.categoryOfItem,
       purchaseAccountsOf: bindings.purchaseAccountsOf, compareAccounts: bindings.compareAccounts, estimates: est.estimates,
       perf: { settings: pf.settings, orders: so.orders, lines: so.lines, rateAccount: pf.rateAccount, commission: pf.commission },
       rp: cf.rp,
@@ -374,11 +373,15 @@ const nodeAmount = (nodes: LaidNode[], id: string): number | null => {
   return null;
 };
 
-const figuresOf = (t: PnlReport['totals'], staffCostSen: number): Figures => ({
-  salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, grossProfitSen: t.grossProfitSen, otherIncomeSen: t.otherIncomeSen,
-  expensesSen: t.expensesSen, staffCostSen, otherExpensesSen: t.expensesSen - staffCostSen,
-  profitBeforeTaxSen: t.profitBeforeTaxSen, taxationSen: t.taxationSen, netProfitSen: t.netProfitSen,
-});
+const figuresOf = ({ layout, totals: t }: Pick<PnlViewSide, 'layout' | 'totals'>): Figures => {
+  const staffCostSen = nodeAmount(layout.expenses, STAFF_COST_CATEGORY_ID) ?? 0;
+  return {
+    baseSen: layout.baseSen ?? 0,
+    salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, grossProfitSen: t.grossProfitSen, otherIncomeSen: t.otherIncomeSen,
+    expensesSen: t.expensesSen, staffCostSen, otherExpensesSen: t.expensesSen - staffCostSen,
+    profitBeforeTaxSen: t.profitBeforeTaxSen, taxationSen: t.taxationSen, netProfitSen: t.netProfitSen,
+  };
+};
 
 type RpReport = Loaded<Awaited<ReturnType<typeof buildReceiptsPayments>>>['report'];
 const cashTotalsOf = (r: RpReport): DashboardChartCashFlow => {
@@ -388,21 +391,14 @@ const cashTotalsOf = (r: RpReport): DashboardChartCashFlow => {
   return { inSen, outSen, netSen: inSen - outSen, openingSen: t.openingTotalSen ?? 0, closingSen: t.closingTotalSen ?? 0 };
 };
 
-const actualOf = (r: PnlReport): Figures => figuresOf(r.totals, nodeAmount(r.layout.expenses, STAFF_COST_CATEGORY_ID) ?? 0);
-
 const forecastMonth = (counted: Counted, month: string): ReturnType<typeof monthFigures> =>
   monthFigures(counted.grid[month] ?? {}, counted.suppliers[month] ?? {}, counted.accounts, counted.purchases);
 const monthsForecast = (counted: Counted, months: string[]): string[] => months.filter((m) => Object.prototype.hasOwnProperty.call(counted.grid, m));
 
-const forecastFigures = (counted: Counted, staffCodes: ReadonlySet<string>, month: string): Figures => {
-  const f = forecastMonth(counted, month);
-  return figuresOf(f.totals, f.lines.filter((l) => staffCodes.has(l.code)).reduce((s, l) => s + l.amountSen, 0));
+const forecastFigures = (counted: Counted, layout: Layout, companyId: number, months: string[]): Figures | null => {
+  const laid = forecastOnPnl(monthsForecast(counted, months).map((m) => forecastMonth(counted, m)), layout, companyId);
+  return laid && figuresOf(laid);
 };
-
-function forecastOf(counted: Counted, staffCodes: ReadonlySet<string>, months: string[]): Figures | null {
-  const have = monthsForecast(counted, months);
-  return have.length === 0 ? null : addFigures(have.map((m) => forecastFigures(counted, staffCodes, m)));
-}
 
 async function costStructureOf(pre: Preload, src: ReportSources, perf: PerformancePayload, p: DashboardPeriod): Promise<{ ok: true; groups: CostStructureGroup[] } | Fail> {
   const by = emptyCostStructure();
@@ -480,7 +476,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
   if (!past.ok) return { ok: false, reason: past.reason };
   if (!loaded.ok) return loaded;
   /* A month gone by at its forecast as kept, typed over since or not (owner 2026-12-22, 2026-12-23); the forecast balance sheet reads from today on. */
-  const counted = await withPast(sb, companyId, today, now, past);
+  const counted = await withPast(env, sb, companyId, today, now, past);
   if (!counted.ok) return { ok: false, reason: counted.reason };
   const { pre } = loaded;
   const src = { report: reads.report, ...sourcesOf(pre, reads.report) };
@@ -495,7 +491,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
 
   const out: DashboardPeriodPayload[] = [];
   for (const p of periods) {
-    const forecast = forecastOf(counted, pre.staffCodes, p.months);
+    const forecast = forecastFigures(counted, pre.pnlLayout, companyId, p.months);
     if (p.from > today) {
       out.push({ ...p, actual: null, forecast, performance: null, compare: compareOf(pre, counted, secOf, [], null, p.months), costStructure: null, cashFlow: null, balanceSheet: null, ratios: ratiosOf(null, null), forecastBalanceSheet: null, forecastRatios: null, stock: { closingProvisional: true } });
       continue;
@@ -503,7 +499,7 @@ export async function buildDashboard(sb: Sb, companyId: number, layoutIds: numbe
     const shown = monthsShownIn(p.from, p.to, today);
     const pnl = await buildPnl(src.report, companyId, p.from, p.to, pre.estimates.filter((e) => shown.includes(e.ym)));
     if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
-    const actual = actualOf(pnl.report);
+    const actual = figuresOf(pnl.report);
 
     const perf = await buildPerformance(companyId, p.from, p.to, src.perf);
     if (!perf.ok) return { ok: false, reason: `Performance ${p.key}: ${perf.reason}` };
@@ -575,7 +571,7 @@ export async function buildDashboardChart(sb: Sb, companyId: number, layoutIds: 
       const shown = monthsShownIn(p.from, p.to, today);
       const pnl = await buildPnl(reads.report, companyId, p.from, p.to, est.estimates.filter((e) => shown.includes(e.ym)));
       if (!pnl.ok) return { ok: false, reason: `P&L ${p.key}: ${pnl.reason}` };
-      periods.push({ key: p.key, actual: actualOf(pnl.report), cashFlow: null });
+      periods.push({ key: p.key, actual: figuresOf(pnl.report), cashFlow: null });
     }
     return { ok: true, payload: { today, periods } };
   }
@@ -649,7 +645,7 @@ export async function buildForecastMonth(env: Env | null, sb: Sb, companyId: num
   if (!counted.ok) return { ok: false, reason: counted.reason };
   if (!pnl.ok) return { ok: false, reason: pnl.reason };
   if (monthsForecast(counted, [month]).length === 0) return { ok: true, payload: { month, balanceSheet: null, ratios: null } };
-  const figures = forecastFigures(counted, staffCodesOf(pnl.layout), month);
+  const figures = forecastFigures(counted, pnl.layout, companyId, [month]);
   const fbs = await buildBalanceSheetForecast(env, sb, companyId, layoutIds, `${month}-01`, { counted: forecastRead, report: null });
   if (!fbs.ok) return { ok: false, reason: `forecast balance sheet: ${fbs.reason}` };
   const sheet = fbs.payload.months.find((m) => m.month === month);

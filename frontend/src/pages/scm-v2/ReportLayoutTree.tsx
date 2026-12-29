@@ -10,8 +10,9 @@
 // figure that opens the entries behind it.
 // ----------------------------------------------------------------------------
 
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment } from 'react';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
+import { useReturnState, useWhenChanged } from '../../lib/returnState';
 import { fmtPct, pctOf, type LaidNode } from '../../vendor/scm/lib/report-layout';
 import { AccountLinesRow } from './AccountLinesRow';
 
@@ -28,9 +29,9 @@ export type ReportTree = {
 };
 
 export const useReportTree = (level: Level): ReportTree => {
-  const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [drilled, setDrilled] = useState<Record<string, boolean>>({});
-  useEffect(() => { setOpen({}); setDrilled({}); }, [level]);
+  const [open, setOpen] = useReturnState<Record<string, boolean>>('tree-open', {});
+  const [drilled, setDrilled] = useReturnState<Record<string, boolean>>('tree-drilled', {});
+  useWhenChanged(level, () => { setOpen({}); setDrilled({}); });
   return {
     open,
     toggle: (id, openNow) => setOpen((o) => ({ ...o, [id]: !openNow })),

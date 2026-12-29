@@ -2,8 +2,8 @@
 // DragRows — a Finance report's lines and groups dragged by their names to where they
 // should stand (owner 2026-12-28: 「我希望在这边就可以自己拖了，这样我就不需要去layout托了」, then
 // 「我希望houzs的报表特别是cash flow， pnl都要能拖」). Where a row would land is
-// layoutDrop.ts, the save and Undo useLayoutMoves.ts. While a row is held only the mark
-// moves: the table, wide and maybe full of boxes, is not drawn again until it is let go.
+// layoutDrop.ts, what is held until it is saved heldMoves.ts. While a row is dragged only the
+// mark moves: the table, wide and maybe full of boxes, is not drawn again until it is let go.
 // What is carried is no text, so a box it is let go over never takes it as typed.
 // ----------------------------------------------------------------------------
 
@@ -22,7 +22,7 @@ const NO_LAYOUT: Layout = { version: 1, blocks: {} };
 
 type Box = { top: number; bottom: number };
 
-/** The table inside, its rows dragged by the name cells that say they can be, and what was moved last with its Undo, in sight
+/** The table inside, its rows dragged by the name cells that say they can be, and what was moved with its Save, in sight
  *  however far down the table one is. An account printed as several rows is one place: before the first of them, or behind the
  *  last. `drag`: null where nothing is dragged. `nameAt`: how far from a row's edge a name of this depth begins, for the mark
  *  to say how deep the row would stand. */
@@ -90,7 +90,7 @@ export function DragRows({ drag, laid, open, nameAt, children }: {
   };
   const placeOver = (row: MovableRow, tr: HTMLElement, y: number): { at: DropSpot | null; on: Box } => {
     const on = boxOf(tr);
-    const at = spotAt(laid, layout, row, tr.dataset.row!, (y - on.top) / (on.bottom - on.top), open);
+    const at = drag && spotAt(drag.report, laid, layout, row, tr.dataset.row!, (y - on.top) / (on.bottom - on.top), open);
     const edge = at?.mark === 'below' ? on.bottom : on.top;
     const several = (laid.get(tr.dataset.row!)?.rows.length ?? 1) > 1;
     return { at: several && (edge < 0 || edge > window.innerHeight) ? null : at, on };
@@ -109,7 +109,7 @@ export function DragRows({ drag, laid, open, nameAt, children }: {
     if (!from || !at) return;
     e.preventDefault();
     letGo();
-    void drag?.moves.move({ block: from.row.block, item: from.row.item, to: at.to }, from.row.label);
+    drag?.moves.move({ block: at.block, item: from.row.item, to: at.to }, from.row.label);
   };
   return (
     <div ref={table} className={s.rows} onDragStart={onDragStart} onDragEnter={onOver} onDragOver={onOver} onDrop={onDrop} onDragEnd={letGo}>
@@ -120,17 +120,23 @@ export function DragRows({ drag, laid, open, nameAt, children }: {
   );
 }
 
-function MovedBar({ drag: { moves: { saving, last, undo, settle }, shownBy } }: { drag: TableDrag }) {
-  if (!saving && last === null) return null;
+function MovedBar({ drag: { moves: { count, last, saving, saved, undo, save, drop, close }, shownBy } }: { drag: TableDrag }) {
+  if (saving) return <div className={s.moved} role="status"><span>Saving where the rows stand…</span></div>;
+  if (count > 0) {
+    return (
+      <div className={s.moved} role="status">
+        {count === 1 ? <span><strong>{last}</strong> moved, not saved yet.</span> : <span>{count} moves not saved yet, the last <strong>{last}</strong>.</span>}
+        <button type="button" className={s.save} onClick={() => void save()}>Save</button>
+        {count > 1 && <button type="button" className={s.quiet} onClick={undo}>Undo the last</button>}
+        <button type="button" className={s.quiet} onClick={drop}>Don&rsquo;t save</button>
+      </div>
+    );
+  }
+  if (!saved) return null;
   return (
     <div className={s.moved} role="status">
-      {saving ? <span>Saving the move…</span> : (
-        <>
-          <span><strong>{last}</strong> moved. Saved for every company{shownBy ? ` and ${shownBy}` : ''}.</span>
-          <button type="button" className={s.undo} onClick={() => void undo()}>Undo</button>
-          <button type="button" className={s.close} aria-label="Close" onClick={settle}><X size={14} strokeWidth={2} aria-hidden /></button>
-        </>
-      )}
+      <span>Saved for every company{shownBy ? ` and ${shownBy}` : ''}.</span>
+      <button type="button" className={s.close} aria-label="Close" onClick={close}><X size={14} strokeWidth={2} aria-hidden /></button>
     </div>
   );
 }

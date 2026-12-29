@@ -13,6 +13,7 @@ export type ShellSlots = {
   setSubtitle: (text: string | null) => void;
   inPlaceHost: HTMLElement | null;
   setInPlace: (on: boolean) => void;
+  viewsHost: HTMLElement | null;
 };
 
 export const ShellContext = createContext<ShellSlots | null>(null);
@@ -23,6 +24,13 @@ export function ReportHeaderActions({ children }: { children: ReactNode }) {
   const slots = useContext(ShellContext);
   if (!slots) return <>{children}</>;
   return slots.actionsHost ? createPortal(children, slots.actionsHost) : null;
+}
+
+/** What a P&L offers to choose beside the P&L's views, on their row; where it stands when the report is drawn on its own. */
+export function ReportViews({ children }: { children: ReactNode }) {
+  const slots = useContext(ShellContext);
+  if (!slots) return <div className={s.views}>{children}</div>;
+  return slots.viewsHost ? createPortal(children, slots.viewsHost) : null;
 }
 
 /** The grey line under the report's title (the period it shows). */
@@ -61,7 +69,7 @@ export function ReportToolbar({ children, label = 'Report tools' }: { children: 
   return (
     <div className={s.toolbar} role="toolbar" aria-label={label}>
       <div className={s.toolbarPeriod}>{period}</div>
-      <button type="button" className={s.btn} aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? 'Hide options' : 'Options'}</button>
+      <button type="button" className={s.btn} aria-expanded={open} onClick={() => setOpen((x) => !x)}>{open ? 'Hide' : 'Options'}</button>
       <div className={s.toolbarOptions} hidden={!open}>{options}</div>
     </div>
   );
@@ -109,6 +117,17 @@ export function ReportExports({ sheet, fileBase, onLayout, layoutOn = false, onP
       <button type="button" className={s.btn} onClick={() => { void pdf('print'); }}>
         <Printer size={14} strokeWidth={1.75} aria-hidden />Print
       </button>
+    </>
+  );
+}
+
+/** Save, for a report that keeps what is typed on it, and whether there is anything to: in the header, in reach however far
+ *  down the table is read. */
+export function ReportSave({ dirty, saving, onSave }: { dirty: boolean; saving: boolean; onSave: () => void }) {
+  return (
+    <>
+      {dirty && <span className={s.unsaved}>Unsaved changes</span>}
+      <button type="button" className={`${s.btn} ${s.btnSave} ${dirty ? '' : s.btnIdle}`} onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     </>
   );
 }

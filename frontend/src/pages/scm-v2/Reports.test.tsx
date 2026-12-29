@@ -94,6 +94,7 @@ const OCT = '/scm/accounting?tab=pnl&from=2026-10-01&to=2026-10-31';
 type Sheet = { title: string; subtitle: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string; kind: string; depth: number; cells: unknown[] }> }> };
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   window.localStorage.removeItem('fin-statement-codes');
   reads.keys = [];
   reads.fail = false;
@@ -126,6 +127,7 @@ describe('the P&L', () => {
     const advert = screen.getByText('ADVERT').closest('tr')!;
     /* Owner 2026-11-27: 代码可以收起来，但要能有个按钮点开. */
     expect(within(advert).queryByText('900-A001')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
     expect(within(screen.getByText('ADVERT').closest('tr')!).getByText('900-A001')).toBeTruthy();
     expect(advert.textContent).toContain('120.00');
@@ -149,6 +151,7 @@ describe('the P&L', () => {
     expect(screen.getByText('ADVERT').closest('tr')!.textContent).toContain('12.0%');
     expect(screen.getByText('ADVERT - SHOWROOM').closest('tr')!.getAttribute('data-depth')).toBe('3');
     expect(screen.getByText('NET PROFIT').closest('tr')!.textContent).toContain('41.5%');
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const levels = screen.getByRole('group', { name: 'Levels' });
     fireEvent.click(within(levels).getByRole('button', { name: 'L1' }));
     expect(screen.queryByText('ADVERT')).toBeNull();
@@ -175,9 +178,25 @@ describe('the P&L', () => {
     expect(opts.state.back).toEqual({ to: OCT, label: 'P&L' });
   });
 
+  test("Back from the General ledger a category's figure opened finds the page as it stood; opened anew, it is on its defaults (owner 2026-12-29: 退回也是退回从哪里打开)", () => {
+    const page = at(OCT, <PnLTab departmentPicker={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
+    fireEvent.click(screen.getByRole('button', { name: /^501-0000 · SALES · / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Total Operating Expense · / }));
+    page.unmount();
+    const shown = () => [screen.getAllByRole('columnheader')[1]!.textContent, screen.queryByRole('region', { name: 'Lines of 501-0000 SALES' }) !== null];
+    const back = at(OCT, <PnLTab departmentPicker={null} />);
+    expect(shown()).toEqual(['October 2026', true]);
+    back.unmount();
+    at(OCT, <PnLTab departmentPicker={null} />);
+    expect(shown()).toEqual(['October 2026%', false]);
+  });
+
   test('% beside switches off: amounts alone on screen and in the export', async () => {
     at(OCT, <PnLTab departmentPicker={null} />);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026%']);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026']);
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
@@ -206,6 +225,7 @@ describe('the P&L', () => {
      Print carry the statement as shown — the lines at the level chosen. */
   test('Excel, PDF and Print carry the statement as shown — the lines at the level chosen', async () => {
     at(OCT, <PnLTab departmentPicker={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));

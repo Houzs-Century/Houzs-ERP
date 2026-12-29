@@ -51,6 +51,6 @@ describe('resolveJournalDocument', () => {
     const broken = fakeSb({ sales_invoices: [] as Row[] }, { sales_invoices: ['invoice_number'] });
     const r = await resolveJournalDocument(broken, CO, 'SI', '2990-SI-2609-001');
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.reason).toMatch(/sales_invoices/);
+    if (!r.ok) expect(r.reason).toMatch(/sales invoices/);
   });
 });

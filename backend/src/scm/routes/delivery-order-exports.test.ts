@@ -230,7 +230,7 @@ describe('Transport / Storage amounts for a finance viewer (HC-0151)', () => {
 
 describe('the list page reads lines through the same attach', () => {
   it('GET / attaches lines with attachDoLines', () => {
-    expect(routeSource).toContain('const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c) });');
-    expect(routeSource).toContain('const { rows: deliveryOrders, mrp } = await buildDoListRows(sb, c,');
+    expect(routeSource).toContain('const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c), followed });');
+    expect(routeSource).toContain('const { rows: deliveryOrders, mrp, followed } = await buildDoListRows(sb, c,');
   });
 });

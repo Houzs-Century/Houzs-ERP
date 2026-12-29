@@ -90,7 +90,7 @@ export const pnlViewsReport = async (c: Ctx): Promise<Response> => {
   if (!now.ok) return c.json({ error: 'load_failed', reason: now.reason }, 500);
   if (!past.ok) return c.json({ error: 'load_failed', reason: past.reason }, 500);
   if (bindings.error) return c.json({ error: 'load_failed', reason: bindings.error.message }, 500);
-  const counted = await withPast(sb, companyId, today, now, past);
+  const counted = await withPast(c.env, sb, companyId, today, now, past);
   if (!counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
 
   const names = new Map(counted.accounts.map((a) => [a.code, a.name]));

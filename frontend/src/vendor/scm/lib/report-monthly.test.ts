@@ -98,7 +98,6 @@ describe('each report as lines', () => {
   test('the P&L: block, tree, total, per block; gross; the tax lines only when tax posted; net', () => {
     const r = {
       layout: { baseSen: 100_000, tradingIncome: [acc('501-0000', 100_000, 100)], costOfSales: [acc('601-0003', 60_000, 60)], otherIncome: [], expenses: [cat('acc:900-0000', 'Operating Expense', [acc('900-A001', 12_000, 12)], 12)], taxation: [] },
-      taxation: [],
       totals: { tradingIncomeSen: 100_000, costOfSalesSen: 60_000, grossProfitSen: 40_000, otherIncomeSen: 0, expensesSen: 12_000, netProfitSen: 28_000 },
     };
     const ids = pnlLines(r).map((l) => `${l.id}@${l.depth}`);
@@ -112,9 +111,19 @@ describe('each report as lines', () => {
     ]);
     const net = pnlLines(r).find((l) => l.id === 'net:net')!;
     expect(net).toMatchObject({ kind: 'net', amountSen: 28_000, pct: 28 });
-    const withTax = pnlLines({ ...r, taxation: [{}], layout: { ...r.layout, taxation: [acc('950-0000', 3_000, 3)] }, totals: { ...r.totals, profitBeforeTaxSen: 28_000, taxationSen: 3_000, netProfitSen: 25_000 } });
+    const withTax = pnlLines({ ...r, layout: { ...r.layout, taxation: [acc('950-0000', 3_000, 3)] }, totals: { ...r.totals, profitBeforeTaxSen: 28_000, taxationSen: 3_000, netProfitSen: 25_000 } });
     expect(withTax.map((l) => l.id)).toContain('net:pbt');
     expect(withTax.map((l) => l.id)).toContain('tot:taxation');
+  });
+
+  test('a line that stands in another block says which it is of; its own is printed, empty, for it to go back to (owner 2026-12-29)', () => {
+    const lines = pnlLines({
+      layout: { baseSen: 100_000, tradingIncome: [acc('501-0000', 100_000, 100)], costOfSales: [], otherIncome: [], expenses: [{ ...acc('950-0000', 3_000, 3), home: 'taxation' }], taxation: [] },
+      totals: { tradingIncomeSen: 100_000, costOfSalesSen: 0, grossProfitSen: 100_000, otherIncomeSen: 0, expensesSen: 3_000, profitBeforeTaxSen: 97_000, taxationSen: 0, netProfitSen: 97_000 },
+    });
+    expect(lines.map((l) => l.id).slice(-6)).toEqual(['acc:950-0000', 'tot:expenses', 'net:pbt', 'blk:taxation', 'tot:taxation', 'net:net']);
+    expect(lines.filter((l) => l.home).map((l) => [l.id, l.home])).toEqual([['acc:950-0000', 'taxation']]);
+    expect(mergeColumns([{ key: 'a', lines: lines.slice(0, 2) }, { key: 'b', lines }]).find((l) => l.id === 'acc:950-0000')?.home).toBe('taxation');
   });
 
   const rest = (...kids: LaidNode[]): LaidNode => ({ ...cat('unassigned', 'Unassigned', kids), kind: 'unassigned' });

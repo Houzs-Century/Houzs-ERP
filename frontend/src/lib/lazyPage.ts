@@ -16,6 +16,10 @@ import { countAsRequest } from "./requestCorrelation";
  * retries instead of replaying a stale-chunk rejection; the failure itself still
  * reaches React through the lazy component and the existing ChunkReloadBoundary
  * ladder, exactly as before.
+ *
+ * Code that has already arrived draws in the same pass. A promise answers one
+ * step later, so React showed the loading screen and then kept it up for 300 ms,
+ * once per lazy wrapper: 0.6 s on every /scm route (lazy shell, lazy page).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint React.lazy itself uses
 export type PreloadableLazy<T extends ComponentType<any>> = LazyExoticComponent<T> & {
@@ -44,23 +48,28 @@ export function countedDownload<T>(download: Promise<T>): Promise<T> {
   return download.finally(() => ended.then((end) => end()));
 }
 
+function drawInThisPass<M>(module: M): Promise<M> {
+  return { then: (done: (m: M) => void) => done(module) } as unknown as Promise<M>;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same constraint React.lazy itself uses
 export function lazyPage<T extends ComponentType<any>>(
   factory: () => Promise<{ default: T }>,
 ): PreloadableLazy<T> {
   let pending: Promise<{ default: T }> | null = null;
+  let loaded: { default: T } | null = null;
   const load = (): Promise<{ default: T }> => {
     if (pending) return pending;
     inFlight += 1;
     const p = factory();
     pending = p;
-    p.then(settle, () => {
+    p.then((module) => { loaded = module; settle(); }, () => {
       settle();
       if (pending === p) pending = null;
     });
     return p;
   };
-  const render = (): Promise<{ default: T }> => countedDownload(load());
+  const render = (): Promise<{ default: T }> => loaded ? drawInThisPass(loaded) : countedDownload(load());
   return Object.assign(lazy(render), { preload: load });
 }
 

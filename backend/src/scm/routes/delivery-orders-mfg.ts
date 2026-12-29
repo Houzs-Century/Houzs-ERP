@@ -74,7 +74,7 @@ import { deliverableDocNos } from '../lib/deliverable-docs-sql';
 import { eager } from '../lib/concurrency';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { wantsListMrpRefresh } from '../lib/list-mrp-source';
-import { attachDoLines } from '../lib/do-list-lines';
+import { attachDoLines, buildDoListHeads } from '../lib/do-list-lines';
 import {
   resolveDoLineSourcePosImpl,
   resolveDoSourcePosForDosImpl,
@@ -100,7 +100,8 @@ import { resolveItemGroups } from '../lib/sku-category';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { adoptSoLineSpecs } from '../lib/do-so-spec';
 import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mode';
-import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls } from '../lib/do-item-row';
+import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls, withSoLineCosts } from '../lib/do-item-row';
+import { salesRepSoScopeIds, soDocNosInSight } from '../lib/so-self-scope';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
 import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
 import { lineLinkItemMismatch, assertLinkedLineItemsMatch } from '../lib/line-link-item-identity';
@@ -1675,9 +1676,6 @@ export async function soCurrentDocNo(
   return currentDocNoByKey(byKey);
 }
 
-
-
-
 deliveryOrdersMfg.get('/', async (c) => {
   const sb = c.get('supabase');
   const canViewAll = canViewAllSales(c);
@@ -1729,10 +1727,16 @@ deliveryOrdersMfg.get('/', async (c) => {
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (countError) return c.json({ error: 'status_counts_failed', reason: countError }, 500);
 
-  const { rows: deliveryOrders, mrp } = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
+  if (paginate && c.req.query('rest') === 'later') {
+    const heads = await buildDoListHeads(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS);
+    if (heads.error) return c.json({ error: 'load_failed', reason: heads.error }, 500);
+    await stampDeliverBeforeFromSo(sb, c, heads.rows);
+    return c.json({ deliveryOrders: heads.rows, total, page, pageSize, statusCounts, mrp: null });
+  }
+  const { rows: deliveryOrders, mrp, followed } = await buildDoListRows(sb, c, (data ?? []) as unknown as Array<{ id: string } & Record<string, unknown>>, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
   await stampDeliverBeforeFromSo(sb, c, deliveryOrders as unknown as Array<Record<string, unknown>>);
   if (paginate) {
-    const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c) });
+    const withLines = await attachDoLines(sb, c, deliveryOrders, { charges: canViewScmFinance(c), followed });
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
     return c.json({ deliveryOrders, total, page, pageSize, statusCounts, mrp });
   }
@@ -1743,6 +1747,7 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   const sb = c.get('supabase');
 
   const docNosParam = c.req.query('docNos');
+  const named = !!docNosParam?.trim();
   let docNos: string[];
   if (docNosParam && docNosParam.trim()) {
     docNos = [...new Set(docNosParam.split(',').map((d) => d.trim()).filter(Boolean))];
@@ -1751,8 +1756,15 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
     if ('error' in open) return c.json({ error: 'load_failed', reason: open.error.message }, 500);
     docNos = open.docNos;
   }
+  if (named || await salesRepSoScopeIds(c)) {
+    const seen = await soDocNosInSight(c, docNos);
+    if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+    if (named && docNos.length > 0 && seen.ids.length === 0) return c.json({ error: 'so_not_found', docNo: docNos[0] }, 404);
+    docNos = seen.ids;
+  }
   if (docNos.length === 0) return c.json({ lines: [] });
-  return c.json({ lines: await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos) });
+  const lines = await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos);
+  return c.json({ lines: canViewScmFinance(c) ? lines : lines.map(({ unitCostSen: _cost, ...l }) => l) });
 });
 
 async function loadSoHeaderForConversion(
@@ -1774,6 +1786,10 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
   const sb = c.get('supabase');
   const docNo = c.req.param('docNo');
   if (!docNo) return c.json({ error: 'doc_no_required' }, 400);
+
+  const seen = await soDocNosInSight(c, [docNo]);
+  if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+  if (seen.ids.length === 0) return c.json({ error: 'so_not_found', docNo }, 404);
 
   const { data: row, error } = await scopeToAllowedCompanies(
     sb.from('mfg_sales_orders').select(`${SO_CONVERT_HEADER}, customer_deliver_by_date`).eq('doc_no', docNo),
@@ -1962,6 +1978,11 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
        the service/sofa guards and buildItemRow all read these same objects, so
        the answer they get cannot differ. #2660 closed the inbound half. */
     items = await resolveItemGroups(sb, linked.items, activeCompanyId(c) ?? null);
+    if (!canViewScmFinance(c)) {
+      const costed = await withSoLineCosts(sb, items, (q) => scopeToCompany(q, c));
+      if (!costed.ok) return c.json({ error: 'lookup_failed', reason: costed.reason }, 500);
+      items = costed.items;
+    }
     if (variantTrackedCompany(activeCompanyId(c) ?? null)) {
       try { items = await adoptSoLineSpecs(sb, items, activeCompanyId(c) ?? null); } catch (e) {
         return c.json({ error: 'lookup_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -3111,7 +3132,9 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   const soIdc = await assertLinkedLineItemsMatch(sb, 'mfg_sales_order_items', [{ linkId: (it.soItemId as string | undefined) ?? null, itemCode: it.itemCode }], { source: 'Sales Order line' });
   if (!soIdc.ok) return c.json(soIdc.body, soIdc.status);
   const addPhotos = await loadCarriedSoLinePhotos(sb, [it as { soItemId?: unknown }], (q) => scopeToCompany(q, c));
-  const row = buildItemRow(id, it, nextLineNo, addCommitments.get('add') ?? null, addPhotos);
+  const costed = canViewScmFinance(c) ? null : await withSoLineCosts(sb, [it], (q) => scopeToCompany(q, c));
+  if (costed && !costed.ok) return c.json({ error: 'lookup_failed', reason: costed.reason }, 500);
+  const row = buildItemRow(id, costed?.items[0] ?? it, nextLineNo, addCommitments.get('add') ?? null, addPhotos);
   const { data, error } = await sb.from('delivery_order_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single();
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'Add qty exceeds remaining on the linked Sales Order line.', soItemId: it.soItemId ?? null, reason: error?.message }, 409);
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);

@@ -1,16 +1,18 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
-import { BrowserRouter, Link, Route, Routes, useNavigate } from "react-router-dom";
+import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { DialogProvider } from "../hooks/useDialog";
-import { useFormTouched, useLeaveGuard } from "../hooks/useLeaveGuard";
+import { useFormTouched, useLeaveGuard, useSaveOnLeave } from "../hooks/useLeaveGuard";
 import { FormTouchScope } from "./FormTouchScope";
 import { LeaveGuardBridge } from "./LeaveGuardBridge";
 import { allowNextUnload, leaveGuardActive, listenForBackFirst, resetLeaveGuardForTests } from "../lib/leaveGuard";
 import { hasUnsavedWork } from "../lib/unsavedWork";
+import { markWorkspaceOpenIntent, recordWorkspaceVisit, resetWorkspaceTabsForTests } from "../lib/workspaceTabs";
+import { returnToWorkspaceOpener } from "../lib/useWorkspaceOpener";
 
 function NewOrderForm() {
   const navigate = useNavigate();
@@ -86,6 +88,146 @@ beforeEach(() => resetLeaveGuardForTests());
 afterEach(() => {
   cleanup();
   resetLeaveGuardForTests();
+  vi.useRealTimers();
+});
+
+function Report() {
+  useLeaveGuard(true, null);
+  return <Link to="/orders/7" onClick={() => markWorkspaceOpenIntent(true)}>Order 7</Link>;
+}
+function Visits() {
+  const { pathname, search } = useLocation();
+  useEffect(() => recordWorkspaceVisit(pathname, search), [pathname, search]);
+  return null;
+}
+
+describe("a document opened from a page with unsaved typing", () => {
+  it("has a tab of its own however long the question stood, and its Back returns to that page (owner 2026-12-29: 退回也是退回从哪里打开)", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-29T03:00:00Z") });
+    sessionStorage.clear();
+    resetWorkspaceTabsForTests();
+    window.history.replaceState(null, "", "/report?view=month");
+    render(
+      <BrowserRouter>
+        <DialogProvider>
+          <Visits />
+          <Routes>
+            <Route path="/report" element={<Report />} />
+            <Route path="/orders/:id" element={<h1>Order page</h1>} />
+          </Routes>
+          <LeaveGuardBridge />
+        </DialogProvider>
+      </BrowserRouter>,
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Order 7" }));
+    await waitFor(() => expect(dialogTitle()).toBeTruthy());
+    vi.setSystemTime(new Date("2026-12-29T03:00:20Z"));
+    fireEvent.click(screen.getByRole("button", { name: "Leave and discard" }));
+    await waitFor(() => expect(screen.getByText("Order page")).toBeTruthy());
+    expect(returnToWorkspaceOpener()).toBe("/report?view=month");
+  });
+});
+
+describe("leaving a report with rows moved (owner 2026-12-29: 「拖了后，离开前会问要不要保存下来」)", () => {
+  const save = vi.fn(async () => true);
+  const discard = vi.fn();
+  function MovedRows({ typing }: { typing: boolean }) {
+    useSaveOnLeave(true, ["tab"], { save, discard });
+    useLeaveGuard(typing, null);
+    return (
+      <>
+        <h1>The P&amp;L</h1>
+        <Link to="/orders">Orders list</Link>
+        <Link to="/report?tab=bs&from=2026-11">Balance Sheet</Link>
+        <Link to="/report?tab=pl&from=2026-12">December</Link>
+      </>
+    );
+  }
+  const openReport = (typing = false) => {
+    window.history.replaceState(null, "", "/report?tab=pl&from=2026-11");
+    render(
+      <BrowserRouter>
+        <DialogProvider>
+          <Routes>
+            <Route path="/report" element={<MovedRows typing={typing} />} />
+            <Route path="/orders" element={<h1>Orders list page</h1>} />
+          </Routes>
+          <LeaveGuardBridge />
+        </DialogProvider>
+      </BrowserRouter>,
+    );
+  };
+  const asked = () => screen.queryByText("Save where you moved the rows?");
+  const pick = (link: string) => fireEvent.click(screen.getByRole("link", { name: link }));
+  const answer = async (name: string) => {
+    await waitFor(() => expect(asked()).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name }));
+  };
+  beforeEach(() => {
+    save.mockReset().mockResolvedValue(true);
+    discard.mockReset();
+  });
+
+  it("Save and leave: saved, then on to where the person was going", async () => {
+    openReport();
+    pick("Orders list");
+    await answer("Save and leave");
+    await waitFor(() => expect(screen.getByText("Orders list page")).toBeTruthy());
+    expect([save.mock.calls.length, discard.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it("a save that is refused keeps the person on the report", async () => {
+    save.mockResolvedValue(false);
+    openReport();
+    pick("Orders list");
+    await answer("Save and leave");
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("The P&L")).toBeTruthy();
+    expect(leaveGuardActive()).toBe(true);
+  });
+
+  it("Leave without saving: the rows go back and nothing is saved", async () => {
+    openReport();
+    pick("Orders list");
+    await answer("Leave without saving");
+    await waitFor(() => expect(screen.getByText("Orders list page")).toBeTruthy());
+    expect([save.mock.calls.length, discard.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it("Stay on this page, or Esc: neither", async () => {
+    openReport();
+    pick("Orders list");
+    await answer("Stay on this page");
+    await waitFor(() => expect(asked()).toBeNull());
+    pick("Orders list");
+    await waitFor(() => expect(asked()).toBeTruthy());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(screen.getByText("The P&L")).toBeTruthy();
+    expect([save.mock.calls.length, discard.mock.calls.length]).toEqual([0, 0]);
+  });
+
+  it("another report on the same address asks; other dates of this one do not", async () => {
+    openReport();
+    pick("December");
+    expect(window.location.search).toBe("?tab=pl&from=2026-12");
+    expect(asked()).toBeNull();
+    pick("Balance Sheet");
+    await answer("Leave without saving");
+    await waitFor(() => expect(window.location.search).toBe("?tab=bs&from=2026-11"));
+  });
+
+  it("with something typed as well, which leaving loses, it asks as for a form and says both", async () => {
+    openReport(true);
+    pick("Orders list");
+    await waitFor(() => expect(dialogTitle()).toBeTruthy());
+    expect(screen.getByText(/What you typed on this page and the rows you moved have not been saved/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save and leave" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Leave and discard" }));
+    await waitFor(() => expect(screen.getByText("Orders list page")).toBeTruthy());
+    expect([save.mock.calls.length, discard.mock.calls.length]).toEqual([0, 1]);
+  });
 });
 
 describe("leaving a form with unsaved typing", () => {

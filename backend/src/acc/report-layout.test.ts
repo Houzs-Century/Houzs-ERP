@@ -14,7 +14,8 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  REPORT_BLOCKS, cashFlowHomes, defaultLayout, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutWithFigures, pctOf, upgradeCashFlowLayout, validateLayout,
+  REPORT_BLOCKS, cashFlowHomes, defaultLayout, eachPnlBlock, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutPnl, pctOf, pnlLayoutOnChartMove, upgradeCashFlowLayout,
+  validateLayout,
   type ChartAccount, type LaidLine, type LaidNode, type Layout, type LayoutCategory, type LayoutItem,
 } from './report-layout';
 
@@ -297,7 +298,9 @@ describe('layOutBlock — the period on the tree', () => {
   });
 });
 
-describe("layOutWithFigures — a block's figures that are no account's beside its accounts (owner 2026-12-28)", () => {
+describe("a block's figures that are no account's beside its accounts (owner 2026-12-28)", () => {
+  const otherIncome = (items: LayoutItem[], of: LaidLine[], figs: LaidNode[], company: number): LaidNode[] =>
+    layOutPnl(eachPnlBlock((b) => (b === 'otherIncome' ? { lines: of, figures: figs } : { lines: [], figures: [] })), { otherIncome: items }, company, null).otherIncome;
   const REBATE = 'rebate:400-R001:sales';
   const figure = (id: string, amountSen: number): LaidNode => ({ kind: 'account', id, key: id, label: `Figure ${id}`, amountSen, pct: null, cells: { '2026-09': amountSen }, children: [] });
   const line = (code: string, name: string, amountSen: number): LaidLine => ({ code, name, amountSen, cells: { '2026-09': amountSen } });
@@ -306,23 +309,44 @@ describe("layOutWithFigures — a block's figures that are no account's beside i
   const rebates: LayoutItem[] = [{ kind: 'category', id: 'cat:reb', label: 'Rebates', children: [{ kind: 'account', code: REBATE }, { kind: 'account', code: '590-0000' }] }];
 
   test('the tree places a figure by its id as an account by its code, its row as it was; its group counts it', () => {
-    const [group] = layOutWithFigures(rebates, lines, figures, 1);
+    const [group] = otherIncome(rebates, lines, figures, 1);
     expect(group).toMatchObject({ kind: 'category', label: 'Rebates', amountSen: 1_400, cells: { '2026-09': 1_400 } });
     expect(group!.children[0]).toEqual(figures[0]);
     expect(group!.children[1]).toMatchObject({ code: '590-0000', amountSen: 500 });
   });
 
   test('what the tree does not place is under Unassigned, the accounts then the figures, and nothing is lost', () => {
-    const laid = layOutWithFigures(rebates, lines, figures, 1);
+    const laid = otherIncome(rebates, lines, figures, 1);
     expect(laid.map((n) => [n.label, n.children.map((x) => x.key)])).toEqual([['Rebates', [REBATE, '590-0000']], ['Unassigned', ['591-0000', 'rebate:400-R001:display']]]);
     expect(laid.reduce((s, n) => s + n.amountSen, 0)).toBe(1_500);
-    expect(layOutWithFigures([], [], figures, 1)[0]!.children).toEqual(figures);
+    expect(otherIncome([], [], figures, 1)[0]!.children).toEqual(figures);
   });
 
   test('a group a company unticked keeps neither; with no figures it is the block as before', () => {
     const unticked = [{ ...rebates[0]!, hiddenFor: [2] }] as LayoutItem[];
-    expect(layOutWithFigures(unticked, lines, figures, 2).map((n) => n.label)).toEqual(['Unassigned']);
-    expect(layOutWithFigures(rebates, lines, [], 1)).toEqual(layOutBlock(rebates, lines, 1, null));
+    expect(otherIncome(unticked, lines, figures, 2).map((n) => n.label)).toEqual(['Unassigned']);
+    expect(otherIncome(rebates, lines, [], 1)).toEqual(layOutBlock(rebates, lines, 1, null));
+  });
+});
+
+describe("an account whose section changes on the Chart of Accounts (owner 2026-12-29: a line may stand in another block)", () => {
+  const at = (code: string): LayoutItem => ({ kind: 'account', code });
+  const layout: Layout = { version: 1, blocks: {
+    tradingIncome: [at('500-0000')], costOfSales: [{ kind: 'category', id: 'cat:sell', label: 'Selling', children: [at('900-C001'), at('601-0000')] }, { kind: 'subtotal', id: 'sub:1', label: 'So far' }],
+    otherIncome: [], expenses: [{ kind: 'category', id: 'acc:900-A000', label: 'Admin', code: '900-A000', children: [at('900-A001')] }], taxation: [],
+  } };
+
+  test('it leaves every other block than its new one, a group keeping its name without it; what stays is as it was', () => {
+    const moved = pnlLayoutOnChartMove(layout, ['900-A000', '900-A001', '900-C001'], 'OTHER INCOMES')!;
+    expect(moved.blocks.costOfSales).toEqual([{ kind: 'category', id: 'cat:sell', label: 'Selling', children: [at('601-0000')] }, { kind: 'subtotal', id: 'sub:1', label: 'So far' }]);
+    expect(moved.blocks.expenses).toEqual([{ kind: 'category', id: 'acc:900-A000', label: 'Admin', children: [] }]);
+    expect(moved.blocks.tradingIncome).toEqual(layout.blocks.tradingIncome);
+  });
+
+  test("one already standing in its new block, one the layout does not place and a section the P&L does not print change nothing", () => {
+    expect(pnlLayoutOnChartMove(layout, ['900-C001'], 'COST OF GOODS SOLD')).toBeNull();
+    expect(pnlLayoutOnChartMove(layout, ['900-Z999'], 'EXPENSES')).toBeNull();
+    expect(pnlLayoutOnChartMove(layout, ['900-C001'], 'CURRENT ASSETS')).toBeNull();
   });
 });
 

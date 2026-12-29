@@ -385,6 +385,7 @@ export const useChartUpdate = () => {
       void qc.invalidateQueries({ queryKey: ['accounts'] });
       void qc.invalidateQueries({ queryKey: ['acc-events', 'logistics'] });
       void qc.invalidateQueries({ queryKey: ['acc-events', 'logistics-pnl'] });
+      void qc.invalidateQueries({ queryKey: ['report-layout'] });
     },
   });
 };

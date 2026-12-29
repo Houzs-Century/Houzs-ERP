@@ -10,9 +10,9 @@
 // line. Pure: the route reads, this lays out.
 // ----------------------------------------------------------------------------
 
-import type { LaidLine, LaidNode, LayoutItem } from '../../acc/report-layout';
+import { eachPnlBlock, layOutPnl, pnlTotals, withCharges, type LaidLine, type LaidNode, type LayoutBlocks, type PnlLaid } from '../../acc/report-layout';
 import { columnPart, type BetweenRow, type DeptColumn } from './department-columns';
-import { PNL_BLOCKS, laidBlock, type DeptCells, type DeptLines, type Estimated, type PnlBlock } from './department-pnl';
+import type { DeptCells, DeptLines, Estimated } from './department-pnl';
 
 /** The Total's key among the columns' figures. */
 export const ALL_TOTAL = 'total';
@@ -24,7 +24,7 @@ export type AllTotals = {
 };
 /** Every node's figure per column (and `total`) in `cells`, an empty one left out. */
 export type AllView = {
-  blocks: Record<PnlBlock, LaidNode[]>;
+  blocks: PnlLaid;
   between: LaidNode[];
   totals: Record<string, AllTotals>;
   estimated: Record<string, Estimated>;
@@ -60,13 +60,11 @@ export function buildAllView(input: {
   between: readonly BetweenRow[];
   stock: RangeStock | null;
   moved: ReadonlySet<string>;
-  layout: Readonly<Record<string, readonly LayoutItem[]>>;
+  layout: LayoutBlocks;
   companyId: number;
 }): AllView {
-  const blocks = {} as Record<PnlBlock, LaidNode[]>;
-  const blockSum = {} as Record<PnlBlock, Record<string, number>>;
   const figureRank = new Map(input.figures.map((id, i) => [id, i] as const));
-  for (const { block } of PNL_BLOCKS) {
+  const own = eachPnlBlock((block) => {
     const lines = new Map<string, { code: string; name: string; label?: string; key?: string; cells: Record<string, number> }>();
     const figures = new Map<string, { node: LaidNode; cells: Record<string, number> }>();
     for (const col of input.columns) {
@@ -98,9 +96,10 @@ export function buildAllView(input: {
     const figs: LaidNode[] = [...figures.values()].filter((f) => Object.keys(f.cells).length > 0)
       .sort((a, b) => (figureRank.get(a.node.id) ?? figureRank.size) - (figureRank.get(b.node.id) ?? figureRank.size))
       .map(({ node, cells }) => ({ ...node, cells: withTotal(cells), amountSen: sumOf(cells), pct: null, children: [] }));
-    blocks[block] = laidBlock(input.layout[block], laid, figs, input.companyId);
-    blockSum[block] = sumNodes(blocks[block]);
-  }
+    return { lines: laid, figures: figs };
+  });
+  const blocks = layOutPnl(own, input.layout, input.companyId, null);
+  const blockSum = eachPnlBlock((b) => sumNodes(blocks[b]));
 
   const betweenBy = new Map<string, { node: LaidNode; cells: Record<string, number> }>();
   for (const col of input.columns) {
@@ -117,16 +116,7 @@ export function buildAllView(input: {
   const betweenSum = sumNodes(between);
 
   const totals: Record<string, AllTotals> = {};
-  for (const key of keysOf(input.columns)) {
-    const v = (b: PnlBlock) => blockSum[b][key] ?? 0;
-    const grossProfitSen = v('tradingIncome') - v('costOfSales');
-    const betweenSen = betweenSum[key] ?? 0;
-    const profitBeforeTaxSen = grossProfitSen + v('otherIncome') - v('expenses') + betweenSen;
-    totals[key] = {
-      tradingIncomeSen: v('tradingIncome'), costOfSalesSen: v('costOfSales'), grossProfitSen, otherIncomeSen: v('otherIncome'), expensesSen: v('expenses'),
-      betweenSen, profitBeforeTaxSen, taxationSen: v('taxation'), netProfitSen: profitBeforeTaxSen - v('taxation'),
-    };
-  }
+  for (const key of keysOf(input.columns)) totals[key] = withCharges(pnlTotals((b) => blockSum[b][key] ?? 0), betweenSum[key] ?? 0);
 
   const estimated: Record<string, Estimated> = {};
   const total: Estimated = {};

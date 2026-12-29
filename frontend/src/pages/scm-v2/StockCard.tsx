@@ -13,6 +13,7 @@ import {
   type InventoryMovement,
   type InventoryLot,
 } from '../../vendor/scm/lib/inventory-queries';
+import { signedQty, withRunningBalance } from '../../vendor/scm/lib/running-balance';
 import { stockAdjustmentHref } from '../../vendor/scm/lib/stock-adjustment-link';
 import { adjustmentReasonLabel, fmtSen, fmtDate, fmtDateTime, fmtQty } from '@2990s/shared';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -74,20 +75,15 @@ export const StockCard = () => {
     : breakdownAll;
 
   const movementsDesc = useMemo(() => movementsQ.data ?? [], [movementsQ.data]);
-  const movementsWithBalance = useMemo(() => {
-    const asc = [...movementsDesc].slice().reverse();
-    let running = 0;
-    const out: Array<InventoryMovement & { runningBalance: number }> = [];
-    for (const m of asc) {
-      running += m.movement_type === 'OUT' ? -m.qty : m.qty;
-      out.push({ ...m, runningBalance: running });
-    }
-    return out.reverse();
-  }, [movementsDesc]);
+  const balances = breakdownQ.data?.balances;
+  const movementsWithBalance = useMemo(
+    () => withRunningBalance(movementsDesc, balances, itemCode, warehouseId ?? null),
+    [movementsDesc, balances, itemCode, warehouseId],
+  );
 
   const lots: InventoryLot[] = lotsQ.data ?? [];
 
-  type MovementRow = InventoryMovement & { runningBalance: number };
+  type MovementRow = InventoryMovement & { runningBalance: number | null };
   // SHORT code-name only ("KL WAREHOUSE") — the ONE canonical warehouse label
   // (owner 2026-07-24). Not a code+name concat, not the long `name`.
   const whName = useMemo(() => {
@@ -95,7 +91,6 @@ export const StockCard = () => {
     return (id: string) => byId.get(id) ?? '—';
   }, [warehouses]);
   const movementColumns = useMemo<Column<MovementRow>[]>(() => {
-    const signedQty = (m: MovementRow) => m.movement_type === 'OUT' ? -m.qty : m.qty;
     return [
       {
         key: 'date',
@@ -192,7 +187,7 @@ export const StockCard = () => {
         getValue: (m) => m.runningBalance,
         render: (m) => (
           <span className={styles.numCell} style={{ fontWeight: 700 }}>
-            {fmtQty(m.runningBalance)}
+            {m.runningBalance === null ? '—' : fmtQty(m.runningBalance)}
           </span>
         ),
       },
@@ -467,7 +462,7 @@ export const StockCard = () => {
             </div>
             {filterActive && (
               <p className={styles.mvRunningNote}>
-                Running Balance reflects the full unfiltered history at each row, not the filtered subset.
+                Running Balance is the stock on hand after each movement, not a total of the filtered rows.
               </p>
             )}
           </>

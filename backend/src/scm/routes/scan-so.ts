@@ -63,6 +63,7 @@ import { snapshotDraftBaseline, LEARNING_POOL_BASELINE_FILTER } from '../lib/sca
 import { isDroppedBlankLine } from '../lib/scan-slip-fields';
 import { ttlCached } from '../lib/ttl-cache';
 import { keepScanFile, linkScanFiles } from '../lib/scan-files';
+import { salesRepScanJobFilter } from '../lib/so-self-scope';
 import { variantNotAllowedSentence } from '../lib/allowed-options-check';
 import {
   CLAUDE_MODEL,
@@ -3454,6 +3455,8 @@ scanSo.get('/jobs', async (c) => {
     .order('created_at', { ascending: false })
     .limit(20);
   if (rep) q = q.ilike('salesperson', ilikeExact(rep));
+  const mine = await salesRepScanJobFilter(c);
+  if (mine) q = q.or(mine);
   const { data, error } = await q;
   if (error) {
     if (isMissingTable(error)) return c.json({ error: 'table_missing', reason: SCAN_JOBS_MISSING_MSG }, 503);
@@ -3473,12 +3476,12 @@ scanSo.get('/jobs/:id', async (c) => {
     } catch {
     }
   });
-  const { data, error } = await scopeToCompany(svc
+  const mine = await salesRepScanJobFilter(c);
+  const byId = scopeToCompany(svc
     .from('scan_jobs')
     .select('id, status, salesperson, so_doc_no, linked_doc_no, document_type, error, sample_id, duplicate_of, image_keys, created_at, updated_at')
-    .eq('id', id), c)
-    .limit(1)
-    .maybeSingle();
+    .eq('id', id), c);
+  const { data, error } = await (mine ? byId.or(mine) : byId).limit(1).maybeSingle();
   if (error) {
     if (isMissingTable(error)) return c.json({ error: 'table_missing', reason: SCAN_JOBS_MISSING_MSG }, 503);
     return c.json({ error: 'query_failed', reason: 'Could not load the scan job. Please try again.' }, 500);

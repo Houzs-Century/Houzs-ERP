@@ -16,7 +16,7 @@ import { betweenRows } from './department-columns';
 import { deptLines, splitEstimates, splitPnlLines, viewMonths, type DeptLinesInput, type DeptMonthSplit, type DeptOrders, type Place } from './department-pnl';
 import { parsePlan, type DeptAccount } from './department-rows';
 import type { ShowroomProject } from './showroom-project';
-import type { LaidNode } from '../../acc/report-layout';
+import { layOutPnl, type LaidNode } from '../../acc/report-layout';
 
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 const FAIRS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
@@ -141,12 +141,13 @@ describe("each place's part of the charges between departments", () => {
   const payees = { ga: true, operation: true, logistics: true, setupDismantle: true };
   const bases: Array<[string, [number, number]]> = [['exhibition', [101, 77_777]], ['10', [5_555, 33]], ['11', [49, 10_101]], [OTHERS, [0, -1_234]]];
   const places = bases.map(([key, [oct, nov]]) => ({ key, base: new Map([['2026-10', oct], ['2026-11', nov]]) }));
+  const opexBp = new Map([['2026-10', 1_600], ['2026-11', 1_400]]);
 
   test("on its own sales, together the company's charges to the sen", () => {
-    const got = shareCharges({ months, rates, payees, basis: 'performance', places });
+    const got = shareCharges({ months, rates, payees, basis: 'performance', opexBp, places });
     expect([...got.keys()]).toEqual(['exhibition', '10', '11', OTHERS]);
-    expect(got.get('exhibition')!.map((m) => [m.month, m.baseSen, m.ga])).toEqual([['2026-10', 101, 3], ['2026-11', 77_777, 2_590]]);
-    const company = chargesOf({ months, rates, payees, basis: 'performance', base: new Map([['2026-10', 5_705], ['2026-11', 86_677]]) });
+    expect(got.get('exhibition')!.map((m) => [m.month, m.baseSen, m.ga, m.opex])).toEqual([['2026-10', 101, 3, 16], ['2026-11', 77_777, 2_590, 10_889]]);
+    const company = chargesOf({ months, rates, payees, basis: 'performance', opexBp, base: new Map([['2026-10', 5_705], ['2026-11', 86_677]]) });
     expect(addCharges([...got.values()])).toEqual(company);
     expect(addCharges([])).toEqual([]);
   });
@@ -171,7 +172,7 @@ describe('the Showroom split into its showrooms', () => {
       tradingIncome: [], costOfSales: [], otherIncome: [], taxation: [],
       expenses: [...legsOf].map(([code, legs]) => ({ code, name: chart.get(code)!.account_name ?? '', amountSen: legs.reduce((a, l) => a + l.debitSen - l.creditSen, 0) })),
     },
-    chart, payroll: new Set(), mixed: new Set(), legsOf, plan: SHOP, place,
+    chart, payroll: new Set(), mixed: new Set(), legsOf, plan: SHOP, place, trade: false,
   });
   const est = splitEstimates({
     estimates: [{ code: '900-R001', sen: 5_000 }], chart, payroll: new Set(), mixed: new Set(), legsOf: new Map([['900-R001', rentCopy]]), plan: SHOP, place,
@@ -199,11 +200,11 @@ describe('the Showroom split into its showrooms', () => {
   const bases = new Map([['10', new Map([['2026-10', 10_000], ['2026-11', 20_000]])], ['11', new Map([['2026-10', 4_000], ['2026-11', 0]])], [OTHERS, new Map<string, number>()]]);
   const rates = { gaBp: 800, operationBp: 0, logisticsBp: 0, setupDismantleBp: 0, merchandiseBp: 0 };
   const charges = shareCharges({
-    months, rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'performance', places: units.map((u) => ({ key: u.key, base: bases.get(u.key)! })),
+    months, rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'performance', opexBp: new Map(), places: units.map((u) => ({ key: u.key, base: bases.get(u.key)! })),
   });
   const inputOf = (unit: string | null, orders: DeptOrders, own: Parameters<typeof betweenRows>[0]['charges']): DeptLinesInput => ({
     dept: 'showroom', months, split: unit === null ? split : splitOfUnit(split, unit), moved: new Set(), orders, merchandise: null,
-    between: betweenRows({ charges: own, rates, selling: 'showroom', trips: null }), rebates: null, booth: null, teams: null,
+    between: betweenRows({ charges: own, rates, selling: 'showroom', trips: null }), rebates: null, booth: null, opex: null, teams: null,
   });
   const lines = new Map([
     ['10', deptLines(inputOf('10', ordersOf(10_000, 20_000), charges.get('10')!))], ['11', deptLines(inputOf('11', ordersOf(4_000, 0), charges.get('11')!))],
@@ -241,8 +242,19 @@ describe('the Showroom split into its showrooms', () => {
     ]);
   });
 
+  test("a line the P&L's layout has in another block counts there in every showroom's months; each net profit is the same (owner 2026-12-28: 「P&L 也要能随便拖」)", () => {
+    const at = (code: string) => ({ kind: 'account' as const, code });
+    const codes = view.tree.expenses.flatMap((n) => (n.children.length > 0 ? n.children : [n])).map((n) => n.code!);
+    const moved = buildShowroomsView({ units, lines, whole, months, bases, layout: { costOfSales: codes.map(at) }, companyId: 2 });
+    expect(moved.tree.expenses).toEqual([]);
+    for (const [i, m] of moved.perMonth.entries()) {
+      const was = view.perMonth[i]!;
+      expect(m).toEqual({ ...was, costOfSalesSen: was.costOfSalesSen + was.expensesSen, grossSen: was.grossSen - was.expensesSen, expensesSen: 0 });
+    }
+  });
+
   test('the showrooms add up to the Showroom, month by month', () => {
-    for (const m of viewMonths(whole, months, null)) {
+    for (const m of viewMonths({ tree: layOutPnl(whole.blocks, {}, 2, null), between: whole.between, cell: (x) => x }, months, null)) {
       const own = view.perMonth.filter((x) => x.month === m.month);
       expect(own.map((x) => x.unit)).toEqual(['10', '11', OTHERS]);
       for (const k of ['salesSen', 'costOfSalesSen', 'grossSen', 'otherIncomeSen', 'expensesSen', 'taxationSen', 'betweenSen', 'netSen'] as const) {

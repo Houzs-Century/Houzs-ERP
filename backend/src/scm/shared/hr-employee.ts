@@ -40,7 +40,8 @@ export const TAX_CATEGORIES: ReadonlyArray<{ value: TaxCategory; label: string }
   { value: "MARRIED_SPOUSE_WORKING", label: "Married, spouse working" },
 ];
 
-/** The editable fields of an employee, as the form and the API exchange them. Money in sen. */
+/** The editable fields of an employee, as the form and the API exchange them. Money in sen.
+ *  taxYtd*: the year so far as paid outside the ERP, 1 January to the end of taxYtdThrough (YYYY-MM); PCB settles against it. */
 export type EmployeeInput = {
   empNo: string;
   name: string;
@@ -73,6 +74,11 @@ export type EmployeeInput = {
   taxResidency: TaxResidency | null;
   taxCategory: TaxCategory | null;
   taxChildReliefSen: number | null;
+  taxYtdThrough: string | null;
+  taxYtdWagesSen: number | null;
+  taxYtdEpfSen: number | null;
+  taxYtdPcbSen: number | null;
+  taxYtdReliefSen: number | null;
   tripNames: string;
 };
 
@@ -110,6 +116,11 @@ export function emptyEmployeeInput(todayYmd: string): EmployeeInput {
     taxResidency: null,
     taxCategory: null,
     taxChildReliefSen: null,
+    taxYtdThrough: null,
+    taxYtdWagesSen: null,
+    taxYtdEpfSen: null,
+    taxYtdPcbSen: null,
+    taxYtdReliefSen: null,
     tripNames: "",
   };
 }
@@ -126,6 +137,7 @@ export function nextEmpNo(existing: ReadonlyArray<string | null>, isOutsource: b
 }
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
+const YM = /^\d{4}-(0[1-9]|1[0-2])$/;
 const s = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const n = (v: unknown, dflt: number): number => {
   if (v === null || v === undefined || v === "") return dflt;
@@ -142,6 +154,8 @@ export function parseEmployeeInput(raw: unknown, todayYmd: string): EmployeeInpu
   const id = (v: unknown): number | null => (Number.isInteger(Number(v)) && Number(v) > 0 && v !== null && v !== "" ? Number(v) : null);
   const paymentMethod = oneOf<PaymentMethod>(r.paymentMethod, PAYMENT_METHODS.map((m) => m.value), "TRANSFER");
   const pcbEnabled = r.pcbEnabled === true;
+  const taxYtdThrough = pcbEnabled ? s(r.taxYtdThrough) || null : null;
+  const ytdMoney = (v: unknown): number | null => (taxYtdThrough === null || v === null || v === undefined || v === "" ? null : n(v, 0));
   return {
     empNo: s(r.empNo).toUpperCase(),
     name: s(r.name),
@@ -178,6 +192,11 @@ export function parseEmployeeInput(raw: unknown, todayYmd: string): EmployeeInpu
         : null
       : null,
     taxChildReliefSen: pcbEnabled && r.taxChildReliefSen !== null && r.taxChildReliefSen !== undefined && r.taxChildReliefSen !== "" ? n(r.taxChildReliefSen, 0) : null,
+    taxYtdThrough,
+    taxYtdWagesSen: ytdMoney(r.taxYtdWagesSen),
+    taxYtdEpfSen: ytdMoney(r.taxYtdEpfSen),
+    taxYtdPcbSen: ytdMoney(r.taxYtdPcbSen),
+    taxYtdReliefSen: ytdMoney(r.taxYtdReliefSen),
     tripNames: s(r.tripNames)
       .split(",")
       .map((x) => x.replace(/\s+/g, " ").trim().toUpperCase())
@@ -206,6 +225,11 @@ export function employeeInputProblem(e: EmployeeInput): string | null {
   if (!Number.isInteger(e.workingDaysPerMonth) || e.workingDaysPerMonth < 1 || e.workingDaysPerMonth > 31) return "Days / month must be a whole number from 1 to 31.";
   if (!Number.isFinite(e.otMultiplier) || e.otMultiplier < 0 || e.otMultiplier > 10) return "OT multiplier must be between 0 and 10.";
   if (e.taxChildReliefSen !== null && (!Number.isInteger(e.taxChildReliefSen) || e.taxChildReliefSen < 0)) return "Child relief must be RM 0.00 or more.";
+  if (e.taxYtdThrough !== null) {
+    if (!YM.test(e.taxYtdThrough)) return "Year to date: pick the last month the figures cover.";
+    if (e.taxYtdWagesSen === null || e.taxYtdEpfSen === null || e.taxYtdPcbSen === null) return "Year to date: enter the gross pay, EPF and PCB (0.00 when there was none).";
+    if ([e.taxYtdWagesSen, e.taxYtdEpfSen, e.taxYtdPcbSen, e.taxYtdReliefSen ?? 0].some((v) => !Number.isInteger(v) || v < 0)) return "Year to date: figures must be RM 0.00 or more.";
+  }
   if (e.tripNames.length > 200) return "Trip sheet names: at most 200 characters.";
   return null;
 }

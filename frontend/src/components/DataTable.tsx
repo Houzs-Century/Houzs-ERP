@@ -1,5 +1,6 @@
 import {
   Fragment,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,6 +20,7 @@ import {
   Table as TableIcon, Pin, PinOff, EyeOff, Eye, MoveHorizontal, Filter, Rows3, WrapText,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { returnBox } from "../lib/returnState";
 import { headerLabel } from "../lib/columnHeaderLabel";
 import { columnDescription } from "../lib/columnDescriptions";
 import { rowsToTsv } from "./dataTableClipboard";
@@ -104,6 +106,7 @@ import {
   ROW_HEIGHT_ESTIMATE,
   VIRTUAL_OVERSCAN,
   VIRTUAL_ROW_THRESHOLD,
+  rowsToFillScreen,
   parsePxWidth,
   sanitizeColumnWidths,
   sanitizeMobileView,
@@ -1709,10 +1712,8 @@ function DataTableInner<T, L>({
     renderList.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const rowHeightRef = useRef(ROW_HEIGHT_ESTIMATE);
-  const [winRange, setWinRange] = useState<{ start: number; end: number }>({
-    start: 0,
-    end: VIRTUAL_ROW_THRESHOLD * 2,
-  });
+  const firstDrawDone = useRef(false);
+  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen() }));
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   useEffect(() => {
@@ -1723,10 +1724,10 @@ function DataTableInner<T, L>({
     if (idx < 0) return;
     const find = () => tbodyRef.current?.querySelector<HTMLElement>(`tr[data-rowkey="${CSS.escape(key)}"]`);
     const settle = () => { find()?.scrollIntoView({ block: "center" }); };
-    if (find()) { settle(); return; }
     const offset = idx * (rowHeightRef.current || ROW_HEIGHT_ESTIMATE);
     const wrap = scrollWrapRef.current;
-    if (wrap && wrap.scrollHeight > wrap.clientHeight) {
+    if (find()) settle();
+    else if (wrap && wrap.scrollHeight > wrap.clientHeight) {
       wrap.scrollTop = offset;
       wrap.dispatchEvent(new Event("scroll"));
     } else if (tbodyRef.current) {
@@ -1750,13 +1751,15 @@ function DataTableInner<T, L>({
       const rh = rowHeightRef.current || ROW_HEIGHT_ESTIMATE;
       const top = el.getBoundingClientRect().top / fit.scaleRef.current;
       const vh = window.innerHeight / fit.scaleRef.current;
-      const first = Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN);
+      const first = Math.min(renderList.length, Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN));
       const count = Math.ceil(vh / rh) + VIRTUAL_OVERSCAN * 2;
       const last = Math.min(renderList.length, first + count);
       setWinRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure); };
-    measure();
+    if (firstDrawDone.current) measure();
+    else startTransition(measure);
+    firstDrawDone.current = true;
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
@@ -1985,6 +1988,7 @@ function DataTableInner<T, L>({
         >
           <div
             ref={scrollWrapRef}
+            {...returnBox(tableId ?? "table")}
             onKeyDown={handleCopyKey}
             {...cellRange.wrapProps}
             className="thin-scroll overflow-x-auto overflow-y-auto"

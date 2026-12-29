@@ -30,8 +30,10 @@
 // back arranged on the report's LAYOUT — the owner's tree of categories
 // (acc/report-layout.ts; one tree per report, shared by every company,
 // ticked per company), each line and subtotal with its % of sales. The flat
-// section lists stay as they were: the layout only groups, orders and names;
-// the section still decides the block, so the totals are the same money.
+// lists go by the chart's section; on the tree a line stands in the block the
+// layout has it in (owner 2026-12-28: 「P&L 也要能随便拖， total sub total会自动算」),
+// and the totals are what the tree's blocks come to. The net profit, and the sales
+// every % is of, are the same wherever a line stands.
 //
 // The balance sheet is the same read cut at a date, grouped by the section's
 // type (assets / liabilities / equity — every line still names its section,
@@ -75,7 +77,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { chunkIn, inList } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../lib/account-sections';
-import { layOutBlock, type LaidNode, type ReportKey } from '../../acc/report-layout';
+import { eachPnlBlock, laidSum, layOutBlock, layOutPnl, pnlTotals, type LaidNode, type PnlLaid, type PnlTotals, type ReportKey } from '../../acc/report-layout';
 import { ledgerMonthSums, ledgerSums, wholeRead, type LedgerMonthSum, type LedgerSum } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import {
@@ -94,7 +96,10 @@ import { releaseSourceOf } from './acc-commission-estimate';
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
 
-export type AccountRow = { account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null };
+export type AccountRow = {
+  account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null;
+  logistics_row?: string | null; department_row?: string | null;
+};
 export type SumRow = LedgerSum;
 type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -153,7 +158,7 @@ export async function loadMonthSums(
 
 /** The chart of the active company, read once per report. */
 export async function loadAccounts(sb: any, companyId: number): Promise<{ ok: true; accounts: AccountRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code').eq('company_id', companyId);
+  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code, logistics_row, department_row').eq('company_id', companyId);
   if (error) return { ok: false, reason: String((error as { message?: string }).message ?? error) };
   return { ok: true, accounts: (data ?? []) as AccountRow[] };
 }
@@ -258,7 +263,8 @@ const STOCK_ROLE_NAMES: Partial<Record<AccountRole, string>> = {
   CLOSING_STOCK_CUSTOMER: 'STOCKS AT THE END OF YEAR - CUSTOMER', CLOSING_STOCK_DISPLAY: 'STOCKS AT THE END OF YEAR - DISPLAY', CLOSING_STOCK_SERVICE: 'STOCKS AT THE END OF YEAR - SERVICE',
   CLOSING_STOCK_SHOWROOM: 'STOCKS AT THE END OF YEAR - SHOWROOM', CLOSING_STOCK_OTHERS: 'STOCKS AT THE END OF YEAR - OTHERS',
 };
-const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
+/** Every code the ledger books stock on: the P&L reads the stock engine in their place. */
+export const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
   roles.INVENTORY, roles.CLOSING_STOCK,
   ...STOCK_BUCKETS.flatMap((b) => [roles[STOCK_BUCKET_ROLES[b].inventory], roles[STOCK_BUCKET_ROLES[b].opening], roles[STOCK_BUCKET_ROLES[b].closing]]),
 ]);
@@ -320,15 +326,11 @@ export async function pnlStockLines(src: ReportSources, from: string, to: string
 }
 
 
-export type PnlTotals = {
-  tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
-  expensesSen: number; profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
-};
 export type PnlReport = {
   from: string; to: string;
   tradingIncome: ReportLine[]; costOfSales: ReportLine[]; otherIncome: ReportLine[]; expenses: ReportLine[]; taxation: ReportLine[];
   stock: { closingProvisional: boolean; asOf: string };
-  layout: { stored: boolean; asOf: string; baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
+  layout: { stored: boolean; asOf: string; baseSen: number | null } & PnlLaid;
   totals: PnlTotals;
   estimates: PnlEstimate[];
 };
@@ -418,40 +420,18 @@ export async function buildPnl(src: ReportSources, companyId: number, from: stri
   const expenses = lines(inSections(rows, ['EXPENSES']), debit);
   const taxation = lines(inSections(rows, ['TAXATION']), debit);
 
-  const grossProfitSen = total(tradingIncome) - total(costOfSales);
-  const profitBeforeTaxSen = grossProfitSen + total(otherIncome) - total(expenses);
-  const netProfitSen = profitBeforeTaxSen - total(taxation);
-
+  const own = { tradingIncome, costOfSales, otherIncome, expenses, taxation };
   const baseSen = total(tradingIncome) !== 0 ? total(tradingIncome) : null;
-  const onTree = (block: string, ls: ReportLine[]): LaidNode[] =>
-    layOutBlock(laid.layout.blocks[block] ?? [], ls, companyId, baseSen);
+  const tree = layOutPnl(eachPnlBlock((b) => ({ lines: own[b], figures: [] })), laid.layout.blocks, companyId, baseSen);
 
   return {
     ok: true,
     report: {
       from, to,
-      tradingIncome, costOfSales, otherIncome, expenses, taxation,
+      ...own,
       stock: { closingProvisional: stock.closingProvisional, asOf: to },
-      layout: {
-        stored: laid.stored,
-        asOf: laid.asOf,
-        baseSen,
-        tradingIncome: onTree('tradingIncome', tradingIncome),
-        costOfSales: onTree('costOfSales', costOfSales),
-        otherIncome: onTree('otherIncome', otherIncome),
-        expenses: onTree('expenses', expenses),
-        taxation: onTree('taxation', taxation),
-      },
-      totals: {
-        tradingIncomeSen: total(tradingIncome),
-        costOfSalesSen: total(costOfSales),
-        grossProfitSen,
-        otherIncomeSen: total(otherIncome),
-        expensesSen: total(expenses),
-        profitBeforeTaxSen,
-        taxationSen: total(taxation),
-        netProfitSen,
-      },
+      layout: { stored: laid.stored, asOf: laid.asOf, baseSen, ...tree },
+      totals: pnlTotals((b) => laidSum(tree[b], null)),
       estimates: estimatesByAccount(est.estimates).map((e) => ({ ...e, name: names.get(e.code) ?? e.code })),
     },
   };

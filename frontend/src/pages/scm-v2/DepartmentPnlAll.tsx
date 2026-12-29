@@ -23,6 +23,7 @@ import type { StatementColumn, StatementLine } from './reports/statementColumns'
 import { linesWithCodes } from './reports/statementTools';
 import type { TableDrag } from './reports/useLayoutMoves';
 import { fmtMoney } from './reports/FinanceGrid';
+import { ownSum } from '../../vendor/shared/report-laying';
 import { ALL_TOTAL, type AllLaidOut } from './departmentPnlAllLines';
 import { BASIS_WORDS, notAsBooked, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
 import st from './reports/Statement.module.css';
@@ -92,7 +93,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period, dr
   ) : null);
 
   const t = p.totals[ALL_TOTAL];
-  const sales = t?.tradingIncomeSen ?? 0;
+  const sales = ownSum(p.blocks, 'tradingIncome', ALL_TOTAL);
   const gross = t?.grossProfitSen ?? 0;
   const net = t?.netProfitSen ?? 0;
   const tiles: ReportTile[] = [

@@ -409,12 +409,13 @@ const sourceOf = (m: OrderMoney, row: Row | null): ConvertSource => ({
  * Finance's list when `cancelledOnly` (cancelled orders whose money has to
  * go somewhere), any status for the Sales Orders list's bar and the New SO
  * page; narrowed to one customer's by phone for a page that has no order yet
- * (the New SO page picking "Convert from another SO"; docs/bugs/0931).
+ * (the New SO page picking "Convert from another SO"; docs/bugs/0931). `scope`
+ * narrows the read to the orders the caller may see, as the order list does.
  */
-export async function ordersWithMoney(sb: Db, companyId: number, p: { phone?: string | null; cancelledOnly: boolean }): Promise<{ ok: true; rows: ConvertSource[] } | { ok: false; reason: string }> {
+export async function ordersWithMoney(sb: Db, companyId: number, p: { phone?: string | null; cancelledOnly: boolean; scope: <Q>(q: Q) => Q }): Promise<{ ok: true; rows: ConvertSource[] } | { ok: false; reason: string }> {
   const phone = String(p.phone ?? '').trim();
   const found = await paginateAll<Row>((f, t) => {
-    let q = sb.from('mfg_sales_orders').select('doc_no, debtor_name, updated_at, status, salesperson_id, agent').eq('company_id', companyId);
+    let q = p.scope(sb.from('mfg_sales_orders').select('doc_no, debtor_name, updated_at, status, salesperson_id, agent')).eq('company_id', companyId);
     if (p.cancelledOnly) q = q.eq('status', 'CANCELLED');
     if (phone) q = q.eq('phone', phone);
     return q.order('doc_no').range(f, t);

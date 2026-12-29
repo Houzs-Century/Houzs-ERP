@@ -186,6 +186,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
     p.set("page", String(page));
     p.set("pageSize", String(PAGE_SIZE));
     p.set("sort", "so_date:desc");
+    p.set("lines", "0");
     const st = statusToParam(status); if (st) p.set("status", st);
     const { from, to } = rangeToDates(range);
     if (from) p.set("from", from);

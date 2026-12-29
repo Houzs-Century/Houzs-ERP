@@ -1236,7 +1236,7 @@
       "label": "Gross margin (%)",
       "definition_text": "Gross profit as a percentage of posted sales.",
       "source": "Finance dashboard",
-      "formula": "grossProfitSen / salesSen * 100, 1 decimal",
+      "formula": "grossProfitSen / baseSen * 100, 1 decimal",
       "grain": "month",
       "filters": [
         "posted entries"

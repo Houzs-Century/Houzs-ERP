@@ -66,7 +66,10 @@ const FIXTURE = `
     do_number text NOT NULL UNIQUE, so_doc_no text, debtor_name text NOT NULL,
     created_by uuid NOT NULL REFERENCES scm.staff(id), do_date date, status text, address1 text, city text,
     currency text, warehouse_id uuid, expected_delivery_at date, customer_delivery_date date,
-    amended_delivery_date date, phone text, email text);
+    amended_delivery_date date, phone text, email text, delivered_at timestamptz, signed_at timestamptz,
+    customer_delivered_date date, departure_at timestamptz, arrival_at timestamptz, signature_data text, pod_r2_key text,
+    pod_photo_keys jsonb NOT NULL DEFAULT '[]', pod_lat numeric, pod_lng numeric, pod_accuracy_m numeric, pod_located_at timestamptz);
+  CREATE TABLE scm.delivery_issues (company_id bigint, delivery_order_id uuid);
   CREATE TABLE scm.delivery_order_items (company_id bigint, delivery_order_id uuid NOT NULL, line_no integer,
     item_code text NOT NULL, item_group text, description text, qty integer NOT NULL, uom text);
   CREATE TABLE scm.delivery_order_crew (company_id bigint, do_id uuid NOT NULL, driver_1_id uuid, driver_1_name text,
@@ -227,11 +230,21 @@ describePg('setup-store-review-demo against a throwaway database', () => {
     for (const t of TABLES) expect(second[t]).toEqual(expect.arrayContaining(before[t]!));
   });
 
-  test('a delivered demo delivery keeps its status and the run says so', async () => {
+  test('a completed demo delivery is brought back to not delivered', async () => {
     applied();
-    await sql`UPDATE scm.delivery_orders SET status = 'DELIVERED' WHERE do_number = 'DEMO-DO-1'`;
-    expect(applied()).toContain('DEMO-DO-1 is DELIVERED; the script does not reset it');
-    expect((await sql`SELECT status FROM scm.delivery_orders WHERE do_number = 'DEMO-DO-1'`)[0]!.status).toBe('DELIVERED');
+    await sql.unsafe(`
+      UPDATE scm.delivery_orders SET status = 'DELIVERED', delivered_at = now(), arrival_at = now(), signature_data = 'x',
+        pod_r2_key = 'k', pod_photo_keys = '["k"]' WHERE do_number = 'DEMO-DO-1';
+      UPDATE scm.mfg_sales_orders SET status = 'DELIVERED' WHERE doc_no = 'DEMO-SO-1';
+      UPDATE scm.trips SET status = 'COMPLETED' WHERE trip_no = 'DEMO-TRIP-1';
+      INSERT INTO scm.delivery_issues SELECT company_id, id FROM scm.delivery_orders;`);
+    applied();
+    expect((await sql`SELECT status, delivered_at, arrival_at, signature_data, pod_r2_key, pod_photo_keys::text AS photos
+      FROM scm.delivery_orders WHERE do_number = 'DEMO-DO-1'`)[0])
+      .toEqual({ status: 'LOADED', delivered_at: null, arrival_at: null, signature_data: null, pod_r2_key: null, photos: '[]' });
+    expect((await sql`SELECT status FROM scm.mfg_sales_orders WHERE doc_no = 'DEMO-SO-1'`)[0]!.status).toBe('CONFIRMED');
+    expect((await sql`SELECT status FROM scm.trips WHERE trip_no = 'DEMO-TRIP-1'`)[0]!.status).toBe('IN_PROGRESS');
+    expect((await sql`SELECT company_id::int FROM scm.delivery_issues`).map((r) => r.company_id)).toEqual([1]);
   });
 
   test('an employee HR linked in DEMO is left as it is', async () => {
