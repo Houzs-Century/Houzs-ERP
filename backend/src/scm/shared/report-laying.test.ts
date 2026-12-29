@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  PNL_BLOCK_KEYS, eachPnlBlock, laidSum, layOutAgain, layOutBlock, layOutCashRows, layOutPnl, layOutPnlAgain, ownSum, placedBy, pnlPlaces, pnlTotals,
+  PNL_BLOCK_KEYS, eachPnlBlock, laidSum, layOutAgain, layOutBlock, layOutCashRows, layOutPnl, layOutPnlAgain, ownSum, placedBy, pnlPlaces, pnlTotals, withCharges,
   type CashFlowRow, type LaidLine, type LaidNode, type LayoutItem, type PnlBlock, type PnlLaid,
 } from './report-laying';
 
@@ -164,6 +164,12 @@ describe('the P&L across its blocks', () => {
         expect(layOutPnlAgain(lay(LAYOUTS[from]!, company, baseSen), LAYOUTS[to]!, company, baseSen)).toEqual(lay(LAYOUTS[to]!, company, baseSen));
       }
     }
+  });
+
+  test("the charges between departments reach the profit and nothing over it", () => {
+    const own = totalsOf(lay(OWN_TREE), null);
+    expect(withCharges(own, -1_250)).toEqual({ ...own, betweenSen: -1_250, profitBeforeTaxSen: own.profitBeforeTaxSen - 1_250, netProfitSen: own.netProfitSen - 1_250 });
+    expect(own.profitBeforeTaxSen - own.netProfitSen).toBe(own.taxationSen);
   });
 
   test('a code in two blocks stands in the first of them; a group stands for its own account too', () => {

@@ -14,7 +14,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  REPORT_BLOCKS, cashFlowHomes, defaultLayout, eachPnlBlock, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutPnl, pctOf, upgradeCashFlowLayout,
+  REPORT_BLOCKS, cashFlowHomes, defaultLayout, eachPnlBlock, isCashFlowTyped, laidDepth, laidLineNode, layOutBlock, layOutCashFlow, layOutPnl, pctOf, pnlLayoutOnChartMove, upgradeCashFlowLayout,
   validateLayout,
   type ChartAccount, type LaidLine, type LaidNode, type Layout, type LayoutCategory, type LayoutItem,
 } from './report-layout';
@@ -326,6 +326,27 @@ describe("a block's figures that are no account's beside its accounts (owner 202
     const unticked = [{ ...rebates[0]!, hiddenFor: [2] }] as LayoutItem[];
     expect(otherIncome(unticked, lines, figures, 2).map((n) => n.label)).toEqual(['Unassigned']);
     expect(otherIncome(rebates, lines, [], 1)).toEqual(layOutBlock(rebates, lines, 1, null));
+  });
+});
+
+describe("an account whose section changes on the Chart of Accounts (owner 2026-12-29: a line may stand in another block)", () => {
+  const at = (code: string): LayoutItem => ({ kind: 'account', code });
+  const layout: Layout = { version: 1, blocks: {
+    tradingIncome: [at('500-0000')], costOfSales: [{ kind: 'category', id: 'cat:sell', label: 'Selling', children: [at('900-C001'), at('601-0000')] }, { kind: 'subtotal', id: 'sub:1', label: 'So far' }],
+    otherIncome: [], expenses: [{ kind: 'category', id: 'acc:900-A000', label: 'Admin', code: '900-A000', children: [at('900-A001')] }], taxation: [],
+  } };
+
+  test('it leaves every other block than its new one, a group keeping its name without it; what stays is as it was', () => {
+    const moved = pnlLayoutOnChartMove(layout, ['900-A000', '900-A001', '900-C001'], 'OTHER INCOMES')!;
+    expect(moved.blocks.costOfSales).toEqual([{ kind: 'category', id: 'cat:sell', label: 'Selling', children: [at('601-0000')] }, { kind: 'subtotal', id: 'sub:1', label: 'So far' }]);
+    expect(moved.blocks.expenses).toEqual([{ kind: 'category', id: 'acc:900-A000', label: 'Admin', children: [] }]);
+    expect(moved.blocks.tradingIncome).toEqual(layout.blocks.tradingIncome);
+  });
+
+  test("one already standing in its new block, one the layout does not place and a section the P&L does not print change nothing", () => {
+    expect(pnlLayoutOnChartMove(layout, ['900-C001'], 'COST OF GOODS SOLD')).toBeNull();
+    expect(pnlLayoutOnChartMove(layout, ['900-Z999'], 'EXPENSES')).toBeNull();
+    expect(pnlLayoutOnChartMove(layout, ['900-C001'], 'CURRENT ASSETS')).toBeNull();
   });
 });
 
