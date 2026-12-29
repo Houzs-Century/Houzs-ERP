@@ -3,6 +3,7 @@ import { useRef } from "react";
 import { ArrowLeft, Bot, History, Paperclip, Plus, Send, Trash2, User, X } from "lucide-react";
 import { Badge } from "./Badge";
 import { cn } from "../lib/utils";
+import { ReportAnswer } from "./staffReport";
 import { useAssistantChat, ASSISTANT_SUGGESTIONS, ASSISTANT_ACCEPT } from "./useAssistantChat";
 import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
 
@@ -146,6 +147,7 @@ export function AssistantChat({ className }: { className?: string }) {
                       Answered without the AI service — the agent console has the raw findings.
                     </p>
                   )}
+                  {m.role === "bot" && m.id && <ReportAnswer messageId={m.id} />}
                 </div>
               </div>
             ))}
