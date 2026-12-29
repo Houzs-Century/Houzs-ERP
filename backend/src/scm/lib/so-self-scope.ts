@@ -88,6 +88,34 @@ export async function salesRepDoBlocked(c: any, doId: string): Promise<boolean> 
   return !repIds.includes(String((data as { salesperson_id?: string | null }).salesperson_id));
 }
 
+type ConvertInto = { customerId?: string | null; phone?: string | null; debtorCode?: string | null; debtorName?: string | null };
+
+/** Money moves off an order a salesperson's list shows, or off the same
+ *  customer's (what the Convert pickers offer), never off any other. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function convertSourceBlocked(c: any, fromDocNo: string | null | undefined, into: ConvertInto): Promise<boolean> {
+  const from = String(fromDocNo ?? '').trim();
+  if (!from || !(await salesRepSoScopeIds(c))) return false;
+  const seen = await soDocNosInSight(c, [from]);
+  if (seen.ok && seen.ids.includes(from)) return false;
+  const { data, error } = await scopeToCompany(
+    c.get('supabase').from('mfg_sales_orders').select('customer_id, phone, debtor_code, debtor_name').eq('doc_no', from),
+    c,
+  ).maybeSingle();
+  if (error || !data) return true;
+  const r = data as { customer_id?: string | null; phone?: string | null; debtor_code?: string | null; debtor_name?: string | null };
+  const full = completePhone(into.phone);
+  if (full && completePhone(r.phone) === full) return false;
+  if (into.customerId) return r.customer_id !== into.customerId;
+  if (into.phone) return r.phone !== into.phone;
+  return !(into.debtorCode && into.debtorName && r.debtor_code === into.debtorCode && r.debtor_name === into.debtorName);
+}
+
+export const convertSourceRefusal = (fromDocNo: string | null | undefined) => ({
+  error: 'convert_source_not_yours',
+  message: `${String(fromDocNo ?? '').trim()} is not one of your Sales Orders or this customer's. Ask the office to move the money.`,
+});
+
 /** The stored form of a COMPLETE phone number, else null. Only the money lists
  *  cross salespeople on one; the customer search matches it inside the scope. */
 export function completePhone(raw: string | null | undefined): string | null {
