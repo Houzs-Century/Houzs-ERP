@@ -23,6 +23,8 @@ type Pay =
         absentDays: number;
         absentDates: string[];
         absenceDeductionSen: number;
+        daysAfterCycle: number;
+        daysAfterCyclePaySen: number;
         shortHours: number;
         shortHourDeductionSen: number;
         otPaySen: number;
@@ -86,6 +88,7 @@ export function MyPayBody() {
           <div style={{ fontSize: 12, color: "var(--mut)" }}>{monthName(d.period)} so far · estimate</div>
           <div style={{ fontSize: 22, fontWeight: 800, color: "var(--ink)", margin: "4px 0 10px" }}>{fmtSen(e.netSen)}</div>
           {e.fullSalarySen > 0 && <Row label="Basic salary" value={fmtSen(e.fullSalarySen)} />}
+          {e.daysAfterCyclePaySen > 0 && <Row label={`${e.daysAfterCycle} day(s) after the monthly cycle`} value={fmtSen(e.daysAfterCyclePaySen)} />}
           {e.absenceDeductionSen > 0 && <Row label={`Absent ${e.absentDays} day(s)`} value={`-${fmtSen(e.absenceDeductionSen)}`} tone="neg" />}
           {e.shortHourDeductionSen > 0 && <Row label={`Late / short ${e.shortHours} h`} value={`-${fmtSen(e.shortHourDeductionSen)}`} tone="neg" />}
           {e.otPaySen > 0 && <Row label={`Overtime (${e.otDays.length} day(s))`} value={fmtSen(e.otPaySen)} />}
@@ -105,7 +108,7 @@ export function MyPayBody() {
           {e.absentDates.length > 0 && <div style={{ fontSize: 11.5, color: "var(--mut)", marginTop: 6 }}>Absent: {e.absentDates.map(formatDate).join(", ")}</div>}
           {!e.pcbKnown && <div style={{ fontSize: 11.5, color: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", marginTop: 6 }}>Income tax is not worked out yet; HR is completing your tax details.</div>}
           <div style={{ fontSize: 11, color: "var(--mut)", marginTop: 8 }}>
-            Changes until HR approves the month. A missed day counts as absent only after two working days. Trip pay counts jobs from the 23rd of last month to the 22nd.
+            Changes until HR approves the month. A missed day counts as absent only after two working days. A month's pay runs from the 23rd of last month to the 22nd.
           </div>
         </div>
       )}

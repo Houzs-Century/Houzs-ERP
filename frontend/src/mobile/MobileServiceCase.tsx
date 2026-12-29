@@ -72,6 +72,7 @@ import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_MOBILE } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
 import { FullPageButton } from "./FullPageButton";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { MobileCaseLinks } from "./MobileCaseLinks";
 
 
@@ -318,10 +319,7 @@ function CaseList({
     return p.toString();
   };
   type AssrListPage = { data?: Any[]; total?: number; page?: number; per_page?: number };
-  const {
-    data, isLoading, isFetching, isPlaceholderData, error,
-    fetchNextPage, hasNextPage, isFetchingNextPage,
-  } = useInfiniteQuery({
+  const listQ = useInfiniteQuery({
     queryKey: ["mobile-assr-list-paged", debouncedQ, sort, activeChip.key, user?.id],
     queryFn: ({ pageParam, signal }) => api.get<AssrListPage>(`/api/assr?${buildParams(pageParam)}`, { signal }),
     initialPageParam: 1,
@@ -333,6 +331,10 @@ function CaseList({
     placeholderData: (prev) => prev,
     enabled: canViewCases,
   });
+  const {
+    data, isFetching, isPlaceholderData, fetchNextPage, hasNextPage, isFetchingNextPage,
+  } = listQ;
+  const listRead = readStateOf(listQ);
   const all = useMemo(() => data?.pages.flatMap((p) => p.data ?? []) ?? [], [data]);
 
   const totalCount = data?.pages[0]?.total ?? 0;
@@ -342,7 +344,7 @@ function CaseList({
     isFetching,
     isPlaceholderData,
     hasData: data !== undefined,
-    hasError: Boolean(error),
+    hasError: listRead.failed,
   });
   const counts = useMemo(() => {
     const c: Record<string, number> = {};
@@ -442,9 +444,9 @@ function CaseList({
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
-        {isLoading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
-        {error && <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "26px 0" }}>Couldn't load service cases. Pull down to try again.</div>}
-        {!isLoading && !error && (
+        {listRead.loading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
+        {listRead.failed && <div style={{ textAlign: "center", fontSize: 12, padding: "26px 0" }}><PhoneRetry text="Couldn't load service cases." retrying={listRead.retrying} onRetry={listRead.retry} /></div>}
+        {!listRead.loading && !listRead.failed && (
           <>
             {!searchTransition.resultsAreStale && (
               <div style={{ fontSize: 11, color: MUTED, margin: "0 2px 10px" }}>

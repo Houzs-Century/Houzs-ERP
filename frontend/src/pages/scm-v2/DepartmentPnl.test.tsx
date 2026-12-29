@@ -20,6 +20,9 @@
        cost by product group), the charges between departments, its profit — the profit
        of its column on All; the rates Finance sets here; G&A's HQ teams; Operation's
        sheet by DO and region beside, nothing spread;
+     • a supplier's rebate estimated on orders stands in the group the P&L's layout puts it in
+       (owner 2026-12-28), and the note says where it is from there as well; a group opened
+       asks for the lines of all it holds;
      • the department switch lives in the URL; a department's page folds to a level (owner
        2026-12-21: 「也要可以有level」), its file with it;
      • a figure holding an estimate (owner 2026-12-02: 像hookka这样) is shaded and says so on
@@ -41,6 +44,7 @@ const { fetchMock, xlsx } = vi.hoisted(() => ({
   xlsx: vi.fn(async (_sheet: unknown, _name: string): Promise<void> => undefined),
 }));
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: xlsx }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ can: () => true }) }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: (path: string, init?: RequestInit) => fetchMock(path, init),
 }));
@@ -476,6 +480,37 @@ describe("Operation's sheet by DO and region", () => {
     expect(within(lines).getByRole('columnheader', { name: /Row/ })).toBeTruthy();
     expect(within(lines).getAllByText('Rental Warehouse').length).toBeGreaterThan(0);
     expect(within(lines).getByText('9,390.00')).toBeTruthy();
+  });
+});
+
+describe("a supplier's rebate the layout places in a group (owner 2026-12-28)", () => {
+  const base = fetchMock.getMockImplementation()!;
+  afterEach(() => { fetchMock.mockImplementation(base); });
+  const cells = { '2026-09': 40_000, '2026-10': 50_000 };
+  const [rent, rebate] = [
+    { kind: 'account', id: 'acc:599-0000', key: '599-0000', code: '599-0000', label: '599-0000 · ADDITIONAL INCOME', amountSen: 1_000, pct: null, children: [], cells: { '2026-09': 1_000 } },
+    { kind: 'account', id: 'rebate:400-R001:sales', key: 'rebate:400-R001:sales', label: 'REBATE CO sales rebate (estimate)', amountSen: 90_000, pct: null, children: [], cells },
+  ];
+  const NOTE = /Other income adds each supplier rebate estimated from the month's bills/;
+  const withOther = (otherIncome: unknown[]) => fetchMock.mockImplementation(async (path: string, init?: RequestInit) => (path.startsWith('/acc-events/departments/dept?d=exhibition&')
+    ? { ...fixture.exhibition, tree: { ...fixture.exhibition.tree, otherIncome } } : base(path, init)));
+
+  test('its row under the group, in its total; the note says where it is from; the group opened asks for both', async () => {
+    withOther([{ kind: 'category', id: 'cat:reb', label: 'Rebates', amountSen: 91_000, pct: null, children: [rent, rebate], cells: { '2026-09': 41_000, '2026-10': 50_000 } }]);
+    draw('&dbasis=performance&dv=exhibition&dpct=0');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    expect([rowText(table, 'REBATE CO sales rebate (estimate)'), rowText(table, 'Total Rebates')]).toEqual(['REBATE CO sales rebate (estimate)900.00', 'Total Rebates910.00']);
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    fireEvent.click(within(rowOf(table, 'Total Rebates')).getByRole('button', { name: '910.00' }));
+    await screen.findByRole('region', { name: 'Lines of Rebates' });
+    expect(linesAsked().at(-1)).toMatchObject({ block: 'otherIncome', d: 'exhibition', keys: '599-0000,rebate:400-R001:sales' });
+  });
+
+  test('a group with no rebate in it: no such note', async () => {
+    withOther([{ kind: 'category', id: 'cat:reb', label: 'Rebates', amountSen: 1_000, pct: null, children: [rent], cells: { '2026-09': 1_000 } }]);
+    draw('&dbasis=performance&dv=exhibition');
+    await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 });
 

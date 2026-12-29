@@ -243,7 +243,10 @@ export type Payslip = {
   bankName: string | null;
   bankAccount: string | null;
   detail: {
+    payPeriod?: { from: string; to: string };
     absentDates: string[];
+    daysAfterCycle?: number;
+    daysAfterCyclePaySen?: number;
     paidLeaveDates?: string[];
     otDays: { date: string; hours: number; kind: string }[];
     advanceDates: string[];
@@ -362,7 +365,9 @@ export type KpiReview = {
 };
 export type KpiReviewRow = KpiReview & { empNo: string; name: string };
 export type KpiReviewResponse = { review: KpiReview | null; locked: boolean; canManage: boolean };
-export type KpiReviewsResponse = { period: string; reviews: KpiReviewRow[]; locked: boolean; canManage: boolean };
+/** Someone on the month's payroll. A leaver's slip pays `share` of a monthly allowance; null pays it in full. */
+export type KpiPerson = { employeeId: number; share: { days: number; of: number } | null };
+export type KpiReviewsResponse = { period: string; people: KpiPerson[]; reviews: KpiReviewRow[]; locked: boolean; canManage: boolean };
 
 export const useKpiConfig = (): QueryState<KpiConfigResponse> => useQuery(`${HR}/kpi/config`, () => api.get<KpiConfigResponse>(`${HR}/kpi/config`));
 export const useKpiReviews = (period: string): QueryState<KpiReviewsResponse> =>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { computeTripMonth, DEFAULT_TRIP_RATES } from "../../scm/shared/hr-trip-pay";
-import { deliveryOrderRows, doRunDate, nameIndex, planningRowOf, projectCrewLorries, projectLegRows, rowHrEdited, tripPaySisterCompanies, tripRowOf, type Person, type PlanningDo, type PlanningStop, type ProjectLeg } from "./hr-trip-store";
+import { companyPeople, deliveryOrderRows, doRunDate, fleetNamesByUser, nameIndex, planningRowOf, projectCrewLorries, projectLegRows, rowHrEdited, tripPaySisterCompanies, tripRowOf, type Person, type PlanningDo, type PlanningStop, type ProjectLeg } from "./hr-trip-store";
 
 const base: PlanningStop = {
   stop_id: "s1",
@@ -289,7 +289,7 @@ describe("cross-company Trip Pay (owner 2026-11-27)", () => {
 });
 
 describe("nameIndex: which employee a name on a trip row is", () => {
-  const person = (id: number, name: string, tripNames: string | null = null): Person => ({ id, empNo: `ZZ${id}`, name, tripNames, userId: null, joinDate: null, resignedOn: null });
+  const person = (id: number, name: string, tripNames: string | null = null): Person => ({ id, empNo: `ZZ${id}`, name, tripNames, userId: null, joinDate: null, resignedOn: null, fleetNames: [] });
 
   test("the same words in another order are the same person; another spelling is not", () => {
     const find = nameIndex([person(1, "Zz Hossain Md", "MD ZY HOSSAIN")]);
@@ -310,5 +310,63 @@ describe("nameIndex: which employee a name on a trip row is", () => {
     const find = nameIndex([person(1, "Zz One", "ZZ ALI"), person(2, "Zz Two", "ZZ ALI")]);
     expect(find("ZZ ALI")).toBeNull();
     expect(find("ALI ZZ")).toBeNull();
+  });
+
+  test("the short and full name on the employee's own Fleet row are the employee", () => {
+    const find = nameIndex([{ ...person(1, "Zed Bin Tester"), fleetNames: ["ZEDDY", "ZED B TESTER"] }, person(2, "Yan Tester")]);
+    expect(find("zeddy")).toBe(1);
+    expect(find("Zed B  Tester")).toBe(1);
+    expect(find("Zed")).toBeNull();
+    expect(find("Zeddy Tester")).toBeNull();
+  });
+
+  test("a Fleet name never moves a name that HR's own list already settles", () => {
+    const find = nameIndex([{ ...person(1, "Zed Tester"), fleetNames: ["YAN", "ZZ ALI", "TESTER XAN"] }, person(2, "Yan"), person(3, "Zz One", "ZZ ALI"), person(4, "Zz Two", "ZZ ALI"), person(5, "Xan Tester")]);
+    expect(find("Yan")).toBe(2);
+    expect(find("ZZ ALI")).toBeNull();
+    expect(find("Tester Xan")).toBe(5);
+  });
+});
+
+describe("fleetNamesByUser: the names a login's Fleet rows carry", () => {
+  const fleet = (user_id: number | null, name: string, full_name: string | null = null) => ({ user_id, name, full_name });
+
+  test("both names, once each, whether the login is a driver, a helper or both", () => {
+    expect(fleetNamesByUser([fleet(1, "Zeddy", "Zed Tester"), fleet(1, "ZEDDY", null), fleet(2, "Yan", "Yan")])).toEqual(
+      new Map([
+        [1, ["ZEDDY", "ZED TESTER"]],
+        [2, ["YAN"]],
+      ]),
+    );
+  });
+
+  test("a name another login or an unlinked row also carries belongs to nobody", () => {
+    expect(fleetNamesByUser([fleet(1, "Zed", "Zed Tester"), fleet(2, "Zed", "Zed Other")]).get(1)).toEqual(["ZED TESTER"]);
+    expect(fleetNamesByUser([fleet(null, "Zed"), fleet(1, "Zed"), fleet(1, "Zed")])).toEqual(new Map());
+    expect(fleetNamesByUser([fleet(1, "Zed"), fleet(null, "Zed"), fleet(1, "Zed")])).toEqual(new Map());
+  });
+});
+
+describe("a project crew typed with the Fleet short name (owner 2026-12-29)", () => {
+  test("is paid to the employee, and a name shared in Fleet is paid to nobody", async () => {
+    const employee = (id: number, userId: number | null, name: string) => ({ id, empNo: `ZZ${id}`, name, tripNames: null, userId, joinDate: null, resignedOn: null });
+    const db = {
+      select: () => ({ from: () => ({ where: async () => [employee(7, 52, "Zed Bin Tester"), employee(8, 54, "Yan Bin Tester"), employee(9, null, "Xan Tester")] }) }),
+      execute: async () => [
+        { name: "Zeddy", full_name: "Zed bin Tester", user_id: 52 },
+        { name: "Yan", full_name: "Yan bin Tester", user_id: 54 },
+        { name: "Yan", full_name: null, user_id: null },
+      ],
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a stub standing in for the Drizzle client
+    const people = await companyPeople(db as any, 1);
+    expect(people.map((p) => p.fleetNames)).toEqual([["ZEDDY", "ZED BIN TESTER"], ["YAN BIN TESTER"], []]);
+    const leg = {
+      id: "42", code: "ZZ-FAIR", name: null, venue: null, state: null, setup_start_at: null, dismantle_start_at: "2026-12-28T09:00", setup_crew: null,
+      dismantle_crew: JSON.stringify({ lorry_crew: [{ plate: "ZZ 1", drivers: [{ name: "Zeddy" }], helpers: [{ name: "Yan" }] }] }),
+      event_slug: null, event_name: null, setup_driver_name: null, dismantle_driver_name: null,
+    } as unknown as ProjectLeg;
+    const rows = projectLegRows(leg, "2026-12-23", "2027-01-22", new Set(), new Set(), nameIndex(people));
+    expect(rows.map((r) => [r.driver_1_name, r.driver_1_employee_id, r.helper_1_name, r.helper_1_employee_id])).toEqual([["Zeddy", 7, "Yan", null]]);
   });
 });

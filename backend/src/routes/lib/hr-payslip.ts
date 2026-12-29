@@ -3,10 +3,11 @@
  * production pieces (efficiency allowance). Tested without a database.
  * Phase 5 adds the trip month's commission and trip allowances, the monthly
  * allowances and the backpay deduction. */
-import { computeMonthlyPay, daysInclusive, effectiveSalaryForMonth, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
+import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
 import { resolvePcb, type PcbCategory, type PcbStatus } from "../../scm/shared/hr-pcb";
 import type { PayRulesConfig } from "../../scm/shared/hr-pay-rules";
 import type { TripPay } from "../../scm/shared/hr-trip-pay";
+import { periodsPaying } from "./hr-late-days";
 
 export const ALLOWANCE_KINDS = ["LEADERSHIP", "TRANSPORT", "OVERNIGHT", "KPI", "ATTENDANCE", "OTHER", "BACKPAY"] as const;
 export type AllowanceKind = (typeof ALLOWANCE_KINDS)[number];
@@ -52,6 +53,7 @@ export type PayslipFigures = {
   employeeName: string;
   departmentName: string | null;
   payMode: "MONTHLY" | "DAILY";
+  payPeriod: PayWindow;
   pay: MonthlyPay;
   allowancesSen: number;
   allowanceLines: AllowanceLine[];
@@ -74,14 +76,24 @@ export type PayslipFigures = {
   bankAccount: string | null;
 };
 
-/** Who is on a month's payroll: active, or resigned on or after its first day; joined by its last day. */
-export function onPayroll(e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, status: string, period: string): boolean {
+/** Who is on a month's payroll: active, or resigned on or after its first day; joined by the last day their pay window covers. */
+export function onPayroll(e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, status: string, period: string, window: PayWindow): boolean {
   const first = `${period}-01`;
-  const [y, m] = period.split("-").map(Number);
-  const last = `${period}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0")}`;
-  if (e.joinDate && e.joinDate > last) return false;
+  if (e.joinDate && e.joinDate > window.to) return false;
   if (status === "ACTIVE") return true;
   return status === "RESIGNED" && e.resignedOn !== "" && e.resignedOn >= first;
+}
+
+/** The first payroll month of an employee: the month of joining, or the next one when they joined after its pay cycle ended. Null without a join date. */
+export function firstPayrollPeriod(e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, cutoffDayOf: (period: string) => number): string | null {
+  return e.joinDate ? periodsPaying(e.joinDate, cutoffDayOf, e.resignedOn).at(0) ?? null : null;
+}
+
+/** The payroll month an advance starts to come off: its own month, or the employee's first payroll month when that is later. */
+export function advancePayrollMonth(advanceDate: string, e: Pick<PayslipEmployee, "joinDate" | "resignedOn">, cutoffDayOf: (period: string) => number): string {
+  const own = advanceDate.slice(0, 7);
+  const first = firstPayrollPeriod(e, cutoffDayOf);
+  return first && first > own ? first : own;
 }
 
 const PRO_RATED_ON_LEAVING: ReadonlySet<AllowanceKind> = new Set<AllowanceKind>(["LEADERSHIP", "TRANSPORT", "OVERNIGHT", "KPI", "OTHER"]);
@@ -93,12 +105,27 @@ export function leaverAllowanceShare(e: Pick<PayslipEmployee, "joinDate" | "resi
   return { days: daysInclusive(from, e.resignedOn), of: daysInclusive(fullCycle.from, fullCycle.to) };
 }
 
+/** Everyone on a month's payroll. `share` is the part of a fixed monthly allowance a leaver's slip pays; null pays it in full. */
+export function payrollPeople(
+  employees: ReadonlyArray<{ id: number; status: string; joinDate: string; resignedOn: string }>,
+  period: string,
+  cutoffDay: number,
+): { employeeId: number; share: { days: number; of: number } | null }[] {
+  const [year, month] = period.split("-").map(Number);
+  const cycle = variablePayWindow(year, month, cutoffDay, "");
+  return employees.flatMap((e) => {
+    const window = variablePayWindow(year, month, cutoffDay, e.resignedOn);
+    return onPayroll(e, e.status, period, window) ? [{ employeeId: e.id, share: leaverAllowanceShare(e, window, cycle) }] : [];
+  });
+}
+
 export function buildPayslip(input: {
   employee: PayslipEmployee;
   period: string;
   salaryHistory: ReadonlyArray<{ effectiveFrom: string; basicSalarySen: number }>;
   days: ReadonlyArray<{ date: string; hours: number }>;
   holidays: ReadonlySet<string>;
+  cycle: PayWindow;
   window: PayWindow;
   absenceThrough: string;
   shortHours: number;
@@ -117,13 +144,15 @@ export function buildPayslip(input: {
   const { employee: e, period } = input;
   const [year, month] = period.split("-").map(Number);
   const monthly = e.payMode !== "DAILY";
-  const salarySen = monthly ? effectiveSalaryForMonth(input.salaryHistory, e.basicSalarySen, year, month, input.holidays) : 0;
+  const paidFrom = e.joinDate > input.window.from ? e.joinDate : input.window.from;
+  const salarySen = monthly ? effectiveSalaryBetween(input.salaryHistory, e.basicSalarySen, paidFrom, input.window.to, input.holidays) : 0;
   const pay = computeMonthlyPay({
     employee: { payMode: e.payMode, salarySen, dailyRateSen: e.dailyRateSen, workingDaysPerMonth: e.workingDaysPerMonth, workingHoursPerDay: e.workingHoursPerDay, otMultiplier: e.otMultiplier, joinDate: e.joinDate, resignedOn: e.resignedOn },
     year,
     month,
     days: input.days,
     holidays: input.holidays,
+    cycle: input.cycle,
     window: input.window,
     absenceThrough: input.absenceThrough,
     shortHours: input.shortHours,
@@ -137,7 +166,7 @@ export function buildPayslip(input: {
   const tripAllowanceSen = trip?.allowanceSen ?? 0;
   const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cfgEnd = input.rulesOn(`${period}-${String(lastDay).padStart(2, "0")}`);
-  const share = leaverAllowanceShare(e, input.window, variablePayWindow(year, month, cfgEnd.variablePayCutoffDay, ""));
+  const share = leaverAllowanceShare(e, input.window, input.cycle);
   const monthlyAllowances: AllowanceLine[] = (input.allowances ?? []).map((a) => {
     if (!share || !PRO_RATED_ON_LEAVING.has(a.kind)) return { kind: a.kind, label: ALLOWANCE_LABEL[a.kind], amountSen: a.amountSen, note: a.note };
     const proRated = `Pro-rated ${share.days}/${share.of} days`;
@@ -170,6 +199,7 @@ export function buildPayslip(input: {
     employeeName: e.name,
     departmentName: e.departmentName,
     payMode: e.payMode,
+    payPeriod: input.window,
     pay,
     allowancesSen,
     allowanceLines,

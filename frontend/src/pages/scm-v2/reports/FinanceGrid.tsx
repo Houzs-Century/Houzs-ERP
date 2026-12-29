@@ -20,7 +20,7 @@
 import { useIsMobile } from '../../../mobile/useIsMobile';
 import { FinanceGridPhone } from './FinanceGridPhone';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { ChevronDown, ChevronRight, GripVertical, Info } from 'lucide-react';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
@@ -51,7 +51,8 @@ export type GridValue = number | null | GridNode | GridFigure | undefined;
 export type GridRowKind = 'row' | 'group' | 'block' | 'sub' | 'strong' | 'final' | 'ratio' | 'warn' | 'check' | 'bad';
 /** A row, or a group with its `kids` (`totalLabel`: its total row's name while it stands open, null for none, its one row
     printing the same). `under`: rows of its own one step in, under a line that keeps its figures; the page opens and closes
-    them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. */
+    them with what stands before the name (`lead`). `screenOnly`: in no file and not on the printed table. `moves`: the page
+    lets it be dragged by its name to another place (DragRows.tsx), as long as the table is not sorted. */
 export type GridRow = {
   id: string;
   label: string;
@@ -69,6 +70,7 @@ export type GridRow = {
   under?: GridRow[];
   lead?: ReactNode;
   screenOnly?: boolean;
+  moves?: true;
   span?: boolean;
   detail?: (colKey: string, close: () => void) => ReactNode | null;
   /** The hover text of each column whose figure holds an estimate (owner 2026-12-02); such a cell is shaded. */
@@ -79,6 +81,10 @@ export type GridRow = {
     (useReportTree). Null on a table without levels, where every group stands open until it is closed. */
 export type GridFold = { level: Level; open: Readonly<Record<string, boolean>>; toggle: (id: string, openNow: boolean) => void };
 
+/** A touch screen narrower than this reads the table as FinanceGridPhone.tsx draws it: no widths, no menus, nothing dragged. */
+export const GRID_PHONE_WIDTH = 700;
+/** How far from the row's edge a name of this depth begins. */
+export const gridNameAt = (depth: number): number => 16 + depth * 18;
 const NAME = '__name';
 const isNode = (v: GridValue): v is GridNode => v != null && typeof v === 'object' && 'node' in v;
 const isDressed = (v: GridValue): v is GridFigure => v != null && typeof v === 'object' && 'sen' in v;
@@ -165,7 +171,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     return l;
   }), [layoutKey]);
 
-  const phone = useIsMobile(700);
+  const phone = useIsMobile(GRID_PHONE_WIDTH);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
@@ -352,8 +358,11 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
     const nameCell = (span: number) => {
       const fz = frozenStyle(NAME);
       const two = r.capBelow && r.cap && isTitle;
+      const moves = r.moves && isTitle && !sort;
       return (
-        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls}`} style={{ ...fz.style, paddingLeft: 16 + depth * 18 }}>
+        <td key={NAME} data-col={NAME} colSpan={span > 1 ? span : undefined} className={`${s.cell} ${s.name} ${fz.cls} ${moves ? s.moves : ''}`} style={{ ...fz.style, paddingLeft: gridNameAt(depth) }}
+          draggable={moves}>
+          {moves && <span className={s.grip} data-screen="" aria-hidden><GripVertical size={12} strokeWidth={2} /></span>}
           <span className={s.nameInner}>
             {r.kids && isTitle ? (
               <button type="button" className={s.chev} aria-expanded={open} aria-label={`${open ? 'Close' : 'Open'} ${r.label}`} onClick={() => toggle(r.id, open)}>

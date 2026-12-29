@@ -22,6 +22,7 @@ import {
   activeCompanyId,
   requireActiveCompanyId,
   scopeToCompanyId,
+  scopeToGrantedCompanies,
   scopeToAllowedCompanies,
   NOT_THIS_COMPANY,
 } from '../lib/companyScope';
@@ -39,6 +40,7 @@ import { clearTripLorry, setTripCrew } from '../lib/trip-crew-sync';
 import { dateOrNull, coerceEmptyDates } from '../lib/date-coerce';
 import { dpLorryBlockReason } from '../lib/dp-lorry-block';
 import { normalizePhone } from '../shared/phone';
+import { dpContact } from '../lib/dp-contact';
 import {
   resolveDeliveryScope, scopeMatchesAssignment,
   type CrewAssignment, type DeliveryScope,
@@ -411,8 +413,7 @@ dpOrders.post('/', async (c) => {
     workshop_id: p.workshopId ?? null,
     work_order_id: p.workOrderId ?? null,
     party_name: merged.party_name ?? null,
-    contact_name: merged.contact_name ?? null,
-    contact_phone: normDpPhone(merged.contact_phone),
+    ...dpContact({ contact_name: merged.contact_name, contact_phone: normDpPhone(merged.contact_phone) }),
     address1: merged.address1 ?? null, address2: merged.address2 ?? null,
     address3: merged.address3 ?? null, address4: merged.address4 ?? null,
     city: merged.city ?? null, postcode: merged.postcode ?? null, state: merged.state ?? null,
@@ -458,6 +459,7 @@ dpOrders.get('/', async (c) => {
   const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
   const rows = (data ?? []) as Array<Record<string, unknown> & DpRowLike>;
   await fillDpRowsPostcode(sb, rows);
+  for (const r of rows) Object.assign(r, dpContact(r));
 
   /* Sales context off the source SO (owner 2026-08-19, parity with the planning
      board's Salesperson / Venue / Processing Date / Total Amount columns): an
@@ -592,7 +594,7 @@ dpOrders.patch('/:id', async (c) => {
 
   const { data: curData, error: curErr } = await scopeToCompanyId(
     sb.from('dp_orders').select(
-      'status, job_type, trip_stop_id, party_name, address1, address2, address3, address4, city, postcode, state, from_address1, from_address2, from_city, from_postcode, from_state',
+      'status, job_type, trip_stop_id, party_name, contact_name, contact_phone, address1, address2, address3, address4, city, postcode, state, from_address1, from_address2, from_city, from_postcode, from_state',
     ).eq('id', id),
     co.companyId,
   ).maybeSingle();
@@ -607,6 +609,7 @@ dpOrders.patch('/:id', async (c) => {
   }
   const merged = { ...cur, ...updates };
   const touched = (cols: string[]) => cols.some((k) => updates[k] !== undefined);
+  if (touched(['contact_name', 'contact_phone'])) Object.assign(updates, dpContact(merged));
   Object.assign(updates, await detectedPostcodeCols(sb, [
     ...(touched(ADDRESSISH) ? [{ fields: dpDestFields(merged), cols: DEST_COLS }] : []),
     ...(touched(FROM_ADDRESSISH) && cur.job_type === 'TRANSFER' ? [{ fields: dpFromFields(merged), cols: FROM_COLS }] : []),
@@ -652,7 +655,7 @@ dpOrders.get('/:id', async (c) => {
   if (denied) return denied;
   const row = data as Record<string, unknown>;
   await fillDpRowsPostcode(sb, [row]);
-  return c.json({ dpOrder: row });
+  return c.json({ dpOrder: { ...row, ...dpContact(row) } });
 });
 
 dpOrders.post('/:id/cancel', async (c) => {
@@ -806,11 +809,11 @@ dpOrders.post('/:id/schedule', async (c) => {
     }, 503);
   }
 
-  const { data, error } = await scopeToCompanyId(
+  const { data, error } = await scopeToGrantedCompanies(
     sb.from('dp_orders')
       .update({ dp_no: dpNo, trip_id: p.tripId ?? null, status: 'SCHEDULED', updated_at: new Date().toISOString() })
       .eq('id', id).eq('status', 'PENDING_SCHEDULE'),
-    co.companyId,
+    c, co.companyId,
   ).select('*').maybeSingle();
   if (error) return c.json({ error: 'schedule_failed', reason: error.message }, 500);
   if (!data) return c.json({ error: 'not_pending', reason: 'DP order is not pending schedule (already scheduled or gone)' }, 409);
@@ -912,11 +915,11 @@ dpOrders.post('/:id/crew', async (c) => {
   const denied = await denyIfNotOwnDpJob(c, sb, id);
   if (denied) return denied;
 
-  const { data: dp, error: dpErr } = await scopeToCompanyId(
+  const { data: dp, error: dpErr } = await scopeToGrantedCompanies(
     sb.from('dp_orders').select(
       'id, requested_date, trip_id, trip_stop_id, dp_no, status, job_type, party_name, address1, address2, address3, address4, city, postcode, state',
     ).eq('id', id),
-    co.companyId,
+    c, co.companyId,
   ).maybeSingle();
   if (dpErr) return c.json({ error: 'lookup_failed', reason: dpErr.message }, 500);
   if (!dp) return c.json({ error: 'not_found' }, 404);
@@ -965,9 +968,9 @@ dpOrders.post('/:id/crew', async (c) => {
           tripStop = await appendDpStop(c, sb, d, ownRun.tripId, (d.dp_no as string | null) ?? null);
           if (tripStop.failed) return c.json({ error: 'peel_failed', reason: tripStop.reason }, 500);
         }
-        await scopeToCompanyId(
+        await scopeToGrantedCompanies(
           sb.from('dp_orders').update({ trip_id: ownRun.tripId, updated_at: new Date().toISOString() }).eq('id', id),
-          co.companyId,
+          c, co.companyId,
         );
         tripId = ownRun.tripId;
       }
@@ -993,9 +996,9 @@ dpOrders.post('/:id/crew', async (c) => {
     const plate = lorryOnRun ? await plateForLorry(sb, lorryOnRun) : null;
     const minted = plate ? await mintNextDpNo(sb, { tripDate: requestedDate, plate }) : null;
     if (minted) {
-      await scopeToCompanyId(
+      await scopeToGrantedCompanies(
         sb.from('dp_orders').update({ dp_no: minted, status: 'SCHEDULED', updated_at: new Date().toISOString() }).eq('id', id),
-        co.companyId,
+        c, co.companyId,
       );
       const stopId = tripStop.id ?? (d.trip_stop_id as string | null) ?? null;
       if (stopId) await sb.from('trip_stops').update({ dp_no: minted }).eq('id', stopId);

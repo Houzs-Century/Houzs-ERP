@@ -107,4 +107,13 @@ describe('allLinesBy', () => {
     expect(ids.filter((id) => id === 'expenses|acc:900-Z001')).toHaveLength(1);
     expect(laid.of.get('expenses|acc:900-Z001')).toEqual({ block: 'expenses', keys: ['acc:900-Z001'] });
   });
+
+  test('a group one month alone has goes behind the group before it, not into it', () => {
+    const group = (id: string, children: DeptNode[]): DeptNode => ({ kind: 'category', id, label: id, amountSen: 0, pct: null, cells: { total: 1 }, children });
+    const months = allLinesBy([
+      { key: 'total', p: read(1, [group('pay', [booth(1), account('acc:900-S001', 'SALARY', 2)])]) },
+      { key: '2026-10', p: read(1, [group('pay', [booth(1)]), group('office', [fix(3)])]) },
+    ]);
+    expect(months.lines.filter((l) => l.id.startsWith('expenses|')).map((l) => `${l.depth} ${l.id.slice('expenses|'.length)}`)).toEqual(['1 pay', '2 acc:900-B003', '2 acc:900-S001', '1 office', '2 acc:900-Z001']);
+  });
 });

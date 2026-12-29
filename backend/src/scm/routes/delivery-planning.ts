@@ -94,6 +94,8 @@ import { coverageMrp } from '../lib/list-mrp-source';
    Both statements live in ONE module, with the reasoning, so the predicate is
    assertable and cannot be re-derived by hand here. */
 import { assrBoardLocation, assrLegGuardSql, assrLegOpen, assrPickupCrewBackfill, newAssrRunStatus, ASSR_BOARD_LEGS, ASSR_CONFIRMED_COL, assrConfirmDateSql, assrBoardLegs, assrCaseClosed, ASSR_LEG_TIME_COL, ASSR_LEG_MSG_COL, ASSR_LEG_REMARK_COL, ASSR_LEG_AMEND_REASON_COL, type AssrBoardUnionRow } from '../lib/assr-board-scope'; import { overlayAssrChatState } from '../lib/assr-arrangement-message';
+import { overlayDpChatState } from '../lib/dp-delivery-message';
+import { dpContact } from '../lib/dp-contact';
 import { synthExtraLegCase, assrExtraConfirmDateSql, formatLegKey, assrAddExtraLegSql, assrNextLegSeqSql, isExtraLegType, EXTRA_LEG_TYPES } from '../lib/assr-extra-legs';
 import { logActivity, attachDeliveryOrders } from '../../services/assr';
 import { orderDoNumbers } from '../../services/assrOrderDos';
@@ -107,6 +109,7 @@ import { resolveDeliveryScope, scopeMatchesAssignment, type DeliveryScope, type 
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { normalizePlate } from '../lib/plate-normalize';
 import { fetchDoCrewAssignment, doPodContextHandler, ownServiceAndProjectRowKeys } from './delivery-pod-context';
+import { crewNamesOfUser } from '../../services/crewNames';
 import { deriveArrangementStage } from '../lib/arrangement-stage';
 import { MAP_COLS as ZONE_MAP_COLS, toPrefixMap, type MapRow as ZoneMapRow } from './delivery-zones';
 import { zoneForAddress } from '../lib/zone-classify';
@@ -521,7 +524,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
         so_doc_no: `DP:${String(d.id)}`,
         debtor_code: null,
         debtor_name: (d.party_name as string | null) ?? null,
-        phone: (d.contact_phone as string | null) ?? null, agent: null, salesperson_id: null, venue: null,
+        phone: dpContact(d).contact_phone, agent: null, salesperson_id: null, venue: null,
         branding: null,
         status: String(d.status ?? ''),
         delivery_state: boardState,
@@ -596,7 +599,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   } catch (e) {
     if (e !== SUB_BOARD_SKIPPED) console.warn(`[delivery-planning] DP-order union skipped: ${String((e as Error).message).slice(0, 120)}`);
   }
-  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), assrEchoP]); lap('dp-crew-echo');
+  await Promise.all([countsOnly ? null : echoTripCrew(sb, bandRows(dpBoardRows, band, today)).catch((e: Error) => console.warn(`[delivery-planning] DP crew echo skipped: ${e.message.slice(0, 120)}`)), countsOnly ? null : overlayDpChatState(sb, bandRows(dpBoardRows, band, today)), assrEchoP]); lap('dp-crew-echo');
 
   const projectOrders: BoardRow[] = [];
   const projectCrewById = new Map<number, ProjectCrewRow>();
@@ -729,7 +732,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
     doByDoc: maps.doByDoc, doDriverById: maps.doDriverById, crewIdsByDo: maps.crewIdsByDo, dpTripIdByKey,
   })); lap('dp-row-scope');
   const ownExtra = scope.mode === 'all' ? null
-    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null, allOrders);
+    : await ownServiceAndProjectRowKeys(sb, projectCrewById, scope, Number(c.get('houzsUser')?.id), await crewNamesOfUser(c.env, Number(c.get('houzsUser')?.id), c.get('houzsUser')?.name ?? null), allOrders);
   const scopedOrders = allOrders.filter((o) => scopedBase.has(o) || !!ownExtra?.has(o.so_doc_no));
 
   if (scope.mode === 'all') {

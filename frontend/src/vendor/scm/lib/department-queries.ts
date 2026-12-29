@@ -83,6 +83,7 @@ export type AllTotals = {
     bills in place of the release; false: as booked. */
 export type DepartmentsAll = DepartmentPlan & {
   from: string; to: string; basis: DeptBasis; months: string[];
+  layoutAsOf?: string;
   rates: ChargeRates;
   columns: Array<{ key: AllColumnKey; label: string }>;
   blocks: Record<DeptBlock, DeptNode[]>;
@@ -165,6 +166,7 @@ export type ShowroomsView = {
     `showrooms`: the Showroom in Performance, showroom by showroom; null on any other page. */
 export type DepartmentView = {
   from: string; to: string; dept: DeptColumnKey; label: string; months: string[];
+  layoutAsOf?: string;
   basis: DeptBasis;
   rates: ChargeRates;
   selling: Department;
@@ -218,6 +220,7 @@ export type DeptLinesAsk = {
 };
 
 const KEY = ['acc-events', 'departments'] as const;
+export { KEY as DEPARTMENT_READS };
 
 export const deptLinesQuery = (ask: DeptLinesAsk): string => {
   const q = new URLSearchParams({ view: ask.view, dbasis: ask.basis, from: ask.from, to: ask.to, block: ask.block });

@@ -100,6 +100,14 @@ describe("payslip PDF", () => {
     expect(t).toContain("Paid leave: 2026/09/15.");
   });
 
+  test("the pay period is printed, and a leaver's days after the cycle are their own line", async () => {
+    const t = (await render({ detail: { ...SLIP.detail, payPeriod: { from: "2026-08-23", to: "2026-09-26" }, daysAfterCycle: 4, daysAfterCyclePaySen: 33848 } })).join("\n");
+    expect(t).toContain("Pay period: 2026/08/23 to 2026/09/26.");
+    expect(t).toMatch(/4 day\(s\) after the monthly cycle/);
+    expect(t).toContain("RM 338.48");
+    expect((await render()).join("\n")).not.toMatch(/after the monthly cycle|Pay period/);
+  });
+
   test("a draft carries the ESTIMATE watermark; an approved slip does not", async () => {
     expect(await render({ status: "DRAFT" })).toContain("ESTIMATE");
     expect(await render()).not.toContain("ESTIMATE");

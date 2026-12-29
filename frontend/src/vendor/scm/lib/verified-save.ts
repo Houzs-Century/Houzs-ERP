@@ -1,5 +1,6 @@
 
 import { readAuthToken } from '../../../lib/authToken';
+import { NOTHING_SAVED, writesPaused } from '../../../lib/sessionHold';
 import {
   consumeCorrelated,
   correlatedFetch,
@@ -76,6 +77,7 @@ function stableStringify(value: unknown): string {
 const authedFetcher: Fetcher = async (path, init) => {
   const token = readAuthToken();
   if (!token) throw new Error('Your session has expired — please sign in again.');
+  if (writesPaused()) throw new Error(NOTHING_SAVED);
   return correlatedFetch(`${API_URL}${path}`, {
     ...init,
     headers: {

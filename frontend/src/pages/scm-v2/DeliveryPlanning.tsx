@@ -18,6 +18,8 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
+import { isDpDelivery } from '../../vendor/scm/lib/dp-message';
+import { isDpSendKind } from '../../../../shared/src/lib/dp-message-kinds';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
 import {
   DeliveryPlanningBoard,
@@ -368,7 +370,7 @@ export const DeliveryPlanning = () => {
   }, [allOrders, sel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const soDocNos = useMemo(
-    () => [...new Set(allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr').map((o) => o.so_doc_no))].sort(),
+    () => [...new Set(allOrders.filter((o) => o.row_type === 'so' || o.row_type === 'assr' || isDpDelivery(o)).map((o) => o.so_doc_no))].sort(),
     [allOrders],
   );
   const { data: msgStatuses } = useDeliveryMessageStatuses(soDocNos);
@@ -382,16 +384,18 @@ export const DeliveryPlanning = () => {
   if (bulkMenuOpen && sel.size === 0) setBulkMenuOpen(false);
   /* Ticked Service Case legs - they send their own Service Arrangement (HC-0171). */
   const selectedAssrRows = allOrders.filter((o) => isAssr(o) && sel.has(rowIdOf(o)));
-  const sendCount = selectedSoDocNos().length + selectedAssrRows.length;
+  const selectedDpRows = allOrders.filter((o) => isDpDelivery(o) && sel.has(rowIdOf(o)));
+  const sendCount = selectedSoDocNos().length + selectedAssrRows.length + selectedDpRows.length;
   const openSendModal = (kind: SendMessageKind) => {
     const docs = new Set(selectedSoDocNos());
-    if (kind === 'assr_arrangement' || (ASSR_DATE_KINDS.has(kind) && docs.size === 0)) {
+    const dp = isDpSendKind(kind) ? selectedDpRows : [];
+    if (kind === 'assr_arrangement' || (ASSR_DATE_KINDS.has(kind) && docs.size === 0 && dp.length === 0)) {
       setSendKind('assr_arrangement'); setSendingRows(selectedAssrRows); return;
     }
     const assr = (kind === 'driver_info' || ASSR_DIRECT_KINDS.has(kind)) ? selectedAssrRows : [];
-    if (docs.size === 0 && assr.length === 0) return;
+    if (docs.size === 0 && assr.length === 0 && dp.length === 0) return;
     setSendKind(kind);
-    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o))), ...assr]);
+    setSendingRows([...allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o))), ...dp, ...assr]);
   };
 
   /* Postpone sends with NO modal (owner 2026-10-15): the reason and the new
@@ -503,10 +507,14 @@ export const DeliveryPlanning = () => {
                   }}
                 >
                   {(() => {
-                    const soOnlyIdle = (k: SendMessageKind) =>
-                      !assrCapableKind(k) && selectedSoDocNos().length === 0;
-                    const assrLeftOut = (k: SendMessageKind) =>
-                      !assrCapableKind(k) && selectedAssrRows.length > 0 && selectedSoDocNos().length > 0;
+                    const idle = (k: SendMessageKind) =>
+                      selectedSoDocNos().length === 0
+                      && !(assrCapableKind(k) && selectedAssrRows.length > 0)
+                      && !(isDpSendKind(k) && selectedDpRows.length > 0);
+                    const leftOut = (k: SendMessageKind) => [
+                      !assrCapableKind(k) && selectedAssrRows.length > 0 ? `${selectedAssrRows.length} ASSR` : '',
+                      k !== 'assr_arrangement' && !isDpSendKind(k) && selectedDpRows.length > 0 ? `${selectedDpRows.length} DP order${selectedDpRows.length === 1 ? '' : 's'}` : '',
+                    ].filter(Boolean).join(', ');
                     const renderKind = (
                       [k, label, hint]: readonly [SendMessageKind, string, string],
                       sub: boolean,
@@ -515,17 +523,17 @@ export const DeliveryPlanning = () => {
                         key={k}
                         type="button"
                         role="menuitem"
-                        disabled={soOnlyIdle(k)}
-                        title={soOnlyIdle(k) ? 'Sales Orders only - tick an SO row' : undefined}
+                        disabled={idle(k)}
+                        title={idle(k) ? 'Not for the ticked rows - tick an SO row' : undefined}
                         onClick={() => { setSendMenuOpen(false); setOneTimeOpen(false); if (k === 'postpone') void sendPostponeDirect(); else openSendModal(k); }}
-                        style={{ display: 'block', width: '100%', padding: sub ? '8px 10px 8px 24px' : '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: soOnlyIdle(k) ? 'default' : 'pointer', textAlign: 'left', opacity: soOnlyIdle(k) ? 0.5 : 1 }}
+                        style={{ display: 'block', width: '100%', padding: sub ? '8px 10px 8px 24px' : '8px 10px', background: 'transparent', border: 'none', borderRadius: 8, cursor: idle(k) ? 'default' : 'pointer', textAlign: 'left', opacity: idle(k) ? 0.5 : 1 }}
                         onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg, #f4f2ec)'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
                       >
                         <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--fs-13, 13px)', fontWeight: 600, color: 'var(--ink, #221f20)' }}>
                           <MessageSquare size={14} strokeWidth={1.75} /> {label}
                         </span>
-                        <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{assrLeftOut(k) ? `${hint}. SO rows only: ${selectedAssrRows.length} ASSR not included` : hint}</span>
+                        <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{!idle(k) && leftOut(k) ? `${hint}. Not included: ${leftOut(k)}` : hint}</span>
                       </button>
                     );
                     return (

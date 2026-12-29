@@ -834,6 +834,29 @@ describe('a supplier\'s rebates, estimated in the Exhibition\'s Performance P&L 
     expect(withRules.body.totals.total.netProfitSen - without.body.totals.total.netProfitSen).toBe(SPONSOR + SALES + DISPLAY);
   });
 
+  test('the P&L\'s layout places them as it does an account; one it does not place is under Unassigned; the figures are the same (owner 2026-12-28)', async () => {
+    const ids = { sponsor: 'rebate:400-R001:sponsor', sales: 'rebate:400-R001:sales', display: 'rebate:400-R001:display' };
+    const placed = rebates([RULE]);
+    placed.tables.acc_report_layouts.push({ report: 'pnl', updated_at: '2026-09-14T10:00:00Z', updated_by: 'T', tree: { version: 1, blocks: {
+      tradingIncome: [], costOfSales: [], expenses: [], taxation: [],
+      otherIncome: [{ kind: 'category', id: 'cat:reb', label: 'Supplier rebates', children: [{ kind: 'account', code: ids.sales }, { kind: 'account', code: ids.sponsor }] }],
+    } } });
+    const shapeOf = (ns: any[]): unknown[] => ns.map((n) => (n.children.length > 0 ? { [n.label]: shapeOf(n.children) } : n.key));
+    for (const [path, treeOf, at] of [
+      [`/departments/dept?d=exhibition&dbasis=performance${SEP_AND}`, (b: any) => b.tree, '2026-09'],
+      [`/departments/all?dbasis=performance${SEP_AND}`, (b: any) => b.blocks, 'total'],
+    ] as const) {
+      const [on, off] = [await harness(placed).get(path), await harness(rebates([RULE])).get(path)];
+      expect(on.body.layoutAsOf, path).toBe('2026-09-14T10:00:00Z');
+      const [group, spare] = treeOf(on.body).otherIncome;
+      expect(shapeOf([group]), path).toEqual([{ 'Supplier rebates': [ids.sales, ids.sponsor] }]);
+      expect(group.cells[at], path).toBe(SALES + SPONSOR);
+      expect(shapeOf([spare]), path).toEqual([{ Unassigned: [...(at === 'total' ? ['599-0000'] : []), ids.display] }]);
+      expect(shapeOf(treeOf(off.body).otherIncome.slice(-1)), path).toEqual([{ Unassigned: [ids.sponsor, ids.sales, ids.display] }]);
+      expect(at === 'total' ? on.body.totals : on.body.perMonth, path).toEqual(at === 'total' ? off.body.totals : off.body.perMonth);
+    }
+  });
+
   test('a figure opened: the rebates\' working month by month, the display discount PO line by PO line, adding up to it', async () => {
     const h = harness(rebates([RULE]));
     const r = await h.get(`/departments/lines?view=dept&dbasis=performance&block=otherIncome&d=exhibition${SEP_AND}&keys=rebate:400-R001:sponsor,rebate:400-R001:sales,rebate:400-R001:display`);
@@ -1210,9 +1233,9 @@ describe("GET /accounting/forecast/departments — the Forecast's 3-month averag
     expect(d.salesShares).toEqual({ cogs_bedframe: 4000, merchandise: 200 });
   });
 
-  test("a company that sells in its showroom has no Performance view; the statements' right only", async () => {
+  test("a company that sells in its showrooms has no Performance view while it has no Showroom project; the statements' right only", async () => {
     const shop = world({ acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] });
-    expect((await harness(shop).get('/forecast/departments')).body).toEqual({ departments: null });
+    expect((await harness(shop, undefined, NO_PROJECTS).get('/forecast/departments')).body).toEqual({ departments: null });
     expect((await harness(forecastWorld(), ['scm.access']).get('/forecast/departments')).status).toBe(403);
   });
 });
@@ -1347,7 +1370,7 @@ describe("GET /accounting/forecast/actual-departments — the Forecast's Actual 
 
     const [page, shares] = [(await h.get('/forecast')).body, (await h.get('/forecast/actual-departments')).body.departments];
     expect(page.departments).toEqual(departments);
-    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], timedSales: {}, rebates: {} }, page.months, page.departments, {}, null, page.accounts, page.purchases, shares);
+    const counted = withDepartments({ grid: page.months, revenue: null, autoMonths: [], salesOnly: [], timedSales: {}, rebates: {} }, page.months, page.departments, {}, null, page.accounts, page.purchases, shares);
     const got = actualDepartmentMonth(counted.grid['2026-12']!, {}, departments['2026-12'], counted.usual['2026-12']!, page.accounts, page.purchases, shares);
     expect(after[0].totals).toEqual(got.total.totals);
     for (const k of TOTAL_KEYS) expect(got.departments.reduce((n, x) => n + x.totals[k], 0), k).toBe(after[0].totals[k]);

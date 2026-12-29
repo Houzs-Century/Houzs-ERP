@@ -39,14 +39,14 @@ import {
   type CashSplit, type DropTarget, type Flow, type Layout, type LayoutAccountRow, type LayoutBlockDef, type LayoutCategory, type LayoutCompany, type LayoutItem, type ReportKey, type Side,
   type SplitChoice,
 } from '../../vendor/scm/lib/report-layout';
+import { isRebateKey } from '../../vendor/shared/forecast-rebates';
+import { scrollWhileDragging } from './dragScroll';
 import { InPlaceOfReport } from './reports/reportParts';
 import tokens from './finance/finance-ui.module.css';
 import s from './ReportLayoutEditor.module.css';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 const sideWord = (side: Side): string => (side === 'in' ? 'In' : 'Out');
-const EDGE_PX = 56;
-const STEP_PX = 18;
 
 type Drag = { block: string; item: LayoutItem; key: string };
 type Rename = { id: string; label: string; total: string | null };
@@ -82,16 +82,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
 
   useEffect(() => {
     if (!drag) return;
-    const onOver = (e: DragEvent) => {
-      const el = scrollRef.current;
-      const r = el?.getBoundingClientRect();
-      if (el && r && el.scrollHeight > el.clientHeight) {
-        if (e.clientY < r.top + EDGE_PX) el.scrollTop -= STEP_PX;
-        else if (e.clientY > r.bottom - EDGE_PX) el.scrollTop += STEP_PX;
-      }
-      if (e.clientY < EDGE_PX) window.scrollBy(0, -STEP_PX);
-      else if (e.clientY > window.innerHeight - EDGE_PX) window.scrollBy(0, STEP_PX);
-    };
+    const onOver = (e: DragEvent) => scrollWhileDragging(e, scrollRef.current);
     document.addEventListener('dragover', onOver);
     return () => document.removeEventListener('dragover', onOver);
   }, [drag]);
@@ -134,15 +125,19 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
     setDrag(null);
     setOver(null);
   };
-  const dragProps = (block: string, target: DropTarget, key: string) => ({
-    onDragOver: (e: React.DragEvent) => {
+  const dragProps = (block: string, target: DropTarget, key: string) => {
+    const onOver = (e: React.DragEvent) => {
       if (!drag || drag.block !== block) return;
       e.preventDefault();
       if (over !== key) setOver(key);
-    },
-    onDragLeave: () => { if (over === key) setOver(null); },
-    onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(target, block); },
-  });
+    };
+    return {
+      onDragEnter: onOver,
+      onDragOver: onOver,
+      onDragLeave: () => { if (over === key) setOver(null); },
+      onDrop: (e: React.DragEvent) => { e.preventDefault(); drop(target, block); },
+    };
+  };
   const startDrag = (block: string, item: LayoutItem, key: string) => ({
     draggable: true,
     onDragStart: () => setDrag({ block, item, key }),
@@ -199,7 +194,9 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
   const foldAll = () => { if (draft) setFolded(new Set(categoryIds(draft))); };
   const unfoldAll = () => setFolded(new Set());
 
-  const nameOf = (code: string): string => names.get(code)?.name ?? '(not on the chart)';
+  const nameOf = (code: string): string => names.get(code)?.name ?? (isRebateKey(code) ? '(not estimated here)' : '(not on the chart)');
+  const numberOf = (code: string): string => (isRebateKey(code) ? 'Estimate' : code);
+  const calledOf = (code: string): string => (isRebateKey(code) ? nameOf(code) : code);
   const indentOf = (depth: number): React.CSSProperties => ({ paddingLeft: 16 * (depth - 1) });
 
   const order = (block: string, key: string, label: string) => (
@@ -293,7 +290,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
             <span className={s.codeCell} style={indentOf(depth)}>
               <span className={s.chevGap} aria-hidden />
               <span className={s.grip} title="Drag to move" aria-hidden><GripVertical {...ICON} /></span>
-              <span className={s.code}>{it.code}</span>
+              <span className={s.code}>{numberOf(it.code)}</span>
             </span>
           </td>
           <td>{nameOf(it.code)}</td>
@@ -309,12 +306,12 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
           )}
           {cashFlow && <td>{splitControl(key, it.code, it.split, asAbove(above), (l, next) => setAccountSplit(l, block, key, next))}</td>}
           {noTicks}
-          <td className={`${s.shrink} ${s.center}`}>{order(block, key, it.code)}</td>
+          <td className={`${s.shrink} ${s.center}`}>{order(block, key, calledOf(it.code))}</td>
           <td className={`${s.shrink} ${s.right}`}>
             <span className={s.icons}>
-              {placeHere(block, { kind: 'before', key }, key, it.code)}
-              {pickUp(block, it, key, it.code)}
-              <button type="button" className={s.iconBtn} aria-label={`Unplace ${it.code}`} title="Back to Unassigned"
+              {placeHere(block, { kind: 'before', key }, key, calledOf(it.code))}
+              {pickUp(block, it, key, calledOf(it.code))}
+              <button type="button" className={s.iconBtn} aria-label={`Unplace ${calledOf(it.code)}`} title="Back to Unassigned"
                 onClick={() => draft && apply(unplaceAccount(draft, block, it.code, it.flow))}><X {...ICON} /></button>
             </span>
           </td>
@@ -518,14 +515,14 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
                           <td className={s.shrink}>
                             <span className={s.codeCell}>
                               <span className={s.grip} title="Drag onto a category above" aria-hidden><GripVertical {...ICON} /></span>
-                              <span className={s.code}>{a.code}</span>
+                              <span className={s.code}>{numberOf(a.code)}</span>
                             </span>
                           </td>
                           <td>{a.name}</td>
                           <td className={`${s.shrink} ${s.right}`}>
                             <span className={s.icons}>
-                              {pickUp(block.key, item, key, a.code)}
-                              <button type="button" className={s.place} aria-label={side ? `Place ${a.code} as ${sideWord(side)}` : `Place ${a.code}`}
+                              {pickUp(block.key, item, key, calledOf(a.code))}
+                              <button type="button" className={s.place} aria-label={side ? `Place ${a.code} as ${sideWord(side)}` : `Place ${calledOf(a.code)}`}
                                 disabled={noSide}
                                 title={side === null ? `At the end of ${block.title}` : into ? `Inside ${into.label}` : `Add an ${sideWord(side)} category first`}
                                 onClick={() => placeSpare(block.key, a.code, side)}>
@@ -592,6 +589,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
               company shows the category; unticked, its accounts print under Unassigned there. The block an account belongs
               to follows its section on the chart of accounts. Accounts not in the layout yet are listed under Unassigned
               accounts, below it.
+              {data.accounts.some((a) => isRebateKey(a.code)) && ' An Estimate is a line of Performance that is no account’s, a supplier’s rebate: it is placed the same way.'}
               {cashFlow && (
                 <>
                   {' '}On the Cash flow every top category is In or Out — that decides the sign of its lines and which total they
@@ -607,7 +605,7 @@ export const ReportLayoutEditor = ({ report, onClose }: Props) => {
             {parked && (
               <div className={s.parked} role="status">
                 <Hand {...ICON} aria-hidden />
-                <span className={s.askText}>{`Moving ${parked.item.kind === 'account' ? parked.item.code : parked.item.label}: scroll to where it goes and press Place here (Place inside for a category). Esc cancels.`}</span>
+                <span className={s.askText}>{`Moving ${parked.item.kind === 'account' ? calledOf(parked.item.code) : parked.item.label}: scroll to where it goes and press Place here (Place inside for a category). Esc cancels.`}</span>
                 <button type="button" className={s.btn} onClick={() => setParked(null)}>Cancel</button>
               </div>
             )}

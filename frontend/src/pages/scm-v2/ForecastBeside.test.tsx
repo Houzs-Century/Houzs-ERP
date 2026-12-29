@@ -52,7 +52,7 @@ const INPUTS: AutoInputs = {
     revenueByOrderMonth: [{ month: '2026-09', orderMonth: '2026-09', sen: 5_000_000 }], ordersByMonth: { '2026-09': 10_000_000 }, poolOwedAtStart: {}, lagSen: { '1': 1 },
     openBook: { datedSen: {}, undatedSen: 0, receivedNotBookedSen: 0 },
   },
-  newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average',
+  newOrders: { '2026-12': 10_000_000, '2027-01': 10_000_000 }, newOrdersFrom: 'average', typedSales: {},
   profile: { salesWeights: { '500-0003': 1 }, bp: { '601-0003': 6000 }, averageSen: { '900-S001': 1_000_000 }, rebates: [] },
 };
 const SUPPLIERS: ForecastResponse['supplierList'] = [
@@ -97,7 +97,7 @@ const kept = (month: string, keptOn: string, rebuilt: boolean, sales: number, ne
   return {
     month, keptOn, rebuilt, revenue,
     figures: {
-      baseSen: sales,
+      baseSen: sales, ownSales: {},
       total: { salesSen: sales, events: 0, estimated: 0, fairs: [], lines, figures: [], totals: totalsOf(sales, cost, 1_000_000) },
       departments: [
         dept('exhibition', 'Exhibition', lines.slice(0, 2), totalsOf(sales, cost, 0)),

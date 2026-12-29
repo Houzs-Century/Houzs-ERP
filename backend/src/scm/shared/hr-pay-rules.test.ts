@@ -104,6 +104,19 @@ describe("restDayOtUnits (owner 2026-12-19)", () => {
     expect(restDayOtUnits(5, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(10);
     expect(restDayOtUnits(10, "HOLIDAY", DEFAULT_PAY_RULES)).toBe(22);
   });
+  test("three holiday bands and lower Sunday bands price each hour at its own band (owner 2026-12-28)", () => {
+    const cfg = normalizePayRules({
+      ...DEFAULT_PAY_RULES,
+      sundayOtTier1Multiplier: 0.5, sundayOtTier2Multiplier: 1, sundayOtMultiplier: 2,
+      holidayOtTier1Hours: 4, holidayOtTier1Multiplier: 1, holidayOtTier2Hours: 8, holidayOtTier2Multiplier: 1.5, holidayOtMultiplier: 2,
+    });
+    expect([4, 8, 10].map((h) => restDayOtUnits(h, "SUNDAY", cfg))).toEqual([2, 6, 10]);
+    expect([4, 8, 10].map((h) => restDayOtUnits(h, "HOLIDAY", cfg))).toEqual([4, 10, 14]);
+  });
+  test("a version saved before the second holiday band existed keeps its two bands", () => {
+    const { holidayOtTier2Hours: _h, holidayOtTier2Multiplier: _x, ...stored } = DEFAULT_PAY_RULES;
+    expect(restDayOtUnits(10, "HOLIDAY", normalizePayRules(stored))).toBe(22);
+  });
   test("a version saved before the bands keeps flat x2 / x3 and needs no confirm", () => {
     const old = normalizePayRules({ sundayOtMultiplier: 2, holidayOtMultiplier: 3 });
     expect(old.restDayOtNeedsApproval).toBe(false);

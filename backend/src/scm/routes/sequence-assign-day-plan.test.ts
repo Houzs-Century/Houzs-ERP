@@ -156,6 +156,16 @@ describe('POST /delivery-zones/sequence-assign with dayPlan', () => {
     expect(r.trips.map((t) => t.sets)).toEqual([1]);
   });
 
+  it('uses the building hours set by each order\'s own company', async () => {
+    const condo = (doc: string, street: string, company: number): Row => ({ ...order(doc, street), building_type: 'Condo', company_id: company });
+    const rule = (company: number, from: string): Row => ({ company_id: company, building_type: 'Condo', service_duration_minutes: 90, earliest_delivery_time: from, latest_delivery_time: null, is_active: true });
+    const r = await (await plan({
+      mfg_sales_orders: [condo('SO-FAR', 'Far Street', 1), condo('SO-NEAR', 'Near Street', 2)],
+      delivery_residence_rules: [rule(1, '10:00'), rule(2, '20:00')],
+    }, {})).json() as { trips: Array<{ stops: Array<{ ref: string; earliestTime: string | null }> }> };
+    expect(Object.fromEntries(r.trips.flatMap((t) => t.stops).map((s) => [s.ref, s.earliestTime]))).toEqual({ 'SO-FAR': '10:00', 'SO-NEAR': '20:00' });
+  });
+
   it('names every order when the warehouse has no own lorry', async () => {
     const r = await (await plan({ lorries: [] }, {})).json() as Reply;
     expect(r.trips).toEqual([]);

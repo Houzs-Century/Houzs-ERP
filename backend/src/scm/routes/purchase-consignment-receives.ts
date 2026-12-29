@@ -434,7 +434,7 @@ purchaseConsignmentReceives.get('/', async (c) => {
     }
   }
   const { data: returnRows, error: returnErr } = ids.length > 0
-    ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).order('return_date', { ascending: true }).order('return_number', { ascending: true })
+    ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).neq('status', 'CANCELLED').order('return_date', { ascending: true }).order('return_number', { ascending: true })
     : { data: [], error: null };
   if (returnErr) return c.json({ error: 'load_failed', reason: returnErr.message }, 500);
   const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string }>);

@@ -1,6 +1,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { authSessionFingerprint, subscribeAuthTokenChange } from "./authToken";
+import { pageKeepsRows, requestsHeld } from "./sessionHold";
 import {
   getActiveCompanyId,
   hasStoredCompanySelection,
@@ -87,7 +88,7 @@ function isListKey(key: readonly unknown[]): boolean {
 }
 
 function save(qc: QueryClient, company: string, session: string): void {
-  if (!session || sessionFp() !== session || activeCompany() !== company) return;
+  if (requestsHeld() || !session || sessionFp() !== session || activeCompany() !== company) return;
   try {
     const out: Record<string, unknown> = {};
     for (const q of qc.getQueryCache().getAll()) {
@@ -186,11 +187,13 @@ export function installQueryPersist(qc: QueryClient): () => void {
   window.addEventListener("pagehide", flush);
   window.addEventListener("visibilitychange", onVisibilityChange);
 
-  const unsubscribeAuth = subscribeAuthTokenChange(() => {
+  const unsubscribeAuth = subscribeAuthTokenChange((_token, source) => {
     cancelPending();
-    qc.removeQueries({
-      predicate: (query) => isListKey(query.queryKey as readonly unknown[]),
-    });
+    if (!pageKeepsRows(source === "storage")) {
+      qc.removeQueries({
+        predicate: (query) => isListKey(query.queryKey as readonly unknown[]),
+      });
+    }
     installedSession = sessionFp();
     installedCompany = activeCompany();
     awaitingCompany = getActiveCompanyId() === null;

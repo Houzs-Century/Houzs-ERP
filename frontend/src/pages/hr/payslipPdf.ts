@@ -64,6 +64,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   const earnings: string[][] = [];
   if (s.payMode === "MONTHLY") earnings.push(["Basic salary", fmtRm(s.fullSalarySen)]);
   else earnings.push([`${s.daysWorked} days x ${fmtRm(s.dayRateSen)}`, fmtRm(s.basicEarnedSen + s.shortHourDeductionSen)]);
+  if ((s.detail.daysAfterCyclePaySen ?? 0) > 0) earnings.push([`${s.detail.daysAfterCycle} day(s) after the monthly cycle x ${fmtRm(s.dayRateSen)}`, fmtRm(s.detail.daysAfterCyclePaySen ?? 0)]);
   if (s.absenceDeductionSen > 0) earnings.push([`Less absence: ${s.absentDays} day(s) x ${fmtRm(s.dayRateSen)}`, minus(s.absenceDeductionSen)]);
   if (s.shortHourDeductionSen > 0) earnings.push([`Less late / short hours: ${hrs(s.shortHours)} x ${fmtRm(s.hourRateSen)}`, minus(s.shortHourDeductionSen)]);
   if (s.otWeekdayPaySen > 0) earnings.push([`Overtime, weekday: ${hrs(s.otWeekdayHours)}`, fmtRm(s.otWeekdayPaySen)]);
@@ -132,6 +133,7 @@ export async function renderPayslipInto(doc: JsPdf, autoTable: AutoTable, s: Pay
   ty += 11;
 
   const notes: string[] = [];
+  if (s.detail.payPeriod) notes.push(`Pay period: ${fmtDocDate(s.detail.payPeriod.from)} to ${fmtDocDate(s.detail.payPeriod.to)}.`);
   if (s.payMode === "MONTHLY") notes.push(`Day rate ${fmtRm(s.dayRateSen)} (salary / working days); hour rate ${fmtRm(s.hourRateSen)} (day rate / the working day including lunch).`);
   if (s.detail.absentDates.length) notes.push(`Absent: ${s.detail.absentDates.map(fmtDocDate).join(", ")}.`);
   if (s.detail.paidLeaveDates?.length) notes.push(`Paid leave: ${s.detail.paidLeaveDates.map(fmtDocDate).join(", ")}.`);

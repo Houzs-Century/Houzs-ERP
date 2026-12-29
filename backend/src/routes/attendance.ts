@@ -49,7 +49,8 @@ import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { tripCrewOnOpenDays, type OnTrip } from "./lib/hr-trip-crew-day";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
-import { computePeriod } from "./lib/hr-payroll-store";
+import { computePeriod, cutoffDayResolver } from "./lib/hr-payroll-store";
+import { firstPayrollPeriod } from "./lib/hr-payslip";
 import { slipOut, type SlipRow } from "./hr-payroll";
 import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
 
@@ -323,6 +324,8 @@ attendance.get("/me/pay", async (c) => {
       absentDays: estimate.pay.absentDays,
       absentDates: estimate.pay.absentDates,
       absenceDeductionSen: estimate.pay.absenceDeductionSen,
+      daysAfterCycle: estimate.pay.daysAfterCycle,
+      daysAfterCyclePaySen: estimate.pay.daysAfterCyclePaySen,
       shortHours: estimate.pay.shortHours,
       shortHourDeductionSen: estimate.pay.shortHourDeductionSen,
       otPaySen: estimate.pay.otPaySen,
@@ -877,7 +880,15 @@ attendance.post("/leave/:id/review", async (c: Ctx) => {
       .select({ period: hr_payslips.period })
       .from(hr_payslips)
       .where(and(eq(hr_payslips.company_id, co.companyId), eq(hr_payslips.employee_id, lrTarget.employee_id), gte(hr_payslips.period, today.slice(0, 7)), inArray(hr_payslips.status, ["APPROVED", "PAID"])));
-    payrollPeriod = claimPayrollPeriod(today, new Set(closed.map((p) => p.period)));
+    const claimant = (
+      await db
+        .select({ join_date: hr_employees.join_date, resigned_on: hr_employees.resigned_on })
+        .from(hr_employees)
+        .where(and(eq(hr_employees.id, lrTarget.employee_id), eq(hr_employees.company_id, co.companyId)))
+        .limit(1)
+    ).at(0);
+    const first = firstPayrollPeriod({ joinDate: claimant?.join_date ?? "", resignedOn: claimant?.resigned_on ?? "" }, await cutoffDayResolver(db, co.companyId));
+    payrollPeriod = claimPayrollPeriod(today, new Set(closed.map((p) => p.period)), first);
   }
   const claimed = await db
     .update(hr_leave_requests)

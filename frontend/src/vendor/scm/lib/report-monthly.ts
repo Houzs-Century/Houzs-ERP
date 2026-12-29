@@ -98,12 +98,20 @@ export const treeLines = (nodes: LaidNode[], depth = 1): FlatLine[] =>
 export const fixedLine = (id: string, label: string, kind: FlatLine['kind'], amountSen: number, pct: number | null): FlatLine =>
   ({ id, label, kind, depth: 0, amountSen, pct });
 
+/** Puts a line one column alone has into the merged list: behind the line before it in that column, and behind the rest of
+ *  the group that line stands in where the new one stands outside it. */
+export function putBehind<L extends { id: string; depth: number }>(merged: L[], prevId: string | null, line: L): void {
+  let at = merged.findIndex((x) => x.id === prevId) + 1;
+  while (at > 0 && at < merged.length && merged[at]!.depth > line.depth) at += 1;
+  merged.splice(at, 0, line);
+}
+
 /**
  * Merge the columns' lines into one list: the union by id, every line kept
  * where its own column first had it. The spine is the first column (the
  * cumulative range, which carries whatever any month carried unless it
- * cancelled out); a line another column has and the spine lacks is placed
- * right after the nearest line before it that the merged list already holds.
+ * cancelled out); a line another column has and the spine lacks goes
+ * behind the line before it there (`putBehind`).
  */
 export function mergeColumns(columns: Array<{ key: string; lines: FlatLine[] }>): MonthlyLine[] {
   const out: MonthlyLine[] = [];
@@ -115,8 +123,7 @@ export function mergeColumns(columns: Array<{ key: string; lines: FlatLine[] }>)
       if (!line) {
         line = { id: l.id, label: l.label, kind: l.kind, depth: l.depth, cells: {}, ...(l.drill ? { drill: true } : {}), ...(l.code ? { code: l.code } : {}), ...(l.caption ? { caption: l.caption } : {}), ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}) };
         at.set(l.id, line);
-        const after = prevId ? out.findIndex((x) => x.id === prevId) : -1;
-        out.splice(after + 1, 0, line);
+        putBehind(out, prevId, line);
       }
       line.cells[col.key] = { amountSen: l.amountSen, pct: l.pct, ...(l.sd ? { sd: l.sd } : {}) };
       prevId = l.id;
@@ -142,12 +149,15 @@ type PnlLike = {
 /** % of a base, one decimal, null when the base is nothing — the server's rounding (report-layout `pctOf`). */
 export const pctOfBase = (sen: number, base: number | null): number | null => (base === null || base === 0 ? null : Math.round((sen / base) * 1000) / 10);
 
-/** The P&L as the screen prints it: block, its tree, its total; gross; … net. */
+const blockTree = (key: string, nodes: LaidNode[]): FlatLine[] => treeLines(nodes).map((l) => (l.kind === 'unassigned' ? { ...l, id: `${l.id}:${key}` } : l));
+
+/** The P&L as the screen prints it: block, its tree, its total; gross; … net. Every block's Unassigned has an id of its own:
+    the columns are merged by the lines' ids (`mergeColumns`), and two blocks' under one id would be one line. */
 export const pnlLines = (r: PnlLike): FlatLine[] => {
   const b = r.layout.baseSen;
   const block = (key: string, title: string, nodes: LaidNode[], totalLabel: string, totalSen: number): FlatLine[] => [
     fixedLine(`blk:${key}`, title, 'block', 0, null),
-    ...treeLines(nodes),
+    ...blockTree(key, nodes),
     fixedLine(`tot:${key}`, totalLabel, 'total', totalSen, pctOfBase(totalSen, b)),
   ];
   const t = r.totals;
@@ -175,7 +185,7 @@ export const balanceSheetLines = (r: BsLike): FlatLine[] => {
   const b = r.layout.baseSen;
   const block = (key: string, title: string, nodes: LaidNode[], totalLabel: string, totalSen: number): FlatLine[] => [
     fixedLine(`blk:${key}`, title, 'block', 0, null),
-    ...treeLines(nodes),
+    ...blockTree(key, nodes),
     fixedLine(`tot:${key}`, totalLabel, 'total', totalSen, pctOfBase(totalSen, b)),
   ];
   const t = r.totals;

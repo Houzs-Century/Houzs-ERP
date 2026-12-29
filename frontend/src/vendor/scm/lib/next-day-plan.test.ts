@@ -55,6 +55,9 @@ describe('runReasons', () => {
       'Stops with an earlier time limit come first, then the nearest one. Distances and times are estimates.',
     ]);
   });
+  it('says when the run is too long for one day', () => {
+    expect(runReasons({ ...trip, sequence: { endsNextDay: true } } as unknown as AssignedTrip, 'L1')[2]).toMatch(/^This run would end after midnight\./);
+  });
   it('says why there is no driver and which address was not found', () => {
     const r = runReasons({ ...trip, driverName: null, driverNote: 'Driver One is on leave', sequence: null, ungeocoded: ['SO-9'] }, 'L1');
     expect(r[1]).toBe('No driver suggested: Driver One is on leave. Pick one before you apply.');

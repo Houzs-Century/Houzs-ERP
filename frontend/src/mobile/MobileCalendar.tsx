@@ -12,6 +12,7 @@ import { openToRole } from "./reviewAccount";
 import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "../pages/projects/calendarSearch";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import "./mobile.css";
 
 
@@ -218,7 +219,7 @@ export function MobileCalendar({
 
   const from = iso(year, month, 1);
   const to = iso(year, month, new Date(year, month + 1, 0).getDate());
-  const { data, isLoading, error } = useQuery({
+  const eventsQ = useQuery({
     queryKey: ["mobile-calendar", from, to],
     queryFn: () =>
       api.get<{ projects: CalProject[]; tasks: CalTask[] }>(
@@ -227,6 +228,8 @@ export function MobileCalendar({
     staleTime: 30_000,
     enabled: canViewCalendar,
   });
+  const { data } = eventsQ;
+  const eventsRead = readStateOf(eventsQ);
   const projects = data?.projects ?? [];
   const tasks = data?.tasks ?? [];
 
@@ -548,10 +551,10 @@ export function MobileCalendar({
           />
         )}
 
-        {isLoading && <div style={emptyBox}>Loading…</div>}
-        {error && <div style={{ ...emptyBox, color: "var(--red)" }}>Couldn't load the calendar. Pull down to try again.</div>}
+        {eventsRead.loading && <div style={emptyBox}>Loading…</div>}
+        {eventsRead.failed && <div style={emptyBox}><PhoneRetry text="Couldn't load the calendar." retrying={eventsRead.retrying} onRetry={eventsRead.retry} /></div>}
 
-        {!isLoading && !error && !(noMatches && searchQ.trim()) && (
+        {!eventsRead.loading && !eventsRead.failed && !(noMatches && searchQ.trim()) && (
           <div ref={gridWrapRef}>
             <MonthGrid weeks={weeks} byDay={byDay} expand={expand} onExpandAll={() => {}} onOpenDay={setDaySheet} empty={events.length === 0} onOpen={openProject} focusProjectId={flash?.id ?? focusProjectId} todayDay={todayDay} />
           </div>
