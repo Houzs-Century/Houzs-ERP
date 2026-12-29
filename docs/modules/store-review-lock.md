@@ -183,3 +183,13 @@ touches the `DEMO` company only.
 Do not invite this account from the Team screen: it puts a new member in Houzs
 Century unless another company is picked. Keep the position Outsource
 Transporter: it keeps the account out of the default staff list.
+
+## The review copy's Worker (`backend/src/review/`, `[env.review]`)
+
+The same ERP served as a second Worker on invented data. Not deployed yet; nothing names `--env review`.
+
+- It answers 503 unless every setting it needs is there, the database login is `review_app` (no special rights, member of no other role), no API role can enter an `archive_*` schema, `public.review_copy_marker` holds one row that the REST API of the project named by `REVIEW_PROJECT_REF` returns too, and the account named by `STORE_REVIEW_COPY_EMAIL` exists. Rechecked every minute.
+- The app gets only the names in `KEPT` (`review/env.ts`). A new binding or setting the copy needs is added there.
+- Outside calls: the review project's `/rest/v1/` (schemas `scm`, `public`) and static files on our own host. Everything else throws, and the edge cache is off.
+- Tokens leave with `rv_` and lose it on the way in; unmarked tokens and all cookies are dropped. `hz_review` only routes; it grants nothing.
+- Closed: `CLOSED` in `review/refusals.ts` (connectors, point of sale, two-step set-up, machine routes). Refused: password changes, and edits to the review account, its role, position and department. An approval that runs inside the app does not pass that refusal.
