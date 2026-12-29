@@ -8,9 +8,9 @@ test("lint runs only for changed apps that have a lint script", () => {
   assert.deepEqual(lintApps(["scripts/eslint/houzs-plugin.mjs"], () => true), ["backend", "frontend"]);
 });
 
-test("full run is the five checks then lint per app; --fast drops lint", () => {
+test("full run is the four checks then lint per app; --fast drops lint", () => {
   const names = (s) => s.map((x) => x.name);
-  const base = ["layout", "new markdown", "docs size", "file size", "egress doors"];
+  const base = ["layout", "new markdown", "docs size", "file size"];
   assert.deepEqual(names(buildSteps({ fast: false, apps: ["backend"] })), [...base, "lint backend"]);
   assert.deepEqual(names(buildSteps({ fast: true, apps: ["backend"] })), base);
   const lint = buildSteps({ fast: false, apps: ["frontend"] }).at(-1);
