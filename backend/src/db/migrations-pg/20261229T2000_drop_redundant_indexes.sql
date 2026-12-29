@@ -1,8 +1,9 @@
--- 20261229T1830_drop_redundant_indexes.sql
+-- 20261229T2000_drop_redundant_indexes.sql
 -- Drops 31 indexes; no row, column or constraint changes. All were read on production on 2026-12-29:
 -- none is unique, a primary key or behind a constraint.
 --   28 are the leading columns of a wider full index on the same table, named above each DROP.
 --   3 serve text search on public.purchase_order_docs, which no query does (routes/finance.ts reads it by doc_date).
+-- lock_timeout: the locks are held until the last DROP, so a wait behind a long query must fail and roll back, not queue readers.
 --
 -- REVERSAL: recreate any of them with its production definition:
 --   CREATE INDEX idx_stock_take_lines_take ON scm.stock_take_lines USING btree (stock_take_id);
@@ -36,6 +37,8 @@
 --   CREATE INDEX trgm_pod_creditor ON public.purchase_order_docs USING gin (creditor_name gin_trgm_ops);
 --   CREATE INDEX trgm_pod_doc_no ON public.purchase_order_docs USING gin (doc_no gin_trgm_ops);
 --   CREATE INDEX trgm_pod_ref ON public.purchase_order_docs USING gin (ref gin_trgm_ops);
+
+SET LOCAL lock_timeout = '5s';
 
 -- covered by stock_take_lines_take_product_variant_unique
 DROP INDEX IF EXISTS scm.idx_stock_take_lines_take;
