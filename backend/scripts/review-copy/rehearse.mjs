@@ -71,7 +71,7 @@ async function main() {
     const result = await checkScreens({ base: app.url, email: EMAIL, password });
     for (const line of result.failures) console.error(`SCREEN ${line}`);
     if (result.failures.length) throw new Error(`${result.failures.length} screen check(s) failed`);
-    console.log(`rehearsal passed: ${result.calls} list calls, ${result.opened} records opened, ${result.creates} forms saved, one approval and one rejection`);
+    console.log(`rehearsal passed: ${result.calls} list calls, ${result.opened} records opened, ${result.creates} forms saved, one approval and one rejection in each company`);
   } finally {
     if (app) await app.stop();
     await dropThrowaway(admin, [DATABASE]);

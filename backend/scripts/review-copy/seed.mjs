@@ -104,6 +104,24 @@ async function put(tx, table, row) {
   return made;
 }
 
+/**
+ * One change of one field, stored as the AI connector stores a proposal (src/services/mcp-route-writes.ts;
+ * tests/reviewSeedMenu.test.mjs holds the two equal). `stamp` is the record's updated_at as JSON: Approve
+ * refuses a record that moved since.
+ */
+export function proposedChange({ company, path, beforePath, routeKey, module, field, from, to, stamp, risk, headline, expiresAt }) {
+  return {
+    company, method: "PATCH", path, body: { [field]: to }, beforePath,
+    fingerprint: { [field]: JSON.stringify(from), updated_at: stamp }, tier: "high", module, routeKey, expiresAt,
+    summary: [
+      `PATCH ${path}`, `Company: ${company}`,
+      `Module: ${module}; risk: high (${risk}): it is finished only by your own Approve click on the approval list in the ERP`,
+      "Changes:", `- ${field}: ${from} -> ${to}`,
+    ].join("\n"),
+    recipients: [], headline, reviewPin: "",
+  };
+}
+
 /** The parts, in order. Each may read what an earlier one left on `ctx`. */
 export const SECTIONS = [
   ["companies and people", async (tx, ctx) => {
@@ -146,7 +164,7 @@ export const SECTIONS = [
     ctx.colleagues = [];
     for (const [name, position, department] of COLLEAGUES) {
       const email = `${name.toLowerCase().replace(/ /g, ".")}@example.invalid`;
-      ctx.colleagues.push(await person(email, name, position, department, staffRole));
+      ctx.colleagues.push(await person(email, name, position, department, staffRole, { manager_id: ctx.reviewer }));
     }
     const staff = await tx`SELECT id, user_id FROM scm.staff WHERE user_id IN ${tx([ctx.reviewer, ...ctx.colleagues])}`;
     ctx.staff = Object.fromEntries(staff.map((s) => [s.user_id, s.id]));
@@ -298,7 +316,10 @@ export const SECTIONS = [
     ctx.projects = [];
     for (const [i, [code, name, stage, from, days]] of [
       [`${ctx.tag}-FAIR-1`, "Demo Home Fair (last month)", "completed", -40, 3],
-      [`${ctx.tag}-FAIR-2`, "Demo Living Expo", "live", -1, 6],
+      // The order form opens on the hall of the reviewer's running fair that started last, whichever company
+      // it belongs to. The first company's form then fills in its own fair; the second's does not, so the
+      // second's fair starts later and ends on the same day.
+      [`${ctx.tag}-FAIR-2`, "Demo Living Expo", "live", ctx.first ? -1 : 0, ctx.first ? 6 : 5],
       [`${ctx.tag}-FAIR-3`, "Demo Furniture Week", "setup", 25, 4],
     ].entries()) {
       const p = await put(tx, "public.projects", {
@@ -315,6 +336,17 @@ export const SECTIONS = [
         });
       }
       await put(tx, "public.project_activity", { project_id: p.id, action: "created", user_id: ctx.colleagues[0], note: "Fair added" });
+    }
+    // Staff reports lists the chat messages staff reported; it never shows a person the reports about themselves.
+    for (const [i, [note, reason, comment]] of [
+      ["Anyone selling a second-hand bicycle?", "spam", "Not about this fair"],
+      ["Demo message sent to the wrong fair.", "other", "Please check with the team"],
+    ].entries()) {
+      const message = await put(tx, "public.project_activity", { project_id: ctx.projects[1], action: "note", user_id: ctx.colleagues[2], note });
+      await put(tx, "public.content_reports", {
+        company_id: ctx.co, surface: "project_chat", target_kind: "message", message_ref: String(message.id), project_id: ctx.projects[1],
+        reported_user_id: ctx.colleagues[2], reporter_user_id: ctx.colleagues[i], reason, note: comment, excerpt: note,
+      });
     }
     // Sales Attending on the running fair: what the New Sales Order form fills the Fair box from.
     ctx.salesRep ??= (await put(tx, "public.sales_reps", { code: "DEMO-REP-1", name: REVIEWER_NAME, user_id: ctx.reviewer })).id;
@@ -674,37 +706,55 @@ export const SECTIONS = [
         item_code: order.code, created_by: ctx.reviewer, assigned_to: ctx.reviewer,
       });
       await put(tx, "public.assr_activity", { assr_id: made.id, action: "created", user_id: ctx.colleagues[0], note: "Case opened" });
-      (ctx.cases ??= []).push({ id: made.id, number: made.assr_no });
     }
   }],
 
   ["AI approvals waiting for the reviewer", async (tx, ctx) => {
-    // Approve runs a change only for a connection that is still on, with the action switched on. The
+    // Approve runs a change only for a connection that is still on, with the module's switches on. The
     // connection's keys are random and kept nowhere, so nothing can sign in with it, and the copy
-    // answers no AI app at all. Approving adds the note to the case, inside the copy.
+    // answers no AI app at all. Approving saves the new price or rental, inside the copy; nothing is sent.
     const later = `${addDays(ctx.today, 60)}T00:00:00.000Z`;
-    await put(tx, "public.mcp_oauth_clients", {
-      client_id: "demo-assistant", client_name: "Demo assistant", redirect_uris: "[]", created_at: `${ctx.today}T00:00:00.000Z`,
-    });
-    await put(tx, "public.mcp_tokens", {
-      id: "demo-connection", user_id: ctx.reviewer, client_id: "demo-assistant", access_hash: randomBytes(32).toString("hex"),
-      access_expires_at: `${addDays(ctx.today, -1)}T00:00:00.000Z`, refresh_hash: randomBytes(32).toString("hex"),
-      refresh_expires_at: later, created_at: `${ctx.today}T00:00:00.000Z`,
-    });
-    for (const key of ["mcp_actions_enabled", "mcp_action_note_enabled"]) {
-      await tx`INSERT INTO public.app_settings (key, value, updated_at) VALUES (${key}, 'true', ${`${ctx.today}T00:00:00.000Z`})
-        ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+    if (ctx.first) {
+      await put(tx, "public.mcp_oauth_clients", {
+        client_id: "demo-assistant", client_name: "Demo assistant", redirect_uris: "[]", created_at: `${ctx.today}T00:00:00.000Z`,
+      });
+      await put(tx, "public.mcp_tokens", {
+        id: "demo-connection", user_id: ctx.reviewer, client_id: "demo-assistant", access_hash: randomBytes(32).toString("hex"),
+        access_expires_at: `${addDays(ctx.today, -1)}T00:00:00.000Z`, refresh_hash: randomBytes(32).toString("hex"),
+        refresh_expires_at: later, created_at: `${ctx.today}T00:00:00.000Z`,
+      });
+      for (const key of ["mcp_actions_enabled", ...["products", "projects"].flatMap((m) => [`mcp_module_${m}_enabled`, `mcp_module_${m}_high_enabled`])]) {
+        await tx`INSERT INTO public.app_settings (key, value, updated_at) VALUES (${key}, 'true', ${`${ctx.today}T00:00:00.000Z`})
+          ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+      }
     }
-    for (const [i, note] of ["Customer confirmed the visit date", "Replacement part has been ordered", "Photos received from the customer", "Customer asked for a call back"].entries()) {
-      const kase = ctx.cases[i];
-      const summary = `Add a note to service case ${kase.number}\nCategory: service\n\n${note}`;
+    const [{ code: company }] = await tx`SELECT code FROM public.companies WHERE id = ${ctx.co}`;
+    const changes = [];
+    // Two products no other seeded record sells, so nothing else moves them before the Approve.
+    for (const [code, name, , price] of PRODUCTS.filter(([c]) => c === "DEMO-OTTO" || c === "DEMO-HEAD")) {
+      const id = `${ctx.tag}-${code}`.toLowerCase();
+      const [{ stamp }] = await tx`SELECT to_jsonb(updated_at)::text AS stamp FROM scm.mfg_products WHERE id = ${id}`;
+      changes.push(proposedChange({
+        company, path: `/api/scm/mfg-products/${id}`, beforePath: `/api/scm/mfg-products/${id}`, routeKey: "PATCH /api/scm/mfg-products/:id",
+        module: "products", field: "sellPriceSen", from: price, to: price - 4000, stamp, risk: "money (sellPriceSen)",
+        headline: `Change the prices or notes of product ${code} (${name})`, expiresAt: Date.parse(later),
+      }));
+    }
+    const fair = ctx.projects[2];
+    await put(tx, "public.project_finance", { project_id: fair, rental: 12000, updated_at: `${addDays(ctx.today, -1)} 02:00:00`, updated_by: ctx.reviewer });
+    const [project] = await tx`SELECT code, name, to_jsonb(updated_at)::text AS stamp FROM public.projects WHERE id = ${fair}`;
+    changes.push(proposedChange({
+      company, path: `/api/projects/${fair}/finance`, beforePath: `/api/projects/${fair}`, routeKey: "PATCH /api/projects/:id/finance",
+      module: "projects", field: "rental", from: 12000, to: 10500, stamp: project.stamp, risk: "money: rates, pay, fees, charges, finance or KPI pay",
+      headline: `Change the finance figures of event ${project.code} (${project.name})`, expiresAt: Date.parse(later),
+    }));
+    for (const [i, payload] of changes.entries()) {
       await put(tx, "public.mcp_pending_actions", {
-        id: `demo-approval-${i + 1}`, token_id: "demo-connection", user_id: ctx.reviewer, kind: "note", summary,
-        payload_json: JSON.stringify({ company: "HOUZS", id: String(kase.id), body: { note, category: "service" }, summary, entity: { type: "service_case", id: String(kase.id) } }),
-        expires_at: later, outcome: "awaiting_approval",
+        id: `${ctx.tag}-approval-${i + 1}`.toLowerCase(), token_id: "demo-connection", user_id: ctx.reviewer, kind: "route",
+        summary: `${payload.method} ${payload.path}`, payload_json: JSON.stringify(payload), expires_at: later, outcome: "awaiting_approval",
       });
     }
-  }, "once"],
+  }],
 
   ["stock, racks and stock documents", async (tx, ctx) => {
     const move = (warehouse, [code, name, , , cost], qty, extra = {}) => put(tx, "scm.inventory_movements", {
@@ -860,8 +910,13 @@ export const MENU_CHECKS = {
   "/meetings": { standIn: true, outside: "the IT desk answers this screen, not this database; the review Worker stands in for it" },
   "/ai-connector": [count(
     "public.mcp_pending_actions a JOIN public.mcp_tokens t ON t.id = a.token_id AND t.user_id = a.user_id",
-    "a.used_at IS NULL AND a.expires_at > now() AND a.outcome = 'awaiting_approval' AND t.revoked_at IS NULL",
+    // The phone's list: approvalHistory in src/services/mcp-approvals.ts, waiting ones, for this company.
+    `a.used_at IS NULL AND a.expires_at > now() AND a.outcome = 'awaiting_approval' AND t.revoked_at IS NULL
+      AND a.created_at > now() - interval '30 days' AND a.kind IN ('route', 'email', 'mail_reply')
+      AND (a.kind <> 'route' OR a.payload_json::jsonb ->> 'tier' = 'high')
+      AND a.payload_json::jsonb ->> 'company' = (SELECT code FROM public.companies WHERE id = $1)`,
   )],
+  "/team?tab=reports": [mine("public.content_reports", "handled_at IS NULL")],
   "/team?tab=directory": [count("public.users", "status = 'active'")],
   "/team?tab=departments2": [count("public.departments")],
   "/roles": [count("public.roles")],
@@ -870,6 +925,7 @@ export const MENU_CHECKS = {
 
 /** Lists a required form field is picked from. */
 export const REFERENCE_CHECKS = {
+  "Profile, My Team": count("public.users", "manager_id IS NOT NULL AND status = 'active'"),
   "New Sales Order state, city and postcode": count("scm.my_localities"),
   "New Project brand": "SELECT count(*)::int AS n FROM public.project_brands WHERE active = 1 AND company_id = $1",
   "New Project venue with a state": "SELECT count(*)::int AS n FROM public.project_venues WHERE state IS NOT NULL AND company_id = $1",
@@ -882,10 +938,11 @@ export const REFERENCE_CHECKS = {
 
 /** The paths of every phone menu and Profile row, read off MobileApp.tsx. */
 export function phoneMenuPaths(mobileAppSource) {
-  return ["MOBILE_MENU_GROUPS", "PROFILE_ORG_ITEMS"].flatMap((name) => {
-    const at = mobileAppSource.search(new RegExp(`export const ${name}\\b`));
-    const end = mobileAppSource.indexOf("\n];", at);
-    if (at < 0 || end < 0) throw new Error(`${name} is not in MobileApp.tsx any more`);
+  // The last one is the Profile screen's own list, which adds a row in place.
+  return [["export const MOBILE_MENU_GROUPS", "\n];"], ["export const PROFILE_ORG_ITEMS", "\n];"], ["orgItems=", "onOpenOrg="]].flatMap(([from, to]) => {
+    const at = mobileAppSource.search(new RegExp(`${from}(?!\\w)`));
+    const end = mobileAppSource.indexOf(to, at);
+    if (at < 0 || end < 0) throw new Error(`${from} is not in MobileApp.tsx any more`);
     const body = mobileAppSource.slice(at, end).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     return [...body.matchAll(/\bto:\s*"([^"]+)"/g)].map((m) => m[1]);
   });

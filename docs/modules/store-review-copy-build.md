@@ -34,7 +34,9 @@ demo company:
   confirmed one, with the fair the form offers that day, sent after the same
   dry run the form makes.
 
-It then makes one AI approval and one rejection. A failure stops the job. The
+In each company it then approves one AI change and rejects another, off the list
+the phone's AI Approvals screen reads, and finds them again under Done and
+Rejected. A failure stops the job. The
 rehearsal does not load the Worker's outbound guard, which accepts only a hosted
 database address.
 
@@ -61,7 +63,16 @@ and `STORE_REVIEW_COPY_EMAIL`. `apply` also uses `CLOUDFLARE_API_TOKEN` and
 `backend/scripts/review-copy/seed.mjs`, for two demo companies (`COMPANIES`).
 Each company's fairs carry an organiser and a brand, and the reviewer is on Sales
 Attending for the running one, so the phone's order form fills its fair in the
-first company. Dates are relative to the build day in
+first company. In the second the form opens on a place only (an app rule): tap
+Fair and pick "Demo Outlet Hall - Demo Expo Organiser". The form takes that place
+from the reviewer's running fair that started last in either company, so the
+second company's running fair starts a day later than the first's.
+
+Each company has three AI changes waiting (two product prices, one fair rental),
+the shape the connector stores, with the Products and Projects switches on.
+Approve saves the change in the copy; nothing is sent. The phone lists a
+change for 30 days after the build. The phone lists both
+companies' changes together, each with its company's code. Dates are relative to the build day in
 Malaysia. Rebuild shortly before a submission: the Change Log shows the last
 seven days and the reviewer's delivery run covers the build day and the thirteen
 after it.

@@ -2,7 +2,7 @@
  * the screen's own default filters, what opening a record then asks for, and the
  * main create forms. checkScreens signs in as the reviewer against a RUNNING app,
  * goes through each demo company and reports every call that does not answer 200
- * with something to show. It WRITES (the creates, one approve, one reject), so it
+ * with something to show. It WRITES (the creates, one approve and one reject in each), so it
  * is only for a throwaway database: see rehearse.mjs.
  */
 import { PICTURES } from "./pictures.mjs";
@@ -25,6 +25,10 @@ const salesOrder = (doc) => {
 };
 const month = (d) => `${d.today.slice(0, 7)}-01`;
 const monthEnd = (d) => new Date(Date.UTC(Number(d.today.slice(0, 4)), Number(d.today.slice(5, 7)), 0)).toISOString().slice(0, 10);
+
+const APPROVALS = "/api/mcp-admin/me/approvals";
+/** The phone's AI Approvals shows both companies' cards in one list; each company must have its own. */
+const approvalsOf = (body, d) => (body?.items ?? []).filter((it) => it.company === d.companyCode);
 
 /** path of a menu row -> the calls its screen makes first. */
 export const SCREENS = {
@@ -109,7 +113,8 @@ export const SCREENS = {
   "/activity-inbox": [list("/api/notifications?unread=1&limit=20", count("feed"))],
   "/mail-center": [list((d) => `/api/mail-center/threads?status=open&mailboxes=${enc(d.company.mailbox)}&page=1&pageSize=50`, count("threads"), byId("/api/mail-center/threads"))],
   "/announcements": [list("/api/announcements", count("data"), (row) => [`/api/announcements/${enc(row.id)}/acks`])],
-  "/ai-connector": [list("/api/mcp-admin/me/approvals", count("items"))],
+  "/ai-connector": [list(`${APPROVALS}/list?state=waiting`, (b, d) => approvalsOf(b, d).length)],
+  "/team?tab=reports": [list("/api/content-reports", count("data"))],
   "/team?tab=directory": [list("/api/users", count("users"), (row) => [`/api/pos/admin-pin-status/${row.id}`, `/api/field-pin/${row.id}`, `/api/users/${row.id}/full-access-granter`])],
   "/team?tab=departments2": [list("/api/departments", count("departments"))],
   "/roles": [list("/api/roles", count("roles"))],
@@ -128,13 +133,38 @@ async function runningFair(get) {
   const event = running?.[0];
   const venue = event && venues.find((v) => v.name === event.venue);
   if (!venue) throw new Error("no fair is running today");
-  return { event, venue };
+  return { event, venue, venues };
+}
+
+/** The place the phone form opens on (the keyer's own fair, else the bound venue) must be one of this company's, or none. */
+async function openingPlace(get, venues) {
+  const { event } = await get("/api/scm/mfg-sales-orders/fair-default");
+  const venueName = event?.venue ?? (await get("/api/scm/mfg-sales-orders/active-venue")).venueName;
+  if (venueName && !venues.some((v) => v.name === venueName)) throw new Error(`it opens on ${venueName}, a place of another company`);
+}
+
+/** Approve one waiting AI change and reject another, off the list the phone shows, then find both where the phone puts them. */
+async function decideApprovals(get, d, call, fail) {
+  const listed = async (state) => approvalsOf(await get(`${APPROVALS}/list?state=${state}`), d);
+  const waiting = await listed("waiting");
+  for (const [i, [decision, state]] of [["approve", "done"], ["reject", "rejected"]].entries()) {
+    const item = waiting[i];
+    if (!item) { fail(`AI approvals: nothing to ${decision}`); continue; }
+    const res = await call("POST", `${APPROVALS}/${enc(item.id)}/${decision}`);
+    if (res.status !== 200 || res.body.ok === false) fail(`AI approvals ${decision}: ${res.status} ${JSON.stringify(res.body).slice(0, 200)}`);
+    const after = (await listed(state)).find((it) => it.id === item.id);
+    // The phone's Done also holds an approved change that did not go through.
+    if (after?.state !== state) fail(`AI approvals: after ${decision} the change is ${after?.state ?? "not listed"} under ${state}`);
+  }
+  const left = (await listed("waiting")).length;
+  if (waiting.length >= 2 && left !== waiting.length - 2) fail(`AI approvals: ${left} still waiting after one approve and one reject of ${waiting.length}`);
 }
 
 /** New Sales Order as MobileNewSO sends it: the dry run the form shows its
  *  "Can't save" list from, then a confirmed order (not a draft). */
 async function newSalesOrder(get, d, post) {
-  const { event, venue } = await runningFair(get);
+  const { event, venue, venues } = await runningFair(get);
+  await openingPlace(get, venues);
   const [product] = (await get("/api/scm/mfg-products")).products;
   const me = (await get("/api/scm/staff/pickable?onlySales=1")).staff.find((p) => p.name === d.me);
   const place = (await get("/api/scm/localities")).localities.find((l) => l.state === "Selangor" && l.warehouseId) ??
@@ -214,7 +244,7 @@ export async function checkScreens({ base, email, password, today = mytToday() }
         const res = await call("GET", url);
         calls += 1;
         if (res.status !== 200) { fail(`${path}: ${url} -> ${res.status} ${short(res)}`); continue; }
-        if (!screen.rows(res.body)) { fail(`${path}: ${url} -> 200 with nothing to show`); continue; }
+        if (!screen.rows(res.body, d)) { fail(`${path}: ${url} -> 200 with nothing to show`); continue; }
         if (!screen.open) continue;
         const rows = Object.values(res.body).find((v) => Array.isArray(v) && v.length);
         let follow;
@@ -240,17 +270,9 @@ export async function checkScreens({ base, email, password, today = mytToday() }
       const res = await call("GET", `/api/projects/attachments/${picture.key}`);
       if (res.status !== 200 || !res.body.length) fail(`defect photo ${picture.key} -> ${res.status}`);
     }
-  }
-  company = COMPANIES[0];
 
-  const waiting = (await get("/api/mcp-admin/me/approvals")).items ?? [];
-  for (const [decision, item] of [["approve", waiting[0]], ["reject", waiting[1]]]) {
-    if (!item) { failures.push(`AI approvals: nothing to ${decision}`); continue; }
-    const res = await call("POST", `/api/mcp-admin/me/approvals/${item.id}/${decision}`);
-    if (res.status !== 200 || res.body.ok === false) failures.push(`AI approvals ${decision}: ${res.status} ${short(res)}`);
+    await decideApprovals(get, d, call, fail);
   }
-  const left = (await get("/api/mcp-admin/me/approvals")).items ?? [];
-  if (waiting.length >= 2 && left.length !== waiting.length - 2) failures.push(`AI approvals: ${left.length} still waiting after one approve and one reject of ${waiting.length}`);
 
   return { failures, calls, opened, creates: CREATES.length * COMPANIES.length };
 }

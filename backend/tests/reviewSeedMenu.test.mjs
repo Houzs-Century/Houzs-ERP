@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { cleanDump, endsTransaction, extensionsUsed, reviewTarget } from "../scripts/lib/review-copy-dump.mjs";
 import { SCREENS } from "../scripts/review-copy/screens.mjs";
-import { MENU_CHECKS, addDays, mytToday, phoneMenuPaths } from "../scripts/review-copy/seed.mjs";
+import { MENU_CHECKS, addDays, mytToday, phoneMenuPaths, proposedChange } from "../scripts/review-copy/seed.mjs";
 import { FIXED_SWITCHES } from "../scripts/review-copy/switches.mjs";
 import { FIXED } from "../src/review/env";
+import { proposeRouteChange } from "../src/services/mcp-route-writes";
 
 // The store review copy's seed against the phone menu, and the pure half of its build.
 const app = readFileSync(new URL("../../frontend/src/mobile/MobileApp.tsx", import.meta.url), "utf8");
@@ -20,6 +21,10 @@ describe("every phone menu row has seeded data in the review copy", () => {
     const added = app.replace("export const MOBILE_MENU_GROUPS", "export const MOBILE_MENU_GROUPS_BEFORE")
       .concat('\nexport const MOBILE_MENU_GROUPS = [\n  { to: "/scm/brand-new-screen" },\n];\n');
     expect(unseeded(added)).toContain("/scm/brand-new-screen");
+  });
+
+  test("a row the Profile screen adds in place is read too", () => {
+    expect(phoneMenuPaths(app)).toContain("/team?tab=reports");
   });
 
   test("no entry is left for a row the menu dropped", () => {
@@ -46,6 +51,30 @@ describe("every phone menu row has seeded data in the review copy", () => {
   test("days are Malaysian", () => {
     expect(mytToday(new Date("2026-01-01T16:30:00Z"))).toBe("2026-01-02");
     expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
+  });
+});
+
+describe("a seeded AI approval is stored as the AI connector stores a proposal", () => {
+  const stamp = "2026-01-01T00:00:00+00:00";
+  const product = { path: "/api/scm/mfg-products/demo-x", beforePath: "/api/scm/mfg-products/demo-x", routeKey: "PATCH /api/scm/mfg-products/:id", module: "products", field: "sellPriceSen", from: 49900, to: 45900, risk: "money (sellPriceSen)", headline: "Change the prices or notes of product DEMO-X (Demo)" };
+  const fair = { path: "/api/projects/3/finance", beforePath: "/api/projects/3", routeKey: "PATCH /api/projects/:id/finance", module: "projects", field: "rental", from: 12000, to: 10500, risk: "money: rates, pay, fees, charges, finance or KPI pay", headline: "Change the finance figures of event DEMO-FAIR-3 (Demo)" };
+
+  test.each([
+    ["a product's price", product, { product: { code: "DEMO-X", name: "Demo", sell_price_sen: 49900, updated_at: stamp } }],
+    ["a fair's rental", fair, { project: { code: "DEMO-FAIR-3", name: "Demo", updated_at: stamp }, finance: { rental: 12000 } }],
+  ])("%s", async (_what, change, doc) => {
+    const stored = [];
+    const out = await proposeRouteChange({
+      user: { id: 1, permissions_set: new Set(["*"]) },
+      read: async (path) => (path === change.beforePath ? { ok: true, status: 200, value: doc } : { ok: false, status: 404, message: "Not found", note: "" }),
+      switches: async () => ({ master: true, modules: { [change.module]: { on: true, high: true } } }),
+      twin: async () => ({ state: "none" }),
+      createPending: async (payload) => { stored.push(payload); return "id"; },
+      now: () => 1_000_000, approvalsUrl: () => "", audit: async () => {}, finish: async () => {}, write: async () => { throw new Error("nothing may be written"); },
+    }, { method: "PATCH", path: change.path, body: { [change.field]: change.to }, company: "DEMO" });
+    expect(stored, JSON.stringify(out)).toHaveLength(1);
+    const real = JSON.parse(JSON.stringify(stored[0]));
+    expect(proposedChange({ ...change, company: "DEMO", stamp: JSON.stringify(stamp), expiresAt: real.expiresAt })).toEqual(real);
   });
 });
 
