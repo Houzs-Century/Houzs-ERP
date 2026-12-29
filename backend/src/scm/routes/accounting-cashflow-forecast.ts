@@ -38,7 +38,10 @@
 // owed on its newest bills when they fall due, the Forecast P&L's other lines,
 // the Capex & financing table — for the current month as it stood on its 1st
 // and the later months from today's orders and bills. Only when the range
-// reaches the current month; `docs` is null otherwise.
+// reaches the current month; `docs` is null otherwise. The bills of a supplier
+// trade finance pays fall due by the supplier's payment term, not by the due
+// date on them (owner 2026-12-29), in every forecast here, so that a draw and
+// the bills it pays stay in one month.
 //
 // The running month as it stands (owner 2026-12-28 「做」; acc/cashflow-upcoming):
 // `current` carries the bank now — the month's own Actual, by the report's own
@@ -90,7 +93,7 @@ import {
   FORECAST_MONTHS_AHEAD, addMonthsYm, buildPnlCashLegs, forecastMonths, isNonCashName, measuredWindow, monthsBetween, parseTermMonths, rebatesOff, receiptMixOf,
   type CashLeg, type ReceiptMix, type TermInfo,
 } from '../../acc/cashflow-pnl-forecast';
-import { billMonth, buildDocsLegs, lessBillsCounted, owedBills, type DueBill, type OpenOrder, type OwedBill } from '../../acc/cashflow-docs-forecast';
+import { billMonth, buildDocsLegs, lessBillsCounted, onSupplierTerm, owedBills, type DueBill, type OpenOrder, type OwedBill } from '../../acc/cashflow-docs-forecast';
 import {
   instalmentLegs, isInstalmentAccount, monthlyInstalments, openingBillLegs, paidOutByAccount, payrollLegs, supersededByBooks, type BookLine,
 } from '../../acc/cashflow-opening-forecast';
@@ -456,6 +459,7 @@ type DocsFacts = { orders: { live: OpenOrder[]; baseline: OpenOrder[] }; then: D
 
 async function loadDocsFacts(sb: Sb, companyId: number, a: {
   owedAsOf: string; currentMonth: string; controls: string[]; nameOf: (code: string) => string; termOf: (supplierCode: string | null) => TermInfo;
+  tfPays: ReadonlySet<string>;
 }): Promise<({ ok: true } & DocsFacts) | Fail> {
   const first = `${a.currentMonth}-01`;
   const [orders, then, now] = await Promise.all([
@@ -468,7 +472,8 @@ async function loadDocsFacts(sb: Sb, companyId: number, a: {
   if (!now.ok) return now;
   const facts = await billFacts(sb, companyId, [...then.bills, ...now.bills], new Set(a.controls), a.nameOf, a.termOf);
   if (!facts.ok) return facts;
-  return { ok: true, orders, then: then.bills.map(facts.due), now: now.bills.map(facts.due) };
+  const due = (b: OwedBill): DueBill => (b.supplierCode !== null && a.tfPays.has(b.supplierCode) ? onSupplierTerm(facts.due(b)) : facts.due(b));
+  return { ok: true, orders, then: then.bills.map(due), now: now.bills.map(due) };
 }
 
 function docsColumn(companyId: number, facts: DocsFacts, a: {
@@ -570,22 +575,29 @@ async function loadFacilityBooks(sb: Sb, companyId: number, codes: string[], mon
   return { ok: true, lines, repayments, interestCode };
 }
 
+type TfPlanRow = { account_code: string; tenor_days: number | null; rate_bp: number | null; suppliers: unknown; off: unknown };
+type TfPlans = ReadonlyMap<string, TfPlanRow>;
+
+async function loadTfPlans(sb: Sb, companyId: number, chart: Chart): Promise<{ ok: true; plans: TfPlans } | Fail> {
+  if (chart.facilities.length === 0) return { ok: true, plans: new Map() };
+  const { data, error } = await sb.from('acc_tf_plans').select('account_code, tenor_days, rate_bp, suppliers, off').eq('company_id', companyId);
+  if (error) return { ok: false, reason: `trade finance plans: ${failed(error)}` };
+  return { ok: true, plans: new Map(((data ?? []) as TfPlanRow[]).map((p) => [p.account_code, p])) };
+}
+
 async function buildTf(sb: Sb, companyId: number, a: {
-  booksTo: string; currentMonth: string; chart: Chart; master: SupplierMasterRow[]; nowBills: DueBill[];
+  booksTo: string; currentMonth: string; chart: Chart; master: SupplierMasterRow[]; nowBills: DueBill[]; plans: TfPlans;
   openAsOf: string;
   grid: ForecastGrid; suppliers: SupplierGrid; accounts: ForecastAccount[]; purchases: SupplierPurchases; soFar: SupplierPurchases; rebates: Rebates;
 }): Promise<{ ok: true; facilities: TfFacilityPayload[]; legs: CashLeg[]; interestCodes: Set<string> } | Fail> {
   if (a.chart.facilities.length === 0) return { ok: true, facilities: [], legs: [], interestCodes: new Set() };
   const codes = a.chart.facilities.map((f) => f.code);
-  const [books, plans, typed] = await Promise.all([
+  const [books, typed] = await Promise.all([
     loadFacilityBooks(sb, companyId, codes, a.chart.money, a.booksTo),
-    sb.from('acc_tf_plans').select('account_code, tenor_days, rate_bp, suppliers, off').eq('company_id', companyId),
     readTfDues(sb, companyId, a.booksTo),
   ]);
   if (!books.ok) return books;
   if (!typed.ok) return { ok: false, reason: `trade finance due dates: ${typed.reason}` };
-  if (plans.error) return { ok: false, reason: `trade finance plans: ${failed(plans.error)}` };
-  const planOf = new Map(((plans.data ?? []) as Array<{ account_code: string; tenor_days: number | null; rate_bp: number | null; suppliers: unknown; off: unknown }>).map((p) => [p.account_code, p]));
   const byId = new Map(a.master.map((s) => [String(s.id), s]));
   const byCode = new Map(a.master.map((s) => [String(s.code), s]));
   const termMonths = (id: string): number => parseTermMonths(byId.get(id)?.payment_terms ?? null).months;
@@ -593,7 +605,7 @@ async function buildTf(sb: Sb, companyId: number, a: {
   const lastYm = shown[shown.length - 1] ?? a.currentMonth;
   const billDues = a.nowBills.flatMap((b) => {
     const s = b.supplierCode == null ? undefined : byCode.get(b.supplierCode);
-    return s ? [{ supplierId: String(s.id), ym: billMonth(b).ym, sen: b.sen }] : [];
+    return s ? [{ supplierId: String(s.id), ym: billMonth(onSupplierTerm(b)).ym, sen: b.sen }] : [];
   });
   const billedAlready = (S: string, code: string, id: string): number => (S === a.currentMonth ? ownOf(boughtFrom(a.soFar, code), id) ?? 0 : 0);
   const forecastDues = Object.keys(a.grid).filter((S) => S >= a.currentMonth).flatMap((S) => {
@@ -613,7 +625,7 @@ async function buildTf(sb: Sb, companyId: number, a: {
   const legs: CashLeg[] = [];
   const interestCodes = new Set<string>();
   for (const f of a.chart.facilities) {
-    const plan = planOf.get(f.code);
+    const plan = a.plans.get(f.code);
     const tenorSet = plan?.tenor_days ?? null;
     const rateSet = plan?.rate_bp ?? null;
     const defaultRate = defaultRateBp(books.repayments.get(f.code) ?? []);
@@ -644,6 +656,7 @@ type Basis = {
   flaggedIds: Set<string>; salaryCodes: Set<string>; costAccrual: ReadonlyMap<string, string>; built: ReturnType<typeof buildPnlCashLegs>; nameOf: (code: string) => string;
   inputLegs: CashLeg[]; currentMonth: string; controls: string[]; supplierTermOf: (code: string | null) => TermInfo; purchaseCodes: Set<string>;
   instalmentLegs: CashLeg[]; instalmentsPerMonth: Map<string, number>; collection: CollectionRead;
+  tfPlans: TfPlans; tfPays: ReadonlySet<string>;
   workedOutUnread: string | null; typedOnly: boolean;
 };
 
@@ -671,12 +684,14 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   if (!receipts.ok) return { ok: false, reason: receipts.reason };
   if (!chart.ok) return { ok: false, reason: chart.reason };
   if (!inputs.ok) return { ok: false, reason: inputs.reason };
-  const [instalments, collection] = await Promise.all([
+  const [instalments, collection, tf] = await Promise.all([
     loadInstalments(sb, companyId, chart, win),
     loadCollectionPlan(env, sb, companyId, { today, layoutIds, counted: grid, nameOf: (code) => chart.names.get(code) ?? code }),
+    loadTfPlans(sb, companyId, chart),
   ]);
   if (!instalments.ok) return instalments;
   if (!collection.ok) return collection;
+  if (!tf.ok) return tf;
 
   const byId = new Map(master.rows.map((s) => [String(s.id), s]));
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
@@ -698,12 +713,14 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const currentMonth = today.slice(0, 7);
   const controls = [roles.AP, roles.AP_OTHER].filter((c) => c !== '');
   const supplierTermOf = (code: string | null): TermInfo => termOf(code == null ? undefined : byCode.get(code));
+  const tfSuppliers = new Set(chart.facilities.flatMap((f) => ids(tf.plans.get(f.code)?.suppliers)));
   return {
     ok: true, win, accounts: accs.accounts, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rebates: grid.rebates,
     rpLayout, pnlLayout, roles, master: master.rows,
     receiptMix: receipts.mix, chart, byId, byCode, flaggedIds: new Set(built.flagged), salaryCodes, costAccrual, built, nameOf, inputLegs, currentMonth, controls, supplierTermOf,
     purchaseCodes: new Set(accs.accounts.filter(isPurchaseAccount).map((a) => a.code)),
     instalmentsPerMonth: instalments.perMonth, collection,
+    tfPlans: tf.plans, tfPays: new Set(master.rows.filter((s) => tfSuppliers.has(String(s.id))).map((s) => String(s.code))),
     typedOnly: grid.stored.autoFill[currentMonth] === false,
     workedOutUnread: env && !grid.auto.ok ? `the Forecast P&L's worked-out figures were not read (${grid.auto.reason})` : null,
     instalmentLegs: instalmentLegs({ months: shownMonths(currentMonth), perMonth: instalments.perMonth, keyed: inputs.months, nameOf, measured: win }),
@@ -746,7 +763,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
   let books: { legs: CashLeg[]; payroll: CashLeg[]; summary: NonNullable<CashFlowForecastPayload['books']> } | null = null;
   if (to >= currentMonth) {
     const [got, payroll, opex] = await Promise.all([
-      loadDocsFacts(sb, companyId, { owedAsOf: booksTo, currentMonth, controls, nameOf, termOf: supplierTermOf }),
+      loadDocsFacts(sb, companyId, { owedAsOf: booksTo, currentMonth, controls, nameOf, termOf: supplierTermOf, tfPays: b.tfPays }),
       loadPayroll(sb, companyId, { salaryCodes: b.salaryCodes, currentYm: currentMonth, chart, controls }),
       b.typedOnly ? loadPerformanceSettings(sb, companyId) : null,
     ]);
@@ -754,7 +771,7 @@ export async function buildCashFlowForecast(env: Env | null, sb: Sb, companyId: 
     if (!payroll.ok) return payroll;
     if (opex && !opex.ok) return { ok: false, reason: `the operating expense setting: ${opex.reason}` };
     facts = got;
-    const t = await buildTf(sb, companyId, { booksTo, openAsOf: booksTo, currentMonth, chart, master, nowBills: got.now, ...grid, accounts: accs.accounts });
+    const t = await buildTf(sb, companyId, { booksTo, openAsOf: booksTo, currentMonth, chart, master, nowBills: got.now, plans: b.tfPlans, ...grid, accounts: accs.accounts });
     if (!t.ok) return t;
     tf = t;
     if (opex) {
@@ -1031,15 +1048,21 @@ export const tfGetHandler = async (c: Ctx): Promise<Response> => {
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const nameOf = (code: string): string => chart.names.get(code) ?? code;
   let nowBills: DueBill[] = [];
+  let plans: TfPlans = new Map();
   if (chart.facilities.length > 0) {
-    const got = await loadNowBills(sb, co.companyId, {
-      today, controls: [roles.AP, roles.AP_OTHER].filter((x) => x !== ''), nameOf,
-      termOf: (code) => parseTermMonths(code == null ? null : (byCode.get(code)?.payment_terms ?? null)),
-    });
+    const [got, kept] = await Promise.all([
+      loadNowBills(sb, co.companyId, {
+        today, controls: [roles.AP, roles.AP_OTHER].filter((x) => x !== ''), nameOf,
+        termOf: (code) => parseTermMonths(code == null ? null : (byCode.get(code)?.payment_terms ?? null)),
+      }),
+      loadTfPlans(sb, co.companyId, chart),
+    ]);
     if (!got.ok) return c.json({ error: 'load_failed', reason: got.reason }, 500);
+    if (!kept.ok) return c.json({ error: 'load_failed', reason: kept.reason }, 500);
     nowBills = got.bills;
+    plans = kept.plans;
   }
-  const t = await buildTf(sb, co.companyId, { booksTo: today, openAsOf: today, currentMonth, chart, master: master.rows, nowBills, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rebates: grid.rebates, accounts: accs.accounts });
+  const t = await buildTf(sb, co.companyId, { booksTo: today, openAsOf: today, currentMonth, chart, master: master.rows, nowBills, plans, grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, soFar: grid.soFar, rebates: grid.rebates, accounts: accs.accounts });
   if (!t.ok) return c.json({ error: 'load_failed', reason: t.reason }, 500);
   const payload: TfPayload = {
     currentMonth, shown: shownMonths(currentMonth), facilities: t.facilities,
@@ -1130,9 +1153,9 @@ export async function buildBalanceSheetForecast(env: Env | null, sb: Sb, company
   if (!sheet.ok) return { ok: false, reason: `balance sheet: ${sheet.reason}` };
   if (!laid.ok) return { ok: false, reason: laid.reason };
   const { currentMonth, chart, roles } = b;
-  const facts = await loadDocsFacts(sb, companyId, { owedAsOf: today, currentMonth, controls: b.controls, nameOf: b.nameOf, termOf: b.supplierTermOf });
+  const facts = await loadDocsFacts(sb, companyId, { owedAsOf: today, currentMonth, controls: b.controls, nameOf: b.nameOf, termOf: b.supplierTermOf, tfPays: b.tfPays });
   if (!facts.ok) return facts;
-  const tf = await buildTf(sb, companyId, { booksTo: today, openAsOf: start, currentMonth, chart, master: b.master, nowBills: facts.now, grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, rebates: b.rebates, accounts: b.accounts });
+  const tf = await buildTf(sb, companyId, { booksTo: today, openAsOf: start, currentMonth, chart, master: b.master, nowBills: facts.now, plans: b.tfPlans, grid: b.grid, suppliers: b.suppliers, purchases: b.purchases, soFar: b.soFar, rebates: b.rebates, accounts: b.accounts });
   if (!tf.ok) return tf;
 
   const lastFigure = Object.keys(b.grid).sort().at(-1) ?? '';
