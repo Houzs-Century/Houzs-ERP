@@ -132,6 +132,8 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       else { opening = null; stopTimers(); }
     },
 
+    showPage: (page: string | null) => showPage(page, deps.now()),
+
     noteRequest: (entry: RequestEntry) => requests.note(entry),
 
     requestStarted(): () => void {
@@ -198,7 +200,7 @@ export function startPageSpeed(o: {
   const moved = (how: "push" | "replace") => quietly(() => {
     if (location.pathname === path) return;
     path = location.pathname;
-    if (document.hidden) return;
+    if (document.hidden) { speed.showPage(o.pageOf(path)); return; }
     if (how === "push") speed.openPage(o.pageOf(path));
     else speed.renamePage(o.pageOf(path));
   });
@@ -212,6 +214,7 @@ export function startPageSpeed(o: {
   // eslint-disable-next-line houzs/no-imperative-timers -- sends the sums every few minutes for the life of the tab; nothing is fetched to poll
   window.setInterval(() => speed.flush(false), SEND_EVERY_MS);
   if (!document.hidden) quietly(() => speed.openPage(o.pageOf(path), 0));
+  else quietly(() => speed.showPage(o.pageOf(path)));
   watchRequestTimes((entry) => quietly(() => speed.noteRequest(entry)));
   return speed;
 }
