@@ -297,6 +297,21 @@ describe('the handler', () => {
     expect(res.headers.get('set-cookie')).toBeNull();
   });
 
+  test.each(['/api/portal/case', '/api/supplier-portal/case'])('a link token reaches %s, and a refused one keeps the review cookie', async (path) => {
+    seen.length = 0;
+    answer.mockReturnValueOnce(Response.json({ error: 'no longer valid' }, { status: 401 }));
+    const res = await call(path, { headers: { authorization: 'Bearer link-token', cookie: 'hz_review=1' } });
+    expect(seen[0]!.headers.get('authorization')).toBe('Bearer link-token');
+    expect(seen[0]!.headers.get('cookie')).toBeNull();
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  test.each(['/api/assr/portal/case', '/api/portal-settings'])('an unmarked token does not reach %s', async (path) => {
+    seen.length = 0;
+    await call(path, { headers: { authorization: 'Bearer link-token' } });
+    expect(seen[0]!.headers.get('authorization')).toBeNull();
+  });
+
   test('a marked token reaches the app without its mark, and the review cookie is renewed', async () => {
     seen.length = 0;
     const res = await call('/api/companies', { headers: signedIn });

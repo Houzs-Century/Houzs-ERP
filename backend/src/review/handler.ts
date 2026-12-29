@@ -39,7 +39,7 @@ export function reviewHandler(app: App, prove: (env: ReviewBindings) => Promise<
       if (changesReviewAccount(request.method, path, proved.account)) {
         return refuse(403, "The review account and its password cannot be changed in the review copy.");
       }
-      const response = await app.fetch(unmarked(request), reviewEnv(env), ctx);
+      const response = await app.fetch(unmarked(path, request), reviewEnv(env), ctx);
       return await marked(path, request, response);
     } catch (err) {
       console.error("[review] request failed:", err instanceof Error ? err.message : String(err));

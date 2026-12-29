@@ -205,31 +205,64 @@ BEGIN
       END IF;
     END LOOP;
   END LOOP;
-  -- A view elsewhere reads the moved tables with its owner's rights.
+  -- Nothing outside may reach the moved content, whoever may use it today. A
+  -- chain of views or routines, however long, starts with one of these direct
+  -- links, so stopping at any of them covers the whole chain. The operator
+  -- decides what to do with the object named, then runs this file again.
+  --
+  -- Views, materialized views and rules run with their owner's rights.
   FOR r IN
-    SELECT DISTINCT v.oid, v.oid::regclass::text AS name, v.relnamespace
+    SELECT v.oid::regclass::text AS name
       FROM pg_depend d
       JOIN pg_rewrite w ON w.oid = d.objid AND d.classid = 'pg_rewrite'::regclass
       JOIN pg_class v ON v.oid = w.ev_class
-      JOIN pg_class t ON t.oid = d.refobjid AND d.refclassid = 'pg_class'::regclass
-     WHERE t.relnamespace IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
-       AND v.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+      JOIN review_copy.moved_schema m ON to_regnamespace(m.archived) = CASE d.refclassid
+             WHEN 'pg_class'::regclass THEN (SELECT relnamespace FROM pg_class WHERE oid = d.refobjid)
+             WHEN 'pg_proc'::regclass THEN (SELECT p.pronamespace FROM pg_proc p WHERE p.oid = d.refobjid
+                    AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e'))
+           END
+     WHERE v.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+     LIMIT 1
   LOOP
-    FOREACH who IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'review_app'] LOOP
-      IF has_schema_privilege(who, r.relnamespace, 'USAGE') AND has_table_privilege(who, r.oid, 'SELECT') THEN
-        RAISE EXCEPTION 'view % reads the earlier content and % can read it; nothing was changed', r.name, who;
-      END IF;
-    END LOOP;
+    RAISE EXCEPTION 'view or rule on % reaches the earlier content; nothing was changed', r.name;
   END LOOP;
 
-  -- A SECURITY DEFINER routine elsewhere does the same: one bound to a moved
-  -- object follows it, and one that names an archived schema looks there.
+  -- A table elsewhere that a moved table inherits from, or is a partition of,
+  -- returns the moved rows under its own grants.
   FOR r IN
-    SELECT p.oid, p.oid::regprocedure::text AS name, p.pronamespace
+    SELECT i.inhparent::regclass::text AS name
+      FROM pg_inherits i
+      JOIN pg_class child ON child.oid = i.inhrelid
+      JOIN pg_class parent ON parent.oid = i.inhparent
+     WHERE child.relnamespace IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+       AND parent.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+     LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'table % reaches the earlier content through its child tables; nothing was changed', r.name;
+  END LOOP;
+
+  -- A foreign table elsewhere whose options name an archived schema.
+  FOR r IN
+    SELECT c.oid::regclass::text AS name
+      FROM pg_foreign_table f
+      JOIN pg_class c ON c.oid = f.ftrelid
+      JOIN review_copy.moved_schema m ON position(m.archived IN lower(array_to_string(f.ftoptions, ','))) > 0
+     WHERE c.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+     LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'foreign table % reaches the earlier content; nothing was changed', r.name;
+  END LOOP;
+
+  -- Routines elsewhere: one bound to a moved object follows it, and one that
+  -- names an archived schema looks there. One that runs with its caller's
+  -- rights counts too, because a SECURITY DEFINER routine can call it.
+  FOR r IN
+    SELECT p.oid::regprocedure::text AS name,
+           CASE WHEN p.prosecdef THEN 'SECURITY DEFINER routine' ELSE 'routine' END AS kind
       FROM pg_proc p
-     WHERE p.prosecdef
-       AND p.pronamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
-       AND (EXISTS (SELECT 1 FROM review_copy.moved_schema m WHERE position(m.archived IN lower(p.prosrc)) > 0)
+     WHERE p.pronamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+       AND (EXISTS (SELECT 1 FROM review_copy.moved_schema m
+                     WHERE position(m.archived IN lower(p.prosrc || ' ' || coalesce(array_to_string(p.proconfig, ','), ''))) > 0)
          OR EXISTS (
            SELECT 1 FROM pg_depend d, review_copy.moved_schema m
             WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid
@@ -239,12 +272,9 @@ BEGIN
                     WHEN 'pg_type'::regclass THEN (SELECT typnamespace FROM pg_type WHERE oid = d.refobjid)
                     WHEN 'pg_namespace'::regclass THEN d.refobjid
                   END))
+     LIMIT 1
   LOOP
-    FOREACH who IN ARRAY ARRAY['anon', 'authenticated', 'service_role', 'review_app'] LOOP
-      IF has_schema_privilege(who, r.pronamespace, 'USAGE') AND has_function_privilege(who, r.oid, 'EXECUTE') THEN
-        RAISE EXCEPTION 'SECURITY DEFINER routine % reads the earlier content and % can run it; nothing was changed', r.name, who;
-      END IF;
-    END LOOP;
+    RAISE EXCEPTION '% % reaches the earlier content; nothing was changed', r.kind, r.name;
   END LOOP;
   -- No login of its own may still hold a way in (superusers and this admin aside).
   FOR r IN

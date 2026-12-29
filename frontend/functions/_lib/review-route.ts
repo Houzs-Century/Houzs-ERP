@@ -11,6 +11,8 @@ export type ReviewBinding = { fetch(request: Request): Promise<Response> };
 const TOKEN_MARK = "rv1.";
 const COOKIE = "hz_review";
 const SIGN_IN_BY_EMAIL = ["/api/auth/login", "/api/auth/forgot-password"];
+/* The customer and supplier link pages send their link's own token, which never carries the mark. */
+const LINK_PAGES = ["/api/portal/", "/api/supplier-portal/"];
 /* The only answers that end a review visit on this device. */
 const ENDS_REVIEW = new Set([
   "/api/auth/login",
@@ -76,8 +78,9 @@ const hasReviewCookie = (request: Request): boolean =>
 
 /**
  * A sign-in by email is decided by the address typed and nothing else. Any other
- * request is decided by its token; the cookie counts only when there is none,
- * and never on a sign-in or connector address. The body is left unread.
+ * request is decided by its token; the cookie counts only when there is none, or
+ * on a link page, and never on a sign-in or connector address. The body is left
+ * unread.
  */
 export async function isReviewRequest(request: Request, address: string): Promise<boolean | "too-long"> {
   const path = routedPath(request.url);
@@ -86,7 +89,11 @@ export async function isReviewRequest(request: Request, address: string): Promis
     return text === null ? "too-long" : (await signInEmail(text)) === address;
   }
   const authorization = request.headers.get("authorization");
-  if (authorization) return /^Bearer\s+/i.test(authorization) && authorization.replace(/^Bearer\s+/i, "").startsWith(TOKEN_MARK);
+  if (authorization) {
+    if (!/^Bearer\s+/i.test(authorization)) return false;
+    if (authorization.replace(/^Bearer\s+/i, "").startsWith(TOKEN_MARK)) return true;
+    return LINK_PAGES.some((prefix) => path.startsWith(prefix)) && hasReviewCookie(request);
+  }
   if (path.startsWith("/api/auth/") || path === "/api/mcp" || path.startsWith("/api/mcp/")) return false;
   return hasReviewCookie(request);
 }

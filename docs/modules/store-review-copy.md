@@ -10,6 +10,7 @@ A demo copy of the ERP with invented data, for the Apple and Google store review
 - Sign-in and forgot-password: decided by the address typed, in any case, spaces ignored. Nothing else counts on these two.
 - Any other request with a token: only when the token starts `rv1.` (a dot cannot occur in a real token). The review Worker adds and removes the mark.
 - A request with no token: the `hz_review` cookie, never on `/api/auth/*` or `/api/mcp`.
+- The customer and supplier link pages (`/api/portal/*`, `/api/supplier-portal/*`) send their link's own token, which has no mark. On these two paths only, the `hz_review` cookie decides, and the review Worker passes the token on. A link therefore opens in the copy only in the browser where the review account is signed in.
 
 ## Rules
 - A review request the copy cannot answer (no binding, or an error) gets 503. It never reaches production.

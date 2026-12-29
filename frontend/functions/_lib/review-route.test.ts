@@ -118,6 +118,28 @@ describe("routing decision", () => {
     expect(await isReviewRequest(get("/api/files/photo.jpg"), ADDRESS)).toBe(false);
   });
 
+  it.each(["/api/portal/case", "/api/portal/case/attachments/3", "/api/supplier-portal/case"])(
+    "lets the cookie decide the link page %s, whose token has no mark",
+    async (path) => {
+      const link = { Authorization: "Bearer link-token" };
+      expect(await isReviewRequest(get(path, { ...link, cookie: "hz_review=1" }), ADDRESS)).toBe(true);
+      expect(await isReviewRequest(get(path, link), ADDRESS)).toBe(false);
+      expect(await isReviewRequest(get(path, { Authorization: "Basic abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
+    },
+  );
+
+  it.each([
+    "/api/assr/portal/case",
+    "/api/portal-settings",
+    "/api/portalx/case",
+    "/api/supplier-portals",
+    "/api/portal/../so",
+    "/api/portal/%2e%2e/so",
+    "/api/so/api/portal/case",
+  ])("keeps a real token on %s on production, cookie or not", async (path) => {
+    expect(await isReviewRequest(get(path, { Authorization: "Bearer abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
+  });
+
   it.each(["/api/auth/me", "/api/auth/reset-password", "/api/%61uth/me", "/api/mcp", "/api/mcp/brief"])(
     "never lets the cookie decide %s",
     async (path) => {

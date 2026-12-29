@@ -300,6 +300,60 @@ describePg('the review database archive', () => {
     }
   }, 60_000);
 
+  /* Each entry is [what reaches the content, how to build it, what the refusal names]. */
+  test.each([
+    ['a view nobody outside may read, under one they may', `
+      CREATE VIEW other.base AS SELECT name FROM public.users;
+      CREATE VIEW other.top AS SELECT name FROM other.base;
+      GRANT SELECT ON other.top TO service_role`, /view or rule on other\.base/],
+    ['a routine over such a view', `
+      CREATE VIEW other.base AS SELECT name FROM public.users;
+      CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM other.base'`,
+      /view or rule on other\.base/],
+    ['a materialized view', `CREATE MATERIALIZED VIEW other.kept AS SELECT name FROM public.users`, /view or rule on other\.kept/],
+    ['a view over a routine of the content', `CREATE VIEW other.tally AS SELECT public.user_count() AS n`, /view or rule on other\.tally/],
+    ['a rule on a table elsewhere', `
+      CREATE TABLE other.inbox (id int);
+      CREATE TABLE other.copy (name text);
+      CREATE RULE pull AS ON INSERT TO other.inbox DO ALSO INSERT INTO other.copy SELECT name FROM public.users`,
+      /view or rule on other\.inbox/],
+    ['a parent table of a moved table', `
+      CREATE TABLE other.parent (id int);
+      CREATE TABLE public.child () INHERITS (other.parent)`, /table other\.parent/],
+    ['a routine with its caller\'s rights under a SECURITY DEFINER one', `
+      CREATE FUNCTION other.inner_read() RETURNS bigint LANGUAGE plpgsql
+        AS 'BEGIN RETURN (SELECT count(*) FROM ${ARCHIVE}.users); END';
+      CREATE FUNCTION other.outer_read() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+        AS 'BEGIN RETURN other.inner_read(); END'`, /routine other\.inner_read/],
+    ['a routine whose search path names the archive', `
+      CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = ${ARCHIVE}
+        AS 'BEGIN RETURN (SELECT count(*) FROM users); END'`, /SECURITY DEFINER routine other\.peek/],
+  ])('%s stops the file', async (_name, build, refusal) => {
+    await admin.unsafe(`CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO service_role; ${build}`);
+    try {
+      await expect(run('archive.sql')).rejects.toThrow(refusal);
+      const [left] = await admin`SELECT to_regnamespace(${ARCHIVE}) IS NULL AS untouched`;
+      expect(left.untouched).toBe(true);
+    } finally {
+      await admin.unsafe('DROP TABLE IF EXISTS public.child; DROP SCHEMA other CASCADE');
+    }
+  }, 60_000);
+
+  test('a foreign table that names the archive stops the file', async () => {
+    const su = open(address(new URL(url).username, new URL(url).password));
+    try {
+      await su.unsafe(`CREATE EXTENSION postgres_fdw SCHEMA pg_catalog;
+        CREATE SERVER loopback FOREIGN DATA WRAPPER postgres_fdw;
+        CREATE SCHEMA other;
+        CREATE FOREIGN TABLE other.remote (name text) SERVER loopback OPTIONS (schema_name '${ARCHIVE}', table_name 'users')`);
+      await expect(run('archive.sql')).rejects.toThrow(/foreign table other\.remote/);
+      expect(await grants(admin)).toEqual(grantsBefore);
+    } finally {
+      await su.unsafe('DROP SCHEMA IF EXISTS other CASCADE; DROP EXTENSION IF EXISTS postgres_fdw CASCADE');
+      await su.end();
+    }
+  }, 60_000);
+
   test('the Mac script plans, applies and reverses, printing no secret', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'review-private-'));
     const script = new URL('../scripts/review-copy-setup.mjs', import.meta.url).pathname;
