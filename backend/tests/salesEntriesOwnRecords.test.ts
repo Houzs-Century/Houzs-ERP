@@ -45,6 +45,11 @@ describe('sales entries', () => {
     await w.get('/entries');
     expect(listSql(w.seen).sql).not.toContain('created_by IN');
   });
+  test('a salesperson who may see every order is not narrowed', async () => {
+    const w = world({ ...REP, permissions_set: new Set(['scm.so.view_all']) }, {});
+    await w.get('/entries');
+    expect(listSql(w.seen).sql).not.toContain('created_by IN');
+  });
   test("another salesperson's entry is a 404; own and downline's open", async () => {
     expect((await world(REP, { id: 1, created_by: 9, sales_person_id: 9 }).get('/entries/1')).status).toBe(404);
     expect((await world(REP, { id: 1, created_by: 8, sales_person_id: null }).get('/entries/1')).status).toBe(200);

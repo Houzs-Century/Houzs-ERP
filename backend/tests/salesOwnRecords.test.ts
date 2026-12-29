@@ -13,7 +13,7 @@ vi.mock('../src/scm/lib/do-line-remaining', async (load) => ({
 vi.mock('../src/services/orgScope', () => ({ subtreeUserIds: async (_e: unknown, id: number) => (id === 7 ? [7, 8] : [id]) }));
 
 import { registerDebtorSearchRoutes } from '../src/scm/routes/mfg-sales-orders/debtor-search';
-import { ordersWithMoneyHandler } from '../src/scm/routes/so-money-routes';
+import { ordersWithMoneyHandler, soConvertSourcesHandler } from '../src/scm/routes/so-money-routes';
 import { deliveryOrdersMfg } from '../src/scm/routes/delivery-orders-mfg';
 import { salesInvoices } from '../src/scm/routes/sales-invoices';
 import { mfgSalesOrders } from '../src/scm/routes/mfg-sales-orders';
@@ -199,6 +199,34 @@ describe('customer search', () => {
     expect(completePhone('012-000 0009')).toBe('+60120000009');
     expect(completePhone('0120000')).toBeNull();
     expect(completePhone('ZZTEST 0120000009')).toBeNull();
+  });
+});
+
+describe('orders named for a conversion', () => {
+  const asked = async (who: Row) => {
+    const db = tables();
+    const paid: string[] = [];
+    const ctx = context(who, db);
+    const sb = ctx.get('supabase') as { from: (t: string) => Query };
+    const from = sb.from;
+    sb.from = (t: string) => {
+      const q = from(t);
+      const inn = q.in.bind(q);
+      q.in = (col: string, v: unknown[]) => { if (t === 'mfg_sales_order_payments') paid.push(...(v as string[])); return inn(col, v); };
+      return q;
+    };
+    await soConvertSourcesHandler({
+      ...ctx, json: (b: unknown) => b,
+      req: { param: () => 'SO-7', query: () => 'SO-8,SO-9' },
+    });
+    return paid;
+  };
+
+  test('a salesperson may name own and downline orders only; office any order of the company', async () => {
+    const mine = await asked(REP);
+    expect(mine).toContain('SO-8');
+    expect(mine).not.toContain('SO-9');
+    expect(await asked(OFFICE)).toEqual(expect.arrayContaining(['SO-8', 'SO-9']));
   });
 });
 

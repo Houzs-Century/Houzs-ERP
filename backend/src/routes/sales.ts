@@ -8,6 +8,7 @@ import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzl
 import { alias } from "drizzle-orm/pg-core";
 import { syncFinanceRollup } from "../services/projects";
 import { isDirectorUser, isSalesUser } from "../services/pmsAccess";
+import { hasPermission } from "../services/permissions";
 import type { AuthUser } from "../services/auth";
 import { subtreeUserIds } from "../services/orgScope";
 import {
@@ -179,7 +180,7 @@ async function logSalesActivity(
 type Ownership = { ids: number[]; bySalesPerson: boolean } | null;
 async function ownershipOf(env: Env, user: AuthUser, canManage: boolean): Promise<Ownership> {
   if (canManage) return null;
-  if (isSalesUser(user) && !isDirectorUser(user)) {
+  if (isSalesUser(user) && !isDirectorUser(user) && !hasPermission(user.permissions_set ?? user.permissions, "scm.so.view_all")) {
     return { ids: await subtreeUserIds(env, user.id), bySalesPerson: true };
   }
   return user?.scope_to_pic ? { ids: [user.id], bySalesPerson: false } : null;
