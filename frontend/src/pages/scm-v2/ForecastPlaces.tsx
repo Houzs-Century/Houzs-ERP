@@ -9,8 +9,9 @@
 // The sales are typed for a place, product by product: under the product's line on
 // All departments, where every place that sells stands open, or on its own page. The
 // showrooms are under one Showroom on the department bar (owner 2026-12-29: 「我希望是我点
-// showroom然后才会有each showroom 给我填」), those ticked added up with each one's row to
-// type in under every line, one ticked alone its own page (forecastShowrooms.ts).
+// showroom然后才会有each showroom 给我填」), those ticked side by side in every month, each
+// its own P&L to type in, and then their Total (forecastShowroomColumns.ts), one ticked
+// alone its own page (forecastShowrooms.ts).
 // A place with any typed in a month sells what is typed alone, any other its
 // 3-month average.
 // Any other line is typed as on the fairs' Performance view (ForecastPerformance.tsx),
@@ -35,9 +36,10 @@ import { hasFigure, typedRow, useTypeOver, type TypedTable } from './ForecastTyp
 import { windowName } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentChoices, departmentMonths, performanceRange, placeMonths, viewOf } from './forecastPerformanceView';
 import { isAveraged, isOpex, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
-import { printingOf, type PrintedLine, type PrintedMonth } from './forecastPrinted';
+import { printingOf, type PrintedLine } from './forecastPrinted';
+import { columnsByShowroom, detailByShowroom, monthsByShowroom, rowByShowroom } from './forecastShowroomColumns';
 import { chargesAsOne, othersNotTicked, showroomChoices, showroomParts, withShowroomsAdded } from './forecastShowrooms';
-import { forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
+import { forecastColumns, forecastTableRows, monthsWithin, type MonthViews } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import f from './reports/Forecast.module.css';
@@ -65,7 +67,6 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const canType = useAuth().can('scm.payment_voucher.write');
   const [showEmpty, setShowEmpty] = useReturnState('showEmpty', false);
   const [closed, setClosed] = useReturnState<ReadonlySet<string>>('closed', NONE);
-  const [opened, setOpened] = useReturnState<ReadonlySet<string>>('opened', NONE);
   const depts = dq.data?.departments ?? null;
   const places = depts?.places ?? null;
   const blocks = useMemo(() => blocksWith([]), [blocksWith]);
@@ -90,10 +91,11 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
     () => (parts && several ? Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, withShowroomsAdded(x, parts, several.map((u) => u.key), accounts)])) : byMonth),
     [byMonth, parts, several, accounts],
   );
-  const views = useMemo<Record<string, PrintedMonth | undefined>>(
-    () => Object.fromEntries(Object.entries(atMonth).map(([m, x]) => [m, printing.month(viewOf(x, dept))])),
-    [atMonth, dept, printing],
+  const tables = useMemo(
+    () => new Map([dept, ...(several ?? []).map((u) => u.key)].map((on): [string, MonthViews] => [on, Object.fromEntries(Object.entries(atMonth).map(([m, x]) => [m, printing.month(viewOf(x, on))]))])),
+    [atMonth, dept, several, printing],
   );
+  const views: MonthViews = tables.get(dept) ?? {};
   const linesAt = useMemo(
     () => new Map(Object.entries(atMonth).map(([m, x]) => [
       m, new Map([[ALL_DEPARTMENTS, x.total] as const, ...x.departments.map((d) => [d.key, d] as const)].map(([key, own]) => [key, new Map(printing.lines(own).lines.map((l) => [l.code, l]))])),
@@ -107,7 +109,8 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   if (dq.data && !places) return <ReportMessage>This company has no Showroom project yet, so its forecast has no Performance view.</ReportMessage>;
   if (!depts || !places || !parts || !typed) return <ReportMessage>Reading the last 3 months&apos; P&amp;L of each place…</ReportMessage>;
 
-  const { columns, scopes } = forecastColumns({ months: shown, mode: tools.mode, showPct: tools.showPct, typing: canType, tools: () => null });
+  const laid = forecastColumns({ months: shown, mode: tools.mode, showPct: tools.showPct, typing: canType, tools: () => null });
+  const { scopes } = laid;
   const over = windowName(depts.months);
   const products = placeSalesCodes(places);
   const openKeys = new Set(depts.columns.map((c) => c.key));
@@ -124,10 +127,12 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
       line, account: a, on, cells: cellsOn(m, a), onActual: ownOf(ownOf(actual.departments, m), a.code) ?? {}, typedAt: typedAt.get(m) ?? NONE, auto: actual.autoFill[m] !== false,
       over, columns: depts.columns, canType: typing, places, companySen: ownOf(byMonth, m)?.baseSen ?? 0,
     }));
-  const sources = tableSources({
-    basis: 'performance', dept, label: deptLabel, scopes, views, between: depts.between, averaged: `Its monthly average over ${over}.`, averagedOver: depts.months,
+  const nameOf = (on: string): string | null => several?.find((u) => u.key === on)?.label ?? null;
+  const sourcesOn = new Map([...tables].map(([on, its]) => [on, tableSources({
+    basis: 'performance', dept: on, label: nameOf(on) ?? deptLabel, scopes, views: its, between: depts.between, averaged: `Its monthly average over ${over}.`, averagedOver: depts.months,
     teams: dq.data?.teams ?? [], lines: depts.lines,
-  });
+  })] as const));
+  const sources = sourcesOn.get(dept)!;
 
   const panel = (a: ForecastAccount, on: string): GridRow['detail'] => (key, close) => {
     const name = `${a.code} · ${a.name}`;
@@ -138,7 +143,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
     if (from.length === 0) return null;
     const usual = isOpex(a, places) ? undefined : from.find(({ m, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)));
     return (
-      <SourcePanel title={name} sub={sources.sub(key)} onClose={close}
+      <SourcePanel title={name} sub={(sourcesOn.get(on) ?? sources).sub(key)} onClose={close}
         ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, home: usual.line.home, key: a.code, months: depts.months, parts, ticked: ticked ?? [] }) : null}
         rows={() => from.map(({ m, d, line }) => sourceRow({ id: `${m}:${d.key}`, month: m, row: d.label, sen: line.amountSen, account: name, how: saysOf(m, d.key, a, line, false) }))} />
     );
@@ -152,19 +157,17 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   });
   const lineRow = (a: ForecastAccount): Omit<GridRow, 'id' | 'label'> => {
     const name = `${a.code} · ${a.name}`;
+    if (several) return rowByShowroom(dept, several, (on) => rowAt(a, on, [name, nameOf(on)].filter(Boolean).join(', '), on));
     const row = rowAt(a, dept, name, dept);
-    const product = products.has(a.code);
-    const at = (several ?? (all && product ? depts.columns : [])).filter((c) => (canType && mayType(a, c.key, places, products)) || shown.some((m) => hasFigure(lineOf(m, c.key, a.code))));
+    const at = all && products.has(a.code) ? depts.columns.filter((c) => (canType && mayType(a, c.key, places, products)) || shown.some((m) => hasFigure(lineOf(m, c.key, a.code)))) : [];
     if (at.length === 0) return row;
-    const [out, setOut] = product ? [closed, setClosed] : [opened, setOpened];
-    const open = product !== out.has(a.code);
-    const whose = all ? 'places' : 'showrooms';
+    const open = !closed.has(a.code);
     return {
       ...row,
-      ...(open ? { under: at.map((c): GridRow => ({ id: `${LINE_ID.account(a.code)}:${c.key}`, label: c.label, ...rowAt(a, c.key, `${name}, ${c.label}`, all ? dept : c.key) })) } : {}),
+      ...(open ? { under: at.map((c): GridRow => ({ id: `${LINE_ID.account(a.code)}:${c.key}`, label: c.label, ...rowAt(a, c.key, `${name}, ${c.label}`, dept) })) } : {}),
       lead: (
-        <button type="button" className={f.chevron} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the ${whose} of ${a.code}`} title={open ? `Hide the ${whose}` : `Show the ${whose}`}
-          onClick={() => setOut((cur) => new Set(cur.has(a.code) ? [...cur].filter((c) => c !== a.code) : [...cur, a.code]))}>{open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}</button>
+        <button type="button" className={f.chevron} aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} the places of ${a.code}`} title={open ? 'Hide the places' : 'Show the places'}
+          onClick={() => setClosed((cur) => new Set(cur.has(a.code) ? [...cur].filter((c) => c !== a.code) : [...cur, a.code]))}>{open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}</button>
       ),
     };
   };
@@ -176,16 +179,19 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
 
   const selling = onItsSales(dept, places) || dept === places.others;
   const off = keptToTyped(shown, actual.autoFill);
+  const sheet = several ? { ...columnsByShowroom(laid, several, tools.showPct), views: monthsByShowroom(tables, dept) } : { ...laid, views };
   const rows = shown.length === 0 ? [] : forecastTableRows({
     dept: all ? null : { name: deptLabel ?? dept, selling },
-    scopes, views, blocks, showCodes: tools.showCodes, source: null, ...sources,
+    scopes: sheet.scopes, views: sheet.views, blocks, showCodes: tools.showCodes, source: null, ...sources,
+    groupDetail: (block, title, codes) => detailByShowroom(dept, (on) => sourcesOn.get(on)?.groupDetail(block, title, codes)),
+    chargeDetail: (id, title) => detailByShowroom(dept, (on) => sourcesOn.get(on)?.chargeDetail(id, title)),
     shows: (code) => shows.has(code), line: lineRow, figure: () => null, apart: () => ({ first: [], last: [] }),
   });
   return (
     <ForecastSheet
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange} blocks={blocks}
       department={{ ...chosen, selling, choices, hint: placeHint(dept, places, canType) }} leftOut={ticked ? othersNotTicked(shown.map((m) => ownOf(byMonth, m)), ticked) : null}
-      every={months} months={shown} views={views} columns={columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over, places.opex != null)}
+      every={months} months={shown} views={views} columns={sheet.columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over, places.opex != null)}
       about={off ? [ABOUT, off] : [ABOUT]} save={null} extra={null}
       display={canType ? <ReportSwitch on={showEmpty} onChange={setShowEmpty}>Empty lines</ReportSwitch> : null}
       bar={canType && tools.mode === 'single' && shown.length > 1 ? <p className={f.empty}>Whole range only shows: pick By month to type.</p> : null}

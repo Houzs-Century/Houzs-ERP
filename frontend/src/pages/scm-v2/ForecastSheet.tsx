@@ -140,8 +140,9 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
   const drag: TableDrag | null = canArrange && !phone && !arranging ? { ...DRAGGED, moves: arrange } : null;
   const places = rowPlaces(blocks);
   const laid = drag ? laidRows('pnl', gridRows(rows, (id) => places.get(id) ?? null), arrange.layout, null) : NOT_LAID;
+  const laidOut = [fileBase, tools.mode, tools.showPct ? 1 : 0, ...(columns.some((c) => c.over) ? ['showrooms'] : [])].join('|');
   const table = ready && (
-    <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
+    <FinanceGrid layoutKey={laidOut} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
       columns={columns} rows={withGrips(rows, laid)} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
       ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${names ? `, ${names}` : ''}`} drillKey={`${names ?? dept}|${months.join()}|${tools.mode}`} foot={<>{drag && <span>{drag.hint}</span>}<span>{note}</span></>} />
   );

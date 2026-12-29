@@ -34,7 +34,7 @@ const errText = (e: unknown): string => (e instanceof Error && e.message ? e.mes
     `shows` while it is on there too. `past`: the months gone by shown, `forecasts` the forecast of each, `apart` the months
     kept with the company's places as one department, `views` every column's month that is not the forecast's own (Actual, the
     difference, a month gone by's forecast), of the department and of each showroom added up in it (shownOn), `says` what a
-    figure there says on hover, `others` what the books hold on no line of the forecast, `teams` G&A's HQ teams' pay,
+    figure there says on hover, `others` what the books hold of each on no line of the forecast, `teams` G&A's HQ teams' pay,
     `newOrders` the orders a month took, `revenue` how a month gone by's sales were worked out.
     Given: `rooms`, on the Showroom, its showrooms ticked; `ran`, the months typed while they ran, `live` their forecast as typed
     (whose → month), which stands where none was kept; `since`, what is typed on the months gone by; `split`, what a month gone by
@@ -96,7 +96,7 @@ export function useForecastCompare(at: {
     };
     return new Map(whose.map((on) => [on, monthsOf(on)] as const));
   }, [whose, at.rooms, places, onDept, deptRead.data, read, company, accounts]);
-  const itsMonth = (month: string): ActualMonth | undefined => actual.get(at.dept)?.[month];
+  const itsMonth = (on: string, month: string): ActualMonth | undefined => actual.get(on)?.[month];
 
   const views = useMemo<Readonly<Partial<Record<string, Readonly<Record<string, MonthView>>>>>>(() => Object.fromEntries(whose.map((on) => {
     const out: Record<string, MonthView> = {};
@@ -123,7 +123,7 @@ export function useForecastCompare(at: {
   const says = (on: string, key: string, code: string): string | null => {
     const { kind, month } = columnOf(key);
     if (kind === 'difference') return DIFFERENCE_TITLE;
-    if (kind === 'actual') return actual.get(on)?.[month]?.says[code] ?? null;
+    if (kind === 'actual') return itsMonth(on, month)?.says[code] ?? null;
     const p = past.find((x) => x.month === month);
     return p ? keptTitle(p) : null;
   };
@@ -132,10 +132,10 @@ export function useForecastCompare(at: {
   return {
     on, setOn, offered, shows, past, forecasts, apart, views, says, revenue,
     current: withCurrent ? at.current : null,
-    others: (key: string) => (columnOf(key).kind === 'actual' ? itsMonth(columnOf(key).month)?.others ?? {} : {}),
+    others: (on: string, key: string) => (columnOf(key).kind === 'actual' ? itsMonth(on, columnOf(key).month)?.others ?? {} : {}),
     teams: (key: string): Readonly<Record<string, number>> | null => {
       const { kind, month } = columnOf(key);
-      return kind === 'actual' ? itsMonth(month)?.teams ?? {} : null;
+      return kind === 'actual' ? itsMonth(at.dept, month)?.teams ?? {} : null;
     },
     newOrders: (month: string): number | null => kept.data?.newOrders[month] ?? (kept.data ? 0 : null),
     waiting: enabled && (kept.isPending || bought.isPending || pnl.waiting || (onDept && deptRead.isPending)),

@@ -80,7 +80,7 @@ export function printedTable(t: SheetTable, fmt: (sen: number) => string = fmtSe
     return out;
   });
   const beside = t.rows.map((r) => [null, ...printed.map((p) => (r.cells.length === 0 || p.cols.length < 2 ? null : cellText(r, p.cols[1]!)))]);
-  const columnHead = printed.some((p) => p.group) ? groupedHead(printed, t.labelHeader ?? '') : [head];
+  const columnHead = printed.some((p) => headingsOf(p).length > 0) ? groupedHead(printed, t.labelHeader ?? '') : [head];
   const titleRow: PrintedCell[][] = t.title ? [[{ content: t.title, colSpan: printed.length + 1, styles: { halign: 'left' } }]] : [];
   return { head, headRows: [...titleRow, ...columnHead], body, beside, printed };
 }

@@ -606,7 +606,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
     'This journal entry was reversed and cannot be posted. Create a new one.',
 };
 
-const SERVER_SENTENCE_WINS: ReadonlySet<string> = new Set(['so_migrated_readonly', 'payment_edit_locked', 'already_on_report']);
+const SERVER_SENTENCE_WINS: ReadonlySet<string> = new Set(['so_migrated_readonly', 'payment_edit_locked', 'already_on_report', 'qty_exceeds_remaining']);
 
 const isErrorCode = (s: string) => /^[a-z][a-z0-9_]*$/.test(s.trim());
 
@@ -623,7 +623,7 @@ export function humanApiError(status: number, body: string): string {
     const j = JSON.parse(body) as { error?: unknown; reason?: unknown; message?: unknown };
     const isPlain = (r: string) =>
       !!r && r.length < 200 && !r.trim().startsWith('{') && !isErrorCode(r) &&
-      !/violates|constraint|null value|column|relation|syntax|PGRST|error_code|\b\d{5}\b/i.test(r);
+      !/violates|constraint|null value|column|relation|syntax|PGRST|error_code|(?:^|[^-/\w])\d{5}\b/i.test(r);
 
     const withoutTail = (r: string) => r.replace(/\s*\([^()]*\)\s*(\.?)\s*$/, '$1').trim();
     const sayable = (raw: unknown): string | null => {

@@ -18,14 +18,13 @@
 
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { scopeToCompany, type CompanyScopeCtx } from './companyScope';
+import { rowsInCompany, scopeToCompany, type CompanyScopeCtx } from './companyScope';
 import { lookupByIds, type ExportWindow } from './document-line-export';
 import { chunkIn } from './paginate-all';
-import { pageWithTruncation } from './outstanding-po-lines';
+import { SO_LINE_READ_COLS, readLineBindings, readLineStaff, readLinkedDos, readLinkedPoLines, readLinkedToLines, type LinkedDoLine, type Sb } from './so-list-line-reads';
 import { fromSoList, orderSoList, type SoListRead } from './so-list-read';
 import { buildSoListRows, type SoListPrior, type SoListRow } from './so-list-rows';
 import { warehouseLabel } from './warehouse-label';
-import { bindingsFor } from './autocount-outbox';
 import { doCountsAsDelivered } from '../shared/do-shipped-states';
 import { buildVariantSummary } from '../shared/variant-summary';
 import { bookSpellingOrOwn } from '../../services/autocount-writeback';
@@ -35,9 +34,7 @@ import { bookLineItem } from '../../services/autocount-book-item';
 import { soDeliveredCounts } from './so-deliverable-remaining';
 import type { SoListLine } from './so-line-export-columns';
 
-export const SO_LINE_READ_COLS =
-  'id, doc_no, line_no, created_at, item_code, description, description2, variants, remark, item_group, uom, ' +
-  'location, warehouse_id, qty, stock_status, unit_price_sen, discount_sen, total_sen, line_delivery_date';
+export { SO_LINE_READ_COLS };
 
 type LineRow = {
   id: string;
@@ -62,15 +59,6 @@ type LineRow = {
 };
 
 type Res<T> = PromiseLike<{ data: T[] | null; error: { message: string } | null }>;
-type Q = {
-  select(cols: string): Q;
-  order(col: string, opts: { ascending: boolean; nullsFirst?: boolean }): Q;
-  in(col: string, vals: string[]): Q;
-  eq(col: string, val: unknown): Q;
-  not(col: string, op: string, val: unknown): Q;
-  range(from: number, to: number): Res<unknown>;
-};
-type Sb = { from(table: string): Q };
 
 const num = (v: number | string | null | undefined): number | null => {
   if (v === null || v === undefined || v === '') return null;
@@ -100,25 +88,6 @@ function lineDescription2(itemGroup: string | null, variants: unknown, stored: s
   return summary || text(stored);
 }
 
-const BY_ID_LIMIT = 1000;
-
-async function readLinkedToLines<T extends { so_item_id: string | null }>(
-  lineIds: string[],
-  base: () => Q,
-): Promise<{ data: T[]; error: string | null }> {
-  if (lineIds.length <= BY_ID_LIMIT) {
-    const r = await chunkIn<T>(lineIds, (batch, from, to) =>
-      base().in('so_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-    return { data: r.data, error: r.error ? r.error.message : null };
-  }
-  const wanted = new Set(lineIds);
-  const r = await pageWithTruncation<T>((from, to) =>
-    base().not('so_item_id', 'is', null).order('id', { ascending: true }).range(from, to));
-  if (r.error) return { data: [], error: r.error.message };
-  if (r.truncated) return { data: [], error: 'more linked lines than one export can read' };
-  return { data: (r.data ?? []).filter((x) => !!x.so_item_id && wanted.has(x.so_item_id)), error: null };
-}
-
 type HeaderFields = SoListRow & {
   doc_no?: string;
   customer_delivery_date?: string | null;
@@ -134,7 +103,8 @@ type HeaderFields = SoListRow & {
  * Attach `lines` (SoListLine[], printed order) and the order's AutoCount header
  * spellings (SoBookHeader) to each row. `prior` is what buildSoListRows already
  * read for these orders (delivered / returned / remaining, base-table headers,
- * warehouses); pass null to read them here.
+ * warehouses, and with its `lines` option the lines and what hangs off them);
+ * pass null to read them here.
  */
 export async function attachSoLines(
   sbIn: unknown,
@@ -146,9 +116,12 @@ export async function attachSoLines(
   const docNos = [...new Set(rows.map((r) => r.doc_no).filter((d): d is string => !!d))];
   if (docNos.length === 0) return { error: null, lineCount: 0 };
 
-  const lineRead = await chunkIn<LineRow>(docNos, (batch, from, to) =>
-    scopeToCompany(sb.from('mfg_sales_order_items').select(SO_LINE_READ_COLS), c)
-      .in('doc_no', batch).order('doc_no', { ascending: true }).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const shared = prior?.shared ?? null;
+  const lineRead = shared
+    ? { data: rowsInCompany(shared.lines.data as unknown as Array<LineRow & { company_id: number | null }>, c) as LineRow[], error: shared.lines.error }
+    : await chunkIn<LineRow>(docNos, (batch, from, to) =>
+      scopeToCompany(sb.from('mfg_sales_order_items').select(SO_LINE_READ_COLS), c)
+        .in('doc_no', batch).order('doc_no', { ascending: true }).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (lineRead.error) return { error: `lines: ${lineRead.error.message}`, lineCount: 0 };
   const all = lineRead.data;
   const lineIds = all.map((l) => l.id);
@@ -170,39 +143,35 @@ export async function attachSoLines(
     }
   }
 
-  type DoLine = { id: string; so_item_id: string | null; qty: number | null; delivery_order_id: string | null };
-  const doLines = await readLinkedToLines<DoLine>(lineIds, () =>
-    scopeToCompany(sb.from('delivery_order_items').select('id, so_item_id, qty, delivery_order_id'), c));
+  const doLinesProm = shared?.doLines
+    .then((r) => ({ data: rowsInCompany(r.data, c), error: r.error }))
+    ?? readLinkedToLines<LinkedDoLine>(lineIds, () =>
+      scopeToCompany(sb.from('delivery_order_items').select('id, so_item_id, qty, delivery_order_id'), c));
+  const [doLines, poLines, staff, bindings] = await Promise.all([
+    doLinesProm,
+    shared?.poLines ?? readLinkedPoLines(sb, c, lineIds),
+    shared?.staff ?? readLineStaff(sb, rows),
+    shared?.bindings ?? readLineBindings(sb, c, all.map((l) => l.item_code ?? '')),
+  ]);
   if (doLines.error) return { error: `delivery order lines: ${doLines.error}`, lineCount: 0 };
-  const dos = await lookupByIds<{ id: string; do_number: string | null; status: string | null }>(
-    doLines.data.map((l) => l.delivery_order_id),
-    (batch, from, to) => scopeToCompany(sb.from('delivery_orders').select('id, do_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const knownDos = new Map(rowsInCompany(shared?.dos ?? [], c).map((d) => [d.id, d] as const));
+  const dos = await readLinkedDos(sb, c, doLines.data, knownDos);
   if (dos.error) return { error: `delivery orders: ${dos.error}`, lineCount: 0 };
   const doNos = new Map<string, Set<string>>();
   const onDo = new Map<string, number>();
   for (const l of doLines.data) {
-    const d = l.delivery_order_id ? dos.byId.get(l.delivery_order_id) : undefined;
+    const d = l.delivery_order_id ? dos.data.get(l.delivery_order_id) : undefined;
     if (!l.so_item_id || !d || String(d.status ?? '').toUpperCase() === 'CANCELLED') continue;
     if (d.do_number) doNos.set(l.so_item_id, (doNos.get(l.so_item_id) ?? new Set()).add(d.do_number));
     if (!doCountsAsDelivered(d.status)) onDo.set(l.so_item_id, (onDo.get(l.so_item_id) ?? 0) + Number(l.qty ?? 0));
   }
 
-  type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null; delivery_date: string | null };
-  const poLines = await readLinkedToLines<PoLine>(lineIds, () =>
-    scopeToCompany(sb.from('purchase_order_items').select('id, so_item_id, purchase_order_id, delivery_date'), c));
-  if (poLines.error) return { error: `purchase order lines: ${poLines.error}`, lineCount: 0 };
-  const pos = await lookupByIds<{ id: string; po_number: string | null; status: string | null }>(
-    poLines.data.map((l) => l.purchase_order_id),
-    (batch, from, to) => scopeToCompany(sb.from('purchase_orders').select('id, po_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (pos.error) return { error: `purchase orders: ${pos.error}`, lineCount: 0 };
+  if (poLines.error) return { error: poLines.error, lineCount: 0 };
   const poNos = new Map<string, Set<string>>();
   const poDate = new Map<string, string>();
   for (const l of poLines.data) {
-    const p = l.purchase_order_id ? pos.byId.get(l.purchase_order_id) : undefined;
-    if (!l.so_item_id || !p || String(p.status ?? '').toUpperCase() === 'CANCELLED') continue;
-    if (p.po_number) poNos.set(l.so_item_id, (poNos.get(l.so_item_id) ?? new Set()).add(p.po_number));
+    if (!l.so_item_id) continue;
+    if (l.po_number) poNos.set(l.so_item_id, (poNos.get(l.so_item_id) ?? new Set()).add(l.po_number));
     const dd = ymd(l.delivery_date);
     const cur = poDate.get(l.so_item_id);
     if (dd && (!cur || dd < cur)) poDate.set(l.so_item_id, dd);
@@ -215,18 +184,8 @@ export async function attachSoLines(
       (batch, from, to) => sb.from('warehouses').select('id, code, name')
         .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (wh.error) return { error: `warehouses: ${wh.error}`, lineCount: 0 };
-  const staff = await lookupByIds<{ id: string; name: string | null }>(
-    rows.map((r) => r.salesperson_id ?? null),
-    (batch, from, to) => sb.from('staff').select('id, name')
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (staff.error) return { error: `staff: ${staff.error}`, lineCount: 0 };
-
-  let bindings: Map<string, string>;
-  try {
-    bindings = await bindingsFor(sb as never, (c.get('companyId') as number | undefined) ?? null, all.map((l) => l.item_code ?? ''));
-  } catch (e) {
-    return { error: `item bindings: ${(e as Error).message}`, lineCount: 0 };
-  }
+  if (bindings.error) return { error: `item bindings: ${bindings.error}`, lineCount: 0 };
 
   const byDoc = new Map<string, LineRow[]>();
   for (const l of all) byDoc.set(l.doc_no, [...(byDoc.get(l.doc_no) ?? []), l]);
@@ -234,11 +193,11 @@ export async function attachSoLines(
   for (const r of rows) {
     const docNo = r.doc_no ?? '';
     const inBook = acDocNo.get(docNo) != null;
-    const staffName = r.salesperson_id ? text(staff.byId.get(r.salesperson_id)?.name) : null;
+    const staffName = r.salesperson_id ? text(staff.data.get(r.salesperson_id)?.name) : null;
     const book = soBookHeaderOf(r, acDocNo.get(docNo) ?? null, staffName);
     const lines: SoListLine[] = [...(byDoc.get(docNo) ?? [])].sort(byLinePosition).map((l) => {
       const item = inBook
-        ? bookLineItem({ itemCode: l.item_code, description: l.description, category: l.item_group, uom: l.uom }, null, { bindings })
+        ? bookLineItem({ itemCode: l.item_code, description: l.description, category: l.item_group, uom: l.uom }, null, { bindings: bindings.data })
         : null;
       const d = reading.get(l.id);
       const w = l.warehouse_id ? wh.byId.get(l.warehouse_id) : null;
@@ -299,7 +258,7 @@ export async function buildSoExportRows(
   let lineCount = 0;
   for (let i = 0; i < rows.length; i += ROW_PAGE) {
     const page = rows.slice(i, i + ROW_PAGE);
-    const prior = await buildSoListRows(sb, c, page);
+    const prior = await buildSoListRows(sb, c, page, { lines: true });
     const attached = await attachSoLines(sb, c, page, prior);
     if (attached.error) return { error: attached.error };
     lineCount += attached.lineCount;
