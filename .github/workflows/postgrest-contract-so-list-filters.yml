@@ -15,6 +15,9 @@ on:
   pull_request:
     paths:
       - backend/src/db/migrations-pg/20260914T1600_scm_so_list_line_filter_fields.sql
+      - backend/src/db/migrations-pg/20261229T1000_scm_packed_rows.sql
+      - backend/src/db/packed.ts
+      - backend/src/db/supabase.ts
       - backend/src/scm/lib/so-list-query-filters.ts
       - backend/src/scm/lib/state-filter.ts
       - backend/src/scm/lib/canonical-state.ts
@@ -61,6 +64,12 @@ jobs:
           set -euo pipefail
           psql "$PGURL" -v ON_ERROR_STOP=1 -q -f scripts/postgrest-contract/so-list-filters-fixture.sql
           psql "$PGURL" -v ON_ERROR_STOP=1 -q -f src/db/migrations-pg/20260914T1600_scm_so_list_line_filter_fields.sql
+      - name: Load the packed-rows migration
+        run: |
+          set -euo pipefail
+          psql "$PGURL" -v ON_ERROR_STOP=1 -q -c 'CREATE SCHEMA IF NOT EXISTS extensions; GRANT USAGE ON SCHEMA extensions TO service_role'
+          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f src/db/migrations-pg/20261229T1000_scm_packed_rows.sql
+          psql "$PGURL" -v ON_ERROR_STOP=1 -q -f scripts/postgrest-contract/packed-rows-fixture.sql
       - name: Start PostgREST 14.5
         run: |
           set -euo pipefail
@@ -78,6 +87,8 @@ jobs:
           docker logs postgrest | tail -5
       - name: Drive the list filters through PostgREST
         run: npx tsx scripts/postgrest-contract/so-list-filters.check.ts
+      - name: Read lists packed and plain through PostgREST
+        run: npx tsx scripts/postgrest-contract/packed-rows.check.ts
       - name: PostgREST log
         if: always()
         run: docker logs postgrest | tail -40

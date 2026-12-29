@@ -68,6 +68,9 @@ export function unseal(input: Uint8Array): string {
   return Buffer.concat(out).toString("utf8");
 }
 
+/** The rows scm.packed_rows sent, as one JSON array. Each row arrives with a comma in front. */
+export const unsealRows = (input: Uint8Array): string => `[${unseal(input).slice(1)}]`;
+
 /** A SELECT whose whole result Postgres compresses into one text value. */
 export const packedSql = (text: string) => `SELECT encode(int4send(octet_length(m)) || m, 'base64') AS packed FROM (
   SELECT extensions.pgp_sym_encrypt(coalesce(json_agg(q)::text, '[]'), '${PACK_KEY}', '${PACK_OPTIONS}') AS m FROM (${text}
