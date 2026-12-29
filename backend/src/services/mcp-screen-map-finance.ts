@@ -937,7 +937,7 @@ export const FINANCE_SCREENS: ScreenPage[] = [
     sections: ["Key figures", "Profit and loss", "Sales and profit, 12 months", "Balance sheet", "Cash flow", "Orders taken", "Who owes us, what we owe", "Purchasing, delivery and service"],
     tabs: [],
     actions: [
-      act("Month", "select", "Picks one of the last 12 finished months.", PAGE, "none"),
+      act("Month", "field", "Picks one of the last 12 finished months.", PAGE, "none"),
       act("Read them again", "button", "Shown when a figure could not be read: reads those again.", PAGE, "none"),
       act("Download PDF", "button", "Opens the browser's print, one A4 page per sheet.", PAGE, "none"),
     ],
