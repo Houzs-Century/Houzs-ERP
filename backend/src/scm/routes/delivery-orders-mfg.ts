@@ -132,7 +132,7 @@ import { withDoStatusAudit } from '../lib/do-status-audit';
 import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { resolveWorkedOutSources } from '../lib/do-line-worked-out-sources';
 import { resolveDoSourceChains } from '../lib/do-line-source';
-import { sharedLiveMrp } from '../lib/live-mrp-memo';
+import { doDetailMrp } from '../lib/do-detail-plan';
 import { queueDoShippedFromStamp, markDoShippedFromReturned, withShippedFromStamp, DO_RACK_OUT_REASON } from '../lib/do-shipped-from-stamp'; import { rackShipState, retireDoRackCycle, DO_RACK_IN_REASON } from '../lib/do-rack-cycle';
 import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
@@ -1840,7 +1840,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   }));
   const doCompanyId = activeCompanyId(c) ?? null;
   const [chainsByLine, downstreamMap] = await Promise.all([
-    resolveDoSourceChains(sb, doCompanyId, chainLines, () => sharedLiveMrp(sb, c.env.DB, doCompanyId).result),
+    resolveDoSourceChains(sb, doCompanyId, chainLines, () => doDetailMrp(sb, c, (h.data as { updated_at?: string | null }).updated_at ?? null, chainLines.map((l) => l.so_item_id), Date.now)),
     doLineDownstream(sb, rawItems.map((it) => it.id)),
   ]);
   const { lineWh, byLine: sourcesByLine } = await resolveWorkedOutSources(sb, [{

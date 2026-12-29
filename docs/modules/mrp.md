@@ -141,7 +141,9 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   writes (`lib/list-mrp-source.ts`). Older than 45 min or missing = live, and
   the list says so; **Refresh** recomputes at most once a minute. Each list
   shows "MRP as of hh:mm". SO detail coverage reads the same snapshot, and runs
-  live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`).
+  live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`). DO
+  detail does the same, live when the DO or a SO on its lines was saved after it
+  (`lib/do-detail-plan.ts`).
 - The cron refreshes both snapshots every 30 min in office hours, hourly
   otherwise (`OFFICE_HOURS_REFRESH_MIN` in `lib/cron-cadence.ts`).
 - **Transfer instead of PO** (both companies; owner 2026-12-03 Houzs,
