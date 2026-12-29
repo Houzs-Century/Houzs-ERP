@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, type SQL } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
 import { hr_attendance, hr_employees, hr_leave_requests, hr_ot_claims, hr_punch_corrections, hr_payslips, hr_working_hours } from "../db/schema";
@@ -26,6 +26,7 @@ import { hasPermission } from "../services/permissions";
 import { HR_REVIEW_PERMISSION, notifyHrRequestDecided, notifyHrRequestFiled } from "../services/hrRequestNotify";
 import { checkPunchLocation, instantOnWorkDate } from "../scm/shared/hr-attendance";
 import { employedOn } from "../scm/shared/hr-employee";
+import { variablePayWindow } from "../scm/shared/hr-payroll";
 import { attendanceView, tripCrewCutoff, isForgottenOpenPunch, asDate, punchGateRefusal, rowSegments, segmentSummaryColumns, type AttendanceRow } from "./lib/hr-attendance-view";
 import { applyPunch, daySummary, MAX_PUNCH_PAIRS } from "./lib/hr-attendance-segments";
 import { loadSites, loadAttendanceSettings } from "./lib/hr-attendance-store";
@@ -49,7 +50,8 @@ import { hrReviewRefusal } from "./lib/hr-review-guard";
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { tripCrewOnOpenDays, type OnTrip } from "./lib/hr-trip-crew-day";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
-import { computePeriod, cutoffDayResolver } from "./lib/hr-payroll-store";
+import { computePeriod, cutoffDayResolver, periodBounds } from "./lib/hr-payroll-store";
+import { payMonthOf } from "./lib/hr-late-days";
 import { firstPayrollPeriod } from "./lib/hr-payslip";
 import { slipOut, type SlipRow } from "./hr-payroll";
 import { NOT_A_PICTURE, pictureTypeOf } from "../lib/file-content";
@@ -409,29 +411,33 @@ attendance.get("/ot", async (c: Ctx) => {
   return c.json({ canConfirm, mine, pending });
 });
 
-/* Desktop month view (HC-0125): every OT claim in a month across the company,
-   any status, so HR confirms on the computer and can review a whole month at
-   once. Same hr.ot.confirm gate as the phone's review; company-scoped. */
+/* Desktop view of one payroll month (HC-0125; owner 2026-12-29: the 23rd to the
+   22nd, as payroll pays it): every OT claim in it, any status. `request` opens
+   the month that pays that claim. Same gate and scope as the phone's review. */
 attendance.get("/ot/admin", async (c: Ctx) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   if (!canConfirmOt(c)) return c.json({ error: "forbidden", message: "You cannot review overtime." }, 403);
-  const month = c.req.query("month") ?? todayMyt().slice(0, 7);
-  if (!/^\d{4}-\d{2}$/.test(month)) return c.json({ error: "bad_month", message: "Pick a month as YYYY-MM." }, 400);
-  // Upper bound is the first day of NEXT month (exclusive), not `${month}-31`:
-  // that literal is an invalid date for 30-day months and February, so Postgres
-  // threw and the whole OT month view 500'd (owner 2026-11-24).
-  const [my, mm] = month.split("-").map(Number);
-  const nextMonthFirst = mm === 12 ? `${my + 1}-01-01` : `${my}-${String(mm + 1).padStart(2, "0")}-01`;
+  const asked = c.req.query("month");
+  if (asked !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(asked)) return c.json({ error: "bad_month", message: "Pick a month as YYYY-MM." }, 400);
   const db = getDb(c.env);
-  const rows = await db
-    .select({ c: hr_ot_claims, name: hr_employees.name, emp_no: hr_employees.emp_no })
-    .from(hr_ot_claims)
-    .innerJoin(hr_employees, eq(hr_employees.id, hr_ot_claims.employee_id))
-    .where(and(eq(hr_ot_claims.company_id, co.companyId), gte(hr_ot_claims.work_date, `${month}-01`), lt(hr_ot_claims.work_date, nextMonthFirst), otScopeCond(c)))
-    .orderBy(asc(hr_ot_claims.work_date), asc(hr_ot_claims.id));
-  const claims = rows.map((r) => ({ ...otOut(r.c), employeeName: r.name, empNo: r.emp_no, reviewedAt: r.c.reviewed_at ?? null }));
-  return c.json({ month, claims });
+  const cutoffDayOf = await cutoffDayResolver(db, co.companyId);
+  const claimsWhere = (...only: SQL[]) =>
+    db
+      .select({ c: hr_ot_claims, name: hr_employees.name, emp_no: hr_employees.emp_no, resigned_on: hr_employees.resigned_on })
+      .from(hr_ot_claims)
+      .innerJoin(hr_employees, eq(hr_employees.id, hr_ot_claims.employee_id))
+      .where(and(eq(hr_ot_claims.company_id, co.companyId), otScopeCond(c), ...only))
+      .orderBy(asc(hr_ot_claims.work_date), asc(hr_ot_claims.id));
+  const paidIn = (r: { c: { work_date: string }; resigned_on: string | null }) => payMonthOf(r.c.work_date, cutoffDayOf, r.resigned_on ?? "");
+  const requestId = Number(c.req.query("request"));
+  const request = asked === undefined && Number.isInteger(requestId) && requestId > 0 ? (await claimsWhere(eq(hr_ot_claims.id, requestId))).at(0) : undefined;
+  const month = asked ?? (request ? paidIn(request) : todayMyt().slice(0, 7));
+  const { year, month: monthNo, last } = periodBounds(month);
+  const cycle = variablePayWindow(year, monthNo, cutoffDayOf(month), "");
+  const rows = await claimsWhere(gte(hr_ot_claims.work_date, cycle.from), lte(hr_ot_claims.work_date, last));
+  const claims = rows.filter((r) => paidIn(r) === month).map((r) => ({ ...otOut(r.c), employeeName: r.name, empNo: r.emp_no, reviewedAt: r.c.reviewed_at ?? null }));
+  return c.json({ month, cycle, claims });
 });
 
 attendance.post("/ot", async (c: Ctx) => {
