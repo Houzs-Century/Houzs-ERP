@@ -819,7 +819,7 @@ export default {
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-brief]", e))
       );
-    } else if (event.cron === "*/30 * * * *") {
+    } else if (event.cron === "3,33 * * * *") {
       // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
       // Forecast P&L shows it (on the 1st, at 00:00 MYT, the forecast it starts with), and
       // a month gone by since 2026-09 never kept, rebuilt as at its 1st. One month a run,
