@@ -23,6 +23,7 @@ import {
   clearBrowserStorageIdentity,
 } from "../lib/storageIdentity";
 import { clearAllScmHandoffs } from "../lib/scmHandoffStorage";
+import { dropPrintPreviews } from "../lib/printPreviewCache";
 import { writeRememberedEmail } from "../lib/rememberedEmail";
 import { headStartFailed } from "../lib/lazyPage";
 import { forgetNativeSession, inPhoneApp, rememberNativeSession } from "../lib/nativeSession";
@@ -39,15 +40,16 @@ function resetMemoryCaches(): void {
   clearApiCache();
 }
 
-function resetSessionCaches(): void {
+function resetSessionCaches(): Promise<void> {
   clearAllScmHandoffs();
   clearBrowserStorageIdentity();
   resetMemoryCaches();
   clearQuerySnapshots();
+  return dropPrintPreviews();
 }
 
 function clearForSignIn(): void {
-  if (!requestsHeld()) resetSessionCaches();
+  if (!requestsHeld()) void resetSessionCaches();
 }
 
 function somethingTyped(): boolean {
@@ -122,7 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const dropPage = useCallback(() => {
-    resetSessionCaches();
+    void resetSessionCaches();
     setState((prev) => ({ ...prev, user: null, ended: null, loading: true, leaving: true }));
   }, []);
 
@@ -145,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     tokenStore.clear();
-    resetSessionCaches();
+    void resetSessionCaches();
     setState((prev) => ({ ...prev, user: null, openFailed: false }));
   }, [coverPage]);
 
@@ -354,7 +356,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password,
       });
       rememberDevice(res);
-      resetSessionCaches();
+      void resetSessionCaches();
       tokenStore.set(res.token);
       storeSessionPass(res);
       await fetchMe();
@@ -375,7 +377,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     tokenStore.clear();
     forgetNativeSession();
-    resetSessionCaches();
+    await resetSessionCaches();
     try {
       for (const store of [sessionStorage, localStorage]) {
         for (const k of Object.keys(store)) {

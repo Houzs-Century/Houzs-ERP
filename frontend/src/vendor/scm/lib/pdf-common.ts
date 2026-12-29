@@ -5,6 +5,7 @@ import {
   getBrandingLogoCache,
 } from '../../../lib/branding';
 import { parkNamedPreview } from '../../../lib/namedPreview';
+import { PRINT_PREVIEW_CACHE } from '../../../lib/printPreviewCache';
 import { setPdfHost } from '../../../../../shared/src/vendor/scm/lib/pdf-host';
 import { letterheadFromBranding } from '../../../../../shared/src/vendor/scm/lib/pdf-letterhead';
 import type { FontAssetUrl } from '../../../../../shared/src/vendor/scm/lib/pdf-core';
@@ -203,7 +204,6 @@ async function namedPreviewUrl(blob: Blob, filename: string): Promise<string | n
   }
 }
 
-const PRINT_CACHE = 'houzs-print-preview';
 const PRINT_PREFIX = '/print-preview/';
 const PRINT_KEEP = 5;
 
@@ -215,7 +215,7 @@ async function putPrintPreview(
   const probe = await fetch(`${PRINT_PREFIX}__probe`, { cache: 'no-store' }).catch(() => null);
   if (!probe || probe.headers.get('x-houzs-print-preview') !== '1') return null;
 
-  const cache = await caches.open(PRINT_CACHE);
+  const cache = await caches.open(PRINT_PREVIEW_CACHE);
   const keys = await cache.keys();
   await Promise.all(keys.slice(0, Math.max(0, keys.length - (PRINT_KEEP - 1))).map((k) => cache.delete(k)));
 
