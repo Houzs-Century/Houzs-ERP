@@ -717,6 +717,21 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
     detail: "basic",
   },
   {
+    path: "/scm/awb-scan",
+    title: "Courier Packing",
+    purpose: "Scan the barcode on each courier label (AWB) to mark the parcel packed. It says when a parcel is cancelled or was packed before, and how many are left to pack in the warehouse. Stock does not move here.",
+    sidebar: `${SB_WH} > Courier Packing`,
+    gate: { kind: "open" },
+    keywords: ["scan AWB", "pack parcel", "courier label", "barcode", "SPX", "Houzs Scan", "扫描", "包裹", "打包", "imbas", "bungkus"],
+    sections: [],
+    tabs: [],
+    actions: [
+      act("Check", "button", "Marks the parcel with the typed tracking number packed, the same as scanning it.", "Load (scm.do.load) or Courier manage (scm.do.courier_manage)", "The parcel is packed; the courier's delivery man may get a WhatsApp."),
+      act("See list", "button", "Shows the parcels left to pack and those packed and not collected yet.", "Load (scm.do.load) or Courier manage (scm.do.courier_manage)"),
+    ],
+    detail: "basic",
+  },
+  {
     path: "/scm/warehouses",
     title: "Warehouses",
     purpose: "List of warehouses (name, country, address, status) with create and edit.",

@@ -7,7 +7,7 @@ import { correlateError, correlatedFetch, requestIdFromError, requestIdFromRespo
 import { NOTHING_SAVED, signedInAgain, writesPaused } from "./sessionHold";
 
 const TMS_ROOT = "/api/tms";
-const ORDINARY_ERP_CALL = "/api/companies";
+const ORDINARY_ERP_CALL = "/api/companies?for=tms";
 const READ_TIMEOUT_MS = 30_000;
 const WRITE_TIMEOUT_MS = 45_000;
 const SLOW_MS = 800;
