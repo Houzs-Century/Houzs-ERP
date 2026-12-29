@@ -1,3 +1,9 @@
+// company-scope-file: the `lock_key` writes in this file target
+// scm.stock_allocation_recompute_lock, which carries NO company_id — mig 0083
+// stamped 116 tables and left this one alone, deliberately. It is global
+// infrastructure: ONE recompute runs at a time across the whole system, which is
+// the entire point of the lock. There is no company to scope to, and adding one
+// would let two companies recompute concurrently over shared inventory.
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 const LOCK_TABLE = 'stock_allocation_recompute_lock';
