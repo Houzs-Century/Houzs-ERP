@@ -258,7 +258,7 @@ describe('the Orders & bills column beside them', () => {
       facilities: [{ code: '460-0009', lender: 'SAMPLE BANK', tenorDays: 60, rateBp: 67, owedNowSen: 200_000, suppliers: ['Alpha Trading'] }],
       interestLeftOut: [{ code: '900-L004', name: 'LOAN INTEREST' }],
     } }));
-    expect(note).toContain('Trade finance (SAMPLE BANK): RM 2,000.00 owed today, each draw repaid on the due date typed on its payment voucher, else 2 months after it, with the interest typed there, else 0.67% of the draw; its planned draws pay Alpha Trading.');
+    expect(note).toContain('Trade finance (SAMPLE BANK): RM 2,000.00 owed today, each draw repaid on the due date typed on its payment voucher, else 2 months after it, with the interest typed there, else 0.67% of the draw; its planned draws pay Alpha Trading, whose bills go by the payment term here, not by their due date.');
     expect(note).toContain("The Forecast P&L's 900-L004 LOAN INTEREST is left out: the interest comes with each repayment.");
     expect(forecastNote(forecast({ tf: { facilities: [{ code: '460-0009', lender: 'B', tenorDays: 30, rateBp: 0, owedNowSen: 0, suppliers: [] }], interestLeftOut: [] } })))
       .toContain('Trade finance (B): RM 0.00 owed today, each draw repaid on the due date typed on its payment voucher, else a month after it, with the interest typed there, else 0.00% of the draw.');
