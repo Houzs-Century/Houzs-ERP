@@ -15,6 +15,7 @@ import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
 import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { statutoryAgeNote } from "../../vendor/shared/hr-payroll";
 import { pcbHasFigure } from "../../vendor/shared/hr-pcb";
 import { errText, ghostBtn, primaryBtn } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
@@ -53,7 +54,8 @@ export function PayrollTab() {
   const absenceLate = sum(absenceLateSen);
   const unknownPcb = slips.filter((s) => s.pcbStatus === "UNKNOWN").length;
   const negative = slips.filter((s) => s.netSen < 0).length;
-  const review = unknownPcb + negative;
+  const unknownAge = slips.filter((s) => s.detail.statutoryAge === "UNKNOWN").length;
+  const review = unknownPcb + unknownAge + negative;
 
   const act = async (fn: () => Promise<unknown>, ok: string) => {
     setBusy(true);
@@ -146,6 +148,7 @@ export function PayrollTab() {
 
 function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip; projected: boolean; onClose: () => void; onAdjusted: () => void }) {
   const otRows = otMultiplierRows(s.detail.otDays);
+  const ageNote = statutoryAgeNote(s.detail.statutoryAge ?? null);
   const line = (label: string, value: string, tone?: "neg" | "bold") => (
     <div className={`flex justify-between py-0.5 text-[12px] ${tone === "bold" ? "font-semibold" : ""}`}>
       <span className="text-ink-secondary">{label}</span>
@@ -225,6 +228,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           {s.detail.trip && s.detail.trip.commission.cutBps > 0 && !s.detail.trip.commission.setByHr && (
             <div>Commission rate cut {(s.detail.trip.commission.cutBps / 100).toFixed(2)}% for {s.detail.trip.commission.missedDays} missed day(s)</div>
           )}
+          {ageNote && <div className={s.detail.statutoryAge === "UNKNOWN" ? "text-amber-800 dark:text-amber-300" : undefined}>{ageNote}</div>}
           {!pcbHasFigure(s.pcbStatus) && s.pcbStatus !== "DISABLED" && <div className="text-amber-800 dark:text-amber-300">{s.detail.pcbNote}</div>}
           <div>Paid by {s.paymentMethod === "CASH" ? "cash" : `${s.bankName ?? "bank"} ${s.bankAccount ?? ""}`}</div>
         </section>

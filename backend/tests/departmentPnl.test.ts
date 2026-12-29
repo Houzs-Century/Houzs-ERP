@@ -786,6 +786,47 @@ describe("Finance's rates", () => {
     expect((await h.get(`/departments/all${SEP}`)).body.rates.merchandiseBp).toBe(300);
   });
 
+  /* Owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」, for a company with no Operation department. */
+  describe('operating and logistics', () => {
+    const settings = () => [{ company_id: CO, performance_opex_rate_bp: 1_600, performance_opex_account: '900-O001', performance_opex_also: ['900-T004'], books_start_date: '2026-01-01' }];
+    const shop = (tables: { acc_company_settings: Row[] }) => harness(world({ ...tables, acc_department_settings: [{ company_id: CO, ga_share_bp: 800, plan: SHOP_PLAN }] }), undefined, NO_PROJECTS);
+    const operatingOf = async (h: ReturnType<typeof harness>) => (await h.get(`/departments/dept?d=showroom${SEP_AND}`)).body.operating;
+
+    test('the two rates saved and read back, the accounts and the rest of the row kept; the second one taken off', async () => {
+      const tables = { acc_company_settings: settings() as Row[] };
+      const h = shop(tables);
+      expect(await operatingOf(h)).toEqual({ rateBp: 1_600, above: null, accounts: ['900-O001', '900-T004'] });
+      expect((await h.put({ dept: 'operating', pct: 15.55, above: { sen: 30_000_000, pct: 13.1 } })).body).toEqual({ ok: true, dept: 'operating', bp: 1_555, above: { sen: 30_000_000, bp: 1_310 } });
+      expect(tables.acc_company_settings).toEqual([expect.objectContaining({
+        ...settings()[0], performance_opex_rate_bp: 1_555, performance_opex_above_sen: 30_000_000, performance_opex_above_rate_bp: 1_310, updated_by: 'Finance',
+      })]);
+      expect(await operatingOf(h)).toEqual({ rateBp: 1_555, above: { sen: 30_000_000, bp: 1_310 }, accounts: ['900-O001', '900-T004'] });
+      expect((await h.put({ dept: 'operating', pct: 0, above: null })).body).toEqual({ ok: true, dept: 'operating', bp: 0, above: null });
+      expect(tables.acc_company_settings[0]).toMatchObject({ performance_opex_rate_bp: 0, performance_opex_above_sen: null, performance_opex_above_rate_bp: null });
+    });
+
+    test('the money right only; both rates checked, the second one never guessed; not for a company with an Operation department', async () => {
+      const tables = { acc_company_settings: settings() as Row[] };
+      const h = shop(tables);
+      const refused = async (body: object) => { const r = await h.put({ dept: 'operating', ...body }); return [r.status, r.body.error]; };
+      for (const pct of [101, -1, 16.005, '16', null]) expect(await refused({ pct, above: null }), String(pct)).toEqual([400, 'bad_pct']);
+      const second = [undefined, 14, {}, { sen: 40_000_000 }, { pct: 14 }, { sen: 0, pct: 14 }, { sen: 1.5, pct: 14 }, { sen: '40000000', pct: 14 }, { sen: 40_000_000, pct: 101 }];
+      for (const above of second) expect(await refused({ pct: 16, above }), JSON.stringify(above)).toEqual([400, 'bad_above']);
+      expect(tables.acc_company_settings).toEqual(settings());
+      expect((await harness(world(), ['scm.access']).put({ dept: 'operating', pct: 16, above: null })).status).toBe(403);
+      const houzs = harness(world({ acc_company_settings: settings() }));
+      expect((await houzs.put({ dept: 'operating', pct: 16, above: null })).body.error).toBe('bad_dept');
+      const pages = await Promise.all(['exhibition', 'operation', 'logistics', 'ga'].map(async (d) => (await houzs.get(`/departments/dept?d=${d}${SEP_AND}`)).body.operating));
+      expect([...pages, (await houzs.get(`/departments/all${SEP}`)).body.operating]).toEqual(Array(5).fill(null));
+    });
+
+    test('any rate of two decimals is taken: 0.07, 1.1 and 2.01 are no whole number of hundredths to a computer', async () => {
+      const h = harness(world());
+      for (const [pct, bp] of [[0.07, 7], [1.1, 110], [2.01, 201], [99.99, 9_999]]) expect((await h.put({ dept: 'ga', pct })).body, String(pct)).toEqual({ ok: true, dept: 'ga', bp });
+      expect((await h.put({ dept: 'ga', pct: 1.105 })).body.error).toBe('bad_pct');
+    });
+  });
+
   test('a From after the To, or more than 24 months, is refused', async () => {
     const h = harness(world());
     expect((await h.get('/departments/dept?d=ga&from=2026-09-30&to=2026-09-01')).status).toBe(400);

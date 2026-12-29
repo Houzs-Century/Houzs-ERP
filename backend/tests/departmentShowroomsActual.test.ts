@@ -5,6 +5,7 @@
        names no order in Others;
      • Exhibition, the Showroom and G&A are the Overall P&L, account by account, over a month and over several;
      • the showrooms add up to the Showroom, each pays G&A on its own sales, every figure opens to lines adding up to it;
+     • operating and logistics are as billed, whatever rate Performance has them at (owner 2026-12-29);
      • the orders behind the books are read for the company and the months asked, and a failed read is an error;
      • the Forecast P&L's Actual is split as those columns were over the 3 months before, each showroom's part and what its
        worked-out sales are made from beside the Showroom's (the arithmetic: forecastActualPlaces.test.ts);
@@ -226,6 +227,26 @@ describe('Actual, the showrooms told apart', () => {
     });
     const [fair, ga] = [await pageOf(get, 'exhibition'), await pageOf(get, 'ga')];
     expect([fair.selling, fair.between[0].cells, ga.between[0].cells]).toEqual(['exhibition', { '2026-10': -40_000 }, { '2026-09': 24_560, '2026-10': 115_212 }]);
+  });
+
+  test("operating and logistics are as billed, whatever rate Performance has them at", async () => {
+    const billOn = (line_id: string, code: string, sen: number) => ({ ...gl('print', '900-P001', '2026-10-31', sen, 0), line_id, account_code: code, account_name: code, je_no: `JE-${line_id}` });
+    const bills = [billOn('op', '900-O001', 12_300), billOn('kl', '900-T005', 450)];
+    const at = (rate: Row) => harness(world({
+      accounts: [...ACCOUNTS, account('900-O001', 'OPERATING EXPENSE', 'EXPENSES', 'operation'), account('900-T004', 'TRANSPORT', 'EXPENSES'), { ...account('900-T005', 'TRANSPORT (KL)', 'EXPENSES'), parent_code: '900-T004', logistics_row: 'outsource_kl' }],
+      v_gl_entries: [...LEDGER, ...bills].map((r) => ({ ...r })),
+      acc_company_settings: [{ company_id: CO, performance_opex_account: '900-O001', performance_opex_also: ['900-T004'], ...rate }],
+    }));
+    const [get, none] = [at({ performance_opex_rate_bp: 1_600, performance_opex_above_sen: 100, performance_opex_above_rate_bp: 1_400 }), at({ performance_opex_rate_bp: 0 })];
+    for (const path of [`/all?dbasis=actual${RANGE}`, ...['exhibition', 'showroom', 'ga'].map((d) => `/dept?d=${d}&dbasis=actual${RANGE}`)]) {
+      const { status, body } = await get(path);
+      expect([status, body.operating], path).toEqual([200, null]);
+      expect(body, path).toEqual((await none(path)).body);
+    }
+    const { tree } = (await pageOf(get, 'showroom')).showrooms;
+    expect([cellsOf(tree.expenses, '900-O001'), cellsOf(tree.expenses, '900-T005')]).toEqual([{ 'others|2026-10': 12_300 }, { 'others|2026-10': 450 }]);
+    expect((await get(`/lines?dbasis=actual&view=dept&d=showroom&block=expenses&keys=900-O001${RANGE}`)).body.totalSen).toBe(12_300);
+    expect((await get(`/all?dbasis=performance${RANGE}`)).body.operating).toEqual({ rateBp: 1_600, above: { sen: 100, bp: 1_400 }, accounts: ['900-O001', '900-T004'] });
   });
 
   const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account', code }));

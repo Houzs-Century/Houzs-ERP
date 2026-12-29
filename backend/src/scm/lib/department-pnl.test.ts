@@ -41,7 +41,7 @@ const leg = (accountCode: string, day: string, debitSen: number, notes: string |
 const HOUZS = parsePlan({ departments: ['exhibition', 'operation', 'logistics', 'ga'], selling: 'exhibition', folds: { showroom: 'ga' } });
 const SHOP = parsePlan({ departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } });
 
-const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null, moved: new Set<string>(), base: null } as const;
+const BOOKED = { orders: null, merchandise: null, between: [], rebates: null, booth: null, opex: null, teams: null, moved: new Set<string>(), base: null } as const;
 
 function splitFromLegs(months: readonly string[], legs: readonly Leg[], chart: ReadonlyMap<string, DeptAccount>, payroll: ReadonlySet<string>, plan: DepartmentPlan): DeptMonthSplit[] {
   const mixed = new Set([...chart.values()].filter((a) => isMixedAccount(a, payroll)).map((a) => a.account_code));
@@ -496,7 +496,7 @@ describe('the selling department pays the others (owner 2026-11-25: G&A 5%, Oper
   const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
   const payees = { ga: true, operation: true, logistics: true, setupDismantle: true };
   const base = bookedSalesExService(split, new Set(['503-0000']), (l) => l.cells.exhibition ?? 0);
-  const charges = (basis: 'actual' | 'performance') => chargesOf({ months: ['2026-09'], base, rates, payees, basis });
+  const charges = (basis: 'actual' | 'performance') => chargesOf({ months: ['2026-09'], base, rates, payees, basis, opexBp: new Map() });
   const view = (basis: 'actual' | 'performance', dept: DeptColumn = 'exhibition') => buildDeptView({
     dept, basis, months: ['2026-09'], split, layout, companyId: 1, ...BOOKED, base,
     moved: new Set(['900-T030', '900-T031']),
@@ -539,7 +539,7 @@ describe('the selling department pays the others (owner 2026-11-25: G&A 5%, Oper
   });
 
   test('a company paying G&A only (2990) carries one charge, nothing moved, no merchandise', () => {
-    const only = chargesOf({ months: ['2026-09'], base, rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'actual' });
+    const only = chargesOf({ months: ['2026-09'], base, rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'actual', opexBp: new Map() });
     const v = buildDeptView({
       dept: 'exhibition', basis: 'actual', months: ['2026-09'], split, layout, companyId: 1, ...BOOKED,
       between: betweenRows({ charges: only, rates, selling: 'exhibition', trips: null }),
@@ -608,10 +608,10 @@ describe("All (owner 2026-12-03): the Overall P&L's rows, a column per departmen
     ],
   } as unknown as Record<string, LayoutItem[]>;
   const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
-  const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), (l) => l.cells.exhibition ?? 0), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual' });
+  const charges = chargesOf({ months, base: bookedSalesExService([sep, oct], new Set(['503-0000']), (l) => l.cells.exhibition ?? 0), rates, payees: { ga: true, operation: true, logistics: true, setupDismantle: true }, basis: 'actual', opexBp: new Map() });
   const between = betweenRows({ charges, rates, selling: 'exhibition', trips: new Map([['2026-09', 250]]) });
   const moved = new Set(['900-T031']);
-  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, booth: null, teams: null });
+  const input = (dept: DeptColumn): DeptLinesInput => ({ dept, months, split: [sep, oct], moved, orders: null, merchandise: null, between, rebates: null, booth: null, opex: null, teams: null });
   const columns: DeptColumn[] = [...planColumns(HOUZS.departments, true), 'none'];
   const all: AllView = buildAllView({ columns, figures: [], lines: new Map(columns.map((k) => [k, deptLines(input(k))] as const)), between, stock, moved, layout, companyId: 1 });
   const accounts = (block: PnlBlock) => flat(all.blocks[block]).filter((n) => n.kind === 'account');
@@ -746,7 +746,7 @@ describe("the estimates: a monthly cost not recorded yet at last month's amount 
 
   test("on orders: merchandise names only what was booked, and the estimated release goes with the release, the month's bill in its place", () => {
     const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
-    const charges = chargesOf({ months: ['2026-11'], base: new Map([['2026-11', 100_000]]), rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: true }, basis: 'performance' });
+    const charges = chargesOf({ months: ['2026-11'], base: new Map([['2026-11', 100_000]]), rates, payees: { ga: true, operation: false, logistics: false, setupDismantle: true }, basis: 'performance', opexBp: new Map() });
     const month: OrdersMonthIn = { month: '2026-11', groups: [], orders: { counted: 0, notDelivered: 0 }, commission: { billSen: 7_000, releaseSen: 0, estimateSen: 6_000, standInSen: 0 } };
     const v = buildDeptView({
       dept: 'exhibition', basis: 'performance', months: ['2026-11'], split: novSplit, layout: {}, companyId: 1, ...BOOKED,
@@ -824,7 +824,7 @@ describe('income billed for setup and dismantle (owner 2026-12-08: 「放 Setup 
     }),
   }];
   const input = (dept: DeptColumn, moved: ReadonlySet<string>): DeptLinesInput =>
-    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, booth: null, teams: null });
+    ({ dept, months: ['2026-11'], split: splitOf(HOUZS), moved, orders: null, merchandise: null, between: [], rebates: null, booth: null, opex: null, teams: null });
   const allOf = (branch: boolean): AllView => {
     const moved = new Set(branch ? ['900-T031'] : []);
     const columns: DeptColumn[] = [...planColumns(HOUZS.departments, branch), 'none'];

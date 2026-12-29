@@ -33,7 +33,7 @@ describe("on a department's own P&L", () => {
     month('2026-12', []),
   ];
   const input = (booth: DeptLinesInput['booth'], dept: DeptLinesInput['dept'] = 'exhibition'): DeptLinesInput =>
-    ({ dept, months: ['2026-10', '2026-11', '2026-12'], split, moved: new Set(), orders: null, merchandise: null, booth, between: [], rebates: null, teams: null });
+    ({ dept, months: ['2026-10', '2026-11', '2026-12'], split, moved: new Set(), orders: null, merchandise: null, booth, opex: null, between: [], rebates: null, teams: null });
 
   it('stands on its account beside what no fair claims there, estimates marked; every other line as booked', () => {
     const got = deptLines(input(deptBoothSetup(FAIRS, ACCOUNT, 500)));

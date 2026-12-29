@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 
 const FLAT_PRE_BANDS_RULES = normalizePayRules({});
-import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, otByMultiplier, perkesoContributionSen, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
+import { absenceCutoffYmd, birthDateFromIc, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, otByMultiplier, perkesoContributionSen, socsoSecondCategorySen, statutoryAgeNote, statutoryAgeOf, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
 import { residentPcbSen, residentTaxSen, resolvePcb } from "./hr-pcb";
 
 const deepavali = new Set(["2026-10-20"]);
@@ -304,7 +304,7 @@ describe("effectiveSalaryBetween", () => {
 
 describe("statutoryFor (KWSP / PERKESO wage bands)", () => {
   const ON = { epf: true, socso: true, eis: true };
-  const all = (sen: number) => statutoryFor({ epfSen: sen, socsoSen: sen }, ON, DEFAULT_PAY_RULES);
+  const all = (sen: number) => statutoryFor({ epfSen: sen, socsoSen: sen }, ON, "UNDER_60", DEFAULT_PAY_RULES);
 
   test("two December 2026 payslips of the outside payroll system, to the sen", () => {
     expect(all(508954)).toEqual({
@@ -352,9 +352,65 @@ describe("statutoryFor (KWSP / PERKESO wage bands)", () => {
   test("each switch turns off its own deduction; SKBBK goes with SOCSO", () => {
     const none = { epfEmployeeSen: 0, epfEmployerSen: 0, socsoEmployeeSen: 0, socsoEmployerSen: 0, skbbkEmployeeSen: 0, eisEmployeeSen: 0, eisEmployerSen: 0 };
     const wages = { epfSen: 300000, socsoSen: 300000 };
-    expect(statutoryFor(wages, { epf: false, socso: false, eis: false }, DEFAULT_PAY_RULES)).toEqual(none);
-    expect(statutoryFor(wages, { epf: false, socso: true, eis: false }, DEFAULT_PAY_RULES)).toEqual({ ...none, socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215 });
-    expect(statutoryFor(wages, { epf: false, socso: false, eis: true }, DEFAULT_PAY_RULES)).toEqual({ ...none, eisEmployeeSen: 590, eisEmployerSen: 590 });
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: false }, "UNDER_60", DEFAULT_PAY_RULES)).toEqual(none);
+    expect(statutoryFor(wages, { epf: false, socso: true, eis: false }, "UNDER_60", DEFAULT_PAY_RULES)).toEqual({ ...none, socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215 });
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: true }, "UNDER_60", DEFAULT_PAY_RULES)).toEqual({ ...none, eisEmployeeSen: 590, eisEmployerSen: 590 });
+  });
+});
+
+describe("statutory from age 60 (as the outside payroll system, owner 2026-12-29)", () => {
+  const ON = { epf: true, socso: true, eis: true };
+  const at = (icNumber: string, period: string, sen: number, flags = ON) => statutoryFor({ epfSen: sen, socsoSen: sen }, flags, statutoryAgeOf(icNumber, period), DEFAULT_PAY_RULES);
+  const BORN_1965_06_15 = "650615-00-0000";
+  const FULL = { epfEmployeeSen: 44700, epfEmployerSen: 52800, socsoEmployeeSen: 2025, socsoEmployerSen: 7085, skbbkEmployeeSen: 3035, eisEmployeeSen: 810, eisEmployerSen: 810 };
+  const SKBBK_ONLY = { epfEmployeeSen: 0, epfEmployerSen: 16300, socsoEmployeeSen: 0, socsoEmployerSen: 5060, skbbkEmployeeSen: 3035, eisEmployeeSen: 0, eisEmployerSen: 0 };
+
+  test("aged 59 all month: the full rates", () => {
+    expect(statutoryAgeOf("670615-00-0000", "2026-12")).toBe("UNDER_60");
+    expect(at("670615-00-0000", "2026-12", 405000)).toEqual(FULL);
+  });
+
+  test("the month of the 60th birthday is still at the full rates", () => {
+    expect(at(BORN_1965_06_15, "2025-05", 405000)).toEqual(FULL);
+    expect(at(BORN_1965_06_15, "2025-06", 405000)).toEqual(FULL);
+  });
+
+  test("from the month after, the employee pays SKBBK only; the employer pays EPF 4% and SOCSO second category", () => {
+    expect(at(BORN_1965_06_15, "2025-07", 405000)).toEqual(SKBBK_ONLY);
+    expect(at(BORN_1965_06_15, "2026-12", 405000)).toEqual(SKBBK_ONLY);
+    expect(statutoryAgeOf("661215-00-0000", "2026-12")).toBe("UNDER_60");
+    expect(statutoryAgeOf("661215-00-0000", "2027-01")).toBe("FROM_60");
+  });
+
+  test("no readable IC: the age is UNKNOWN, the rates stay as under 60 and the slip says so", () => {
+    for (const ic of ["", "A1234567", "65061500000", "661320-00-0000", "660230-00-0000"]) expect(statutoryAgeOf(ic, "2026-12"), ic).toBe("UNKNOWN");
+    expect(at("", "2026-12", 405000)).toEqual(FULL);
+    expect(statutoryAgeNote("UNKNOWN")).toMatch(/Age not known/);
+    expect(statutoryAgeNote("FROM_60")).toMatch(/SKBBK continues/);
+    expect(statutoryAgeNote("UNDER_60")).toBeNull();
+    expect(statutoryAgeNote(null)).toBeNull();
+  });
+
+  test("a switch that is off stays off at 60", () => {
+    expect(at(BORN_1965_06_15, "2026-12", 405000, { epf: false, socso: false, eis: true })).toEqual({ ...SKBBK_ONLY, epfEmployerSen: 0, socsoEmployerSen: 0, skbbkEmployeeSen: 0 });
+  });
+
+  test("the two-digit year on the IC is read in the latest century that has passed", () => {
+    expect(birthDateFromIc("050615000000", "2026-12-31")).toBe("2005-06-15");
+    expect(birthDateFromIc("650615 00 0000", "2026-12-31")).toBe("1965-06-15");
+    expect(birthDateFromIc("640229-00-0000", "2026-12-31")).toBe("1964-02-29");
+    expect(birthDateFromIc("650229-00-0000", "2026-12-31")).toBeNull();
+  });
+
+  test("SOCSO second category as the table prints it, RM50 band to the RM6,000 ceiling", () => {
+    const row = (sen: number) => socsoSecondCategorySen(sen, 1.25, 600000);
+    expect([5000, 7000, 10000, 14000, 20000, 30000, 40000, 50000].map(row)).toEqual([50, 80, 110, 150, 210, 310, 440, 560]);
+    expect([200000, 300000, 310000, 400000, 500000, 510000, 600000, 900000].map(row)).toEqual([2440, 3690, 3810, 4940, 6190, 6310, 7440, 7440]);
+    expect(row(0)).toBe(0);
+  });
+
+  test("EPF at 4% is on the top of the wage band, up to the next ringgit: RM3,250 pays RM131", () => {
+    expect(at(BORN_1965_06_15, "2026-12", 325000).epfEmployerSen).toBe(13100);
   });
 });
 

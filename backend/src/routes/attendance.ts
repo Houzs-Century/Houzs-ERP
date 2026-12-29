@@ -339,6 +339,7 @@ attendance.get("/me/pay", async (c) => {
       grossSen: estimate.grossSen,
       statutoryEmployeeSen: estimate.statutoryEmployeeSen,
       pcbKnown: estimate.pcbStatus !== "UNKNOWN",
+      statutoryAge: estimate.statutoryAge,
       advanceSen: estimate.advanceSen,
       backpaySen: estimate.backpaySen,
       penaltySen: estimate.penaltySen,
