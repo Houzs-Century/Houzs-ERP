@@ -527,7 +527,7 @@ export const NAV_TABS: NavTab[] = [
         groupId: "scm-warehouse",
         to: "/scm/warehouse",
         anyPerm: ["*", "scm.access"],
-        anyAccess: ["scm.warehouse", "scm.warehouse.inventory", "scm.warehouse.adjustments", "scm.warehouse.transfers", "scm.warehouse.stock_take"],
+        anyAccess: ["scm.warehouse", "scm.warehouse.inventory", "scm.warehouse.adjustments", "scm.warehouse.transfers", "scm.warehouse.stock_take", "scm.sales.delivery"],
         children: [
           // Loading List (owner 2026-08-25) — the storekeeper's daily "what to
           // load" queue (no prices). Same gate as Inventory (scm.warehouse.inventory,

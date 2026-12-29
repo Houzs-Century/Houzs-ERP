@@ -81,10 +81,10 @@ function textOf(values: readonly number[]): string | null {
 }
 
 function readFrom(runs: readonly number[], at: number): string | null {
-  const start = symbolAt(runs, at);
-  if (start === null || start < START_A || start > START_C) return null;
   const module = runs.slice(at, at + 6).reduce((sum, r) => sum + r, 0) / 11;
   if ((runs[at - 1] ?? 0) < module * QUIET_MODULES) return null;
+  const start = symbolAt(runs, at);
+  if (start === null || start < START_A || start > START_C) return null;
   const values = [start];
   for (let i = at + 6; ; i += 6) {
     const value = symbolAt(runs, i);

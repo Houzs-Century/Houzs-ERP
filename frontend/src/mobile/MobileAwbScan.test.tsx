@@ -3,14 +3,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParcelsToPack, ParcelToPack, ScanResult } from '../vendor/scm/lib/awb-scan';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), names: vi.fn(), read: (_: string): void => {} }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), names: vi.fn(), start: vi.fn(async () => {}), stop: vi.fn(), read: (_: string): void => {} }));
 vi.mock('../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post } }));
 vi.mock('../vendor/scm/lib/authed-fetch', () => ({ authedFetch: h.names }));
 vi.mock('../lib/activeCompany', async (orig) => ({ ...(await orig<Record<string, unknown>>()), getActiveCompanyId: () => 1 }));
 vi.mock('../lib/use-qr-scanner', () => ({
   useQrScanner: (onRead: (v: string) => void) => {
     h.read = onRead;
-    return { videoRef: { current: null }, scanning: false, cameraError: null, torchSupported: false, torchOn: false, start: async () => {}, stop: () => {}, toggleTorch: async () => {} };
+    return { videoRef: { current: null }, scanning: false, cameraError: null, torchSupported: false, torchOn: false, start: h.start, stop: h.stop, toggleTorch: async () => {} };
   },
 }));
 
@@ -43,14 +43,16 @@ const type = (code: string) => {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-29T04:00:00.000Z') });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }));
   localStorage.clear();
   list = { warehouses: [PG, KL], toPack: [parcel({})], packed: [] };
   h.get.mockReset().mockImplementation(async () => list);
   h.post.mockReset().mockResolvedValue(answer({}));
+  h.start.mockClear();
   h.names.mockReset().mockResolvedValue({ names: [{ id: 42, name: 'Ali' }] });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('the warehouse', () => {
   it('is asked once, then remembered by the phone', async () => {
@@ -69,6 +71,23 @@ describe('the warehouse', () => {
     expect(await screen.findByText('Which warehouse are you in?')).toBeTruthy();
   });
 
+  it('is asked again when the list no longer has it, instead of counting 0', async () => {
+    await openInPg();
+    cleanup();
+    list = { warehouses: [KL], toPack: [], packed: [] };
+    open();
+    expect(await screen.findByRole('button', { name: 'KL Warehouse' })).toBeTruthy();
+    expect(screen.queryByText('0 left to pack')).toBeNull();
+  });
+
+  it('stays when the ERP gave no list of warehouses', async () => {
+    await openInPg();
+    cleanup();
+    list = { ...list, warehouses: null };
+    open();
+    expect(await screen.findByText('1 left to pack')).toBeTruthy();
+  });
+
   it('says so when the ERP gave no list of warehouses', async () => {
     list = { ...list, warehouses: null };
     open();
@@ -84,7 +103,7 @@ describe('a scan', () => {
     expect(await screen.findByText('Packed. Put it with the parcels for pickup.')).toBeTruthy();
     expect(h.post).toHaveBeenCalledWith('/parcels/scan', { trackingNo: 'SPXMY1', warehouseId: PG.id }, { idempotencyKey: null });
     expect(screen.getByText('Tan Mei Ling')).toBeTruthy();
-    expect(await screen.findByText('Nothing left to pack right now')).toBeTruthy();
+    expect(await screen.findByText('0 left to pack')).toBeTruthy();
   });
 
   it('does not turn Packed into Already packed while the camera still sees the same label', async () => {
@@ -106,6 +125,15 @@ describe('a scan', () => {
     await camera('SPXMY2');
     await act(async () => { first(answer({})); });
     await waitFor(() => expect(h.post.mock.calls.map((c) => (c[1] as { trackingNo: string }).trackingNo)).toEqual(['SPXMY1', 'SPXMY2']));
+  });
+
+  it('asks again when the camera sees a refused label again', async () => {
+    h.post.mockResolvedValueOnce(answer({ result: 'CANCEL_ASKED', message: 'Wait.' }));
+    await openInPg();
+    await camera('SPXMY1');
+    await screen.findByText('Cancel not confirmed');
+    await camera('SPXMY1');
+    expect(await screen.findByText('Packed. Put it with the parcels for pickup.')).toBeTruthy();
   });
 
   it.each([
@@ -152,6 +180,26 @@ it('lists what is left first, then what is packed with the time and the name', a
   const sheet = within(screen.getByRole('dialog'));
   expect(sheet.getAllByTestId('to-pack').map((row) => within(row).getByText(/SPXMY/).textContent)).toEqual(['SPXMY1', 'SPXMY2']);
   expect(await sheet.findByText('09:43 - Ali')).toBeTruthy();
+});
+
+it('stops the camera while the list is open, and starts it again after', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+  await openInPg();
+  expect(h.start).toHaveBeenCalledTimes(1);
+  h.stop.mockClear();
+  fireEvent.click(screen.getByRole('button', { name: /See list/ }));
+  expect(h.stop).toHaveBeenCalledTimes(1);
+  act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+  expect(h.start).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  expect(h.start).toHaveBeenCalledTimes(2);
+});
+
+it('shows the day of a parcel packed before today', async () => {
+  list = { ...list, packed: [parcel({ ...packedOne, packedAt: '2026-12-27T01:43:00.000Z' })] };
+  await openInPg();
+  fireEvent.click(screen.getByRole('button', { name: /See list/ }));
+  expect(await screen.findByText('2026/12/27 09:43 - Ali')).toBeTruthy();
 });
 
 it('still lists the time when the ERP does not give the name', async () => {

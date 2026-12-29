@@ -13,10 +13,14 @@ import './mobile.css';
 const isPhone = (): boolean => window.matchMedia('(pointer: coarse)').matches;
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'The parcels could not be loaded.');
 
-function Camera({ onRead }: { onRead: (value: string) => void }) {
+function Camera({ onRead, paused }: { onRead: (value: string) => void; paused: boolean }) {
   const { videoRef, scanning, cameraError, torchSupported, torchOn, start, stop, toggleTorch } = useQrScanner(onRead, 'code_128');
   const wanted = useRef(isPhone());
   useEffect(() => {
+    if (paused) {
+      stop();
+      return;
+    }
     if (wanted.current) void start();
     const onVisible = () => {
       if (document.visibilityState === 'hidden') stop();
@@ -24,7 +28,7 @@ function Camera({ onRead }: { onRead: (value: string) => void }) {
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [start, stop]);
+  }, [paused, start, stop]);
   const press = () => {
     wanted.current = !scanning;
     if (scanning) stop(); else void start();
@@ -129,7 +133,9 @@ function Packing({ warehouse, onWarehouseGone }: { warehouse: PackingWarehouse; 
   const [listOpen, setListOpen] = useState(false);
   const list = useParcelsToPack(warehouse.id);
   const { last, sending, scan, fromCamera } = useAwbScan(warehouse.id, onWarehouseGone);
-  const { toPack = [], packed = [] } = list.data ?? {};
+  const { toPack = [], packed = [], warehouses } = list.data ?? {};
+  const gone = !list.isFetching && !!warehouses && !warehouses.some((w) => w.id === warehouse.id);
+  useEffect(() => { if (gone) onWarehouseGone(); }, [gone, onWarehouseGone]);
   const names = usePackerNames([...packed.map((p) => p.packedByUserId), last?.answer?.parcel?.packedByUserId]);
   const nameOf = (id: number | null) => (id === null ? null : names.get(id) ?? null);
   const check = (e: FormEvent) => {
@@ -141,7 +147,7 @@ function Packing({ warehouse, onWarehouseGone }: { warehouse: PackingWarehouse; 
   const openList = () => { setListOpen(true); void list.refetch(); };
   return (
     <>
-      <Camera onRead={fromCamera} />
+      <Camera onRead={fromCamera} paused={listOpen} />
       <form className={css.typed} onSubmit={check}>
         <div className="searchbar">
           <input value={typed} maxLength={100} onChange={(e) => setTyped(e.target.value)} placeholder="Or type the tracking number" aria-label="Tracking number" autoComplete="off" autoFocus={!isPhone()} autoCapitalize="characters" />
@@ -163,7 +169,7 @@ function Packing({ warehouse, onWarehouseGone }: { warehouse: PackingWarehouse; 
               <button type="button" className="sheet-x" onClick={() => setListOpen(false)} aria-label="Close"><X size={14} /></button>
             </div>
             <div className="sheet-scroll" style={{ gap: 10 }}>
-              {toPack.length === 0 && <div className={`${css.res} ${css.green}`}>Nothing left to pack right now. New parcels show here by themselves.</div>}
+              {toPack.length === 0 && <div className={`${css.res} ${css.grey}`}>No unpacked parcels found for {warehouse.name}. New parcels show here by themselves.</div>}
               <Section title="To pack" parcels={toPack} nameOf={nameOf} />
               <Section title="Packed" parcels={packed} nameOf={nameOf} />
             </div>

@@ -44,8 +44,13 @@ export const itemsText = (items: ParcelToPack['items']): string | null =>
 /** What is in a parcel and which one of its SO it is: "Cushion cover x2 - Parcel 1 of 2". */
 export const packingLine = (p: ParcelToPack): string => [itemsText(p.items), parcelPlace(p)].filter(Boolean).join(' - ');
 export const documentsLine = (p: ParcelToPack): string => [p.doNumber, ...p.soNumbers].join(' - ');
-export const leftWords = (left: number): string => (left === 0 ? 'Nothing left to pack right now' : `${left.toLocaleString('en-MY')} left to pack`);
-export const timeOf = (at: string): string => fmtDateTime(at).split(' ')[1] ?? fmtDateTime(at);
+export const leftWords = (left: number): string => `${left.toLocaleString('en-MY')} left to pack`;
+/** "09:43" today, "2026/12/28 09:43" on another day: a packed parcel can wait for days. */
+export const timeOf = (at: string): string => {
+  const today = `${fmtDateTime(new Date()).split(' ')[0]} `;
+  const said = fmtDateTime(at);
+  return said.startsWith(today) ? said.slice(today.length) : said;
+};
 
 const SAFE_TO_SCAN_AGAIN = 'No answer arrived. Scan it again: a parcel is packed only once.';
 export const scanFailedWords = (e: unknown): string => {
@@ -105,7 +110,7 @@ export function usePackerNames(ids: ReadonlyArray<number | null | undefined>): R
 export type Scanned = { code: string; answer: ScanResult | null; problem: string | null };
 
 /** Sends scans one after another, in the order they were made, and keeps the answer of the last one. A label the camera still sees
- * while it waits for its answer, or after the answer came, is not a new scan. */
+ * while it waits for its answer, or after it was packed, is not a new scan. */
 export function useAwbScan(warehouseId: string | null, onWarehouseGone: () => void) {
   const client = useQueryClient();
   const [last, setLast] = useState<Scanned | null>(null);
@@ -136,8 +141,8 @@ export function useAwbScan(warehouseId: string | null, onWarehouseGone: () => vo
     scan,
     fromCamera: (value: string) => {
       const code = value.trim().toUpperCase();
-      const answered = last?.answer != null && last.code === code;
-      if (!answered && !waiting.current.has(code)) scan(value);
+      const justPacked = last?.answer?.result === 'PACKED' && last.code === code;
+      if (!justPacked && !waiting.current.has(code)) scan(value);
     },
   };
 }

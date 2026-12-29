@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { holdErpInstall } from '../pwa';
 
 const SWAPS: ReadonlyArray<[selector: string, attribute: string, value: string]> = [
   ['link[rel="manifest"]', 'href', '/scan.webmanifest'],
@@ -17,6 +18,7 @@ export function useScanHomeIcon(): void {
       el.setAttribute(attribute, value);
       return [() => el.setAttribute(attribute, was)];
     });
+    undo.push(holdErpInstall());
     return () => undo.forEach((put) => put());
   }, []);
 }

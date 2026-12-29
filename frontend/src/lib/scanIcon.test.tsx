@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { AuthUser } from '../types';
 import { canScanAwb } from '../auth/salesAccess';
 import { destinationScreen } from '../mobile/MobileApp';
+import { onInstallAvailability, registerPwa } from '../pwa';
 import { openedFromScanIcon, useScanHomeIcon } from './scanIcon';
 
 const Page = () => { useScanHomeIcon(); return null; };
@@ -18,6 +19,22 @@ it('offers Houzs Scan only while the scan page is open', () => {
   unmount();
   expect(manifestLink()).toBe('/manifest.webmanifest');
   expect(document.head.querySelector('meta')?.getAttribute('content')).toBe('Houzs ERP');
+});
+
+it('keeps the Install Houzs ERP card away while the browser would install Houzs Scan', () => {
+  registerPwa();
+  const offered = vi.fn();
+  const off = onInstallAvailability(offered);
+  const browserOffers = () => window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }));
+  browserOffers();
+  expect(offered).toHaveBeenLastCalledWith(true);
+  const { unmount } = render(<Page />);
+  browserOffers();
+  expect(offered).toHaveBeenLastCalledWith(false);
+  unmount();
+  browserOffers();
+  expect(offered).toHaveBeenLastCalledWith(true);
+  off();
 });
 
 it('opens the scan page from the icon, as an app apart from Houzs ERP', () => {
