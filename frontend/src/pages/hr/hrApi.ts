@@ -186,7 +186,7 @@ export type LaborCostResponse = {
   byEmployee: (LaborLine & { employeeId: number; empNo: string; name: string; departmentName: string; days: number; payMode: "MONTHLY" | "DAILY"; salaryMissing: boolean })[];
   canManage: boolean;
 };
-export type HourDeduction = { id: number; employeeId: number; empNo: string; name: string; workDate: string; hours: number; source: "AUTO" | "MANUAL"; note: string | null };
+export type HourDeduction = { id: number; employeeId: number; empNo: string; name: string; workDate: string; hours: number; source: "AUTO" | "MANUAL"; note: string | null; cancelledAt: string | null };
 
 export const useWorkingHours = (from: string, to: string): QueryState<WorkingHoursResponse> =>
   useQuery(`${HR}/working-hours`, () => api.get<WorkingHoursResponse>(`${HR}/working-hours?from=${from}&to=${to}`), [from, to]);

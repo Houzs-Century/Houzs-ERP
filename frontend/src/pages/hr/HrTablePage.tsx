@@ -33,8 +33,9 @@ export function Bar({ pct, tone = "bg-primary", w = "w-20" }: { pct: number; ton
 /** A span on the 06:00-22:00 day scale (shift hours, overtime window). */
 export function TimeSpan({ startMin, endMin, tone = "bg-primary" }: { startMin: number; endMin: number; tone?: string }) {
   const S = 360, E = 1320, span = E - S;
-  const left = Math.max(0, Math.min(100, ((startMin - S) / span) * 100));
-  const width = Math.max(0, Math.min(100, ((endMin - startMin) / span) * 100));
+  const pct = (min: number) => Math.max(0, Math.min(100, ((min - S) / span) * 100));
+  const left = Math.min(98, pct(startMin));
+  const width = Math.max(2, pct(endMin) - left);
   return <div className="relative h-2 w-full min-w-[90px] rounded-full bg-surface-2"><div className={cx("absolute top-0 h-2 rounded-full", tone)} style={{ left: `${left}%`, width: `${width}%` }} /></div>;
 }
 

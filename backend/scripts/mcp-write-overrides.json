@@ -9174,8 +9174,13 @@
     "page": "/api/hr/hour-deductions",
     "list": "deductions",
     "key": "id",
-    "what": "an hour deduction"
+    "what": "an hour deduction",
+    "gone": "It stays on the list as cancelled and is not taken off pay. Only HR can put it back, on Labor Cost."
    }
+  },
+  "POST /api/hr/hour-deductions/:id/restore": {
+   "tier": "never",
+   "reason": "it takes the hours off a person's pay again; HR presses Put back on Labor Cost, where the row is shown"
   },
   "DELETE /api/hr/pay-rules/:id": {
    "open": true,

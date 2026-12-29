@@ -1723,10 +1723,10 @@ function DataTableInner<T, L>({
     if (idx < 0) return;
     const find = () => tbodyRef.current?.querySelector<HTMLElement>(`tr[data-rowkey="${CSS.escape(key)}"]`);
     const settle = () => { find()?.scrollIntoView({ block: "center" }); };
-    if (find()) { settle(); return; }
     const offset = idx * (rowHeightRef.current || ROW_HEIGHT_ESTIMATE);
     const wrap = scrollWrapRef.current;
-    if (wrap && wrap.scrollHeight > wrap.clientHeight) {
+    if (find()) settle();
+    else if (wrap && wrap.scrollHeight > wrap.clientHeight) {
       wrap.scrollTop = offset;
       wrap.dispatchEvent(new Event("scroll"));
     } else if (tbodyRef.current) {
