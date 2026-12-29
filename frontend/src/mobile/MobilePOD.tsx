@@ -95,7 +95,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     },
   });
 
-  const listQ = useMfgDeliveryOrdersPaged({ enabled: !isCrew, page: 0, pageSize: DOC_NO_LOOKUP_ROWS, q: docNo, companyCode });
+  const listQ = useMfgDeliveryOrdersPaged({ headsOnly: true, enabled: !isCrew, page: 0, pageSize: DOC_NO_LOOKUP_ROWS, q: docNo, companyCode });
   const doId = useMemo(() => {
     const rows = listQ.data?.deliveryOrders;
     if (isCrew) return crewQ.data?.deliveryOrder.id ?? null;
