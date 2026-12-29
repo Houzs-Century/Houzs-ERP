@@ -88,8 +88,8 @@ export async function salesRepDoBlocked(c: any, doId: string): Promise<boolean> 
   return !repIds.includes(String((data as { salesperson_id?: string | null }).salesperson_id));
 }
 
-/** The stored form of a COMPLETE phone number, else null. A salesperson's
- *  customer lookup crosses salespeople only on one of these, matched exactly. */
+/** The stored form of a COMPLETE phone number, else null. Only the money lists
+ *  cross salespeople on one; the customer search matches it inside the scope. */
 export function completePhone(raw: string | null | undefined): string | null {
   const s = String(raw ?? '').trim();
   if (!/^\+?[\d\s().-]+$/.test(s)) return null;
