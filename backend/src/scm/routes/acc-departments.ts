@@ -54,6 +54,7 @@ import { wholeRead } from '../../acc/ledger-reads';
 import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import { commissionLabel, monthWord } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, isRelease, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
+import { resolveJournalRefs, type JournalDocument, type JournalRefSource } from '../../acc/journal-refs';
 import { resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
 import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, type PnlReport, type ReportSources } from './accounting-reports';
@@ -1022,35 +1023,52 @@ export const SHOWROOM_ACCOUNTS_MAX = 200;
     the prepayment, in the month it pays for — a month's merchandise at its rate, an
     estimate of a monthly cost not recorded yet, one per account (team) and month (owner
     2026-12-02), or a fair's booth set up on the day it starts (its own figure, its typed
-    Forecast or the last same fair's). `sen` in the figure's sign. */
+    Forecast or the last same fair's). `sen` in the figure's sign. `ref`: the journal it is in;
+    `doc`: the document it is filed under, by its number or its words, and `document` the page
+    that opens (acc/journal-refs.ts, owner 2026-12-29). */
 export type DeptEntry = {
   id: string; month: string; day: string | null;
   accountCode: string; accountName: string | null;
-  ref: string | null; text: string | null;
+  ref: string | null; doc: string | null; document: JournalDocument | null; text: string | null;
   dept: DeptColumn; team: GaTeam | null;
   sen: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | (typeof FAIR_SOURCE)[keyof typeof FAIR_SOURCE];
 };
-const foldEstimates = (lines: DeptEntry[]): DeptEntry[] => {
-  const out: DeptEntry[] = [];
-  const at = new Map<string, DeptEntry>();
+type LineRead = Omit<DeptEntry, 'document'>;
+const foldEstimates = (lines: LineRead[]): LineRead[] => {
+  const out: LineRead[] = [];
+  const at = new Map<string, LineRead>();
   for (const l of lines) {
     if (l.source !== 'estimate') { out.push(l); continue; }
     const id = `est:${l.month}:${l.accountCode}:${l.team ?? ''}`;
     const cur = at.get(id);
     if (cur) { cur.sen += l.sen; continue; }
-    const one: DeptEntry = { ...l, id, day: null, ref: null, text: null };
+    const one: LineRead = { ...l, id, day: null, ref: null, text: null };
     at.set(id, one);
     out.push(one);
   }
   return out.filter((l) => l.source !== 'estimate' || l.sen !== 0);
 };
-const linesBody = (raw: DeptEntry[]) => {
+const linesBody = async (sb: any, companyId: number, raw: LineRead[], journals: readonly JournalRefSource[]): Promise<{ ok: true; body: { lines: DeptEntry[]; totalSen: number } } | { ok: false; reason: string }> => {
   const lines = foldEstimates(raw);
-  const at = (l: DeptEntry): string => l.day ?? (l.source === 'estimate' || l.source === 'stand_in' ? `${l.month}-32` : '');
+  const at = (l: LineRead): string => l.day ?? (l.source === 'estimate' || l.source === 'stand_in' ? `${l.month}-32` : '');
   lines.sort((a, b) => at(a).localeCompare(at(b)) || a.accountCode.localeCompare(b.accountCode) || a.id.localeCompare(b.id));
-  return { lines, totalSen: lines.reduce((x, l) => x + l.sen, 0) };
+  const named = new Set(lines.flatMap((l) => l.ref ?? []));
+  const filed = await resolveJournalRefs(sb, companyId, [...new Map(journals.filter((j) => named.has(j.jeNo)).map((j) => [j.jeNo, j])).values()]);
+  if (!filed.ok) return filed;
+  return {
+    ok: true,
+    body: {
+      lines: lines.map((l) => {
+        const f = l.ref ? filed.refs.get(l.ref) : undefined;
+        return { ...l, doc: l.doc ?? f?.doc ?? null, document: f?.document ?? null };
+      }),
+      totalSen: lines.reduce((x, l) => x + l.sen, 0),
+    },
+  };
 };
+const legJournals = (legs: readonly Leg[]): JournalRefSource[] => legs.flatMap((l) => (l.docNo
+  ? { jeNo: l.docNo, sourceType: l.sourceType ?? null, sourceDocNo: l.sourceDocNo ?? null, notes: l.notes } : []));
 const entrySource = (lineId: string): 'ledger' | 'estimate' => (isEstimateLine(lineId) ? 'estimate' : 'ledger');
 
 /**
@@ -1114,10 +1132,12 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     if (codes.length === 0) return c.json({ error: 'bad_keys', message: "Name Setup & dismantle's fair transport accounts, or its other income." }, 400);
     const legs = await readLegs(sb, companyId, codes, r.from, r.to);
     if (!legs.ok) return fail(c, 'ledger', legs.reason);
-    return c.json({ ...linesBody([...legs.legs, ...estimateLinesOn(est, codes)].filter((l) => l.debitSen !== l.creditSen).map((l): DeptEntry => ({
+    const booked = [...legs.legs, ...estimateLinesOn(est, codes)].filter((l) => l.debitSen !== l.creditSen).map((l): LineRead => ({
       id: l.lineId, month: l.day.slice(0, 7), day: l.day, accountCode: l.accountCode, accountName: l.accountName ?? nameOf(l.accountCode),
-      ref: l.docNo, text: l.notes, dept: 'setupDismantle', team: null, sen: l.debitSen - l.creditSen, source: entrySource(l.lineId),
-    }))), releaseEstimate: est.release });
+      ref: l.docNo, doc: null, text: l.notes, dept: 'setupDismantle', team: null, sen: l.debitSen - l.creditSen, source: entrySource(l.lineId),
+    }));
+    const out = await linesBody(sb, companyId, booked, legJournals(legs.legs));
+    return out.ok ? c.json({ ...out.body, releaseEstimate: est.release }) : fail(c, 'documents', out.reason);
   }
   const selling = dept === setup.plan.selling;
   const askedUnits = String(c.req.query('showrooms') ?? '').split(',').map((k) => k.trim()).filter(Boolean);
@@ -1134,7 +1154,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const teamKeys = new Set(teamsApart ? keys.filter((k) => k.startsWith('team:')) : []);
   const accountKeys = keys.filter((k) => !k.startsWith('team:') && (dept === 'all' || block !== 'expenses' || !moved.has(k)) && !merch.includes(k) && !isRebateKey(k));
   const asked = [...new Set([...accountKeys, ...(teamKeys.size > 0 ? [...payroll] : [])])];
-  const rateLines: DeptEntry[] = [];
+  const rateLines: LineRead[] = [];
   if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, setup.plan.selling, b.basis) && keys.some(isRebateKey)) {
     const reb = await rebatesOf(sb, companyId, setup, r);
     if (!reb.ok) return fail(c, reb.what, reb.reason);
@@ -1147,7 +1167,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
           if (sen === 0) continue;
           rateLines.push({
             id: `${key}:${m.month}`, month: m.month, day: null, accountCode: rule.supplierCode, accountName: rebateName(rule, kind),
-            ref: null, text: rebateWorking(rule, m, kind), dept, team: null, sen, source: 'rate',
+            ref: null, doc: null, text: rebateWorking(rule, m, kind), dept, team: null, sen, source: 'rate',
           });
         }
       }
@@ -1156,7 +1176,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       for (const l of displayLines) {
         rateLines.push({
           id: `${displayKey}:${l.id}`, month: l.month, day: l.day, accountCode: rule.supplierCode, accountName: rebateName(rule, 'display'),
-          ref: l.poNo, text: displayPoWorking(rule, l), dept, team: null, sen: l.discountSen, source: 'rate',
+          ref: null, doc: l.poNo, text: displayPoWorking(rule, l), dept, team: null, sen: l.discountSen, source: 'rate',
         });
       }
     }
@@ -1170,7 +1190,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     for (const m of charges) {
       if (m.merchandise === 0) continue;
       rateLines.push({
-        id: `rate:${m.month}`, month: m.month, day: null, accountCode: merch[0]!, accountName: 'Merchandise', ref: null,
+        id: `rate:${m.month}`, month: m.month, day: null, accountCode: merch[0]!, accountName: 'Merchandise', ref: null, doc: null,
         text: `${rate}% of the month's sales excluding service (${fmtMoneySen(m.baseSen)})`, dept, team: null, sen: m.merchandise, source: 'rate',
       });
     }
@@ -1183,7 +1203,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     for (const f of booth.fairs) {
       rateLines.push({
         id: `fair:${f.id}`, month: f.month, day: f.start, accountCode: booth.accounts[0], accountName: nameOf(booth.accounts[0]),
-        ref: null, text: f.name, dept, team: null, sen: f.sen, source: FAIR_SOURCE[f.source],
+        ref: null, doc: null, text: f.name, dept, team: null, sen: f.sen, source: FAIR_SOURCE[f.source],
       });
     }
   }
@@ -1225,7 +1245,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const placer = show.at ? await loadPlacer(sb, companyId, show.at, setup.showroomAccounts, read) : null;
   if (placer && !placer.ok) return fail(c, "showrooms' costs", placer.reason);
 
-  const lines: DeptEntry[] = [...rateLines];
+  const lines: LineRead[] = [...rateLines];
   periods.forEach((p, i) => {
     const legsOf = new Map<string, typeof read>();
     for (const l of read) if (l.day >= p.from && l.day <= p.to) legsOf.set(l.accountCode, [...(legsOf.get(l.accountCode) ?? []), l]);
@@ -1245,21 +1265,21 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
         if (part.leg) {
           lines.push({
             id: part.leg.lineId, month: part.leg.day.slice(0, 7), day: part.leg.day, accountCode: code, accountName: part.leg.accountName ?? nameOf(code),
-            ref: part.leg.docNo, text: part.leg.notes, dept: column, team, sen: part.sen, source: entrySource(part.leg.lineId),
+            ref: part.leg.docNo, doc: null, text: part.leg.notes, dept: column, team, sen: part.sen, source: entrySource(part.leg.lineId),
           });
         } else if (engine) {
           for (const e of engine) {
             const opening = e.stock === 'opening';
             lines.push({
               id: `stock:${p.from}:${code}:${e.stock}`, month: (opening ? p.from : p.to).slice(0, 7), day: opening ? p.from : p.to,
-              accountCode: code, accountName: e.name, ref: null,
+              accountCode: code, accountName: e.name, ref: null, doc: null,
               text: opening ? 'Opening stock (the stock engine)' : `Closing stock (the stock engine)${stock[i]!.closingProvisional ? ' — provisional until the month is closed' : ''}`,
               dept: column, team: null, sen: e.amountSen, source: opening ? 'stock_opening' : 'stock_closing',
             });
           }
         } else {
           lines.push({
-            id: `rest:${p.from}:${code}`, month: p.to.slice(0, 7), day: null, accountCode: code, accountName: nameOf(code), ref: null,
+            id: `rest:${p.from}:${code}`, month: p.to.slice(0, 7), day: null, accountCode: code, accountName: nameOf(code), ref: null, doc: null,
             text: 'Not on a ledger line', dept: column, team: null, sen: part.sen, source: 'rest',
           });
         }
@@ -1269,12 +1289,12 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
         const bills = commission!.bills.filter((b) => b.month === month);
         bills.forEach((b, k) => lines.push({
           id: `bill:${month}:${b.jeNo}:${k}`, month, day: b.entryDate, accountCode: commission!.prepaid, accountName: nameOf(commission!.prepaid),
-          ref: b.docNo || b.jeNo, text: b.notes, dept: setup.plan.selling, team: null, sen: b.amountSen, source: 'bill',
+          ref: b.jeNo, doc: null, text: b.notes, dept: setup.plan.selling, team: null, sen: b.amountSen, source: 'bill',
         }));
         const standIn = est.standInBills?.code === code && Math.round(bills.reduce((t, b) => t + b.amountSen, 0)) === 0 ? est.standInBills.byMonth.get(month) ?? 0 : 0;
         if (standIn !== 0) {
           lines.push({
-            id: `standin:${month}`, month, day: null, accountCode: code, accountName: nameOf(code), ref: null,
+            id: `standin:${month}`, month, day: null, accountCode: code, accountName: nameOf(code), ref: null, doc: null,
             text: `Estimate, not posted: no commission bill is keyed for ${monthWord(month)} yet, so its orders' Event Commission amounts stand in`,
             dept: setup.plan.selling, team: null, sen: standIn, source: 'stand_in',
           });
@@ -1282,7 +1302,10 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       }
     }
   });
-  return c.json({ ...linesBody(lines), releaseEstimate: est.release });
+  const billJournals = (commission?.bills ?? []).map((b): JournalRefSource => (
+    { jeNo: b.jeNo, sourceType: b.sourceType, sourceDocNo: b.docNo === b.jeNo ? null : b.docNo, notes: b.notes }));
+  const out = await linesBody(sb, companyId, lines, [...legJournals(legsRes.legs), ...billJournals]);
+  return out.ok ? c.json({ ...out.body, releaseEstimate: est.release }) : fail(c, 'documents', out.reason);
 };
 
 export const saveDepartmentRateHandler = async (c: any): Promise<Response> => {

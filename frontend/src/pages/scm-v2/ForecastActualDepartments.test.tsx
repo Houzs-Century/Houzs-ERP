@@ -147,7 +147,7 @@ beforeEach(() => {
       return Promise.resolve({ from: '2026-12', to: '2027-11', sellsAtFairs: true, standIns: {}, months: fairMonths, fairs: fairList });
     }
     if (path.startsWith('/acc-events/departments/lines?')) {
-      return Promise.resolve({ lines: [{ id: 'e1', day: '2026-10-31', month: '2026-10', ref: 'JE-1', accountCode: '900-S001', accountName: 'SALARY', text: 'October pay', source: 'ledger', sen: 1_200_000 }], totalSen: 1_200_000, releaseEstimate: null });
+      return Promise.resolve({ lines: [{ id: 'e1', day: '2026-10-31', month: '2026-10', doc: null, document: null, ref: 'JE-1', accountCode: '900-S001', accountName: 'SALARY', text: 'October pay', source: 'ledger', sen: 1_200_000 }], totalSen: 1_200_000, releaseEstimate: null });
     }
     return Promise.reject(new Error(`unexpected read ${path}`));
   });

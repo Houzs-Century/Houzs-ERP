@@ -48,6 +48,7 @@ import { fmtDate, fmtSen, fmtSenPlain } from '../../../../shared/src/vendor/shar
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { linesVisible, pctOf, type LaidNode } from '../../vendor/scm/lib/report-layout';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
@@ -134,10 +135,10 @@ const fetchPnl = (from: string, to: string) => authedFetch<PnlResponse>(`/accoun
 /** The company's P&L; `departmentPicker` is the Department P&L's department control, in its toolbar. */
 export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) => {
   const r = useReportRange();
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [showCodes, setShowCodes] = useShowCodes();
   const [editing, setEditing] = useState(false);
   const { can } = useAuth();
@@ -267,12 +268,12 @@ export function balanceTiles(d: BsResponse | undefined): ReportTile[] {
 export const BalanceSheetTab = () => {
   const r = useReportRange();
   const asAt = r.to || r.today;
-  const [view, setView] = useState<StatementView>('single');
-  const [months, setMonths] = useState<number>(6);
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [view, setView] = useReturnState<StatementView>('view', 'single');
+  const [months, setMonths] = useReturnState<number>('months', 6);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [editing, setEditing] = useState(false);
-  const [forecast, setForecast] = useState(false);
+  const [forecast, setForecast] = useReturnState('forecast', false);
   const { can } = useAuth();
   const canArrange = can('scm.payment_voucher.post');
   const tree = useReportTree(level);

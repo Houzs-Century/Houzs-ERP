@@ -11,8 +11,8 @@ const REPORT: LedgerReport = {
   blocks: [{
     code: '310-0010', name: 'CASH AT BANK - MAYBANK', type: 'ASSET', openingSen: 100_000,
     lines: [
-      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, description: 'Facebook ads, "August" — LOO WEN WEI', who: 'LOO WEN WEI', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
-      { lineId: 'l2', date: '2026-08-20', jeNo: '2990-JE-2608-0004', journal: 'BANK', counter: { code: '300-0000', name: 'ACCOUNT RECEIVEABLE', more: 2 }, doc: '2990-SO-2608-004', doc2: null, description: 'keyed twice', who: null, debitSen: 161_000, creditSen: 0, balanceSen: 70_000, reversal: 'reversed' },
+      { lineId: 'l1', date: '2026-08-10', jeNo: '2990-JE-2608-0002', journal: 'BANK', counter: { code: '900-A001', name: 'ADVERTISEMENT', more: 0 }, doc: '2990-HPV-2608-017', doc2: null, document: null, description: 'Facebook ads, "August" — LOO WEN WEI', who: 'LOO WEN WEI', debitSen: 0, creditSen: 30_000, balanceSen: 70_000, reversal: '' },
+      { lineId: 'l2', date: '2026-08-20', jeNo: '2990-JE-2608-0004', journal: 'BANK', counter: { code: '300-0000', name: 'ACCOUNT RECEIVEABLE', more: 2 }, doc: '2990-SO-2608-004', doc2: null, document: null, description: 'keyed twice', who: null, debitSen: 161_000, creditSen: 0, balanceSen: 70_000, reversal: 'reversed' },
     ],
     debitSen: 0, creditSen: 30_000, closingSen: 70_000,
   }],

@@ -35,6 +35,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { monthEnd, monthStart } from '../../lib/dateRangePresets';
+import { useReturnState } from '../../lib/returnState';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import { isRebateKey } from '../../vendor/shared/forecast-rebates';
 import { monthlyDepth } from '../../vendor/scm/lib/report-monthly';
@@ -46,8 +47,8 @@ import {
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { AllView, type AllMonth } from './DepartmentPnlAll';
 import { PnLTab } from './Reports';
-import { DeptLinesPanel, DrillPanel } from './DepartmentPnlLines';
-import { RatePanel, opDrillRow, opLedger, regionNameOf } from './DepartmentPnlUnits';
+import { DeptLinesPanel } from './DepartmentPnlLines';
+import { OpLinesPanel, RatePanel, regionNameOf } from './DepartmentPnlUnits';
 import { SupplierRebatesBox } from './DepartmentRebates';
 import { ShowroomAccountsBox } from './DepartmentShowroomAccounts';
 import { DragRows, NOT_LAID } from './reports/DragRows';
@@ -135,7 +136,7 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const split = params.get('dsplit') === '1';
   const showPct = params.get('dpct') !== '0';
   const [showCodes, setShowCodes] = useShowCodes();
-  const [level, setLevel] = useState<Level>('all');
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
   const sheetView = kind === 'operation' && params.get('dop') === 'sheet';
   const onPage = kind != null && kind !== 'all' && !sheetView;
   const page = onPage && !plan.isPlaceholderData;
@@ -456,8 +457,8 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
         .map((l) => ({ l, sen: sc.regions.reduce((x, r) => x + l.cells[r], 0) })).filter((x) => x.sen !== 0);
       if (picked.length === 0) return null;
       return (
-        <DrillPanel title={title} sub={scopeText(p, sc)} onClose={close} ledger={opLedger(picked.map((x) => x.l), sc.months)}
-          rows={picked.map(({ l, sen }) => opDrillRow(p, l, sen, sc.regions, rowKeys.length > 1 ? label(l.row) : null))} />
+        <OpLinesPanel p={p} title={title} sub={scopeText(p, sc)} lines={picked} regions={sc.regions} months={sc.months} onClose={close}
+          rowOf={(l) => (rowKeys.length > 1 ? label(l.row) : null)} />
       );
     };
     const money = (k: string): Record<string, number> => {

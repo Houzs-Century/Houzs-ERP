@@ -13,6 +13,7 @@
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
 import { authedFetch } from './authed-fetch';
+import type { JournalDocument } from './journal-refs';
 import { writeFailedAs } from './mutation-error';
 
 /** A department a company can have, or — an expense account no department claims yet — none. */
@@ -203,10 +204,11 @@ export type SupplierRebateRule = {
     commission bill (the selling department's commission on orders, in the month the bill pays
     for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
     booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
-    `sen` in the figure's sign. */
+    `sen` in the figure's sign. `ref`: the journal it is in; `doc`: the document it is filed
+    under, by its number or its words, and `document` the page that opens. */
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
-  ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
+  ref: string | null; doc: string | null; document: JournalDocument | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };

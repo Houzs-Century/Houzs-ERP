@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useReturnState } from '../../lib/returnState';
 import type { DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
 import type { ForecastBlockKey, ForecastDepartments, ForecastPlaces, ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import { DeptLinesPanel, DrillPanel, type DrillRow } from './DepartmentPnlLines';
@@ -14,7 +14,7 @@ const HQ = 'ga';
 
 /** One line of what a figure comes from: whose it is, what it is, how it was got. */
 export const sourceRow = ({ day = null, row = null, account = null, text = null, how = null, ...x }: Pick<DrillRow, 'id' | 'month' | 'sen'> & Partial<Pick<DrillRow, 'day' | 'row' | 'account' | 'text' | 'how'>>): DrillRow =>
-  ({ ...x, day, row, region: null, ref: null, account, text, how });
+  ({ ...x, day, row, region: null, doc: null, document: null, ref: null, account, text, how });
 
 /** The Department P&L's lines behind an average: the booked ones of the account, or of an HQ team's pay (`team:…`), over the
  *  months averaged. None for All departments on orders, where the Total has no lines of its own, and none for sales and cost
@@ -33,7 +33,7 @@ export function linesBehind(at: {
 /** What a figure of the forecast opens (owner 2026-12-21, as Actual's open their ledger lines): what it comes from, part by
  *  part, the total the figure itself; and, for one that comes from the last 3 months, their booked lines on a press (`ask`). */
 export function SourcePanel({ title, sub, rows, ask, onClose }: { title: string; sub: string; rows: () => DrillRow[]; ask: DeptLinesAsk | null; onClose: () => void }) {
-  const [booked, setBooked] = useState(false);
+  const [booked, setBooked] = useReturnState('forecast-booked', false);
   const over = ask ? windowName([ask.from.slice(0, 7), ask.to.slice(0, 7)]) : '';
   return (
     <>
