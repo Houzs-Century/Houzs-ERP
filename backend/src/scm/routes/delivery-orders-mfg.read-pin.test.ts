@@ -205,6 +205,7 @@ vi.mock('../lib/salesScope', async (orig) => ({ ...(await orig<typeof import('..
 const CALLER = {
   id: '7', email: 'ops@houzs.test', app_metadata: {},
   user_metadata: { name: 'Ops' }, aud: 'authenticated', created_at: '',
+  permissions_set: new Set(['projects.finance.view']),
 } as unknown as User;
 
 const { deliveryOrdersMfg, soDeliverableRemaining } = await import('./delivery-orders-mfg');
