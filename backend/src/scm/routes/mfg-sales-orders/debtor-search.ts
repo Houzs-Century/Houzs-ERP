@@ -16,16 +16,13 @@ mfgSalesOrders.get('/debtors/search', async (c) => {
   const repIds = await salesRepSoScopeIds(c);
   const phone = repIds ? completePhone(q) : null;
   if (phone) query = query.eq('phone', phone);
-  else {
-    const s = escapeForOr(q); if (s) query = query.or(`debtor_name.ilike.%${s}%,debtor_code.ilike.%${s}%`);
-    query = applySoScope(query, repIds);
-  }
-  const { data, error } = await query;
+  else { const s = escapeForOr(q); if (s) query = query.or(`debtor_name.ilike.%${s}%,debtor_code.ilike.%${s}%`); }
+  const { data, error } = await applySoScope(query, repIds);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   const seen = new Set<string>();
   const out = [];
-  for (const r of (data ?? []) as Array<Record<string, string | null>>) {
+  for (const r of data as Array<Record<string, string | null>>) {
     const key = (r.debtor_code || r.debtor_name || '').trim().toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);

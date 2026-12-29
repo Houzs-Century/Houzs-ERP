@@ -54,7 +54,7 @@ import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRem
 import { linkPaymentScan } from '../lib/scan-files';
 import { enqueueSoPaymentEdit } from '../lib/ac-so-payment-edit';
 import { paymentMethodFieldRefusal } from '../lib/payment-method-fields';
-import { selfScopedSalesBlocked, salesRepScopeIds } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepScopeIds, salesRepSoScopeIds } from '../lib/so-self-scope';
 import { recomputeSiPaidForOrder } from '../lib/si-order-deposit';
 export { recordSoPaymentRow };
 export type { SoPaymentRowInput };
@@ -1042,14 +1042,12 @@ mfgSalesOrders.get('/customer-search', async (c) => {
   const q = (c.req.query('name') ?? '').trim();
   if (q.length < 2) return c.json({ customers: [] });
   const esc = q.replace(/[\\%_]/g, (m) => `\\${m}`);
-  const { data, error } = await scopeToCompany(
-    sb
-      .from('mfg_sales_orders')
-      .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
-      .ilike('debtor_name', `%${esc}%`)
-      .not('status', 'in', '("CANCELLED","DRAFT")'),
-    c,
-  )
+  const found = sb
+    .from('mfg_sales_orders')
+    .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
+    .ilike('debtor_name', `%${esc}%`)
+    .not('status', 'in', '("CANCELLED","DRAFT")');
+  const { data, error } = await scopeToCompany(applySoScope(found, await salesRepSoScopeIds(c)), c)
     .order('created_at', { ascending: false })
     .limit(60);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
