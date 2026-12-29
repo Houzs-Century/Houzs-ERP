@@ -228,7 +228,7 @@ describe("every mount in index.ts", () => {
     });
     const headers = { authorization: "Bearer never-seen" };
     expect((await call(small, broken, "POST", "/api/users", headers)).status).toBe(200);
-    for (const path of ["/api/auth/me/password", "/api/pos/pin-login", "/api/mcp"]) {
+    for (const path of ["/api/auth/me/password", "/api/pos/pin-login", "/api/mcp", "/api/tms/parcels"]) {
       expect((await call(small, broken, "POST", path, headers)).status, path).toBe(503);
     }
   });

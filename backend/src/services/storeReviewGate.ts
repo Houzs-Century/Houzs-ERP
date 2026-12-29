@@ -110,6 +110,7 @@ export const PRE_AUTH_PREFIXES = [
   "/api/delivery-sheet",
   "/api/chat-callback",
   "/api/public",
+  "/api/tms",
 ];
 
 export function isPreAuthPath(path: string): boolean {

@@ -1,0 +1,74 @@
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
+import { describe, expect, test, vi } from "vitest";
+import worker from "../src/index";
+import type { Env } from "../src/types";
+
+const PAGE = "https://houzs-erp-staging.pages.dev";
+
+async function call(path: string, init: RequestInit = {}, tms?: (req: Request) => Response | Promise<Response>) {
+  const ctx = createExecutionContext();
+  const bindings = { ...env, TMS_API: tms && { fetch: async (req: Request) => tms(req) } } as unknown as Env;
+  const res = await worker.fetch(new Request(`https://erp.test${path}`, init), bindings, ctx);
+  await waitOnExecutionContext(ctx);
+  return res;
+}
+
+describe("/api/tms goes on to the TMS", () => {
+  test("a courier webhook without an ERP sign-in arrives with its own headers and exact body", async () => {
+    const body = '{"b": 1,  "a":"\\u00e9 é"}';
+    let got: { method: string; url: string; headers: Headers; body: string } | null = null;
+    const res = await call("/api/tms/webhooks/spx?x=1&y=a%20b", { method: "POST", body, headers: { "Content-Type": "application/json", "check-sign": "abc", "app-id": "7" } }, async (req) => {
+      got = { method: req.method, url: req.url, headers: req.headers, body: await req.text() };
+      return Response.json({ ok: true });
+    });
+    expect(res.status).toBe(200);
+    expect(got).toMatchObject({ method: "POST", url: "https://erp.test/api/tms/webhooks/spx?x=1&y=a%20b", body });
+    expect(got!.headers.get("check-sign")).toBe("abc");
+    expect(got!.headers.get("app-id")).toBe("7");
+  });
+
+  test("the sign-in, company and repeat-press headers reach the TMS unchanged", async () => {
+    const sent = { Authorization: "Bearer t", "X-Session-Pass": "pass", "X-Company-Id": "2", "X-Forwarded-Host": "erp.houzscentury.com", "Idempotency-Key": "k-1" };
+    const seen: Record<string, string | null> = {};
+    await call("/api/tms/parcels", { method: "POST", body: "{}", headers: sent }, (req) => {
+      for (const name of Object.keys(sent)) seen[name] = req.headers.get(name);
+      return Response.json({});
+    });
+    expect(seen).toEqual(sent);
+  });
+
+  test("the answer comes back as it is, a PDF included, with the ERP's CORS header", async () => {
+    const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0, 255, 10]);
+    const res = await call("/api/tms/parcels/labels", { method: "POST", body: "{}", headers: { Origin: PAGE } }, () =>
+      new Response(pdf, { status: 201, headers: { "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="awb.pdf"', "X-Tms": "1" } }));
+    expect(res.status).toBe(201);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(pdf);
+    expect(Object.fromEntries(["Content-Type", "Content-Disposition", "X-Tms", "Access-Control-Allow-Origin"].map((h) => [h, res.headers.get(h)]))).toEqual({
+      "Content-Type": "application/pdf", "Content-Disposition": 'inline; filename="awb.pdf"', "X-Tms": "1", "Access-Control-Allow-Origin": PAGE,
+    });
+  });
+
+  test("a refusal by the TMS keeps its status and words", async () => {
+    const said = { error: "unauthorized", message: "Sign in again." };
+    const res = await call("/api/tms/parcels", {}, () => Response.json(said, { status: 401 }));
+    expect([res.status, await res.json()]).toEqual([401, said]);
+  });
+
+  test("before the TMS is connected the page says so, instead of asking to sign in again", async () => {
+    const res = await call("/api/tms/health");
+    expect([res.status, await res.json()]).toEqual([503, { error: "courier_not_connected", message: "Courier is not available yet, please contact IT." }]);
+  });
+
+  test("a TMS that breaks off is not reported as a refusal: the write may have gone through", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await call("/api/tms/parcels", { method: "POST", body: "{}" }, () => { throw new Error("broken"); });
+    expect([res.status, await res.json()]).toEqual([502, { error: "tms_no_answer" }]);
+    log.mockRestore();
+  });
+
+  test.each(["/api/companies", "/api/tmsx", "/api/tms/../companies", "/api/tms/%2e%2e/companies"])("%s still needs an ERP sign-in and never reaches the TMS", async (path) => {
+    const tms = vi.fn(() => Response.json({}));
+    expect((await call(path, {}, tms)).status).toBe(401);
+    expect(tms).not.toHaveBeenCalled();
+  });
+});
