@@ -13,7 +13,7 @@ import {
   type InventoryMovement,
   type InventoryLot,
 } from '../../vendor/scm/lib/inventory-queries';
-import { onHandOf, signedQty, withRunningBalance } from '../../vendor/scm/lib/running-balance';
+import { signedQty, withRunningBalance } from '../../vendor/scm/lib/running-balance';
 import { stockAdjustmentHref } from '../../vendor/scm/lib/stock-adjustment-link';
 import { adjustmentReasonLabel, fmtSen, fmtDate, fmtDateTime, fmtQty } from '@2990s/shared';
 import { DataTable, type Column } from '../../components/DataTable';
@@ -75,8 +75,11 @@ export const StockCard = () => {
     : breakdownAll;
 
   const movementsDesc = useMemo(() => movementsQ.data ?? [], [movementsQ.data]);
-  const onHand = onHandOf(breakdownQ.data?.balances, itemCode, warehouseId ?? null);
-  const movementsWithBalance = useMemo(() => withRunningBalance(movementsDesc, onHand), [movementsDesc, onHand]);
+  const balances = breakdownQ.data?.balances;
+  const movementsWithBalance = useMemo(
+    () => withRunningBalance(movementsDesc, balances, itemCode, warehouseId ?? null),
+    [movementsDesc, balances, itemCode, warehouseId],
+  );
 
   const lots: InventoryLot[] = lotsQ.data ?? [];
 

@@ -16,7 +16,7 @@ import {
   type InventoryMovement,
   type InventoryReservation,
 } from "../vendor/scm/lib/inventory-queries";
-import { onHandOf, signedQty, withRunningBalance } from "../vendor/scm/lib/running-balance";
+import { signedQty, withRunningBalance } from "../vendor/scm/lib/running-balance";
 
 
 const TYPE_PILL: Record<InventoryMovement["movement_type"], { cls: string; label: (m: InventoryMovement) => string }> = {
@@ -135,7 +135,7 @@ export function MobileStockCard({
   const warehousesQ = useWarehouses();
   const reservationsQ = useInventoryReservations({ itemCode, warehouseId });
   const movementsQ = useInventoryMovements({ itemCode, warehouseId });
-  const balancesQ = useInventoryProductBreakdown(itemCode);
+  const balances = useInventoryProductBreakdown(itemCode).data?.balances;
 
   const warehouses = warehousesQ.data ?? [];
   const whName = (id: string) => {
@@ -146,8 +146,10 @@ export function MobileStockCard({
 
   const bd = useMemo(() => buildStockBreakdown(reservationsQ.data), [reservationsQ.data]);
 
-  const onHand = onHandOf(balancesQ.data?.balances, itemCode, warehouseId ?? null);
-  const rows = useMemo(() => withRunningBalance(movementsQ.data ?? [], onHand), [movementsQ.data, onHand]);
+  const rows = useMemo(
+    () => withRunningBalance(movementsQ.data ?? [], balances, itemCode, warehouseId ?? null),
+    [movementsQ.data, balances, itemCode, warehouseId],
+  );
 
   return (
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>

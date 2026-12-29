@@ -42,7 +42,7 @@ import {
   type InventoryReservation,
   type Warehouse,
 } from '../../vendor/scm/lib/inventory-queries';
-import { onHandOf, withRunningBalance } from '../../vendor/scm/lib/running-balance';
+import { withRunningBalance } from '../../vendor/scm/lib/running-balance';
 
 const docHrefFor = (m: InventoryMovement): string | null => {
   switch (m.source_doc_type) {
@@ -1162,7 +1162,7 @@ const ProductBreakdownDrawer = ({
   code, name, warehouseIds, onClose,
 }: { code: string; name: string; warehouseIds: readonly string[]; onClose: () => void }) => {
   const movements = useInventoryMovements({ itemCode: code });
-  const balances = useInventoryProductBreakdown(code);
+  const balances = useInventoryProductBreakdown(code).data?.balances;
   const cogs = useCogsEntries({ itemCode: code });
   const warehouses = useWarehouses();
   const reservations = useInventoryReservations({ itemCode: code });
@@ -1175,8 +1175,7 @@ const ProductBreakdownDrawer = ({
     [warehouses.data],
   );
 
-  const onHand = onHandOf(balances.data?.balances, code, null);
-  const movementsWithBalance = useMemo(() => withRunningBalance(movements.data ?? [], onHand), [movements.data, onHand]);
+  const movementsWithBalance = useMemo(() => withRunningBalance(movements.data ?? [], balances, code, null), [movements.data, balances, code]);
 
   const lotRows = useMemo(() => {
     const all = reservations.data ?? [];

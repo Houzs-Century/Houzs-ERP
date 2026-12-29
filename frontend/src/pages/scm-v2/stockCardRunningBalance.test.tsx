@@ -22,7 +22,7 @@ const out = (id: string, qty: number) => ({
   source_doc_type: "DO", source_doc_id: null, source_doc_no: id, reason_code: null, notes: null,
   performed_by: null, created_at: "2026-12-29T08:00:00Z",
 });
-const at = (warehouse_id: string, qty: number) => ({ item_code: "PILLOW", warehouse_id, qty, last_movement_at: null, product_name: "Pillow" });
+const at = (warehouse_id: string, qty: number) => ({ item_code: "PILLOW", warehouse_id, qty, last_movement_at: "2026-12-29T08:00:00Z", product_name: "Pillow" });
 const NEWEST = [out("HC-DO-0257", 2), out("HC-DO-0256", 1)];
 
 const desktop = () => render(
