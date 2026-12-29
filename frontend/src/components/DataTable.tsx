@@ -1,5 +1,6 @@
 import {
   Fragment,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -105,6 +106,7 @@ import {
   ROW_HEIGHT_ESTIMATE,
   VIRTUAL_OVERSCAN,
   VIRTUAL_ROW_THRESHOLD,
+  rowsToFillScreen,
   parsePxWidth,
   sanitizeColumnWidths,
   sanitizeMobileView,
@@ -1710,10 +1712,8 @@ function DataTableInner<T, L>({
     renderList.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const rowHeightRef = useRef(ROW_HEIGHT_ESTIMATE);
-  const [winRange, setWinRange] = useState<{ start: number; end: number }>({
-    start: 0,
-    end: VIRTUAL_ROW_THRESHOLD * 2,
-  });
+  const firstDrawDone = useRef(false);
+  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen() }));
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   useEffect(() => {
@@ -1757,7 +1757,9 @@ function DataTableInner<T, L>({
       setWinRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure); };
-    measure();
+    if (firstDrawDone.current) measure();
+    else startTransition(measure);
+    firstDrawDone.current = true;
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
