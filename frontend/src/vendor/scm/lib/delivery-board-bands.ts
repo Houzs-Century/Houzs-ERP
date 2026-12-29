@@ -96,7 +96,6 @@ const bandQuery = (state: BoardReadState, band: BandNo, priority: number) => ({
   staleTime: 30_000,
 });
 
-/** Which rows the board reads for a state tab: only All and Delivered need the delivered ones. */
 export function boardReadState(tab: string): BoardReadState {
   return tab === 'ALL' || tab === 'DELIVERED' ? 'ALL' : 'OPEN';
 }

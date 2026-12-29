@@ -8,8 +8,7 @@ export const VIRTUAL_ROW_THRESHOLD = 30;
 export const VIRTUAL_OVERSCAN = 12;
 export const ROW_HEIGHT_ESTIMATE = 33;
 
-/** Rows for a long table's first draw: enough to fill the window. The rows kept ready above and below follow once these are on screen. */
-/** Rows that fit between `top` (a table body's place in the window) and the bottom of the window. */
+/** Rows for a long table's first draw: enough to fill the window below `top`, the table body's place in it. The rows kept ready above and below follow once these are on screen. */
 export const rowsToFillScreen = (top: number): number =>
   Math.max(1, Math.ceil((window.innerHeight - Math.max(0, top)) / ROW_HEIGHT_ESTIMATE));
 export function sanitizeStringList(value: unknown): string[] {
