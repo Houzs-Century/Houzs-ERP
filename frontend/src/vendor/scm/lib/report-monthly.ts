@@ -15,8 +15,9 @@
 // left empty where a column never printed the line.
 // ----------------------------------------------------------------------------
 
+import type { PnlBlock, PnlLaid, PnlTotals } from '../../shared/report-laying';
 import type { LaidNode, SettleDeposit } from './report-layout';
-import { flattenLaid } from './report-layout';
+import { blockShows, flattenLaid } from './report-layout';
 import { guardFormula } from '../../../lib/csv';
 import { AUTOCOUNT_LINE_ID, AUTOCOUNT_LINE_LABEL, balanceParts, withAutoCountLine, type RpColumn, type RpReport } from './rp-report-queries';
 
@@ -33,6 +34,8 @@ export type FlatLine = {
   caption?: string;
   totalLabel?: string;
   sd?: SettleDeposit;
+  /** The P&L: the block the line is of, where the layout has it in another. */
+  home?: PnlBlock;
 };
 
 export type MonthlyCell = { amountSen: number; pct: number | null; sd?: SettleDeposit; title?: string };
@@ -93,6 +96,7 @@ export const treeLines = (nodes: LaidNode[], depth = 1): FlatLine[] =>
     ...(node.code ? { code: node.code } : {}),
     ...(node.totalLabel ? { totalLabel: node.totalLabel } : {}),
     ...(node.sd ? { sd: node.sd } : {}),
+    ...(node.home ? { home: node.home } : {}),
   }));
 
 export const fixedLine = (id: string, label: string, kind: FlatLine['kind'], amountSen: number, pct: number | null): FlatLine =>
@@ -121,7 +125,7 @@ export function mergeColumns(columns: Array<{ key: string; lines: FlatLine[] }>)
     for (const l of col.lines) {
       let line = at.get(l.id);
       if (!line) {
-        line = { id: l.id, label: l.label, kind: l.kind, depth: l.depth, cells: {}, ...(l.drill ? { drill: true } : {}), ...(l.code ? { code: l.code } : {}), ...(l.caption ? { caption: l.caption } : {}), ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}) };
+        line = { id: l.id, label: l.label, kind: l.kind, depth: l.depth, cells: {}, ...(l.drill ? { drill: true } : {}), ...(l.code ? { code: l.code } : {}), ...(l.caption ? { caption: l.caption } : {}), ...(l.totalLabel ? { totalLabel: l.totalLabel } : {}), ...(l.home ? { home: l.home } : {}) };
         at.set(l.id, line);
         putBehind(out, prevId, line);
       }
@@ -141,9 +145,8 @@ export const monthlyDepth = (lines: MonthlyLine[]): number => lines.reduce((d, l
 
 
 type PnlLike = {
-  layout: { baseSen: number | null; tradingIncome: LaidNode[]; costOfSales: LaidNode[]; otherIncome: LaidNode[]; expenses: LaidNode[]; taxation: LaidNode[] };
-  taxation?: unknown[];
-  totals: { tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number; expensesSen: number; profitBeforeTaxSen?: number; taxationSen?: number; netProfitSen: number };
+  layout: { baseSen: number | null } & PnlLaid;
+  totals: Omit<PnlTotals, 'profitBeforeTaxSen' | 'taxationSen'> & Partial<Pick<PnlTotals, 'profitBeforeTaxSen' | 'taxationSen'>>;
 };
 
 /** % of a base, one decimal, null when the base is nothing — the server's rounding (report-layout `pctOf`). */
@@ -167,7 +170,7 @@ export const pnlLines = (r: PnlLike): FlatLine[] => {
     fixedLine('net:gross', 'GROSS PROFIT', 'net', t.grossProfitSen, pctOfBase(t.grossProfitSen, b)),
     ...block('otherIncome', 'Other income', r.layout.otherIncome, 'Total other income', t.otherIncomeSen),
     ...block('expenses', 'Expenses', r.layout.expenses, 'Total expenses', t.expensesSen),
-    ...((r.taxation?.length ?? 0) > 0 ? [
+    ...(blockShows(r.layout, 'taxation') ? [
       fixedLine('net:pbt', 'PROFIT BEFORE TAX', 'net', t.profitBeforeTaxSen ?? t.netProfitSen, pctOfBase(t.profitBeforeTaxSen ?? t.netProfitSen, b)),
       ...block('taxation', 'Taxation', r.layout.taxation, 'Total taxation', t.taxationSen ?? 0),
     ] : []),

@@ -43,7 +43,9 @@
 // ----------------------------------------------------------------------------
 
 import { ACCOUNT_SECTIONS, defaultSectionFor } from '../scm/lib/account-sections';
-import { SPLIT_MAX_PART, type CashSplit, type Flow, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem, type Side } from '../scm/shared/report-laying';
+import {
+  LAYOUT_MAX_DEPTH, SPLIT_MAX_PART, type CashSplit, type Flow, type Layout, type LayoutAccount, type LayoutCategory, type LayoutItem, type Side,
+} from '../scm/shared/report-laying';
 
 export {
   PNL_BLOCK_KEYS, SPLIT_MAX_PART, cashFlowLines, eachPnlBlock, laidDepth, laidLineNode, laidSum, layOutBlock, layOutCashFlow, layOutCashRows, layOutPnl, pctOf, pnlTotals,
@@ -90,7 +92,6 @@ export const SIDES: readonly Side[] = ['in', 'out'];
 /** One chart definition, as the union across companies hands it over. */
 export type ChartAccount = { code: string; name: string; type: string; parentCode: string | null; section: string | null };
 
-export const LAYOUT_MAX_DEPTH = 8;
 export const LAYOUT_MAX_ITEMS = 5000;
 export const LAYOUT_MAX_LABEL = 80;
 

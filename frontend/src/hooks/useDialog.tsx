@@ -49,9 +49,23 @@ export interface PromptOptions extends ConfirmOptions {
   inputType?: "text" | "email" | "number";
 }
 
+export interface DialogAnswer<A extends string> {
+  value: A;
+  label: string;
+  look: "quiet" | "danger" | "primary";
+}
+/** A question with its own answers, a button each, in this order; the last is the one it leans to and has the focus. */
+export interface ChooseOptions<A extends string> {
+  title: string;
+  message: string;
+  answers: readonly DialogAnswer<A>[];
+}
+
 interface DialogContextValue {
   confirm: (opts: ConfirmOptions | string) => Promise<boolean>;
   prompt: (opts: PromptOptions | string) => Promise<string | null>;
+  /** Null where it was closed without an answer. */
+  choose: <A extends string>(opts: ChooseOptions<A>) => Promise<A | null>;
 }
 
 const DialogContext = createContext<DialogContextValue | null>(null);
@@ -67,6 +81,12 @@ type PendingItem =
       kind: "prompt";
       id: number;
       opts: PromptOptions;
+      resolve: (v: string | null) => void;
+    }
+  | {
+      kind: "choose";
+      id: number;
+      opts: ConfirmOptions & { answers: readonly DialogAnswer<string>[] };
       resolve: (v: string | null) => void;
     };
 
@@ -96,6 +116,17 @@ export function DialogProvider({ children, container }: { children: ReactNode; c
     []
   );
 
+  const choose = useCallback(
+    <A extends string>(opts: ChooseOptions<A>) =>
+      new Promise<A | null>((resolve) => {
+        const id = ++counter.current;
+        const answered = (v: string | null) => resolve(opts.answers.find((a) => a.value === v)?.value ?? null);
+        const danger = opts.answers.at(-1)?.look === "danger";
+        setQueue((q) => [...q, { kind: "choose", id, opts: { ...opts, danger }, resolve: answered }]);
+      }),
+    []
+  );
+
   const top = queue[0] ?? null;
 
   function dismiss(value: boolean | string | null) {
@@ -106,7 +137,7 @@ export function DialogProvider({ children, container }: { children: ReactNode; c
   }
 
   return (
-    <DialogContext.Provider value={{ confirm, prompt }}>
+    <DialogContext.Provider value={{ confirm, prompt, choose }}>
       {children}
       {top &&
         typeof document !== "undefined" &&
@@ -117,6 +148,12 @@ export function DialogProvider({ children, container }: { children: ReactNode; c
     </DialogContext.Provider>
   );
 }
+
+const LOOKS = {
+  quiet: "border border-border bg-surface text-ink-secondary hover:text-ink",
+  danger: "bg-err text-white hover:bg-err/90 border border-err",
+  primary: "bg-primary text-white hover:bg-primary-ink border border-primary",
+} as const;
 
 function DialogShell({
   item,
@@ -160,7 +197,7 @@ function DialogShell({
           if (item.opts.required && !v) return;
           e.preventDefault();
           onClose(v);
-        } else {
+        } else if (item.kind === "confirm") {
           e.preventDefault();
           onClose(true);
         }
@@ -183,10 +220,7 @@ function DialogShell({
     (item.kind === "prompt" ? "OK" : tone === "danger" ? "Confirm" : "OK");
   const cancelLabel = item.opts.cancelLabel ?? leaveAloneLabel(item.opts.title || item.opts.message);
 
-  const confirmBtnCls =
-    tone === "danger"
-      ? "bg-err text-white hover:bg-err/90 border border-err"
-      : "bg-primary text-white hover:bg-primary-ink border border-primary";
+  const confirmBtnCls = LOOKS[tone === "danger" ? "danger" : "primary"];
 
   const requiredAndEmpty =
     item.kind === "prompt" && item.opts.required && !(draft || "").trim();
@@ -265,31 +299,46 @@ function DialogShell({
         )}
 
         <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-5 py-3">
-          <button
-            onClick={() => onClose(item.kind === "confirm" ? false : null)}
-            className="rounded-md border border-border bg-surface px-3 py-1.5 text-[12px] font-semibold text-ink-secondary hover:text-ink"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            ref={confirmBtnRef}
-            disabled={requiredAndEmpty}
-            onClick={() => {
-              if (item.kind === "prompt") {
-                const v = (draft || "").trim();
-                if (item.opts.required && !v) return;
-                onClose(v);
-              } else {
-                onClose(true);
-              }
-            }}
-            className={cn(
-              "inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-[12px] font-bold disabled:opacity-50",
-              confirmBtnCls
-            )}
-          >
-            {confirmLabel}
-          </button>
+          {item.kind === "choose" ? (
+            item.opts.answers.map((a, i, all) => (
+              <button
+                key={a.value}
+                ref={i === all.length - 1 ? confirmBtnRef : undefined}
+                onClick={() => onClose(a.value)}
+                className={cn("rounded-md px-3 py-1.5 text-[12px]", a.look === "quiet" ? "font-semibold" : "font-bold", LOOKS[a.look])}
+              >
+                {a.label}
+              </button>
+            ))
+          ) : (
+            <>
+              <button
+                onClick={() => onClose(item.kind === "confirm" ? false : null)}
+                className={cn("rounded-md px-3 py-1.5 text-[12px] font-semibold", LOOKS.quiet)}
+              >
+                {cancelLabel}
+              </button>
+              <button
+                ref={confirmBtnRef}
+                disabled={requiredAndEmpty}
+                onClick={() => {
+                  if (item.kind === "prompt") {
+                    const v = (draft || "").trim();
+                    if (item.opts.required && !v) return;
+                    onClose(v);
+                  } else {
+                    onClose(true);
+                  }
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-[12px] font-bold disabled:opacity-50",
+                  confirmBtnCls
+                )}
+              >
+                {confirmLabel}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

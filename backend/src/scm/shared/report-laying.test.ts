@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from 'vitest';
 import {
-  PNL_BLOCK_KEYS, eachPnlBlock, laidSum, layOutAgain, layOutBlock, layOutCashRows, layOutPnl, layOutPnlAgain, placedBy, pnlPlaces, pnlTotals,
+  PNL_BLOCK_KEYS, eachPnlBlock, laidSum, layOutAgain, layOutBlock, layOutCashRows, layOutPnl, layOutPnlAgain, ownSum, placedBy, pnlPlaces, pnlTotals,
   type CashFlowRow, type LaidLine, type LaidNode, type LayoutItem, type PnlBlock, type PnlLaid,
 } from './report-laying';
 
@@ -114,7 +114,7 @@ describe('the P&L across its blocks', () => {
   const lay = (blocks: Blocks, company = 1, baseSen: number | null = 98_000): PnlLaid => layOutPnl(OWN, blocks, company, baseSen);
   const leavesOf = (nodes: readonly LaidNode[]): LaidNode[] => nodes.flatMap((n) => (n.children.length > 0 ? leavesOf(n.children) : [n]));
 
-  test.each(Object.keys(LAYOUTS))('"%s": nothing is lost, each group and block adds up, and the net profit is the same', (name) => {
+  test.each(Object.keys(LAYOUTS))('"%s": nothing is lost, each group and block adds up, a block’s own lines and the net profit come to the same', (name) => {
     const plain = lay({});
     for (const company of [1, 2]) {
       const laid = lay(LAYOUTS[name]!, company);
@@ -122,7 +122,10 @@ describe('the P&L across its blocks', () => {
       expect(keys(laid)).toEqual(keys(plain));
       for (const cell of [null, 'a', 'b']) {
         expect(totalsOf(laid, cell).netProfitSen).toBe(totalsOf(plain, cell).netProfitSen);
-        for (const b of PNL_BLOCK_KEYS) expect(laidSum(laid[b], cell)).toBe(leavesOf(laid[b]).reduce((s, n) => s + (cell ? n.cells![cell]! : n.amountSen), 0));
+        for (const b of PNL_BLOCK_KEYS) {
+          expect(laidSum(laid[b], cell)).toBe(leavesOf(laid[b]).reduce((s, n) => s + (cell ? n.cells![cell]! : n.amountSen), 0));
+          expect(ownSum(laid, b, cell)).toBe(laidSum(plain[b], cell));
+        }
       }
     }
   });

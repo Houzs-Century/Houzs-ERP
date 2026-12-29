@@ -10,7 +10,7 @@
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
-  SPLIT_MAX_PART, type CashSplit, type Flow, type LaidNode, type Layout, type LayoutCategory, type LayoutItem, type Side,
+  LAYOUT_MAX_DEPTH, SPLIT_MAX_PART, ownLines, type CashSplit, type Flow, type LaidNode, type Layout, type LayoutCategory, type LayoutItem, type PnlBlock, type PnlLaid, type Side,
 } from '../../shared/report-laying';
 import { authedFetch } from './authed-fetch';
 import { DEPARTMENT_READS } from './department-queries';
@@ -26,6 +26,9 @@ export type ReportKey = 'pnl' | 'balance_sheet' | 'performance' | 'rp';
 export const REPORT_TITLES: Record<ReportKey, string> = {
   pnl: 'P&L', balance_sheet: 'Balance sheet', performance: 'Performance P&L', rp: 'Cash flow',
 };
+
+/** Whether a report's lines and groups go from one of its blocks to another; elsewhere the chart's section says the block. */
+export const crossesBlocks = (report: ReportKey): boolean => report === 'pnl';
 
 export type LayoutBlockDef = { key: string; title: string; sections: string[] };
 export type LayoutAccountRow = {
@@ -57,6 +60,10 @@ export const leafCodes = (n: LaidNode): string[] =>
 /** Where the general ledger opens for these accounts and this period. */
 export const ledgerHref = (codes: string[], from: string, to: string): string =>
   `/scm/accounting?tab=gl&accounts=${encodeURIComponent(codes.join(','))}&from=${from}&to=${to}`;
+
+/** Whether a page prints a block of the P&L that may be left out: something stands in it, or a line of its own stands in
+    another, so there is a place to drag that back to. */
+export const blockShows = (laid: PnlLaid, block: PnlBlock): boolean => laid[block].length > 0 || ownLines(laid, block).length > 0;
 
 /** A laid tree as a flat list with each node's depth — for a CSV, a PDF, or
     a screen that folds by level (a node prints while its depth ≤ the level). */
@@ -160,23 +167,40 @@ export const useSaveReportLayout = (report: ReportKey) => {
   });
 };
 
-const CHANGED_MEANWHILE = 'The layout was changed since this page read it. The page now shows it as it is saved: drag again if a line is not where you want it.';
+/** The moves cannot all be made on the layout as it is saved now, so none was. `still`: the ones that can. */
+export class LayoutChangedMeanwhile extends Error {
+  constructor(readonly still: readonly LayoutMove[]) {
+    super('The layout was changed since this page read it. The page now shows it as it is saved, with your moves that can still be made: look at it, then save again.');
+  }
+}
 const READS_LAID_ON: Record<ReportKey, ReadonlyArray<readonly string[]>> = {
   pnl: [['report-pnl'], ['report-pnl-views'], DEPARTMENT_READS], balance_sheet: [['report-bs'], ['report-bs-forecast']], performance: [], rp: [['report-rp'], ['report-rp-forecast']],
 };
-/** Saves one move on a report's layout as the server has it now, so a page open for long puts nobody's change back; moves go
-    one at a time, in the order they were made. The answer is kept as this browser's read of the layout: a page lays the rows
-    it has read on it itself, with none of its figures read again. */
-export const useMoveOnLayout = (report: ReportKey) => {
+/** A whole block takes the accounts the chart files under it and no page has printed yet, too. */
+const withSpares = (move: LayoutMove, { report, layout, blocks, accounts }: ReportLayoutResponse): LayoutMove => {
+  const { item } = move;
+  const block = item.kind === 'block' ? blocks.find((b) => b.key === item.key) : undefined;
+  if (item.kind !== 'block' || !block) return move;
+  return { ...move, item: { ...item, loose: [...new Set([...item.loose, ...unplacedAccounts(report, layout, block, accounts).map((a) => a.code)])] } };
+};
+/** Saves the moves, in the order they were made, on a report's layout as the server has it now, so a page open for long puts
+    nobody's change back. The answer is kept as this browser's read of the layout: a page lays the rows it has read on it
+    itself, with none of its figures read again. */
+export const useMovesOnLayout = (report: ReportKey) => {
   const qc = useQueryClient();
   const read = layoutRead(report);
   return useMutation({
     scope: { id: `report-layout-${report}` },
-    mutationFn: async (move: LayoutMove) => {
+    mutationFn: async (moves: readonly LayoutMove[]) => {
       const now = await qc.fetchQuery({ ...read, staleTime: 0 });
-      const next = withMove(now.layout, move);
-      if (!next) throw new Error(CHANGED_MEANWHILE);
-      return putLayout(report, next);
+      let { layout } = now;
+      const still = moves.filter((move) => {
+        const next = moved(layout, withSpares(move, { ...now, layout }));
+        layout = next ?? layout;
+        return next !== null;
+      });
+      if (still.length < moves.length) throw new LayoutChangedMeanwhile(still);
+      return sameTree(layout, now.layout) ? now : putLayout(report, layout);
     },
     onSuccess: ({ stored, layout, updatedAt, updatedBy }) => {
       qc.setQueryData<ReportLayoutResponse>(read.queryKey, (d) => d && { ...d, stored, layout, updatedAt, updatedBy });
@@ -207,7 +231,14 @@ export const fmtPct = (pct: number | null): string => (pct === null ? '—' : `$
 export const accountKey = (code: string, flow?: Flow): string => (flow ? `a:${flow}:${code}` : `a:${code}`);
 export const itemKey = (it: LayoutItem): string => (it.kind === 'account' ? accountKey(it.code, it.flow) : it.id);
 
+/** A whole block of the P&L, dragged into another: what its tree holds, and the lines of it no place has (`loose`). */
+export type WholeBlock = { kind: 'block'; key: string; label: string; loose: readonly string[] };
+const wholeId = (block: string): string => `block:${block}`;
+const isWhole = (it: LayoutItem, block: string): boolean =>
+  it.kind === 'category' && (it.id === wholeId(block) || it.id.startsWith(`${wholeId(block)}:`));
+
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
+export const sameTree = (a: Layout, b: Layout): boolean => a === b || JSON.stringify(a.blocks) === JSON.stringify(b.blocks);
 
 type Located = { list: LayoutItem[]; index: number; item: LayoutItem };
 
@@ -219,6 +250,14 @@ const locate = (items: LayoutItem[], key: string): Located | null => {
       const hit = locate(it.children, key);
       if (hit) return hit;
     }
+  }
+  return null;
+};
+
+const locateIn = (layout: Layout, key: string): Located | null => {
+  for (const items of Object.values(layout.blocks)) {
+    const hit = locate(items, key);
+    if (hit) return hit;
   }
   return null;
 };
@@ -300,9 +339,10 @@ export type DropTarget =
   | { kind: 'end' };
 
 /**
- * Put an item somewhere in a block — dragged from elsewhere in the block, or
- * from the block's Unassigned list (then it is not in the tree yet). A
- * category can never be dropped into itself or into anything under it.
+ * Put an item somewhere in a block — dragged from elsewhere in the tree, on
+ * the P&L from another block too, or from an Unassigned list (then it is not
+ * in the tree yet). A category can never be dropped into itself or into
+ * anything under it.
  */
 export function placeItem(layout: Layout, block: string, item: LayoutItem, target: DropTarget): Layout {
   const key = itemKey(item);
@@ -311,7 +351,7 @@ export function placeItem(layout: Layout, block: string, item: LayoutItem, targe
   if (item.kind === 'subtotal' && (target.kind === 'into' || (target.kind === 'before' && !(layout.blocks[block] ?? []).some((it) => itemKey(it) === target.key)))) return layout;
   const next = clone(layout);
   const items = next.blocks[block] ?? (next.blocks[block] = []);
-  const was = locate(items, key);
+  const was = locateIn(next, key);
   const moving: LayoutItem = was ? was.item : clone(item);
   if (was) was.list.splice(was.index, 1);
   if (target.kind === 'end') { items.push(moving); return next; }
@@ -328,9 +368,9 @@ export function placeItem(layout: Layout, block: string, item: LayoutItem, targe
 }
 
 /** An account leaf out of the tree — it goes back to Unassigned, never away. */
-export function unplaceAccount(layout: Layout, block: string, code: string, flow?: Flow): Layout {
+export function unplaceAccount(layout: Layout, code: string, flow?: Flow): Layout {
   const next = clone(layout);
-  const hit = locate(next.blocks[block] ?? [], accountKey(code, flow));
+  const hit = locateIn(next, accountKey(code, flow));
   if (!hit || hit.item.kind !== 'account') return layout;
   hit.list.splice(hit.index, 1);
   return next;
@@ -351,15 +391,45 @@ export function placeBehind(layout: Layout, block: string, key: string): DropTar
   return walk(layout.blocks[block] ?? [], { kind: 'end' });
 }
 
-/** An item dragged in its block: to a place in the tree, or, an account, out of it to Unassigned. */
-export type LayoutMove = { block: string; item: LayoutItem; to: DropTarget | 'unassigned' };
-/** The layout with the move made; null where it changes nothing or cannot be made: a group under itself, a place that is gone. */
-export function withMove(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
-  let next = layout;
-  if (to !== 'unassigned') next = placeItem(layout, block, item, to);
-  else if (item.kind === 'account') next = unplaceAccount(layout, block, item.code, item.flow);
-  return JSON.stringify(next) === JSON.stringify(layout) ? null : next;
+/** A whole block as a group of its own, and the layout without what it held; null for a block with nothing in it. */
+function wholeAsGroup(layout: Layout, { key, label, loose }: WholeBlock): { group: LayoutCategory; rest: Layout } | null {
+  const placed = placedCodes(Object.values(layout.blocks).flat());
+  const spares = loose.filter((code) => !placed.has(code)).map((code): LayoutItem => ({ kind: 'account', code }));
+  const children = [...clone(layout.blocks[key] ?? []), ...spares];
+  if (children.length === 0) return null;
+  const taken = new Set(categoryIds(layout));
+  let id = wholeId(key);
+  for (let n = 2; taken.has(id); n += 1) id = `${wholeId(key)}:${n}`;
+  return { group: { kind: 'category', id, label, children }, rest: { ...layout, blocks: { ...layout.blocks, [key]: [] } } };
 }
+/** A whole block back at the top of its own is its rows again. */
+const unwrapped = (layout: Layout, block: string): Layout => {
+  const items = layout.blocks[block] ?? [];
+  return items.some((it) => isWhole(it, block))
+    ? { ...layout, blocks: { ...layout.blocks, [block]: items.flatMap((it) => (it.kind === 'category' && isWhole(it, block) ? it.children : [it])) } } : layout;
+};
+const depthOf = (items: readonly LayoutItem[]): number =>
+  items.reduce((d, it) => Math.max(d, it.kind === 'category' ? 1 + Math.max(1, depthOf(it.children)) : 1), 0);
+
+/** An item dragged into a block: to a place in its tree, or, an account, out of the tree to Unassigned. */
+export type LayoutMove = { block: string; item: LayoutItem | WholeBlock; to: DropTarget | 'unassigned' };
+/** The layout with the move made, the same one where it stands so already; null for a move that cannot be made: a group under
+    itself, a place that is gone, a tree deeper than a layout may be. */
+function moved(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
+  if (to === 'unassigned') return item.kind === 'account' ? unplaceAccount(layout, item.code, item.flow) : null;
+  const whole = item.kind === 'block' ? block !== item.key && wholeAsGroup(layout, item) : { group: item, rest: layout };
+  if (!whole) return null;
+  const placed = placeItem(whole.rest, block, whole.group, to);
+  if (placed === whole.rest) return null;
+  const next = unwrapped(placed, block);
+  if (sameTree(next, layout)) return layout;
+  return depthOf(next.blocks[block] ?? []) > LAYOUT_MAX_DEPTH ? null : next;
+}
+/** The layout with the move made; null where it changes nothing or cannot be made. */
+export const withMove = (layout: Layout, move: LayoutMove): Layout | null => {
+  const next = moved(layout, move);
+  return next === layout ? null : next;
+};
 
 const placedCodes = (items: LayoutItem[], into = new Set<string>()): Set<string> => {
   for (const it of items) {
@@ -385,10 +455,11 @@ const placedOnSide = (items: LayoutItem[], wanted: Side): Set<string> => {
 
 /** The block's accounts (by the chart's section) the tree does not place —
     what the report prints under Unassigned, and what the editor offers to
-    drag in. On the Cash Flow a side is asked for: the accounts whose money
-    in (or out) no line reads yet. */
-export function unplacedAccounts(layout: Layout, block: LayoutBlockDef, accounts: LayoutAccountRow[], side?: Side): LayoutAccountRow[] {
-  const items = layout.blocks[block.key] ?? [];
+    drag in. On the P&L one placed in another block is placed. On the Cash
+    Flow a side is asked for: the accounts whose money in (or out) no line
+    reads yet. */
+export function unplacedAccounts(report: ReportKey, layout: Layout, block: LayoutBlockDef, accounts: LayoutAccountRow[], side?: Side): LayoutAccountRow[] {
+  const items = crossesBlocks(report) ? Object.values(layout.blocks).flat() : layout.blocks[block.key] ?? [];
   const placed = side ? placedOnSide(items, side) : placedCodes(items);
   return accounts
     .filter((a) => a.section !== null && block.sections.includes(a.section) && !placed.has(a.code))

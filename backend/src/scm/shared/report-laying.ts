@@ -24,6 +24,8 @@ export type Side = 'in' | 'out';
     2026-11-25: 我希望每个都可以自由调), which wins over its category's. */
 export type CashSplit = { settlement: number; deposit: number };
 export const SPLIT_MAX_PART = 99;
+/** How many levels a block's tree may go down, a group's lines one below it. */
+export const LAYOUT_MAX_DEPTH = 8;
 /** Where a line's money goes when the line itself says (a customer's order payment by its kind). */
 export type SplitTo = 'settlement' | 'deposit';
 /** A node's figure in the two columns; absent when anything under it is not split. */
@@ -290,6 +292,12 @@ export function layOutPnlAgain(laid: PnlLaid, blocks: LayoutBlocks, companyId: n
 /** What a laid block comes to, whole or in one column. */
 export const laidSum = (nodes: readonly LaidNode[], cell: string | null): number =>
   nodes.reduce((s, n) => s + (cell === null ? n.amountSen : n.cells?.[cell] ?? 0), 0);
+/** Every line of a laid P&L that is a block's own, by the chart, and the block it stands in. */
+export const ownLines = (laid: PnlLaid, block: PnlBlock): Array<{ node: LaidNode; at: PnlBlock }> =>
+  PNL_BLOCK_KEYS.flatMap((at) => laid[at].flatMap(linesUnder).filter((n) => (n.home ?? at) === block).map((node) => ({ node, at })));
+/** What a block's own lines come to, wherever the layout has them: every % is of the chart's sales, whatever stands among the income. */
+export const ownSum = (laid: PnlLaid, block: PnlBlock, cell: string | null): number =>
+  ownLines(laid, block).reduce((s, { node, at }) => s + senIn(laidSum([node], cell), at, block), 0);
 
 export type PnlTotals = {
   tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
