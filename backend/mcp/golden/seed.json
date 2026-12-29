@@ -911,6 +911,7 @@
        {
         "key": "2026-11",
         "actual": {
+         "baseSen": 0,
          "salesSen": 0,
          "costOfSalesSen": 0,
          "grossProfitSen": 0,
@@ -927,6 +928,7 @@
        {
         "key": "2026-11",
         "actual": {
+         "baseSen": 0,
          "salesSen": 0,
          "costOfSalesSen": 0,
          "grossProfitSen": 0,
@@ -937,6 +939,7 @@
        {
         "key": "2026-12",
         "actual": {
+         "baseSen": 1000000,
          "salesSen": 1000000,
          "costOfSalesSen": 600000,
          "grossProfitSen": 400000,
@@ -947,6 +950,7 @@
        {
         "key": "2026-10",
         "actual": {
+         "baseSen": 800000,
          "salesSen": 800000,
          "costOfSalesSen": 500000,
          "grossProfitSen": 300000,
