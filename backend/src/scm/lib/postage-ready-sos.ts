@@ -11,7 +11,7 @@ import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-addre
 import { withParcelAddress, type ParcelAddress } from './postage-parcel-address';
 import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
-import { addressHeadOf, soAddressOf } from './tms-postage-address';
+import { addressHeadOf, addressTextOf, soAddressOf } from './tms-postage-address';
 import { blockedSos } from './tms-postage-check';
 import { leftToDeliver, takenByDos } from './tms-postage-taken';
 import { readCompanyWarehouses } from './tms-warehouses';
@@ -30,11 +30,12 @@ export type ReadyLine = {
   warehouseName: string | null;
 };
 
-/** An SO whose goods can all go by post now. `problem`: what to correct on the SO before a postage DO can be made. */
+/** An SO whose goods can all go by post now. `address`: its address lines, city and state as one line, as the courier gets it. `problem`: what to correct on the SO before a postage DO can be made. */
 export type ReadySo = {
   soNumber: string;
   customerName: string | null;
   phone: string | null;
+  address: string | null;
   state: string | null;
   postcode: string | null;
   problem: string | null;
@@ -132,8 +133,9 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
   if (!read.ok) return read;
   const salesOrders = [...read.sos].filter(([, so]) => !so.closed)
     .map(([soNumber, so]): ReadySo => {
-      const { customerName, phone, state, postcode } = soAddressOf(so.head);
-      return { soNumber, customerName, phone, state, postcode, problem: so.stop ?? so.problem, lines: so.lines };
+      const to = soAddressOf(so.head);
+      const { customerName, phone, state, postcode } = to;
+      return { soNumber, customerName, phone, address: addressTextOf(to), state, postcode, problem: so.stop ?? so.problem, lines: so.lines };
     })
     .sort((a, b) => b.soNumber.localeCompare(a.soNumber));
   return { ok: true, salesOrders };

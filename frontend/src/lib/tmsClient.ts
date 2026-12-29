@@ -10,6 +10,7 @@ const TMS_ROOT = "/api/tms";
 const ORDINARY_ERP_CALL = "/api/companies?for=tms";
 const READ_TIMEOUT_MS = 30_000;
 const WRITE_TIMEOUT_MS = 45_000;
+const QUESTION_TIMEOUT_MS = 120_000;
 const SLOW_MS = 800;
 
 const CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH: ReadonlySet<string> = new Set(["erp_unavailable", "server_error"]);
@@ -47,6 +48,8 @@ export class TmsError extends Error {
 
 interface TmsRequest {
   method: "GET" | "POST" | "PUT";
+  savesNothing: boolean;
+  timeoutMs: number;
   path: string;
   body: string | null;
   idempotencyKey: string | null;
@@ -76,18 +79,18 @@ function throwIfCancelled(signal: AbortSignal | null): void {
 
 function lostAnswer(request: TmsRequest, status: number | null): TmsError {
   const written = request.idempotencyKey === null ? WRITE_LOST : KEYED_WRITE_LOST;
-  return new TmsError(request.method === "GET" ? READ_LOST : written, { status, code: null, transient: true });
+  return new TmsError(request.savesNothing ? READ_LOST : written, { status, code: null, transient: true });
 }
 
 async function send(request: TmsRequest, caller: Caller): Promise<Response> {
-  const { method, path, body, idempotencyKey, signal } = request;
+  const { method, path, body, idempotencyKey, signal, timeoutMs } = request;
   const pass = readAuthPass();
   const startedAt = performance.now();
   try {
     const response = await correlatedFetch(`${api.baseUrl}${TMS_ROOT}${path}`, {
       method,
       body,
-      signal: combineAbortSignals(signal, deadline(method === "GET" ? READ_TIMEOUT_MS : WRITE_TIMEOUT_MS)),
+      signal: combineAbortSignals(signal, deadline(timeoutMs)),
       headers: {
         Authorization: `Bearer ${caller.token}`,
         ...(pass === "" ? {} : { [SESSION_PASS_HEADER]: pass }),
@@ -155,10 +158,10 @@ async function failure(request: TmsRequest, response: Response): Promise<TmsErro
   throwIfCancelled(request.signal);
   const refusal = refusalIn(body);
   if (refusal) {
-    const transient = request.method !== "GET" && CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH.has(refusal.code);
+    const transient = !request.savesNothing && CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH.has(refusal.code);
     return new TmsError(refusal.message, { status, code: refusal.code, transient });
   }
-  if (status >= 500 && request.method !== "GET") return lostAnswer(request, status);
+  if (status >= 500 && !request.savesNothing) return lostAnswer(request, status);
   return new TmsError(humanHttpMessage(status, body), { status, code: null, transient: false });
 }
 
@@ -185,12 +188,15 @@ async function call<T>(request: TmsRequest): Promise<T> {
  * Nothing else is sent again, and no TMS answer signs anyone out. When the ERP says the session has ended, a read waits for
  * the sign-in and is then sent; a write is never sent by itself afterwards.
  * `post` needs the `Idempotency-Key` for `/parcels`, one per form from `useIdempotencyKey`; pass null where the TMS takes none.
+ * `ask` is a POST that saves nothing, such as a fee estimate: it may take long, and a lost answer reads as a failed load.
  */
 export const tms = {
   get: <T>(path: string, options: { signal: AbortSignal | null }): Promise<T> =>
-    call<T>({ method: "GET", path, body: null, idempotencyKey: null, signal: options.signal }),
+    call<T>({ method: "GET", savesNothing: true, timeoutMs: READ_TIMEOUT_MS, path, body: null, idempotencyKey: null, signal: options.signal }),
+  ask: <T>(path: string, body: unknown): Promise<T> =>
+    call<T>({ method: "POST", savesNothing: true, timeoutMs: QUESTION_TIMEOUT_MS, path, body: JSON.stringify(body), idempotencyKey: null, signal: null }),
   post: <T>(path: string, body: unknown, options: { idempotencyKey: string | null }): Promise<T> =>
-    call<T>({ method: "POST", path, body: JSON.stringify(body), idempotencyKey: options.idempotencyKey, signal: null }),
+    call<T>({ method: "POST", savesNothing: false, timeoutMs: WRITE_TIMEOUT_MS, path, body: JSON.stringify(body), idempotencyKey: options.idempotencyKey, signal: null }),
   put: <T>(path: string, body: unknown): Promise<T> =>
-    call<T>({ method: "PUT", path, body: JSON.stringify(body), idempotencyKey: null, signal: null }),
+    call<T>({ method: "PUT", savesNothing: false, timeoutMs: WRITE_TIMEOUT_MS, path, body: JSON.stringify(body), idempotencyKey: null, signal: null }),
 };

@@ -53,6 +53,10 @@ export function soAddressOf(head: SoHead): SoAddress {
   };
 }
 
+/** The address lines, city and state as one line, the way the TMS joins them for the courier. Null when there is none. */
+export const addressTextOf = (a: SoAddress): string | null =>
+  [a.address1, a.address2, a.city, a.state].map((part) => part?.trim() ?? '').filter((part) => part !== '').join(', ') || null;
+
 const placeKey = (a: SoAddress): string =>
   [a.address1, a.address2, a.city, a.state, a.postcode].join(' ').toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\p{N}+/gu, '#$&').replaceAll(' ', '');
