@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { DataTable, type Column } from "./DataTable";
 import { downloadCSV } from "../lib/csv";
 
@@ -67,5 +68,13 @@ describe("DataTable row windowing", () => {
     const firstRow = document.querySelector("tbody tr[data-vrow]")!;
     const nameCell = [...firstRow.querySelectorAll("td")].find((td) => td.textContent === "Row 0000")!;
     expect(nameCell.style.position).toBe("sticky");
+  });
+
+  it("first draws just enough rows to fill the window, then the rows kept ready below", () => {
+    const table = <DataTable tableId="win-first" columns={columns} rows={ROWS} getRowKey={(r) => r.id} />;
+    const firstDraw = renderToString(table).match(/data-vrow/g)?.length;
+    expect(firstDraw).toBe(25);
+    render(table);
+    expect(mounted()).toBeGreaterThan(25);
   });
 });

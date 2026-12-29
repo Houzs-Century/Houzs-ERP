@@ -7,6 +7,9 @@ export const DEFAULT_COL_WIDTH = 160;
 export const VIRTUAL_ROW_THRESHOLD = 30;
 export const VIRTUAL_OVERSCAN = 12;
 export const ROW_HEIGHT_ESTIMATE = 33;
+
+/** Rows for a long table's first draw: enough to fill the window. The rows kept ready above and below follow once these are on screen. */
+export const rowsToFillScreen = (): number => Math.ceil(window.innerHeight / ROW_HEIGHT_ESTIMATE);
 export function sanitizeStringList(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((item): item is string => typeof item === "string" && item.length > 0))]
