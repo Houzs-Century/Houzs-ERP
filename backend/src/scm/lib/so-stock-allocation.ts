@@ -1,11 +1,4 @@
 // ----------------------------------------------------------------------------
-// company-scope-file: the `lock_key` writes in this file target
-// scm.stock_allocation_recompute_lock, which carries NO company_id — mig 0083
-// stamped 116 tables and left this one alone, deliberately. It is global
-// infrastructure: ONE recompute runs at a time across the whole system, which is
-// the entire point of the lock. There is no company to scope to, and adding one
-// would let two companies recompute concurrently over shared inventory.
-//
 // so-stock-allocation — auto-allocate live inventory to PENDING SO lines
 // (Commander 2026-05-30, B2C READY-when-stock-on-hand model).
 //
@@ -62,6 +55,7 @@ import { loadDraftDoLineIds } from './draft-do-lines';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { enqueueStockAllocationRecompute } from './stock-allocation-queue';
+import { AllocationLockLost, claimAllocationLock, type AllocationLock } from './allocation-lock';
 import { SO_TERMINAL_STATES_PGREST } from '../shared/so-terminal-states';
 import { sofaSetKey } from '../shared/sofa-set-identity';
 import { SO_PROCESSING_DATE_COLUMN } from '../shared/so-processing-date';
@@ -192,7 +186,7 @@ export type AllocationResult = {
   nonSellingWarehouseDocNos?: string[];
 };
 
-const ALLOCATION_LOCK_ROW = 'GLOBAL';
+const ANOTHER_IS_RUNNING: AllocationResult = { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0, reason: 'another_recompute_in_progress' };
 
 let traceItemCode: string | null = null;
 /** Diagnostic only, for scripts/recompute-so-allocation.mjs (TRACE_ITEM): log
@@ -204,7 +198,6 @@ const trace = (itemCode: string, msg: string): void => {
   // eslint-disable-next-line no-console -- diagnostic output a script asked for
   if (traceItemCode !== null && itemCode === traceItemCode) console.log(`[alloc-trace] ${msg}`);
 };
-const ALLOCATION_LOCK_MS = 15 * 60_000;
 
 /* SKIP LEAVES A TRACE (owner-visible defect, 2026-08-17).
    ─────────────────────────────────────────────────────────────────────────────
@@ -263,34 +256,16 @@ async function runSoStockAllocation(
   sb: any,
   scopeToDocNo?: string,
 ): Promise<AllocationResult> {
-  let lockHeld = false;
-  const lockToken = crypto.randomUUID();
+  let lock: AllocationLock | null;
   try {
-    const now = new Date().toISOString();
-    const lockedUntil = new Date(Date.now() + ALLOCATION_LOCK_MS).toISOString();
-    const { data: claimed, error: lockError } = await sb
-      .from('stock_allocation_recompute_lock')
-      .update({ locked_by: lockToken, locked_until: lockedUntil })
-      .eq('lock_key', ALLOCATION_LOCK_ROW)
-      .or(`locked_by.is.null,locked_until.lt.${now}`)
-      .select('lock_key')
-      .maybeSingle();
-    if (lockError) {
-      return {
-        ok: false, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0,
-        reason: `allocation lock unavailable: ${lockError.message}`,
-      };
-    }
-    if (!claimed) {
-      return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0, reason: 'another_recompute_in_progress' };
-    }
-    lockHeld = true;
+    lock = await claimAllocationLock(sb);
   } catch (error) {
     return {
       ok: false, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0,
       reason: `allocation lock unavailable: ${error instanceof Error ? error.message : String(error)}`,
     };
   }
+  if (!lock) return { ...ANOTHER_IS_RUNNING };
   try {
     const { data: orderRows, error: orderError } = await paginateAll<{ doc_no: string; status: string; on_hold: boolean | null; created_at: string; customer_delivery_date: string | null; amended_delivery_date: string | null; sales_exemption_expiry: string | null; company_id: number | null; processing_date: string | null; sales_location: string | null; customer_state: string | null; delivery_message_status: string | null }>((from, to) => sb
       .from('mfg_sales_orders')
@@ -388,6 +363,7 @@ async function runSoStockAllocation(
       .range(from, to));
     const LINE_COLS = 'id, doc_no, item_code, item_group, variants, qty, warehouse_id, stock_status, stock_qty_ready, c2_order_bound';
     const missingBatchCol = (m: string | undefined) => /allocated_batch_no|column .* does not exist/i.test(m ?? '');
+    await lock.keep();
     let { data: lineRows, error: lineError } = await readLines(`${LINE_COLS}, allocated_batch_no`);
     if (lineError && missingBatchCol(lineError.message)) {
       ({ data: lineRows, error: lineError } = await readLines(LINE_COLS));
@@ -401,6 +377,7 @@ async function runSoStockAllocation(
     }>;
     if (lines.length === 0) return { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
 
+    await lock.keep();
     const { data: catRows, error: categoryError } = await paginateAll<{ code: string; category: string | null }>((from, to) =>
       sb.from('mfg_products').select('code, category').order('code').range(from, to));
     if (categoryError) throw new Error(`allocation product load failed: ${categoryError.message}`);
@@ -469,6 +446,7 @@ async function runSoStockAllocation(
     const curBatchByLine = new Map<string, string | null>();
     for (const l of lines) curBatchByLine.set(l.id, l.allocated_batch_no ?? null);
 
+    await lock.keep();
     const { data: doJoinRows, error: doLineError } = await paginateAll<{
       id: string;
       do_items: Array<{ id: string; qty: number; delivery_order_id: string }> | null;
@@ -577,6 +555,7 @@ async function runSoStockAllocation(
 
     const FAR_FUTURE = '9999-12-31';
     const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
+    await lock.keep();
     const draftDoLines = await loadDraftDoLineIds(sb, [...new Set(orders.map((o) => Number(o.company_id ?? 0)).filter((co) => co > 0))]);
     const rankDate = (docNo: string, lineIds: readonly string[]): string => {
       const o = orderByDoc.get(docNo);
@@ -599,6 +578,7 @@ async function runSoStockAllocation(
       const parts = n.bucket.split('::');
       return parts[1] ?? '';
     }).filter(Boolean))];
+    await lock.keep();
     const { data: balRows, error: balanceError } = await chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; qty: number; company_id: number | null }>(itemCodes, (batch, from, to) => pgrestIn(sb
       .from('inventory_balances')
       .select('warehouse_id, item_code, variant_key, qty, company_id'), 'item_code', batch)
@@ -659,6 +639,7 @@ async function runSoStockAllocation(
        that line's first and nobody else's; a line filled from the pool takes
        DS pieces first and carries the DS number in allocated_batch_no; sofa
        pieces renumbered from one batch still match as one set. */
+    await lock.keep();
     const dsInfo = await loadDsAllocInfo(sb);
     const handQtyOf = (id: string, whId: string | null, itemCode: string): { qty: number; first: string | null } => {
       let qty = 0; let first: string | null = null;
@@ -696,6 +677,7 @@ async function runSoStockAllocation(
         dead: false, ordered: Math.max(0, l.qty), stillOwed: Math.max(0, l.qty - (deliveredBySoItem.get(l.id) ?? 0)),
         variantKey: computeVariantKey(l.item_group, l.variants),
       }]));
+    await lock.keep();
     let hbInputs: HardBoundBatchInputs | null = null;
     if (c1Bound.length > 0 || c1Sofa.length > 0) {
       hbInputs = await loadHardBoundBatchInputs(sb, HARD_BOUND_COMPANY_ID, [...c1Bound, ...c1Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds),
@@ -706,6 +688,7 @@ async function runSoStockAllocation(
        same batch binding, over company 2's own lots and PO links. */
     const c2Bound = boundNeeds.filter((n) => companyByDoc.get(n.doc_no) === DINING_BOUND_COMPANY_ID && hardBound(n));
     const c2Sofa = sofaLineRecs.filter((s) => !isC1(s.doc_no) && s.bound);
+    await lock.keep();
     const c2Inputs: HardBoundBatchInputs | null = c2Bound.length > 0 || c2Sofa.length > 0
       ? await loadHardBoundBatchInputs(sb, DINING_BOUND_COMPANY_ID, [...c2Bound, ...c2Sofa].map((n) => n.item_code), (wh) => warehouseCanPromise(wh, nonSellingIds),
         new Map([...c2Bound.map((n): [string, string] => [n.id, n.vk]), ...c2Sofa.map((s): [string, string] => [s.id, s.variant_key])]), liveOwnersOf(DINING_BOUND_COMPANY_ID))
@@ -986,6 +969,7 @@ async function runSoStockAllocation(
     }
     for (const batch of flipBatches.values()) {
       for (let i = 0; i < batch.ids.length; i += 200) {
+        await lock.keep();
         const { error } = await sb.from('mfg_sales_order_items')
           .update({
             stock_status: batch.status, stock_qty_ready: batch.qtyReady,
@@ -1012,6 +996,7 @@ async function runSoStockAllocation(
     }
     for (const f of sofaFlips.values()) {
       for (let i = 0; i < f.ids.length; i += 200) {
+        await lock.keep();
         const idChunk = f.ids.slice(i, i + 200);
         const { error } = await sb.from('mfg_sales_order_items')
           .update({ stock_status: f.status, stock_qty_ready: f.qtyReady, allocated_batch_no: f.batchNo })
@@ -1090,6 +1075,7 @@ async function runSoStockAllocation(
       const order = orderByDoc.get(docNo);
       if (!order) continue;
       if (isDocumentHeld(order)) continue;
+      await lock.keep();
       const docLines = lines.filter((l) => l.doc_no === docNo);
       const readinessLines = docLines.map((l) => ({
         item_group: l.item_group,
@@ -1161,20 +1147,11 @@ async function runSoStockAllocation(
         : {}),
     };
   } catch (e) {
+    if (e instanceof AllocationLockLost) return { ...ANOTHER_IS_RUNNING };
     // eslint-disable-next-line no-console
     console.error('[so-allocation] recompute failed:', e);
     return { ok: false, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0, reason: e instanceof Error ? e.message : String(e) };
   } finally {
-    if (lockHeld) {
-      try {
-        const { error } = await sb.from('stock_allocation_recompute_lock')
-          .update({ locked_by: null, locked_until: null })
-          .eq('lock_key', ALLOCATION_LOCK_ROW)
-          .eq('locked_by', lockToken);
-        if (error) console.warn('[so-allocation] durable lock release failed:', error.message); // eslint-disable-line no-console
-      } catch (error) {
-        console.warn('[so-allocation] durable lock release failed:', error); // eslint-disable-line no-console
-      }
-    }
+    await lock.release();
   }
 }
