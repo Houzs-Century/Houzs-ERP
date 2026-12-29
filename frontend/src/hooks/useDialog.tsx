@@ -236,7 +236,7 @@ function DialogShell({
       <div
         ref={cardRef}
         tabIndex={mustPick ? -1 : undefined}
-        className="w-full max-w-md mx-4 rounded-xl border border-border bg-surface shadow-slab focus-visible:rounded-xl focus-visible:outline-none animate-modal-in"
+        className={cn("w-full mx-4 rounded-xl border border-border bg-surface shadow-slab focus-visible:rounded-xl focus-visible:outline-none animate-modal-in", item.kind === "choose" ? "max-w-lg" : "max-w-md")}
       >
         <div className="flex items-start gap-3 px-5 py-4">
           <div
@@ -297,7 +297,7 @@ function DialogShell({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 border-t border-border-subtle px-5 py-3">
+        <div className={cn("flex items-center justify-end gap-2 border-t border-border-subtle px-5 py-3", item.kind === "choose" && "max-sm:flex-col-reverse max-sm:items-stretch")}>
           {item.kind === "choose" ? (
             item.opts.answers.map((a, i, all) => (
               <button
