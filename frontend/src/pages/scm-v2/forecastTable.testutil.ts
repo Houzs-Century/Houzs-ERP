@@ -17,6 +17,14 @@ export const figures = (id: string): string[] => cells(id).map((td) => part(td, 
 export const shares = (id: string): string[] => cells(id).map((td) => part(td, 1));
 /** The months' figures alone, without the Total. */
 export const months = (id: string): string[] => cells(id).filter((td) => td.dataset.col !== 'T').map((td) => part(td, 0));
+const cellsOn = (id: string, unit: string | null): HTMLElement[] => cells(id).filter((td) => (unit === null ? !td.dataset.col!.includes('|') : td.dataset.col!.startsWith(`${unit}|`)));
+/** The figures in the columns of one showroom alone, where each has its own; null: in the Total's. */
+export const figuresOn = (id: string, unit: string | null): string[] => cellsOn(id, unit).map((td) => part(td, 0));
+/** The % beside each. */
+export const sharesOn = (id: string, unit: string | null): string[] => cellsOn(id, unit).map((td) => part(td, 1));
+/** The names in the table's head, row by row. */
+export const headRows = (): string[][] =>
+  [...document.querySelectorAll('thead tr')].map((tr) => [...tr.querySelectorAll('th')].map((th) => textOf(th.querySelector('[data-fit]') ?? th)));
 /** The cell of a row in one column. */
 export const cellAt = (id: string, column: string): HTMLElement => row(id).querySelector<HTMLElement>(`td[data-col="${column}"]`)!;
 

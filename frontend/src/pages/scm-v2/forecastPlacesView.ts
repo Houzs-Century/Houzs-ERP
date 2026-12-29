@@ -126,7 +126,7 @@ export function placeHint(on: string, places: Where, canType: boolean): string {
       : 'Its own sales, its part of every line and what it pays the other departments. Every % is of its own sales.';
   }
   if (on === places.department) {
-    return `The showrooms ticked, added up.${canType ? ' Type each one’s figures on its own row, under the line; tick one alone for its page.' : ''} A showroom’s % is of its own sales.`;
+    return `The showrooms ticked, side by side in every month, then their Total.${canType ? ' Type each one’s figures in its own column; tick one alone for its page.' : ''} A showroom’s % is of its own sales.`;
   }
   if (on === places.others) return `What names no place.${canType ? ' Typed for it only.' : ''} Every % is of the company's sales.`;
   return departmentHint(on, canType);

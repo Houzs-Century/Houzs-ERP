@@ -149,6 +149,14 @@ async function survey(db) {
     say(`  earlier content already moved: ${moved.done ? 'yes' : 'no'}`);
     say(`  tables per schema: ${tables.map((t) => `${t.schema} ${t.n}`).join(', ') || 'none'}`);
     say(`  extensions: ${extensions.map((e) => `${e.extname} (${e.schema})`).join(', ')}`);
+    const others = await tx`
+      SELECT DISTINCT n.nspname AS schema, pg_get_userbyid(a.grantee) AS role
+        FROM pg_namespace n, aclexplode(n.nspacl) a
+       WHERE n.nspname IN ('public', 'scm') AND a.grantee <> 0 AND a.grantee <> n.nspowner
+         AND pg_get_userbyid(a.grantee) NOT IN ('anon', 'authenticated', 'service_role', 'authenticator', 'review_app', current_user::text)
+         AND NOT (SELECT rolsuper FROM pg_roles WHERE oid = a.grantee)
+       ORDER BY 1, 2`;
+    say(`  other roles with their own grant, which would lose it: ${others.map((o) => `${o.role} (${o.schema})`).join(', ') || 'none'}`);
     say(`  pg_cron installed: ${cron.there ? 'yes, check its jobs before applying' : 'no'}`);
   });
 }
@@ -187,9 +195,9 @@ async function archive(url, target) {
   const asApp = postgres(own.toString(), settings(own.toString()));
   try {
     const [me] = await asApp`
-      SELECT current_user AS who, (SELECT count(*)::int FROM review_copy.marker) AS marker,
+      SELECT current_user AS who,
              (SELECT count(*)::int FROM pg_auth_members m WHERE m.member = current_user::regrole) AS memberships`;
-    if (me.who !== 'review_app' || me.marker !== 1 || me.memberships !== 0) problems.push('the review_app login is not as expected');
+    if (me.who !== 'review_app' || me.memberships !== 0) problems.push('the review_app login is not as expected');
   } finally { await asApp.end(); }
   if (problems.length) throw new Error(`moved, but the check failed: ${problems.join('; ')}. STEP=reverse undoes it.`);
   say('Done: the earlier content is moved and shut, and review_app signs in.');
@@ -214,7 +222,7 @@ async function reverse(url) {
   say('Done: the earlier content is back under its own names; review_app cannot sign in.');
 }
 
-function secrets(target) {
+async function secrets(target) {
   say(`  Hyperdrive config ${WORKER}; Worker secrets SUPABASE_SERVICE_ROLE_KEY, SESSION_SIGNING_KEY, TOTP_ENCRYPTION_KEY;`);
   say(`  GitHub secrets REVIEW_DATABASE_URL, REVIEW_PASSWORD_HASH in ${REPO}.`);
   if (!APPLY) return;
@@ -226,7 +234,7 @@ function secrets(target) {
   if (!existsSync(join(PRIVATE, 'database-password'))) throw new Error('no database password here; run STEP=archive first');
   const password = keep('database-password', () => newPassword());
 
-  const serviceKey = serviceKeyFor(supabase(['projects', 'api-keys', '--project-ref', target.ref, '-o', 'json']), target.ref);
+  const serviceKey = await serviceKeyFor(supabase(['projects', 'api-keys', '--project-ref', target.ref, '-o', 'json']), target.ref);
   hidden.push(serviceKey);
 
   const address = new URL('postgres://placeholder');
@@ -271,7 +279,7 @@ async function main() {
   const url = process.env.REVIEW_ADMIN_DATABASE_URL || (APPLY ? askHidden('Paste the admin database address (hidden): ') : '');
   if (!url) {
     if (APPLY) throw new Error('need REVIEW_ADMIN_DATABASE_URL');
-    if (STEP === 'secrets') secrets(null);
+    if (STEP === 'secrets') await secrets(null);
     say('No admin address given, so the database was not read.');
     return;
   }

@@ -19,6 +19,7 @@ const describePg = url ? describe : describe.skip;
 
 const DB = 'review_copy_archive_test';
 const ADMIN = 'review_copy_admin';
+const READER = 'review_copy_old_reader';
 const ARCHIVE = 'archive_houzs_20260612';
 const SHUT = ['anon', 'authenticated', 'service_role', 'authenticator', 'review_app'];
 const sqlFile = (name: string) => readFileSync(new URL(`../scripts/review-copy/${name}`, import.meta.url), 'utf8');
@@ -87,6 +88,7 @@ describePg('the review database archive', () => {
   const dropAll = async () => {
     await root.unsafe(`DROP DATABASE IF EXISTS ${DB} WITH (FORCE)`);
     await root.unsafe('DROP ROLE IF EXISTS review_app');
+    await root.unsafe(`DROP ROLE IF EXISTS ${READER}`);
     const [admins] = await root`SELECT 1 AS x FROM pg_roles WHERE rolname = ${ADMIN}`;
     if (!admins) return;
     await root.unsafe(`REVOKE SET ON PARAMETER pgrst.db_schemas FROM ${ADMIN}`);
@@ -110,10 +112,12 @@ describePg('the review database archive', () => {
     // The hosted project lets its admin set the REST settings; say the same here.
     await root.unsafe(`GRANT SET ON PARAMETER pgrst.db_schemas TO ${ADMIN}`);
     await root.unsafe(`CREATE DATABASE ${DB} OWNER ${ADMIN}`);
+    await root.unsafe(`CREATE ROLE ${READER} NOLOGIN`);
 
     admin = open(address(ADMIN, adminPassword));
     await admin.unsafe(`
       CREATE EXTENSION pg_trgm SCHEMA public;
+      CREATE EXTENSION citext SCHEMA public;
       GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role, authenticator;
       ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
       ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO service_role;
@@ -130,6 +134,11 @@ describePg('the review database archive', () => {
       CREATE TABLE scm.stock (id int);
       INSERT INTO scm.stock VALUES (1);
       GRANT ALL ON scm.stock TO service_role;
+      ALTER TABLE public.users ADD COLUMN email public.citext;
+      UPDATE public.users SET email = name || '@example.test';
+      CREATE INDEX users_name_trgm ON public.users USING gin (name public.gin_trgm_ops);
+      GRANT USAGE ON SCHEMA public TO ${READER};
+      GRANT SELECT ON public.users TO ${READER};
     `);
   }, 60_000);
 
@@ -142,6 +151,14 @@ describePg('the review database archive', () => {
 
   let grantsBefore: string[];
   let countsBefore: Record<string, string>;
+
+  /** Columns, indexes and rows of the earlier content, as they stand. */
+  const archived = async () => ({
+    columns: await admin`SELECT table_schema, table_name, column_name, udt_name FROM information_schema.columns
+      WHERE table_schema LIKE 'archive\\_%' ORDER BY 1, 2, 3`,
+    indexes: await admin`SELECT schemaname, indexname, indexdef FROM pg_indexes WHERE schemaname LIKE 'archive\\_%' ORDER BY 1, 2`,
+    rows: await admin.unsafe(`SELECT id, name, email::text FROM ${ARCHIVE}.users ORDER BY id`),
+  });
 
   test('an extension the admin may not move stops the whole file', async () => {
     const before = await grants(admin);
@@ -184,8 +201,8 @@ describePg('the review database archive', () => {
         SELECT (SELECT count(*)::int FROM pg_auth_members WHERE member = current_user::regrole) AS memberships,
                (SELECT rolbypassrls OR rolsuper OR rolcreaterole FROM pg_roles WHERE rolname = current_user) AS powerful,
                (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user) AS connections,
-               (SELECT count(*)::int FROM review_copy.marker) AS marker`;
-      expect(me).toEqual({ memberships: 0, powerful: false, connections: 10, marker: 1 });
+               current_setting('search_path') AS path`;
+      expect(me).toEqual({ memberships: 0, powerful: false, connections: 10, path: '"$user", public, extensions' });
       for (const statement of [
         `SELECT * FROM ${ARCHIVE}.users`,
         `SELECT ${ARCHIVE}.user_count()`,
@@ -194,7 +211,7 @@ describePg('the review database archive', () => {
         `ALTER SCHEMA ${ARCHIVE} RENAME TO mine`,
         `GRANT USAGE ON SCHEMA ${ARCHIVE} TO review_app`,
         'SELECT * FROM review_copy.restore',
-        'DROP TABLE review_copy.marker',
+        'DROP TABLE review_copy.moved_schema',
       ]) {
         const result = await code(() => app.unsafe(statement));
         // GRANT without the right only warns; the next assertion shows it gave nothing.
@@ -204,8 +221,8 @@ describePg('the review database archive', () => {
       expect(await code(() => app.unsafe(`SET ROLE ${ADMIN}`))).toBe('42501');
       const [entry] = await app`SELECT has_schema_privilege(${ARCHIVE}, 'USAGE') AS enters`;
       expect(entry.enters).toBe(false);
-      // The rebuild it must be able to do, with the moved extension back in public.
-      await app.unsafe('CREATE TABLE public.seed (name text); CREATE INDEX ON public.seed USING gin (name public.gin_trgm_ops); CREATE TABLE scm.seed (id int)');
+      // What it must be able to build with: the moved extensions, from their own schema.
+      await app.unsafe('CREATE TABLE public.seed (name text); CREATE INDEX ON public.seed USING gin (name gin_trgm_ops); CREATE TABLE scm.seed (id int)');
       const [rest] = await admin`SELECT setconfig FROM pg_db_role_setting WHERE setrole = 'authenticator'::regrole`;
       expect(rest.setconfig).toContain('pgrst.db_schemas=public, scm');
     } finally {
@@ -213,18 +230,49 @@ describePg('the review database archive', () => {
     }
   }, 60_000);
 
+  test('a rebuild by review_app, dropping its schemas, leaves the earlier content and its extensions whole', async () => {
+    const before = await archived();
+    expect(before.indexes.map((i) => i.indexname)).toContain('users_name_trgm');
+    expect(before.columns.map((c) => c.udt_name)).toContain('citext');
+    const app = open(address('review_app', appPassword));
+    try {
+      await app.begin(async (tx) => {
+        await tx.unsafe(`DROP SCHEMA public CASCADE; DROP SCHEMA scm CASCADE;
+          CREATE SCHEMA public; CREATE SCHEMA scm; GRANT USAGE ON SCHEMA public, scm TO service_role;
+          CREATE TABLE public.seed (name text, email extensions.citext);
+          CREATE INDEX ON public.seed USING gin (name extensions.gin_trgm_ops);
+          CREATE TABLE scm.seed (id int)`);
+      });
+      for (const extension of ['citext', 'pg_trgm']) {
+        expect(await code(() => app.unsafe(`DROP EXTENSION ${extension} CASCADE`))).toBe('42501');
+      }
+      expect(await code(() => app.unsafe('DROP SCHEMA extensions CASCADE'))).toBe('42501');
+    } finally {
+      await app.end();
+    }
+    expect(await archived()).toEqual(before);
+    expect(await counts(admin, ARCHIVE, `${ARCHIVE}_scm`)).toEqual(countsBefore);
+  }, 60_000);
+
+  test('a role with a grant of its own loses its way into the archive', async () => {
+    const [entry] = await admin`SELECT has_schema_privilege(${READER}, ${ARCHIVE}, 'USAGE') AS enters`;
+    expect(entry.enters).toBe(false);
+  });
+
   test('a second run is refused and changes nothing', async () => {
     await expect(run('archive.sql')).rejects.toThrow(/already been moved/);
     expect(await counts(admin, ARCHIVE, `${ARCHIVE}_scm`)).toEqual(countsBefore);
   });
 
   test('reverse puts names, rows and grants back and switches the login off', async () => {
+    // An extension recorded as moved but no longer installed does not stop it.
+    await admin`INSERT INTO review_copy.moved_extension VALUES ('gone_since', 'public')`;
     await run('reverse.sql');
     expect(await counts(admin, 'public', 'scm')).toEqual(countsBefore);
     expect(await grants(admin)).toEqual(grantsBefore);
     const [left] = await admin`
       SELECT to_regnamespace(${ARCHIVE}) IS NULL AS gone, to_regnamespace('review_copy') IS NULL AS clean,
-             (SELECT extnamespace::regnamespace::text FROM pg_extension WHERE extname = 'pg_trgm') AS trgm,
+             (SELECT string_agg(DISTINCT extnamespace::regnamespace::text, ',') FROM pg_extension WHERE extname IN ('pg_trgm', 'citext')) AS trgm,
              (SELECT rolcanlogin FROM pg_roles WHERE rolname = 'review_app') AS login,
              (SELECT count(*)::int FROM pg_namespace WHERE nspname LIKE 'review\\_retired\\_%') AS retired`;
     expect(left).toEqual({ gone: true, clean: true, trgm: 'public', login: false, retired: 2 });
@@ -236,6 +284,74 @@ describePg('the review database archive', () => {
     expect(await counts(admin, ARCHIVE, `${ARCHIVE}_scm`)).toEqual(countsBefore);
     await run('reverse.sql');
     expect(await grants(admin)).toEqual(grantsBefore);
+  }, 60_000);
+
+  test('a SECURITY DEFINER routine elsewhere that reads the content stops the file', async () => {
+    await admin.unsafe(`CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO service_role;
+      CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE sql SECURITY DEFINER BEGIN ATOMIC SELECT count(*) FROM public.users; END`);
+    try {
+      await expect(run('archive.sql')).rejects.toThrow(/SECURITY DEFINER routine other\.peek/);
+      await admin.unsafe(`CREATE OR REPLACE FUNCTION other.peek() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+        AS 'BEGIN RETURN (SELECT count(*) FROM ${ARCHIVE}.users); END'`);
+      await expect(run('archive.sql')).rejects.toThrow(/SECURITY DEFINER routine other\.peek/);
+      expect(await grants(admin)).toEqual(grantsBefore);
+    } finally {
+      await admin.unsafe('DROP SCHEMA other CASCADE');
+    }
+  }, 60_000);
+
+  /* Each entry is [what reaches the content, how to build it, what the refusal names]. */
+  test.each([
+    ['a view nobody outside may read, under one they may', `
+      CREATE VIEW other.base AS SELECT name FROM public.users;
+      CREATE VIEW other.top AS SELECT name FROM other.base;
+      GRANT SELECT ON other.top TO service_role`, /view or rule on other\.base/],
+    ['a routine over such a view', `
+      CREATE VIEW other.base AS SELECT name FROM public.users;
+      CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM other.base'`,
+      /view or rule on other\.base/],
+    ['a materialized view', `CREATE MATERIALIZED VIEW other.kept AS SELECT name FROM public.users`, /view or rule on other\.kept/],
+    ['a view over a routine of the content', `CREATE VIEW other.tally AS SELECT public.user_count() AS n`, /view or rule on other\.tally/],
+    ['a rule on a table elsewhere', `
+      CREATE TABLE other.inbox (id int);
+      CREATE TABLE other.copy (name text);
+      CREATE RULE pull AS ON INSERT TO other.inbox DO ALSO INSERT INTO other.copy SELECT name FROM public.users`,
+      /view or rule on other\.inbox/],
+    ['a parent table of a moved table', `
+      CREATE TABLE other.parent (id int);
+      CREATE TABLE public.child () INHERITS (other.parent)`, /table other\.parent/],
+    ['a routine with its caller\'s rights under a SECURITY DEFINER one', `
+      CREATE FUNCTION other.inner_read() RETURNS bigint LANGUAGE plpgsql
+        AS 'BEGIN RETURN (SELECT count(*) FROM ${ARCHIVE}.users); END';
+      CREATE FUNCTION other.outer_read() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER
+        AS 'BEGIN RETURN other.inner_read(); END'`, /routine other\.inner_read/],
+    ['a routine whose search path names the archive', `
+      CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = ${ARCHIVE}
+        AS 'BEGIN RETURN (SELECT count(*) FROM users); END'`, /SECURITY DEFINER routine other\.peek/],
+  ])('%s stops the file', async (_name, build, refusal) => {
+    await admin.unsafe(`CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO service_role; ${build}`);
+    try {
+      await expect(run('archive.sql')).rejects.toThrow(refusal);
+      const [left] = await admin`SELECT to_regnamespace(${ARCHIVE}) IS NULL AS untouched`;
+      expect(left.untouched).toBe(true);
+    } finally {
+      await admin.unsafe('DROP TABLE IF EXISTS public.child; DROP SCHEMA other CASCADE');
+    }
+  }, 60_000);
+
+  test('a foreign table that names the archive stops the file', async () => {
+    const su = open(address(new URL(url).username, new URL(url).password));
+    try {
+      await su.unsafe(`CREATE EXTENSION postgres_fdw SCHEMA pg_catalog;
+        CREATE SERVER loopback FOREIGN DATA WRAPPER postgres_fdw;
+        CREATE SCHEMA other;
+        CREATE FOREIGN TABLE other.remote (name text) SERVER loopback OPTIONS (schema_name '${ARCHIVE}', table_name 'users')`);
+      await expect(run('archive.sql')).rejects.toThrow(/foreign table other\.remote/);
+      expect(await grants(admin)).toEqual(grantsBefore);
+    } finally {
+      await su.unsafe('DROP SCHEMA IF EXISTS other CASCADE; DROP EXTENSION IF EXISTS postgres_fdw CASCADE');
+      await su.end();
+    }
   }, 60_000);
 
   test('the Mac script plans, applies and reverses, printing no secret', async () => {
@@ -251,6 +367,7 @@ describePg('the review database archive', () => {
     try {
       const plan = await go({});
       expect(plan).toContain('PLAN ONLY');
+      expect(plan).toContain(`${READER} (public)`);
       expect(await counts(admin, 'public', 'scm')).toEqual(countsBefore);
       await expect(go({ MODE: 'apply' })).rejects.toMatchObject({ code: 2 });
 

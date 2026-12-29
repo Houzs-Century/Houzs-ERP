@@ -7,11 +7,23 @@
 /** The review Worker's service binding. */
 export type ReviewBinding = { fetch(request: Request): Promise<Response> };
 
-const TOKEN_MARK = "rv_";
+/* The dot cannot occur in a real token, so a real one never carries the mark. */
+const TOKEN_MARK = "rv1.";
 const COOKIE = "hz_review";
 const SIGN_IN_BY_EMAIL = ["/api/auth/login", "/api/auth/forgot-password"];
+/* The customer and supplier link pages send their link's own token, which never carries the mark. */
+const LINK_PAGES = ["/api/portal/", "/api/supplier-portal/"];
+/* The only answers that end a review visit on this device. */
+const ENDS_REVIEW = new Set([
+  "/api/auth/login",
+  "/api/auth/pin-login",
+  "/api/auth/totp/login",
+  "/api/auth/accept-invite",
+  "/api/auth/logout",
+  "/api/auth/logout-all",
+]);
 
-/** Longest sign-in body read to find the address; a longer one is not the review's. */
+/** Longest sign-in body read to find the address. A longer one cannot be told apart, so it is refused. */
 export const SIGN_IN_PEEK_LIMIT = 4096;
 
 /** The setting as compared, or null when the review copy is off. */
@@ -46,9 +58,8 @@ async function peekText(request: Request): Promise<string | null> {
   }
 }
 
-async function signInEmail(request: Request): Promise<string | null> {
-  const text = await peekText(request);
-  if (text === null) return null;
+/** The address as the backend would read it, whatever shape it was typed in. */
+async function signInEmail(text: string): Promise<string | null> {
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -56,7 +67,7 @@ async function signInEmail(request: Request): Promise<string | null> {
     return null;
   }
   const email = (body as { email?: unknown } | null)?.email;
-  return typeof email === "string" ? email.trim().toLowerCase() : null;
+  return String(email || "").toLowerCase().trim();
 }
 
 const hasReviewCookie = (request: Request): boolean =>
@@ -67,16 +78,22 @@ const hasReviewCookie = (request: Request): boolean =>
 
 /**
  * A sign-in by email is decided by the address typed and nothing else. Any other
- * request is decided by its token; the cookie counts only when there is none,
- * and never on a sign-in or connector address. The body is left unread.
+ * request is decided by its token; the cookie counts only when there is none, or
+ * on a link page, and never on a sign-in or connector address. The body is left
+ * unread.
  */
-export async function isReviewRequest(request: Request, address: string): Promise<boolean> {
+export async function isReviewRequest(request: Request, address: string): Promise<boolean | "too-long"> {
   const path = routedPath(request.url);
   if (request.method === "POST" && SIGN_IN_BY_EMAIL.includes(path)) {
-    return (await signInEmail(request)) === address;
+    const text = await peekText(request);
+    return text === null ? "too-long" : (await signInEmail(text)) === address;
   }
   const authorization = request.headers.get("authorization");
-  if (authorization) return /^Bearer\s+/i.test(authorization) && authorization.replace(/^Bearer\s+/i, "").startsWith(TOKEN_MARK);
+  if (authorization) {
+    if (!/^Bearer\s+/i.test(authorization)) return false;
+    if (authorization.replace(/^Bearer\s+/i, "").startsWith(TOKEN_MARK)) return true;
+    return LINK_PAGES.some((prefix) => path.startsWith(prefix)) && hasReviewCookie(request);
+  }
   if (path.startsWith("/api/auth/") || path === "/api/mcp" || path.startsWith("/api/mcp/")) return false;
   return hasReviewCookie(request);
 }
@@ -84,7 +101,7 @@ export async function isReviewRequest(request: Request, address: string): Promis
 /** A successful real sign-in or sign-out ends what a review visit left behind. */
 function forgetReview(request: Request, response: Response): Response {
   if (request.method !== "POST" || !response.ok) return response;
-  if (!routedPath(request.url).startsWith("/api/auth/") || !hasReviewCookie(request)) return response;
+  if (!ENDS_REVIEW.has(routedPath(request.url)) || !hasReviewCookie(request)) return response;
   const out = new Response(response.body, response);
   out.headers.append("set-cookie", `${COOKIE}=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0`);
   return out;
@@ -105,7 +122,9 @@ export async function serveWithReview(
   toProduction: () => Promise<Response>,
 ): Promise<Response> {
   try {
-    if (await isReviewRequest(request, address)) return toReview ? await toReview(request) : unavailable();
+    const review = await isReviewRequest(request, address);
+    if (review === "too-long") return Response.json({ error: "That sign-in request is too long." }, { status: 413 });
+    if (review) return toReview ? await toReview(request) : unavailable();
   } catch (err) {
     console.error("[review] the review copy did not answer:", err instanceof Error ? err.message : String(err));
     return unavailable();

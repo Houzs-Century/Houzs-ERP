@@ -38,7 +38,7 @@ describe("without the setting", () => {
   it.each([undefined, "", "   "])("sends a review-looking request exactly as before (setting %j)", async (setting) => {
     const binding = copy();
     const request = signIn(ADDRESS, {
-      Authorization: "Bearer rv_abc",
+      Authorization: "Bearer rv1.abc",
       cookie: "hz_review=1",
       "CF-Connecting-IP": "203.0.113.9",
     });
@@ -72,6 +72,14 @@ describe("routing decision", () => {
     },
   );
 
+  it.each([[[ADDRESS]], [[[ADDRESS.toUpperCase()]]]])("reads an address sent as %j the way the backend does", async (typed) => {
+    expect(await isReviewRequest(post("/api/auth/forgot-password", JSON.stringify({ email: typed })), ADDRESS)).toBe(true);
+  });
+
+  it("sends a real token that happens to start like the old mark to production", async () => {
+    expect(await isReviewRequest(get("/api/so", { Authorization: "Bearer rv_Zk3-9aQ", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
+  });
+
   it("reads the setting in any case and with spaces", () => {
     expect(reviewAddress(`  ${ADDRESS.toUpperCase()} `)).toBe(ADDRESS);
     expect(reviewAddress(undefined)).toBeNull();
@@ -90,13 +98,13 @@ describe("routing decision", () => {
     ["an empty body", ""],
     ["null", "null"],
   ])("leaves a sign-in with %s on production", async (_name, body) => {
-    const stale = { Authorization: "Bearer rv_old", cookie: "hz_review=1" };
+    const stale = { Authorization: "Bearer rv1.old", cookie: "hz_review=1" };
     expect(await isReviewRequest(post("/api/auth/login", body, stale), ADDRESS)).toBe(false);
   });
 
   it("takes a marked token to the copy and leaves a real one, cookie or not", async () => {
-    expect(await isReviewRequest(get("/api/so", { Authorization: "Bearer rv_abc" }), ADDRESS)).toBe(true);
-    expect(await isReviewRequest(get("/api/auth/me", { Authorization: "bearer  rv_abc" }), ADDRESS)).toBe(true);
+    expect(await isReviewRequest(get("/api/so", { Authorization: "Bearer rv1.abc" }), ADDRESS)).toBe(true);
+    expect(await isReviewRequest(get("/api/auth/me", { Authorization: "bearer  rv1.abc" }), ADDRESS)).toBe(true);
     expect(await isReviewRequest(get("/api/so", { Authorization: "Bearer abc" }), ADDRESS)).toBe(false);
     expect(await isReviewRequest(get("/api/so", { Authorization: "Bearer abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
     expect(await isReviewRequest(get("/api/so", { Authorization: "Basic abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
@@ -108,6 +116,28 @@ describe("routing decision", () => {
     expect(await isReviewRequest(get("/api/files/photo.jpg", { cookie: "hz_review=" }), ADDRESS)).toBe(false);
     expect(await isReviewRequest(get("/api/files/photo.jpg", { cookie: "xhz_review=1" }), ADDRESS)).toBe(false);
     expect(await isReviewRequest(get("/api/files/photo.jpg"), ADDRESS)).toBe(false);
+  });
+
+  it.each(["/api/portal/case", "/api/portal/case/attachments/3", "/api/supplier-portal/case"])(
+    "lets the cookie decide the link page %s, whose token has no mark",
+    async (path) => {
+      const link = { Authorization: "Bearer link-token" };
+      expect(await isReviewRequest(get(path, { ...link, cookie: "hz_review=1" }), ADDRESS)).toBe(true);
+      expect(await isReviewRequest(get(path, link), ADDRESS)).toBe(false);
+      expect(await isReviewRequest(get(path, { Authorization: "Basic abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
+    },
+  );
+
+  it.each([
+    "/api/assr/portal/case",
+    "/api/portal-settings",
+    "/api/portalx/case",
+    "/api/supplier-portals",
+    "/api/portal/../so",
+    "/api/portal/%2e%2e/so",
+    "/api/so/api/portal/case",
+  ])("keeps a real token on %s on production, cookie or not", async (path) => {
+    expect(await isReviewRequest(get(path, { Authorization: "Bearer abc", cookie: "hz_review=1" }), ADDRESS)).toBe(false);
   });
 
   it.each(["/api/auth/me", "/api/auth/reset-password", "/api/%61uth/me", "/api/mcp", "/api/mcp/brief"])(
@@ -146,7 +176,7 @@ describe("with the setting", () => {
     expect(await upstream.mock.calls[0][0].text()).toBe(sent);
   });
 
-  it("stops reading an oversized sign-in body and still forwards all of it", async () => {
+  it("refuses an oversized sign-in body, which it cannot tell apart, and reaches neither side", async () => {
     const binding = copy();
     const sent = JSON.stringify({ email: ADDRESS, filler: "x".repeat(SIGN_IN_PEEK_LIMIT * 4) });
     const chunks = sent.match(/[\s\S]{1,1024}/g) ?? [];
@@ -158,16 +188,17 @@ describe("with the setting", () => {
       },
     });
     const request = new Request(`${ORIGIN}/api/auth/login`, { method: "POST", body, duplex: "half" } as RequestInit);
-    const { upstream } = await run(request, env(binding));
+    const { response, upstream } = await run(request, env(binding));
 
+    expect(response.status).toBe(413);
     expect(binding.fetch).not.toHaveBeenCalled();
-    expect(await upstream.mock.calls[0][0].text()).toBe(sent);
+    expect(upstream).not.toHaveBeenCalled();
   });
 
   it.each([
     ["sign-in", () => signIn(ADDRESS)],
     ["forgot-password", () => post("/api/auth/forgot-password", JSON.stringify({ email: ADDRESS }))],
-    ["marked token", () => get("/api/so", { Authorization: "Bearer rv_abc" })],
+    ["marked token", () => get("/api/so", { Authorization: "Bearer rv1.abc" })],
     ["cookie", () => get("/api/files/photo.jpg", { cookie: "hz_review=1" })],
   ])("answers a review %s with 503 when the copy is missing or fails", async (_name, request) => {
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -203,6 +234,24 @@ describe("with the setting", () => {
     const { response } = await run(signIn("someone@example.com", { cookie: "hz_review=1" }), env(copy()));
     expect(response.headers.get("set-cookie")).toBe("hz_review=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
     expect(await response.text()).toBe("production");
+  });
+
+  it.each([
+    "/api/auth/login",
+    "/api/auth/pin-login",
+    "/api/auth/totp/login",
+    "/api/auth/accept-invite",
+    "/api/auth/logout",
+    "/api/auth/logout-all",
+  ])("drops the review cookie after %s", async (path) => {
+    const { response } = await run(post(path, "{}", { cookie: "hz_review=1" }), env(copy()));
+    expect(response.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
+
+  it.each(["/api/auth/forgot-password", "/api/auth/me/password"])("keeps the review cookie after %s", async (path) => {
+    const body = JSON.stringify({ email: "someone@example.com" });
+    const { response } = await run(post(path, body, { cookie: "hz_review=1" }), env(copy()));
+    expect(response.headers.get("set-cookie")).toBeNull();
   });
 
   it("keeps the review cookie after a refused sign-in or an ordinary request", async () => {

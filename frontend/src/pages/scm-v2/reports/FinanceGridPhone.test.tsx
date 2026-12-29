@@ -36,4 +36,17 @@ describe('a finance table on a phone', () => {
     expect(screen.queryByText('12.5%')).toBeNull();
     expect(screen.getByText('20.0%')).toBeTruthy();
   });
+
+  it('puts the columns of a month under its name, each by its showroom', () => {
+    const under = (over: string, key: string) => ['North', 'Total'].map((label) => ({ key: `${label} ${key}`, label, over, kind: 'money' as const, width: 90, total: label === 'Total' }));
+    const beside = [{ key: 'na', label: 'Actual', over: 'Nov', group: 'North', kind: 'money' as const, width: 90 }, { key: 'ta', label: 'Actual', over: 'Nov', group: 'Total', kind: 'money' as const, width: 90, total: true }];
+    const all = [...beside, ...under('Dec', 'dec'), ...under('Jan', 'jan')];
+    const { container } = render(<FinanceGridPhone layoutKey="t" columns={all} showPct={false} isOpen={() => false} toggle={() => {}}
+      rows={[{ id: 'rent', label: 'Rent', cells: { na: 100, ta: 200, 'North dec': 300, 'Total dec': 400, 'Total jan': 600 } }]} />);
+    expect(screen.getByRole('button', { name: /Rent/ }).textContent).toBe('Rent4.00');
+    fireEvent.click(screen.getByRole('button', { name: /Rent/ }));
+    expect([...container.querySelectorAll('dl')].map((dl) => [dl.previousElementSibling!.textContent, ...[...dl.children].map((x) => x.textContent)])).toEqual([
+      ['Nov', 'North · Actual1.00', 'Total · Actual2.00'], ['Dec', 'North3.00', 'Total4.00'], ['Jan', 'Total6.00'],
+    ]);
+  });
 });

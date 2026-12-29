@@ -52,7 +52,9 @@ export function settingsProblems(env: ReviewBindings): string[] {
   if (env.SUPABASE_URL !== `https://${ref}.supabase.co`) problems.push("SUPABASE_URL is not the review project");
   const claims = restKeyClaims(env.SUPABASE_SERVICE_ROLE_KEY);
   if (claims.ref !== null && claims.ref !== ref) problems.push("the service key belongs to another project");
-  if (claims.role !== null && claims.role !== "service_role") problems.push("the REST key is not a service key");
+  if ((claims.role !== null && claims.role !== "service_role") || env.SUPABASE_SERVICE_ROLE_KEY.startsWith("sb_publishable_")) {
+    problems.push("the REST key is not a service key");
+  }
   if (!env.PUBLIC_APP_URL?.startsWith("https://")) problems.push("PUBLIC_APP_URL is not an https address");
   return problems;
 }
