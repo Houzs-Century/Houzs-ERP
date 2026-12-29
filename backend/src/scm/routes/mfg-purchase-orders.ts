@@ -346,6 +346,7 @@ mfgPurchaseOrders.get('/', async (c) => {
       VALID_STATUSES,
     ).range(page * pageSize, page * pageSize + pageSize - 1);
 
+    const pageRead = eager((async () => q)());
     const countBase = () => {
       let cq = supabase.from('purchase_orders').select('*', { count: 'exact', head: true });
       if (supplierId) cq = cq.eq('supplier_id', supplierId);
@@ -362,7 +363,7 @@ mfgPurchaseOrders.get('/', async (c) => {
       countBase().in('status', PO_STATUS_BUCKETS.cancelled),
       countBase().or(HELD_OR_TERM),
     ]));
-    const res = await q;
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
@@ -379,16 +380,18 @@ mfgPurchaseOrders.get('/', async (c) => {
      OMITTED here — not blanked (C16). The client heals them a beat after render
      via GET /mfg-purchase-orders/list-mrp-enrichment
      (routes/mfg-purchase-orders-list-enrichment.ts + lib/listMrpEnrichment.ts). */
-  const stamped = await stampPoListGrns(supabase, (data ?? []) as Array<{ id: string } & Record<string, unknown>>, true);
+  const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
+  const [stamped, deliverBefore, withLines] = await Promise.all([
+    stampPoListGrns(supabase, rows, true),
+    readPoListDeliverBefore(supabase, c, rows.map((r) => r.id)),
+    paginate ? attachPoLines(supabase, c, rows, { outstandingOnly: status === 'outstanding' }) : null,
+  ]);
   if (stamped.error) return c.json({ error: 'grn_read_failed', reason: stamped.error }, 500);
-  await stampPoListDeliverBefore(supabase, c, stamped.rows);
-  if (paginate) {
-    const withLines = await attachPoLines(supabase, c, stamped.rows, { outstandingOnly: status === 'outstanding' });
-    if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
-    return c.json({ purchaseOrders: withLines.rows, total, page, pageSize, statusCounts });
-  }
-  const purchaseOrders = stamped.rows;
-  return c.json({ purchaseOrders });
+  const purchaseOrders = stamped.rows.map((r) => ({ ...r, customer_deliver_by_date: deliverBefore.get(r.id) ?? null }));
+  if (!withLines) return c.json({ purchaseOrders });
+  if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
+  const linesOf = new Map(withLines.rows.map((r) => [r.id, r.lines]));
+  return c.json({ purchaseOrders: purchaseOrders.map((r) => ({ ...r, lines: linesOf.get(r.id) ?? [] })), total, page, pageSize, statusCounts });
 });
 
 mfgPurchaseOrders.get('/outstanding-so-items', async (c) => {
@@ -538,13 +541,12 @@ mfgPurchaseOrders.get('/so-line-candidates', async (c) => {
   return c.json({ items });
 });
 
-async function stampPoListDeliverBefore(sb: any, c: Context<any>, rows: Array<{ id: string } & Record<string, unknown>>): Promise<void> {
+async function readPoListDeliverBefore(sb: any, c: Context<any>, poIds: string[]): Promise<Map<string, string | null>> {
   try {
-    const byPo = await poListDeliverBefore(sb, c, rows.map((r) => r.id));
-    for (const r of rows) r.customer_deliver_by_date = byPo.get(r.id) ?? null;
+    return await poListDeliverBefore(sb, c, poIds);
   } catch (e) {
     console.error('[mfg-purchase-orders] Deliver Before read failed, the column shows blank:', e instanceof Error ? e.message : e);
-    for (const r of rows) r.customer_deliver_by_date = null;
+    return new Map();
   }
 }
 
