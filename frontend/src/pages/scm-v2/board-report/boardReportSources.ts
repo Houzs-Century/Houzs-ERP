@@ -40,11 +40,12 @@ let lastTurn: Promise<unknown> = Promise.resolve();
 /** Runs a read when every read asked for before it has settled: the board report reads its endpoints one after another, never
     side by side. A read nobody waits for any more (`signal`) gives its turn up without asking the server. */
 export function inTurn<T>(signal: AbortSignal, read: () => Promise<T>): Promise<T> {
-  const mine = lastTurn.then(() => {
+  const myTurn = () => {
     if (signal.aborted) throw new Error('This read is no longer needed.');
     return read();
-  });
-  lastTurn = mine.catch(() => undefined);
+  };
+  const mine = lastTurn.then(myTurn, myTurn);
+  lastTurn = mine;
   return mine;
 }
 
