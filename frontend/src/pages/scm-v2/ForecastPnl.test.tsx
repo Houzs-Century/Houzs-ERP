@@ -107,6 +107,12 @@ beforeEach(() => {
   return () => { vi.useRealTimers(); };
 });
 
+const addMonth = (m: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
+  fireEvent.change(screen.getByLabelText('Month to add'), { target: { value: m } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+};
+
 describe('the Forecast P&L page', () => {
   test('lays the accounts on the tree, reads the saved cells and the implied figures, and hides the empty lines', () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
@@ -122,7 +128,8 @@ describe('the Forecast P&L page', () => {
     expect([figures('gross'), shares('gross'), figures('net'), figures('total:expenses')]).toEqual([['40,000.00'], ['40.0%'], ['20,000.00'], ['20,000.00']]);
     expect(screen.queryByLabelText('2026-09 500-0003 percent')).toBeNull();
     expect(screen.queryByText('ADVERT')).toBeNull();
-    fireEvent.click(screen.getByText('Show empty lines'));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     expect(screen.getByText('ADVERT')).toBeTruthy();
     expect(screen.getByText('DISCOUNT ALLOWED')).toBeTruthy();
   });
@@ -147,8 +154,7 @@ describe('the Forecast P&L page', () => {
 
   test('Add month inherits the percentages and none of the amounts; Save sends the whole grid', () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Month to add'), { target: { value: '2026-10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
+    addMonth('2026-10');
     expect(screen.getByText('Oct 2026')).toBeTruthy();
     expect(screen.getByText('October 2026 added · type its sales; every other line kept its %')).toBeTruthy();
     expect(percent('2026-10', '601-0003').value).toBe('60.0%');
@@ -176,7 +182,7 @@ describe('the Forecast P&L page', () => {
     expect(within(screen.getByRole('alert')).getByText('2026-09 900-S001 amount: amount must be a whole number of sen')).toBeTruthy();
     expect(document.activeElement).toBe(amount('2026-09', '900-S001'));
     fireEvent.click(screen.getByLabelText('Remove Sep 2026'));
-    expect(screen.getByText('No month yet — pick one above and press Add month.')).toBeTruthy();
+    expect(screen.getByText('No month yet: press Add month.')).toBeTruthy();
     fireEvent.click(screen.getByText('Save'));
     expect(mutate.mock.calls[1]![0]).toEqual({ months: {}, suppliers: {}, departments: {}, drivers: {}, autoFill: {} });
   });
@@ -184,6 +190,7 @@ describe('the Forecast P&L page', () => {
   test('the bar: the months covered as the grey line, the six after the last or Other…, Nothing to save, and Excel of the grid as shown', async () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
     expect(screen.getByText('Sep 2026 · 1 month · targets per account on the P&L’s layout')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
     const pick = screen.getByLabelText('Month to add') as HTMLSelectElement;
     expect([...pick.options].map((o) => o.textContent)).toEqual(['October 2026', 'November 2026', 'December 2026', 'January 2027', 'February 2027', 'March 2027', 'Other…']);
     fireEvent.click(screen.getByText('Save'));
@@ -191,7 +198,8 @@ describe('the Forecast P&L page', () => {
     expect(screen.getByText('Nothing to save')).toBeTruthy();
     fireEvent.change(pick, { target: { value: 'other' } });
     fireEvent.change(screen.getByLabelText('Other month to add'), { target: { value: '2026-08' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(screen.queryByLabelText('Month to add')).toBeNull();
     expect(screen.getByText('Aug 2026')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
@@ -477,8 +485,7 @@ describe('a purchase line split by supplier', () => {
 
   test('Add month carries each supplier\'s % and none of the amounts; Excel shows the suppliers with a figure under their line', async () => {
     render(<MemoryRouter><ForecastPnl /></MemoryRouter>);
-    fireEvent.change(screen.getByLabelText('Month to add'), { target: { value: '2026-10' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add month' }));
+    addMonth('2026-10');
     expect(sup('2026-10', '601-0003', 'Beta Supplies', 'percent').value).toBe('15.0%');
     expect(sup('2026-10', '601-0003', 'Alpha Trading', 'amount').value).toBe('');
     fireEvent.click(screen.getByText('Save'));
@@ -608,7 +615,8 @@ describe('Forecast Actual | Performance', () => {
     depts.data = { departments: PLACE_DEPTS };
     render(<MemoryRouter initialEntries={['/scm/forecast?fbasis=performance']}><ForecastPnl /></MemoryRouter>);
     expect(screen.getByRole('table', { name: 'Forecast P&L, Performance' })).toBeTruthy();
-    expect(screen.getByText("The sales typed for each showroom and Exhibition, with Finance's other lines; what is not typed is at its 3-month average. By department.")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
+    expect(screen.getByText("The sales typed for each showroom and Exhibition, with Finance's other lines; what is not typed is at its 3-month average.")).toBeTruthy();
     expect(fairs.asked).toEqual([]);
     const view = within(screen.getByRole('group', { name: 'Forecast view' }));
     expect(view.getByRole('button', { name: 'Performance' }).getAttribute('aria-pressed')).toBe('true');

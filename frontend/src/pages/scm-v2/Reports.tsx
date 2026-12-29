@@ -66,6 +66,7 @@ import { StatementSkeleton, StatementTable, StockNotClosed } from './reports/Sta
 import { ESTIMATE_NOTE, estimateText, type PnlEstimate } from './reports/pnlEstimates';
 import { statementOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, MONTH_OPTIONS, levelWord, sheetTable, useColumnReads, useOpenLedger, useShowCodes } from './reports/statementTools';
+import { DisplayTools } from './reports/ToolbarPop';
 import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import {
   balanceColumns, columnsSpan, monthName, pnlColumns, statementLines,
@@ -191,13 +192,15 @@ export const PnLTab = ({ departmentPicker }: { departmentPicker: ReactNode }) =>
       <ReportToolbar>
         <FinanceDateRange />
         {departmentPicker}
-        <ReportTool label="View"><Segmented options={VIEWS} value={view} onChange={setView} label="View" /></ReportTool>
+        <Segmented options={VIEWS} value={view} onChange={setView} label="View" />
         {view === 'month' && (
           <ReportTool label="Months"><Segmented options={MONTH_OPTIONS} value={months} onChange={setMonths} label="Months" /></ReportTool>
         )}
-        <LevelTool depth={depth} level={level} onLevel={setLevel} />
-        <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
-        <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        <DisplayTools>
+          <LevelTool depth={depth} level={level} onLevel={setLevel} />
+          <ReportSwitch on={showPct} onChange={setShowPct}>% beside</ReportSwitch>
+          <CodesSwitch on={showCodes} onChange={setShowCodes} />
+        </DisplayTools>
       </ReportToolbar>
       {editing && <ReportLayoutEditor report="pnl" onClose={() => setEditing(false)} />}
       {chartWin && <PnlChart win={chartWin} />}

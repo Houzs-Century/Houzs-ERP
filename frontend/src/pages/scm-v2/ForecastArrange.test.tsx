@@ -201,7 +201,8 @@ describe('a row dragged on the table', () => {
 
   test('what is typed and not saved stays, and so do the lines with no figure once shown', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     const box = () => screen.getByLabelText<HTMLInputElement>('2026-12 900-U001 amount');
     act(() => box().focus());
     fireEvent.change(box(), { target: { value: '4500' } });

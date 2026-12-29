@@ -1,9 +1,10 @@
 // ----------------------------------------------------------------------------
 // PnlPicker — the P&L's views (owner 2026-11-25: 入口可以改成根据overall P&L,
 // Department P&L 每个P&L 有三个view; 2026-12-04: one P&L — the Overall P&L moved
-// under the Department P&L, its Forecast with it): across the top of each view, in a
-// white bar of its own, the P&L's name and its views (reports-catalog PNL_VIEWS,
-// PNL_CHOICES) — Actual (by sales invoice) | Performance (by sales order) | Forecast.
+// under the Department P&L, its Forecast with it): across the top of each view, on a
+// row of their own, the P&L's name and its views (reports-catalog PNL_VIEWS,
+// PNL_CHOICES) — Actual (by sales invoice) | Performance (by sales order) | Forecast —
+// then what the view open offers to choose itself (`children`: the Forecast's two).
 // Only the views the reader may open are offered.
 //
 // The views turn on and off (the same day: 这个view 我可以select 我要看什么 view，也可以
@@ -20,7 +21,7 @@
 // view kept in view. The report shell draws it, so no P&L page carries it.
 // ----------------------------------------------------------------------------
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Check } from 'lucide-react';
 import {
@@ -38,18 +39,20 @@ const VIEW_TITLE: Record<PnlView, string> = {
 const NOT_CARRIED = new Set(['tab', 'dbasis', 'from', 'to']);
 const TOGETHER: readonly PnlView[] = PNL_SIDE_BY_SIDE.views;
 const BESIDE: PnlView = 'forecast';
+const BESIDE_SAYS = 'Turn it on with Actual or Performance to see them side by side.';
 
 const nextViews = (selected: readonly PnlView[], id: PnlView): PnlView[] => {
   if (selected.includes(id)) return selected.filter((x) => x !== id);
   return TOGETHER.filter((x) => x === id || (selected.includes(x) && (id === BESIDE || x === BESIDE)));
 };
 
-export function PnlPicker({ family, current, selected, choices, range }: {
+export function PnlPicker({ family, current, selected, choices, range, children }: {
   family: PnlFamily;
   current: PnlChoice | null;
   selected: readonly PnlView[];
   choices: readonly PnlChoice[];
   range: ReportRange | null;
+  children: ReactNode;
 }) {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -99,16 +102,17 @@ export function PnlPicker({ family, current, selected, choices, range }: {
   }, [openKey]);
 
   return (
-    <nav ref={nav} className={s.toolbar} aria-label="P&L views">
+    <nav ref={nav} className={s.views} aria-label="P&L views">
       <ReportTool label={name}>
         <div className={s.segs} role="group" aria-label="View" data-track>
           {views.map((v) => {
             if (toggles && TOGETHER.includes(v.id)) {
               const on = selected.includes(v.id);
               const to = openOf(nextViews(selected, v.id));
+              const says = v.id === BESIDE ? `${VIEW_TITLE[v.id]}. ${BESIDE_SAYS}` : VIEW_TITLE[v.id];
               return (
                 <button key={v.id} type="button" className={`${s.seg} ${s.segToggle} ${on ? s.segOn : ''}`} aria-pressed={on}
-                  title={to ? VIEW_TITLE[v.id] : `${VIEW_TITLE[v.id]} — the one view shown, it stays on`}
+                  title={to ? says : `${VIEW_TITLE[v.id]} — the one view shown, it stays on`}
                   onClick={() => { if (to) navigate(to); }}>
                   {on && <Check size={12} strokeWidth={2.25} aria-hidden />}
                   {v.label}
@@ -125,7 +129,7 @@ export function PnlPicker({ family, current, selected, choices, range }: {
           })}
         </div>
       </ReportTool>
-      {toggles && <span className={s.pickerHint}>Turn on the Forecast with Actual or Performance to see them side by side.</span>}
+      {children}
     </nav>
   );
 }

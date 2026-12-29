@@ -91,9 +91,9 @@ import {
 import { useReplaceAsk, type Replacing } from './forecastReplaceAsk';
 import type { ForecastBlock } from './forecastRows';
 import { TOTAL, forecastColumns, forecastTableRows, groupsOver, lineCells, monthsWithin } from './forecastTable';
-import { ColumnLegend } from './reports/ColumnLegend';
 import { fmtPctBeside, type GridRow, type GridValue } from './reports/FinanceGrid';
-import { ReportMessage, ReportSwitch } from './reports/reportParts';
+import { ReportMessage, ReportSave, ReportSwitch } from './reports/reportParts';
+import { ToolbarPop } from './reports/ToolbarPop';
 import { monthName } from './reports/statementColumns';
 import { useForecastCompare } from './useForecastCompare';
 import type { ForecastGridState } from './useForecastGrid';
@@ -173,7 +173,10 @@ const WORDS = 'targets per account on the P&L’s layout';
 const SUM_TITLE = 'The sum of its suppliers this month.';
 const SUM_BOX_TITLE = `${SUM_TITLE} Empty what is typed for a supplier to type the line itself.`;
 const SUM_PART_TITLE = 'Its part of the suppliers’ sum this month. The suppliers are typed on All departments.';
+const ABOUT = 'Worked out from the orders and the last 3 months; a figure Finance types wins.';
 const COMPANY_HINT = 'Months, suppliers and how the sales are worked out are the whole company’s: change them on All departments.';
+const COUNTS_HINT = 'It counts in All departments and in every report that reads this forecast.';
+const COLOURS = COMPARE_LEGEND.map((x) => `${x.label}: ${x.says}.`).join(' ');
 const WHOLE_HINT = 'Whole range only shows: pick By month to type.';
 const NEW_ORDERS_TITLE = {
   performance: "The month's new orders: the Performance view's sales (the fairs' forecasts, or what is typed there).",
@@ -672,47 +675,47 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   return (
     <ForecastSheet
       title="Forecast P&L" view={performance ? 'Actual' : null} words={WORDS} fileBase="forecast-pnl" salesSub="forecast, by sales invoices" tools={tools} arrange={arrange}
-      department={{ ...chosen, selling, choices, hint: shares ? [departmentHint(dept, canType), canType && !all ? 'It counts in All departments and in every report that reads this forecast.' : ''].filter(Boolean).join(' ') : unsplit }}
+      department={{ ...chosen, selling, choices, hint: shares ? [departmentHint(dept, canType), canType && !all ? COUNTS_HINT : ''].filter(Boolean).join(' ') : '' }}
       every={months} months={sheetMonths} views={table} columns={columns} rows={rows} split={shares} leftOut={null} note={noteOf(averagedOver, purchases.months, performance)}
-      extra={(
+      about={[ABOUT, canType && !all ? COMPANY_HINT : '', compared ? COLOURS : '']}
+      save={canType && <ReportSave dirty={grid.dirty} saving={save.isPending} onSave={doSave} />}
+      display={(
         <>
           {beside.offered && <ReportSwitch on={beside.on} onChange={beside.setOn}>Actual beside</ReportSwitch>}
-          <button type="button" className={f.toggle} onClick={() => grid.setHideEmpty((h) => !h)}>{grid.hideEmpty ? 'Show empty lines' : 'Hide empty lines'}</button>
+          <ReportSwitch on={!grid.hideEmpty} onChange={(on) => grid.setHideEmpty(!on)}>Empty lines</ReportSwitch>
         </>
+      )}
+      extra={editable && (
+        <ToolbarPop label="Add month" look={f.btn} button={<><Plus size={13} strokeWidth={2.5} aria-hidden />Add month</>}>
+          {(close) => (
+            <>
+              <span className={f.hint}>A new month inherits the % of the month before.</span>
+              <div className={f.add}>
+                <select className={f.select} value={picked} onChange={(e) => setPick(e.target.value)} aria-label="Month to add">
+                  {monthChoices.map((m) => <option key={m} value={m}>{monthFull(m)}</option>)}
+                  <option value={OTHER}>Other…</option>
+                </select>
+                {picked === OTHER && (
+                  <input type="month" className={f.monthInput} value={otherMonth} onChange={(e) => setOtherMonth(e.target.value)} aria-label="Other month to add" />
+                )}
+                <button type="button" className={f.btn} onClick={() => { add(); close(); }}>Add</button>
+              </div>
+            </>
+          )}
+        </ToolbarPop>
       )}
       bar={(
         <>
-          {canType && (
-            <div className={f.bar} role="toolbar" aria-label="Forecast tools">
-              {editable ? (
-                <>
-                  <span className={f.barLabel}>Add month</span>
-                  <select className={f.select} value={picked} onChange={(e) => setPick(e.target.value)} aria-label="Month to add">
-                    {monthChoices.map((m) => <option key={m} value={m}>{monthFull(m)}</option>)}
-                    <option value={OTHER}>Other…</option>
-                  </select>
-                  {picked === OTHER && (
-                    <input type="month" className={f.monthInput} value={otherMonth} onChange={(e) => setOtherMonth(e.target.value)} aria-label="Other month to add" />
-                  )}
-                  <button type="button" className={f.btn} onClick={add}><Plus size={13} strokeWidth={2.5} aria-hidden />Add month</button>
-                  <span className={f.hint}>A new month inherits the % of the month before.</span>
-                </>
-              ) : <span className={f.hint}>{COMPANY_HINT}</span>}
-              {tools.mode === 'single' && shown.length > 1 && <span className={f.hint}>{WHOLE_HINT}</span>}
-              <span className={f.grow} />
-              {grid.dirty && <span className={f.unsaved}>Unsaved changes</span>}
-              <button type="button" className={`${f.save} ${grid.dirty ? '' : f.saveIdle}`} onClick={doSave} disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save'}</button>
-            </div>
-          )}
+          {canType && tools.mode === 'single' && shown.length > 1 && <p className={f.empty}>{WHOLE_HINT}</p>}
+          {!shares && !waiting && <p className={f.empty}>{unsplit}</p>}
           {alert && <p role="alert" className={f.alert}>{alert}</p>}
           {read.auto && !read.auto.ok && <p className={f.empty}>The months could not be worked out ({read.auto.reason}). Only what is typed shows.</p>}
           {compared && beside.problem && <p className={f.empty}>{beside.problem}</p>}
           {compared && !beside.problem && beside.waiting && <p className={f.empty}>Reading Actual for the months beside the forecast…</p>}
-          {compared && <ColumnLegend items={COMPARE_LEGEND} />}
         </>
       )}
       instead={months.length === 0
-        ? <p className={f.empty}>{canType ? 'No month yet — pick one above and press Add month.' : 'No month yet.'}</p>
+        ? <p className={f.empty}>{canType ? 'No month yet: press Add month.' : 'No month yet.'}</p>
         : waiting ? <ReportMessage tone={splitRead.isError ? 'error' : 'calm'}>{unsplit}</ReportMessage> : null}
     />
   );

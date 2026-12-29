@@ -182,7 +182,8 @@ describe('the Showroom', () => {
     expect(['North', 'South'].map((place) => box(`2026-12 ${SOFA}, ${place} amount`).value)).toEqual(['100,000.00', '']);
     expect(cellAt('acc:500-0003', '2026-12').querySelector('input')).toBeNull();
     expect([dec('total:tradingIncome'), dec('between:charge:ga'), dec('net')]).toEqual(['124,000.00', '(9,600.00)', '49,400.00']);
-    expect(screen.getByText('Pays G&A 8% of the sales excluding service')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
+    expect(screen.getByText('Pays G&A 8% of the sales excluding service.')).toBeTruthy();
     expect(screen.getByText('Showroom profit')).toBeTruthy();
   });
 
@@ -264,6 +265,7 @@ describe('the Showroom', () => {
     await draw('&fdept=showroom');
     expect(document.querySelector('table input')).toBeNull();
     expect(rowIds().filter((id) => id.startsWith('acc:500'))).toEqual(['acc:500-0001', 'acc:500-0001:11', 'acc:500-0003', 'acc:500-0003:11']);
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText('The showrooms ticked, added up. A showroom’s % is of its own sales.')).toBeTruthy();
   });
 });
@@ -271,13 +273,14 @@ describe('the Showroom', () => {
 describe("a place's own page", () => {
   test('one that never sold: its products to type, every % of its own sales, G&A paid on them', async () => {
     await draw('&fdept=12');
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText(/^Typed for this place only: it sells what is typed here, or its 3-month average while nothing is\./)).toBeTruthy();
     expect([box(`2026-12 ${BEDDING} amount`).value, box(`2026-12 ${SOFA} amount`).value]).toEqual(['', '']);
     type(`2026-12 ${SOFA} amount`, '40000');
     expect(pair('2026-12 601-0003 · PURCHASE SOFA')).toEqual(['20,000.00', '50.0%']);
     expect([dec('between:charge:ga'), shares('between:charge:ga')[1]]).toEqual(['(3,200.00)', '(8.0%)']);
     expect(dec('net')).toBe('16,800.00');
-    expect(screen.getByText('Pays G&A 8% of the sales excluding service')).toBeTruthy();
+    expect(screen.getByText('Pays G&A 8% of the sales excluding service.')).toBeTruthy();
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:500-0003', cells: { 12: { amtSen: 4_000_000 } } }]));
   });
 
@@ -294,7 +297,8 @@ describe("a place's own page", () => {
 
   test('G&A is paid by every place, and what names no place sells nothing', async () => {
     await draw('&fdept=ga');
-    expect(screen.getByText('Paid 8% of the sales excluding service by Exhibition, Showroom')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
+    expect(screen.getByText('Paid 8% of the sales excluding service by Exhibition, Showroom.')).toBeTruthy();
     expect(dec('between:charge:ga')).toBe('16,000.00');
     department('Showroom');
     tick('Others');
@@ -358,14 +362,15 @@ describe('any other line', () => {
     await waitFor(() => expect(sent.at(-1)).toEqual({ month: '2026-12', line: 'acc:900-A014', cells: { exhibition: null, all: { amtSen: 900_000 } } }));
   });
 
-  test('one with no figure is typed from Show empty lines; the deposits, on no product, never are', async () => {
+  test('one with no figure is typed once Empty lines is on; the deposits, on no product, never are', async () => {
     await draw();
     expect(row('acc:900-N001')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     expect(row('acc:509-0000')).toBeNull();
     type('2026-12 900-N001 · NEW LINE amount', '100');
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-N001', cells: { all: { amtSen: 10_000 } } }]));
-    fireEvent.click(screen.getByRole('button', { name: 'Hide empty lines' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     expect(pair('2026-12 900-N001 · NEW LINE')).toEqual(['100.00', '0.0%']);
   });
 
@@ -390,6 +395,8 @@ describe('what Actual has', () => {
     forecast = { ...forecast, months: { '2026-12': { '601-0003': { bp: 5500 }, '900-A014': { amtSen: 700_000 } }, '2027-01': {} }, autoFill: { '2026-12': false } };
     stored = { '2026-12': { 'acc:500-0003': { 11: { amtSen: 10_000_000 } } } };
     await draw();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
+    expect(screen.getByText(/^The sales typed for each showroom and Exhibition, with Finance's other lines/)).toBeTruthy();
     expect(screen.getByText(/^Auto is off on Actual for Dec 2026: only what is typed counts there/)).toBeTruthy();
     expect([beddingAt(), sofaAt()]).toEqual([['', '', ''], ['', '100,000.00', '']]);
     expect(cellAt('acc:500-0003', '2026-12').title).toBe('The places added up, as typed for each.');
@@ -405,7 +412,7 @@ test('no Showroom project yet: said, no table; the switch still offers Actual', 
   page();
   expect(await screen.findByText('This company has no Showroom project yet, so its forecast has no Performance view.')).toBeTruthy();
   expect(screen.queryByRole('table')).toBeNull();
-  expect(screen.getByText(/^The sales typed for each showroom and Exhibition, with Finance's other lines/)).toBeTruthy();
+  expect(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name: 'Actual' })).toBeTruthy();
 });
 
 test('someone who may not write: the figures and where they are from, no box', async () => {
@@ -413,7 +420,8 @@ test('someone who may not write: the figures and where they are from, no box', a
   stored = { '2026-12': { 'acc:500-0003': { 12: { amtSen: 4_000_000 } } } };
   await draw();
   expect(document.querySelector('table input')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Show empty lines' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+  expect(screen.queryByRole('switch', { name: 'Empty lines' })).toBeNull();
   expect(rowIds().filter((id) => id.startsWith('acc:500-0001'))).toEqual(['acc:500-0001', 'acc:500-0001:exhibition', 'acc:500-0001:11']);
   expect([dec('acc:500-0003:12'), cellAt('acc:500-0003:12', '2026-12').title]).toEqual(['40,000.00', 'Typed.']);
   expect(cellAt('acc:500-0003:11', '2026-12').title).toBe('The orders taken here, averaged over Sep 2026 – Nov 2026.');

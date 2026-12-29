@@ -243,7 +243,7 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     expect(toggles().map((b) => b.textContent)).toEqual(['Actual', 'Performance', 'Forecast']);
     expect(within(views()).queryAllByRole('link')).toEqual([]);
     expect(pressed()).toEqual(['Actual']);
-    expect(within(picker()).getByText(/Turn on the Forecast with Actual or Performance to see them side by side/)).toBeTruthy();
+    expect(toggle('Forecast').getAttribute('title')).toBe('Forecast: the targets per account. Turn it on with Actual or Performance to see them side by side.');
     expect(toggle('Actual').getAttribute('title')).toMatch(/sales invoice.*stays on/);
     fireEvent.click(toggle('Actual'));
     expect(address()).toBe('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30');

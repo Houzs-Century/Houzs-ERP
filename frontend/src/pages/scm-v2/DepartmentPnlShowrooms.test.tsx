@@ -170,6 +170,7 @@ describe('the Showroom, showroom by showroom', () => {
     const table = await theTable();
     expect(heads(table)).toEqual(['Account', 'TotalSep 2026 – Oct 2026', 'Oct 2026', 'Sep 2026']);
     expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['6,528.50', '6,948.60', '(420.10)']);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Split each month by showroom' }));
     await waitFor(() => expect(heads(table).slice(0, 4)).toEqual(['Account', 'Sep 2026 – Oct 2026', 'Oct 2026', 'Sep 2026']));
     expect(figures(table, 'SHOWROOM PROFIT / (LOSS)')).toEqual(['3,479.90', '3,048.60', '6,528.50', '3,900.00', '3,048.60', '6,948.60', '(420.10)', '', '(420.10)']);
@@ -231,6 +232,8 @@ describe('the accounts kept to one showroom', () => {
   test('what is set, named; another is added and all are saved whole', async () => {
     draw(PAGE);
     await theTable();
+    expect(screen.queryByLabelText('Accounts of one showroom')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const set = screen.getByLabelText('Accounts of one showroom');
     expect(set.textContent).toContain('900-R001 RENT - STORE EAST (Store East)');
     fireEvent.click(within(set).getByRole('button', { name: 'Edit' }));
@@ -251,6 +254,7 @@ describe('the accounts kept to one showroom', () => {
   test('every row removed clears them', async () => {
     draw(PAGE);
     await theTable();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.click(within(screen.getByLabelText('Accounts of one showroom')).getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove account 1' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Accounts kept to a showroom' })).getByRole('button', { name: 'Save' }));

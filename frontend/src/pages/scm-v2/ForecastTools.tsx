@@ -4,8 +4,9 @@ import { DateRangeButton } from '../../components/DateRangeButton';
 import type { RangePresetKey } from '../../lib/dateRangePresets';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import type { GridFold } from './reports/FinanceGrid';
-import { ReportSwitch, ReportTool, ReportToolbar, Segmented, TickBoxes } from './reports/reportParts';
+import { ReportSwitch, ReportToolbar, Segmented, TickBoxes } from './reports/reportParts';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
+import { AboutFigures, DisplayTools } from './reports/ToolbarPop';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import type { ShowroomUnit } from '../../vendor/scm/lib/department-queries';
 import { tickedOf, tickedParam, withNames } from './departmentPnlPage';
@@ -14,7 +15,6 @@ import { BESIDE, pastMonths } from './forecastCompare';
 import { ALL_DEPARTMENTS, ASK_A_NUMBER } from './forecastPerformanceView';
 import type { ShowroomParts } from './forecastShowrooms';
 import { monthsWithin } from './forecastTable';
-import f from './reports/Forecast.module.css';
 
 type Choice = { value: string; label: string };
 const PRESETS: readonly RangePresetKey[] = ['wholeMonth', 'nextMonth', 'wholeQuarter', 'nextQuarter', 'wholeYear', 'next12Months', 'all'];
@@ -106,22 +106,27 @@ export function useUnread(say: (text: string) => void) {
   return { unread, keep, drop };
 }
 
-/** The tools' bar of both forecast views, in the Department P&L's order, with what the choice of department means under it. */
-export function ForecastToolbar({ tools, depth, department, hint, children }: {
-  tools: ForecastTools; depth: number; department: Pick<ForecastDepartment, 'choice' | 'choose' | 'showrooms'> & { choices: readonly Choice[] }; hint: string; children: ReactNode;
+/** The tools' bar of both forecast views, in the Department P&L's order: how the figures are shown is under Display, with the
+ *  view's own (`display`), what there is to know about them behind the "i" (`about`); `children`: what else the view does. */
+export function ForecastToolbar({ tools, depth, department, display, about, children }: {
+  tools: ForecastTools; depth: number; department: Pick<ForecastDepartment, 'choice' | 'choose' | 'showrooms'> & { choices: readonly Choice[] };
+  display: ReactNode; about: readonly string[]; children: ReactNode;
 }) {
   const { choice, choices, choose, showrooms } = department;
   return (
     <ReportToolbar>
       <DateRangeButton from={tools.from} to={tools.to} onChange={tools.setRange} presets={PRESETS} today={todayMyt()} label="Months" />
-      <ReportTool label="Department"><Segmented label="Department" value={choice} onChange={choose} options={choices} /></ReportTool>
-      {showrooms && <ReportTool label="Showrooms"><TickBoxes options={showrooms.units} ticked={showrooms.ticked.map((u) => u.key)} onChange={showrooms.tick} label="Showrooms" /></ReportTool>}
-      <LevelTool depth={depth} level={tools.level} onLevel={tools.setLevel} />
-      <ReportTool label="Show"><Segmented options={MODES} value={tools.mode} onChange={tools.setMode} label="Whole range or by month" /></ReportTool>
-      <ReportSwitch on={tools.showPct} onChange={tools.setShowPct}>% of sales</ReportSwitch>
-      <CodesSwitch on={tools.showCodes} onChange={tools.setShowCodes} />
+      <Segmented label="Department" value={choice} onChange={choose} options={choices} />
+      {showrooms && <TickBoxes options={showrooms.units} ticked={showrooms.ticked.map((u) => u.key)} onChange={showrooms.tick} label="Showrooms" />}
+      <Segmented options={MODES} value={tools.mode} onChange={tools.setMode} label="Whole range or by month" />
+      <DisplayTools>
+        <LevelTool depth={depth} level={tools.level} onLevel={tools.setLevel} />
+        <ReportSwitch on={tools.showPct} onChange={tools.setShowPct}>% of sales</ReportSwitch>
+        <CodesSwitch on={tools.showCodes} onChange={tools.setShowCodes} />
+        {display}
+      </DisplayTools>
       {children}
-      <span className={`${f.hint} ${f.hintLine}`}>{hint}</span>
+      <AboutFigures says={about} />
     </ReportToolbar>
   );
 }

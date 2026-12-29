@@ -37,7 +37,7 @@ import { isAveraged, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, pla
 import { chargesAsOne, othersNotTicked, showroomChoices, showroomParts, withShowroomsAdded } from './forecastShowrooms';
 import { forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
-import { ReportMessage } from './reports/reportParts';
+import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import f from './reports/Forecast.module.css';
 
 const WORDS = "the sales of each place and Finance's other lines";
@@ -49,6 +49,7 @@ const noteOf = (over: string): string =>
   + 'What names no place is under Others. '
   + "The sales here are Actual's new orders, so its sales and the Cash Flow follow them; no other line typed here leaves this view. "
   + 'Click a figure, or the i beside a box, for where it comes from. Nothing here posts to the books.';
+const ABOUT = "The sales typed for each showroom and Exhibition, with Finance's other lines; what is not typed is at its 3-month average.";
 const NONE: ReadonlySet<string> = new Set();
 const reason = (e: unknown, otherwise: string): string => (e instanceof Error && e.message ? e.message : otherwise);
 
@@ -175,13 +176,9 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
       title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
       department={{ ...chosen, selling, choices, hint: placeHint(dept, places, canType) }} leftOut={ticked ? othersNotTicked(shown.map((m) => ownOf(byMonth, m)), ticked) : null}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over)}
-      extra={canType ? <button type="button" className={f.toggle} onClick={() => setShowEmpty((x) => !x)}>{showEmpty ? 'Hide empty lines' : 'Show empty lines'}</button> : null}
-      bar={(
-        <>
-          {canType && tools.mode === 'single' && shown.length > 1 && <p className={f.empty}>Whole range only shows: pick By month to type.</p>}
-          {off && <p className={f.empty}>{off}</p>}
-        </>
-      )}
+      about={off ? [ABOUT, off] : [ABOUT]} save={null} extra={null}
+      display={canType ? <ReportSwitch on={showEmpty} onChange={setShowEmpty}>Empty lines</ReportSwitch> : null}
+      bar={canType && tools.mode === 'single' && shown.length > 1 ? <p className={f.empty}>Whole range only shows: pick By month to type.</p> : null}
       instead={ticked?.length === 0 ? <ReportMessage>Tick at least one showroom.</ReportMessage> : null}
     />
   );

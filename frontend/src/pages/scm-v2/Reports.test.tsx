@@ -126,6 +126,7 @@ describe('the P&L', () => {
     const advert = screen.getByText('ADVERT').closest('tr')!;
     /* Owner 2026-11-27: 代码可以收起来，但要能有个按钮点开. */
     expect(within(advert).queryByText('900-A001')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
     expect(within(screen.getByText('ADVERT').closest('tr')!).getByText('900-A001')).toBeTruthy();
     expect(advert.textContent).toContain('120.00');
@@ -149,6 +150,7 @@ describe('the P&L', () => {
     expect(screen.getByText('ADVERT').closest('tr')!.textContent).toContain('12.0%');
     expect(screen.getByText('ADVERT - SHOWROOM').closest('tr')!.getAttribute('data-depth')).toBe('3');
     expect(screen.getByText('NET PROFIT').closest('tr')!.textContent).toContain('41.5%');
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const levels = screen.getByRole('group', { name: 'Levels' });
     fireEvent.click(within(levels).getByRole('button', { name: 'L1' }));
     expect(screen.queryByText('ADVERT')).toBeNull();
@@ -178,6 +180,7 @@ describe('the P&L', () => {
   test('% beside switches off: amounts alone on screen and in the export', async () => {
     at(OCT, <PnLTab departmentPicker={null} />);
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026%']);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Account', 'October 2026']);
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
@@ -206,6 +209,7 @@ describe('the P&L', () => {
      Print carry the statement as shown — the lines at the level chosen. */
   test('Excel, PDF and Print carry the statement as shown — the lines at the level chosen', async () => {
     at(OCT, <PnLTab departmentPicker={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
