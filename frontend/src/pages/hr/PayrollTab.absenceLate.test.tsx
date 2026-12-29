@@ -69,6 +69,11 @@ describe("absence and late pay on the payroll table", () => {
     expect(screen.getByText("1 employees")).toBeTruthy();
   });
 
+  it("a hidden amount already has the room of a shown one, since the first paint fixes the column widths", () => {
+    show();
+    for (const key of ["basic", "absence", "net"]) expect(document.querySelector(`tr[data-rowkey='1'] td[data-col-key='${key}'] .min-w-\\[84px\\]`)?.textContent).toBe("RM ••••••");
+  });
+
   it("a half-day absence counts as half a day", () => {
     expect(absenceLateReasons({ absenceDeductionSen: 4000, shortHourDeductionSen: 0, dayRateSen: 8000, shortHours: 0 })).toEqual(["0.5 day absent"]);
     expect(absenceLateReasons({ absenceDeductionSen: 12000, shortHourDeductionSen: 0, dayRateSen: 8000, shortHours: 0 })).toEqual(["1.5 days absent"]);
