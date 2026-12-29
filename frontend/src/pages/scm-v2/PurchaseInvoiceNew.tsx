@@ -32,6 +32,8 @@ import { useDebouncedValue } from '../../vendor/scm/lib/hooks';
 import { sortByText, sortByNumeric } from '../../vendor/scm/lib/sort-options';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
+import { SaveBlockedIndicator } from '../../vendor/scm/components/SaveBlockedIndicator';
+import { billQtyProblem } from '../../lib/typedQty';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
 import styles from './SalesOrderDetail.module.css';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
@@ -48,6 +50,8 @@ import { uploadFlowDocFile } from '../../vendor/scm/lib/flow-doc-files';
 import type { PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 
 const ICON    = { size: 16, strokeWidth: 1.75 } as const;
+const RED = 'var(--c-festive-b)';
+const redIf = (problem: string | null): React.CSSProperties => (problem ? { borderColor: RED, color: RED } : {});
 const SM_ICON = { size: 14, strokeWidth: 1.75 } as const;
 
 const fmtRm = (centi: number | null | undefined, currency = 'MYR'): string => {
@@ -95,6 +99,7 @@ type DraftLine = {
   notes:          string;
   sourcePo?:      LinePoFields;
   poUnitPriceSen?: number | null;
+  remaining?: number | null;
 };
 
 export const PurchaseInvoiceNew = () => {
@@ -169,14 +174,18 @@ export const PurchaseInvoiceNew = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [grnQ.data, extraReady, extraGrnQs.map((q) => q.data).join('|')]);
 
+  const picksRef = useRef<Map<string, number> | null | undefined>(undefined);
   useEffect(() => {
     if (!sourceItems) return;
-    let pickQtyById: Map<string, number> | null = null;
-    if (fromPicks) {
-      const picks = readScmHandoff<Array<{ grnItemId: string; qty: number }>>('piFromGrnPicks');
-      if (picks) pickQtyById = new Map(picks.map((p) => [p.grnItemId, Number(p.qty ?? 0)]));
-      removeScmHandoff('piFromGrnPicks');
+    if (picksRef.current === undefined) {
+      picksRef.current = null;
+      if (fromPicks) {
+        const picks = readScmHandoff<Array<{ grnItemId: string; qty: number }>>('piFromGrnPicks');
+        if (picks) picksRef.current = new Map(picks.map((p) => [p.grnItemId, Number(p.qty ?? 0)]));
+        removeScmHandoff('piFromGrnPicks');
+      }
     }
+    const pickQtyById = picksRef.current;
     const next: DraftLine[] = (sourceItems)
       .map((it: any) => ({ ...it, _remaining: (it.qty_accepted ?? 0) - (it.invoiced_qty ?? 0) - (it.returned_qty ?? 0) }))
       .filter((it: any) => (pickQtyById ? pickQtyById.has(it.id) : it._remaining > 0))
@@ -193,6 +202,7 @@ export const PurchaseInvoiceNew = () => {
            the PO price when the order named one, else the receipt's. */
         unitPriceSen: defaultPiUnitPriceSen(it.po_unit_price_sen ?? null, it.unit_price_sen ?? 0),
         poUnitPriceSen: it.po_unit_price_sen ?? null,
+        remaining:      it._remaining,
         notes:          '',
         sourcePo:       { source_po_id: it.source_po_id ?? null, source_po_number: it.source_po_number ?? null },
       }));
@@ -434,6 +444,12 @@ export const PurchaseInvoiceNew = () => {
     }]);
 
   const canSave = !!supplierId && lines.length > 0 && lines.every((l) => l.qty > 0);
+  const qtyProblems = lines.flatMap((l, idx) => {
+    if (!l.itemCode.trim()) return [];
+    const problem = billQtyProblem(l.qty, l.remaining ?? null);
+    return problem ? [{ code: 'qty', line: String(idx + 1), message: `Line ${idx + 1}${l.itemCode ? ` (${l.itemCode})` : ''}: ${problem}` }] : [];
+  });
+  const showQtyProblems = () => setDialog({ title: 'Fix the red quantities', body: qtyProblems.map((p) => p.message).join('\n') });
 
   const onSave = async (asDraft = false) => {
     if (!supplierId) {
@@ -448,6 +464,7 @@ export const PurchaseInvoiceNew = () => {
       return;
     }
     if (!canSave) { setDialog({ title: 'Check the quantities', body: 'Each line needs qty > 0.' }); return; }
+    if (qtyProblems.length > 0) { showQtyProblems(); return; }
     try {
       const createRes = await create.mutateAsync({
         idempotencyKey: idemKey,
@@ -521,11 +538,12 @@ export const PurchaseInvoiceNew = () => {
             <Button variant="ghost" size="md" onClick={() => navigate(isManual ? '/scm/purchase-invoices' : (grn ? `/scm/grns/${grn.id}` : '/scm/grns'))}>
               <X {...ICON} /> Cancel
             </Button>
-            <Button variant="ghost" size="md" onClick={() => onSave(true)} disabled={saving}>
+            <SaveBlockedIndicator problems={qtyProblems} onOpen={showQtyProblems} />
+            <Button variant="ghost" size="md" onClick={() => onSave(true)} disabled={saving || qtyProblems.length > 0}>
               <Save {...ICON} />
               {saving ? 'Saving…' : 'Save as Draft'}
             </Button>
-            <Button variant="primary" size="md" onClick={() => onSave(false)} disabled={saving}>
+            <Button variant="primary" size="md" onClick={() => onSave(false)} disabled={saving || qtyProblems.length > 0}>
               <Save {...ICON} />
               {saving ? 'Saving…' : 'Create Purchase Invoice'}
             </Button>
@@ -739,6 +757,7 @@ export const PurchaseInvoiceNew = () => {
                 return variants;
               })() });
             const isManualLine = l.grnItemId === null;
+            const qtyProblem = l.itemCode.trim() ? billQtyProblem(l.qty, l.remaining ?? null) : null;
             return (
               <div data-grid-row key={l.rid} style={{
                 background: 'var(--c-paper)', border: '1px solid var(--line)',
@@ -875,9 +894,10 @@ export const PurchaseInvoiceNew = () => {
                 <div className={styles.formGrid4} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))' }}>
                   <label className={styles.field}>
                     <span className={styles.fieldLabel}>Qty</span>
-                    <NumberInput value={l.qty} sign="unsigned" decimal={false}
-                      onValueChange={(n) => setLine(l.rid, { qty: Math.max(0, n ?? 0) })}
-                      className={styles.fieldInput} style={{ textAlign: 'right' }} />
+                    <NumberInput value={l.qty} sign="unsigned" decimal aria-label={`Line ${idx + 1} qty`}
+                      onValueChange={(n) => setLine(l.rid, { qty: n ?? 0 })}
+                      className={styles.fieldInput} style={{ textAlign: 'right', ...redIf(qtyProblem) }} />
+                    {qtyProblem && <span role="alert" style={{ fontSize: 'var(--fs-12)', color: RED }}>{qtyProblem}</span>}
                   </label>
                   <label className={styles.field}>
                     <span className={styles.fieldLabel}>Unit Price ({currency})</span>

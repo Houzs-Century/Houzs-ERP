@@ -1,4 +1,7 @@
 
+import { NumberInput } from '../../vendor/scm/components/NumberInput';
+import { SaveBlockedIndicator } from '../../vendor/scm/components/SaveBlockedIndicator';
+import { receiveQtyProblem } from '../../lib/typedQty';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -479,6 +482,12 @@ export const GrnNew = () => {
 
   const canSave = !!supplierId && lines.length > 0 &&
     lines.every((l) => l.qtyReceived >= 0);
+  const qtyProblems = lines.flatMap((l, idx) => {
+    if (!l.itemCode.trim()) return [];
+    const problem = receiveQtyProblem(l.qtyReceived, l.outstanding);
+    return problem ? [{ code: 'qty', line: String(idx + 1), message: `Line ${idx + 1} (${l.itemCode}): ${problem}` }] : [];
+  });
+  const showQtyProblems = () => setDialog({ title: 'Fix the red quantities', body: qtyProblems.map((p) => p.message).join('\n') });
 
   const onSave = async (asDraft = false) => {
     if (!supplierId) {
@@ -496,6 +505,7 @@ export const GrnNew = () => {
       setDialog({ title: 'Check the quantities', body: 'Each line must have a received qty of 0 or more.' });
       return;
     }
+    if (qtyProblems.length > 0) { showQtyProblems(); return; }
     try {
       const createRes = await create.mutateAsync({
         idempotencyKey: idemKey,
@@ -568,12 +578,13 @@ export const GrnNew = () => {
             <Button variant="ghost" size="md" onClick={() => navigate('/scm/grns')}>
               <X {...ICON} /> Cancel
             </Button>
-            <Button variant="ghost" size="md" onClick={() => onSave(true)} disabled={saving}>
+            <SaveBlockedIndicator problems={qtyProblems} onOpen={showQtyProblems} />
+            <Button variant="ghost" size="md" onClick={() => onSave(true)} disabled={saving || qtyProblems.length > 0}>
               <Save {...ICON} />
               {saving ? 'Saving…' : 'Save as Draft'}
             </Button>
             {mayPost && (
-              <Button variant="primary" size="md" onClick={() => onSave(false)} disabled={saving}>
+              <Button variant="primary" size="md" onClick={() => onSave(false)} disabled={saving || qtyProblems.length > 0}>
                 <Save {...ICON} />
                 {saving ? 'Saving…' : 'Create Goods Receipt'}
               </Button>
@@ -795,6 +806,7 @@ export const GrnNew = () => {
               const lineAllocSen = allocPreview.allocByRid.get(l.rid) ?? 0;
               const landedUnitSen = l.unitPriceSen + (l.qtyReceived > 0 ? Math.round(lineAllocSen / l.qtyReceived) : 0);
               const cap = l.outstanding;
+              const qtyProblem = l.itemCode.trim() ? receiveQtyProblem(l.qtyReceived, cap) : null;
               const isManualLine = l.purchaseOrderItemId === null;
               const showVariantEditor =
                 isManualLine &&
@@ -1049,13 +1061,14 @@ export const GrnNew = () => {
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Received</span>
-                      <input type="number" min={0} max={cap ?? undefined} value={l.qtyReceived}
-                        onChange={(e) => {
-                          let v = Math.max(0, Number(e.target.value) || 0);
-                          if (cap != null) v = Math.min(cap, v);
+                      <NumberInput sign="unsigned" decimal value={l.qtyReceived}
+                        aria-label={`Received qty for line ${idx + 1}`}
+                        onValueChange={(n) => {
+                          const v = n ?? 0;
                           setLine(l.rid, { qtyReceived: v, qtyAccepted: v, qtyRejected: 0 });
                         }}
-                        className={styles.fieldInput} style={{ textAlign: 'right' }} />
+                        className={styles.fieldInput} style={{ textAlign: 'right', ...(qtyProblem ? { borderColor: 'var(--c-festive-b)', color: 'var(--c-festive-b)' } : {}) }} />
+                      {qtyProblem && <span role="alert" style={{ fontSize: 'var(--fs-12)', color: 'var(--c-festive-b)' }}>{qtyProblem}</span>}
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Unit Price ({currency})</span>

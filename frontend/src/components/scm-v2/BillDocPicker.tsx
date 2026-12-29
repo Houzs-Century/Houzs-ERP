@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Search, X } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { fmtMoneySen, fmtQty } from '../../../../shared/src/vendor/shared/format';
+import { NumberInput } from '../../vendor/scm/components/NumberInput';
 import { VariantDescription } from '../../vendor/scm/components/VariantDescription';
 import { SearchInput } from '../Button';
 import styles from '../../pages/scm-v2/SalesOrderDetail.module.css';
@@ -48,6 +49,7 @@ type Props<L> = {
   onToggle: (l: L) => void;
   onToggleDoc: (lines: readonly L[], on: boolean) => void;
   onQty: (l: L, qty: number) => void;
+  qtyProblem: (qty: number, left: number) => string | null;
   lineAriaLabels: boolean;
 };
 
@@ -142,6 +144,7 @@ export function BillDocPicker<L>(p: Props<L>) {
                 const why = a.unavailable(l);
                 const lineOff = off || why !== null;
                 const code = a.itemCode(l);
+                const problem = on && why === null ? p.qtyProblem(qty, remaining) : null;
                 return (
                   <div key={k} data-testid="bill-picker-line" style={{
                     display: 'grid', gridTemplateColumns: grid, gap: 'var(--space-2)', alignItems: 'center',
@@ -159,15 +162,19 @@ export function BillDocPicker<L>(p: Props<L>) {
                     {why !== null ? (
                       <span style={{ textAlign: 'right', fontSize: 'var(--fs-12)', fontStyle: 'italic', color: 'var(--fg-soft)' }}>{why}</span>
                     ) : (
-                      <input
-                        type="number" min={0} max={remaining}
-                        value={on ? qty : ''} placeholder={String(remaining)}
-                        aria-label={p.lineAriaLabels ? `Bill quantity ${code}` : undefined}
-                        onChange={(e) => p.onQty(l, Math.min(remaining, Math.max(0, Number(e.target.value) || 0)))}
-                        disabled={!on || lineOff}
-                        className={styles.fieldInput}
-                        style={{ textAlign: 'right', padding: '4px 6px', fontSize: 'var(--fs-13)' }}
-                      />
+                      <div>
+                        <NumberInput
+                          sign="unsigned" decimal
+                          value={on ? qty : null} placeholder={String(remaining)}
+                          aria-label={`Bill quantity ${code}`}
+                          title={problem ?? undefined}
+                          onValueChange={(n) => p.onQty(l, n ?? 0)}
+                          disabled={!on || lineOff}
+                          className={styles.fieldInput}
+                          style={{ textAlign: 'right', padding: '4px 6px', fontSize: 'var(--fs-13)', ...(problem ? { borderColor: 'var(--c-festive-b)', color: 'var(--c-festive-b)' } : null) }}
+                        />
+                        {problem && <span role="alert" style={{ display: 'block', fontSize: 'var(--fs-12)', color: 'var(--c-festive-b)' }}>{problem}</span>}
+                      </div>
                     )}
                     <span style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-12)' }}>
                       {fmtMoneySen((why !== null ? 0 : qty) * a.unitPriceSen(l), a.currency(l))}
