@@ -337,7 +337,7 @@ describe('operating and logistics at a rate (owner 2026-12-29: 「应该是用pe
     expect(operatingToSave(operatingDraft({ rateBp: 1625, above: { sen: 40_000_050, bp: 7 } }))).toEqual({ ok: true, rate: { rateBp: 1625, above: { sen: 40_000_050, bp: 7 } } });
     expect(box('16', '14', '1,200,000')).toEqual({ ok: true, rate: { rateBp: 1600, above: { sen: 120_000_000, bp: 1400 } } });
     expect(['0', '0.07', '1.1', '2.01', '100', ' 16 '].map((v) => { const r = box(v); return r.ok && r.rate.rateBp; })).toEqual([0, 7, 110, 201, 10_000, 1_600]);
-    for (const bad of ['', '-1', '100.01', '16.005', '16%', 'abc', '1e1']) expect(box(bad).ok, bad).toBe(false);
+    for (const bad of ['', '-1', '100.01', '16.005', '16%', 'abc', '1e1', '1,6']) expect([box(bad).ok, box('16', bad, '400,000').ok], bad).toEqual([false, false]);
     for (const [pct, rm] of [['14', '0'], ['14', ''], ['', '400000'], ['14', '-5'], ['101', '400000'], ['14', 'x']] as const) expect(box('16', pct, rm).ok, `${pct} ${rm}`).toBe(false);
   });
 });

@@ -13,7 +13,8 @@
        as typed while the places' sales move;
      • G&A is paid on each place's own sales excluding service, and it all adds up;
      • so are operating and logistics (owner 2026-12-29), at the month's rate, the second one once
-       the company sells more than an amount: typed on Actual, they are given out by those sales;
+       the company sells more than an amount: typed on Actual, they are given out by those sales, and
+       transport typed there is inside the rate wherever a column pays it;
      • Actual's new orders are this view's sales, this company's alone: a place's typed ones or its
        own orders' average, the typed ones alone in a month kept to what is typed, the company's
        average month where none are typed; a month kept keeps what they came to; a month rebuilt
@@ -260,9 +261,12 @@ describe('typed on the view', () => {
 
 describe("operating and logistics at the month's rate (owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」)", () => {
   const OPEX = '900-O001';
+  const TRANSPORT = '900-T006';
+  const cost = (code: string, name: string): ForecastAccount => ({ code, name, section: 'EXPENSES', type: 'EXPENSE' });
   const at = (given: Partial<PlaceMonthIn> = {}) => month({
-    accounts: [...ACCS, { code: OPEX, name: 'OPERATING', section: 'EXPENSES', type: 'EXPENSE' }], places: { ...PLACES, opex: { code: OPEX, rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } },
-    d: { ...DEPTS, lines: { ...DEPTS.lines, [OPEX]: { exhibition: 1_000, 11: 2_000 } }, homes: { ...DEPTS.homes, [OPEX]: 'others' } }, ...given,
+    accounts: [...ACCS, cost(OPEX, 'OPERATING'), cost(TRANSPORT, 'TRANSPORT')],
+    places: { ...PLACES, opex: { code: OPEX, covers: ['900-T004', TRANSPORT], rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } },
+    d: { ...DEPTS, lines: { ...DEPTS.lines, [OPEX]: { exhibition: 1_000, 11: 2_000 } }, homes: { ...DEPTS.homes, [OPEX]: 'others', [TRANSPORT]: 'others' } }, ...given,
   });
   const selling = (north: number, south: number): TypedMonth => sofaOf({ exhibition: { amtSen: 0 }, 11: { amtSen: north }, 12: { amtSen: south } });
 
@@ -291,6 +295,25 @@ describe("operating and logistics at the month's rate (owner 2026-12-29: 「应�
     expect(got.by(OPEX)).toEqual({ 11: 4_000_000, 12: 500_000 });
     expect(got.line(OPEX, '12')).toMatchObject({ typed: 'percent', systemSen: 800_000 });
     expect(at({ auto: false, typed: SOLD }).line(OPEX)).toBeUndefined();
+  });
+
+  test('transport typed on Actual is inside the rate; it stands once operating is typed there too, in a month kept to what is typed, or typed on the view', () => {
+    const lines = { [TRANSPORT]: { amtSen: 900_000 } };
+    const plain = ({ departments, total }: ReturnType<typeof at>) => ({ departments, total });
+    expect(plain(at({ typed: SOLD, lines }))).toEqual(plain(at({ typed: SOLD })));
+    const both = at({ typed: SOLD, lines: { ...lines, [OPEX]: { amtSen: 6_000_000 } } });
+    expect([both.by(OPEX), both.by(TRANSPORT)]).toEqual([{ 11: 5_000_000, 12: 1_000_000 }, { others: 900_000 }]);
+    const kept = at({ auto: false, typed: SOLD, lines });
+    expect([kept.line(OPEX), kept.by(TRANSPORT)]).toEqual([undefined, { others: 900_000 }]);
+    const here = at({ typed: { ...SOLD, [LINE_ID.account(TRANSPORT)]: { 12: { amtSen: 50_000 } } }, lines });
+    expect([here.by(OPEX), here.by(TRANSPORT)]).toEqual([{ 11: 4_000_000, 12: 800_000 }, { 12: 50_000 }]);
+  });
+
+  test('operating typed on Actual for one place, or for the department they are all in: transport typed there stands with it, any other column’s is inside its rate', () => {
+    const north = at({ typed: SOLD, own: { [OPEX]: { 11: { amtSen: 1_000_000 } }, [TRANSPORT]: { 11: { amtSen: 70_000 }, 12: { amtSen: 30_000 }, ga: { amtSen: 5_000 } } } });
+    expect([north.by(OPEX), north.by(TRANSPORT)]).toEqual([{ 11: 1_000_000, 12: 800_000 }, { 11: 70_000 }]);
+    const all = at({ own: { [OPEX]: { showroom: { amtSen: 2_000_000 } }, [TRANSPORT]: { showroom: { amtSen: 40_000 }, exhibition: { amtSen: 60_000 }, ga: { amtSen: 5_000 } } } });
+    expect([all.by(OPEX), all.by(TRANSPORT)]).toEqual([{ exhibition: 800_000, 11: 1_200_000 }, { exhibition: 60_000, others: 40_000 }]);
   });
 });
 

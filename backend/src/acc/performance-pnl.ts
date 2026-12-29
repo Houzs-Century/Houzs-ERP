@@ -213,11 +213,15 @@ export function groupsOfOrders(live: readonly PerfOrder[], lines: readonly PerfL
 
 const atRate = (r: OpexRate, baseSen: number): number => Math.round((baseSen * opexRateBp(r, baseSen)) / 10000);
 const exServiceSen = (groups: readonly PerformanceGroup[]): number => groups.reduce((s, g) => s + (g.key === 'service' ? 0 : g.salesSen), 0);
-function monthsAtRate(live: readonly PerfOrder[], lines: readonly PerfLine[], r: OpexRate): number {
+function monthsAtRate(live: readonly PerfOrder[], ofMonths: readonly PerfOrder[], lines: readonly PerfLine[], r: OpexRate): number {
+  const soldIn = (m: string, orders: readonly PerfOrder[]): number => exServiceSen(groupsOfOrders(orders.filter((o) => o.so_date.startsWith(m)), lines));
   const months = [...new Set(live.map((o) => o.so_date.slice(0, 7)))];
-  return months.reduce((sum, m) => sum + atRate(r, exServiceSen(groupsOfOrders(live.filter((o) => o.so_date.startsWith(m)), lines))), 0);
+  return months.reduce((sum, m) => sum + Math.round((soldIn(m, live) * opexRateBp(r, soldIn(m, ofMonths))) / 10000), 0);
 }
+const isAnOrder = (o: PerfOrder): boolean => !SO_NOT_AN_ORDER.has(String(o.status));
 
+/** The report over [from, to]. `orders` may hold the rest of its first and last months: a month's second rate goes by all
+    the company sold in it, everything else by the window's own. */
 export function buildPerformanceReport(p: {
   from: string; to: string;
   orders: PerfOrder[]; lines: PerfLine[]; expenses: PerfExpense[];
@@ -228,9 +232,10 @@ export function buildPerformanceReport(p: {
   alsoNamed?: Array<{ code: string; name: string | null }>;
   commission?: PeriodCommission | null;
 }): PerformanceReport {
-  const excludedDraft = p.orders.filter((o) => String(o.status) === 'DRAFT').length;
-  const excludedCancelled = p.orders.filter((o) => String(o.status) === 'CANCELLED').length;
-  const live = p.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status)));
+  const placed = p.orders.filter((o) => o.so_date >= p.from && o.so_date <= p.to);
+  const excludedDraft = placed.filter((o) => String(o.status) === 'DRAFT').length;
+  const excludedCancelled = placed.filter((o) => String(o.status) === 'CANCELLED').length;
+  const live = placed.filter(isAnOrder);
   const groups = groupsOfOrders(live, p.lines);
 
   const salesSen = groups.reduce((s, g) => s + g.salesSen, 0);
@@ -238,7 +243,7 @@ export function buildPerformanceReport(p: {
   const gpSen = salesSen - cogsSen;
   const salesExServiceSen = exServiceSen(groups);
 
-  const opexSen = p.settings.above ? monthsAtRate(live, p.lines, p.settings) : atRate(p.settings, salesExServiceSen);
+  const opexSen = p.settings.above ? monthsAtRate(live, p.orders.filter(isAnOrder), p.lines, p.settings) : atRate(p.settings, salesExServiceSen);
   const code = p.settings.account;
   const commission = p.commission ?? null;
   const booked = commission
@@ -305,7 +310,7 @@ export const operatingExpenseLabel = (o: PerformanceReport['operatingExpense']):
     ? `in place of ${o.account}${o.accountName ? ` ${o.accountName}` : ''}`
     : `${o.account} not in the chart — nothing replaced`;
   const also = o.also.length > 0
-    ? `; also covers ${o.also.map((a) => `${a.code}${a.name ? ` ${a.name}` : ''}`).join(', ')} (with the accounts under them)`
+    ? `; also covers ${o.also.map((a) => `${a.code}${a.name ? ` ${a.name}` : ''}`).join(', ')} (with the accounts under them, less any the chart gives another department)`
     : '';
   const above = o.above ? `, ${ratePct(o.above.bp)} in a month above ${fmtRm2(o.above.sen)}` : '';
   return `Operating expense — ${ratePct(o.rateBp)} of sales excluding service (${fmtRm2(o.baseSen)})${above}, ${standsFor}${also}`;

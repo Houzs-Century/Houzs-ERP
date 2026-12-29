@@ -47,7 +47,7 @@ const noteOf = (over: string, opex: boolean): string =>
   `Performance: a showroom, or Exhibition, sells what is typed for it in the month, product by product; with nothing typed for it, its orders averaged over ${over}, in grey. `
   + '0 typed for Exhibition is a month with no fair. '
   + "The cost of goods follows each place's sales of the product. "
-  + (opex ? "Operating and logistics go by each place's sales excluding service: Finance's figure on Actual given out by them, else the rate set on the Department P&L. " : '')
+  + (opex ? "Operating and logistics go by each place's sales excluding service: Finance's figure on Actual given out by them, else the rate set on the Department P&L, any transport keyed on Actual inside it. " : '')
   + "Every other line is Finance's as keyed on Actual, given out to the places, else its average over the same months. "
   + 'A figure typed here, in RM or as a %, stands in place of all that: for one place, or on All departments for the company; its box emptied, the figure under it is back. '
   + 'What names no place is under Others. '

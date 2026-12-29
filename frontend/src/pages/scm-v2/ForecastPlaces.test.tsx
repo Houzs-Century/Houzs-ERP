@@ -422,7 +422,7 @@ describe("operating and logistics at the month's rate (owner 2026-12-29: 「应�
   const SET = "the rate under Settings on the Department P&L's Performance.";
   beforeEach(() => {
     forecast = { ...forecast, accounts: [...PLACE_ACCOUNTS, { code: OPEX, name: 'OPERATING', section: 'EXPENSES', type: 'EXPENSE' }] };
-    departments = { departments: { ...PLACE_DEPTS, homes: { ...PLACE_DEPTS.homes, [OPEX]: 'others' }, places: { ...PLACES, opex: { code: OPEX, rateBp: 1600, above: { sen: 22_000_000, bp: 1400 } } } } };
+    departments = { departments: { ...PLACE_DEPTS, homes: { ...PLACE_DEPTS.homes, [OPEX]: 'others' }, places: { ...PLACES, opex: { code: OPEX, covers: [], rateBp: 1600, above: { sen: 22_000_000, bp: 1400 } } } } };
   });
   const byShowroom = () => ['North', 'South'].map((place) => box(`2026-12 ${LINE}, ${place} amount`).value);
 
@@ -431,7 +431,7 @@ describe("operating and logistics at the month's rate (owner 2026-12-29: 「应�
     expect(pair(`2026-12 ${LINE}`)).toEqual(['32,000.00', '15.7%']);
     expect(box(`2026-12 ${LINE} amount`).classList.contains(f.averaged!)).toBe(true);
     expect(box(`2026-12 ${LINE} amount`).title).toBe(`Dec 2026. Operating and logistics at 16% of the month's sales excluding service: ${SET}`);
-    expect(screen.getByText(/Operating and logistics go by each place's sales excluding service/)).toBeTruthy();
+    expect(screen.getByText(/Operating and logistics go by each place's sales excluding service: Finance's figure on Actual given out by them, else the rate set on the Department P&L, any transport keyed on Actual inside it\./)).toBeTruthy();
     type(`2026-12 ${SOFA}, South amount`, '40000');
     expect([dec(`acc:${OPEX}`), months(`acc:${OPEX}`)[1]]).toEqual(['33,600.00', '32,000.00']);
     department('Showroom');

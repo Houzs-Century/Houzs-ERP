@@ -39,9 +39,9 @@ export type OpexRule = { settings: PerformanceSettings; codes: ReadonlySet<strin
 export const opexRuleOf = (settings: PerformanceSettings, plan: DepartmentPlan, chart: readonly ChartRow[]): OpexRule | null =>
   (plan.departments.includes('operation') ? null : { settings, codes: new Set([settings.account, ...coveredBeside(settings, chart)]) });
 
-/** The account the rate is on with its rates; null while it charges nothing. */
-export const opexTermsOf = ({ settings: { rateBp, above, account } }: OpexRule): (OpexRate & { code: string }) | null =>
-  (chargesOpex({ rateBp, above }) ? { code: account, rateBp, above } : null);
+/** The account the rate is on with its rates and the accounts it covers beside it; null while it charges nothing. */
+export const opexTermsOf = ({ settings: { rateBp, above, account }, codes }: OpexRule): (OpexRate & { code: string; covers: string[] }) | null =>
+  (chargesOpex({ rateBp, above }) ? { code: account, covers: [...codes].filter((code) => code !== account).sort(), rateBp, above } : null);
 
 /** Each month's rate, in basis points, by what the whole company sold in it excluding service. */
 export const opexRates = (r: OpexRate, base: ReadonlyMap<string, number>): Map<string, number> =>

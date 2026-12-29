@@ -99,7 +99,8 @@ export async function buildPerformance(companyId: number, from: string, to: stri
   const st = await src.settings();
   if (!st.ok) return { ok: false, reason: st.reason };
 
-  const sos = await src.orders(from, to);
+  const whole = st.settings.above ? monthsBetween(from, to) : [];
+  const sos = await src.orders(whole.at(0)?.from ?? from, whole.at(-1)?.to ?? to);
   if (!sos.ok) return { ok: false, reason: sos.reason };
   const orders = sos.orders;
   const liveDocs = orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => o.doc_no);

@@ -19,12 +19,9 @@ export const operatingDraft = ({ rateBp, above }: OpexRate): OperatingDraft => (
   pct: rateText(rateBp), abovePct: above ? rateText(above.bp) : '', aboveRm: above ? (above.sen / 100).toLocaleString('en-US') : '',
 });
 
-const hundredths = (typed: string): number | null => {
-  const t = typed.trim().replace(/,/g, '');
-  return /^\d+(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
-};
+const hundredths = (typed: string): number | null => (/^\d+(\.\d{1,2})?$/.test(typed) ? Math.round(Number(typed) * 100) : null);
 const bpOf = (typed: string): number | null => {
-  const bp = hundredths(typed);
+  const bp = hundredths(typed.trim());
   return bp !== null && bp <= 10_000 ? bp : null;
 };
 
@@ -34,7 +31,7 @@ export function operatingToSave(d: OperatingDraft): { ok: true; rate: OpexRate }
   if (rateBp === null) return { ok: false, message: 'The rate is a percentage from 0 to 100, two decimals at most.' };
   if (d.abovePct.trim() === '' && d.aboveRm.trim() === '') return { ok: true, rate: { rateBp, above: null } };
   const bp = bpOf(d.abovePct);
-  const sen = hundredths(d.aboveRm);
+  const sen = hundredths(d.aboveRm.trim().replace(/,/g, ''));
   if (bp === null || sen === null || sen === 0) return { ok: false, message: 'The second rate needs both its % and its amount; empty both for one rate whatever the month sells.' };
   return { ok: true, rate: { rateBp, above: { sen, bp } } };
 }

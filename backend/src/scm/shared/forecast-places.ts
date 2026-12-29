@@ -16,10 +16,11 @@
 // average. Operating and logistics (`places.opex`, owner 2026-12-29: 「应该是用
 // percentage的16%， above 400k 14%」) go by the month's own sales excluding service
 // instead: what is typed is given out by them, else each place pays the month's
-// rate of its own. A month with sales typed whose fairs sell nothing (0 typed for
-// them, say) has no fair: their averages stay out. A month kept to what is typed
-// (Auto off on Actual) takes no average nor rate, but for the sales while no
-// place's are typed.
+// rate of its own, and what is typed on Actual for an account the rate covers
+// (transport is inside it, owner 2026-10-06) is left out there. A month with sales
+// typed whose fairs sell nothing (0 typed for them, say) has no fair: their
+// averages stay out. A month kept to what is typed (Auto off on Actual) takes no
+// average nor rate, but for the sales while no place's are typed.
 //
 // Over that stands what is typed on this view: for one column, its own figure, a
 // % of the place's own sales (a purchase line: of the product's there); on All
@@ -192,6 +193,9 @@ export function placeMonthFigures({ lines, suppliers, own: allOwn, typed: allTyp
     return Object.fromEntries(Object.entries(now).map(([key, sen]) => [key, round(sen * (shareOf(ownOf(cost, key) ?? 0, ownOf(before, key) ?? 0) ?? company))]));
   };
   const { opex } = places;
+  const opexTyped = opex ? ownOf(own, opex.code) ?? {} : {};
+  const paysRate = (key: string): boolean => opex !== null && auto && ownOf(lines, opex.code) === undefined
+    && ownOf(opexTyped, key) === undefined && (!inDepartment(key) || ownOf(opexTyped, places.department) === undefined);
   const averaged = (a: ForecastAccount): Parts => {
     if (opex && a.code === opex.code) return chargeParts(round((sumOf(base) * opexRateBp(opex, sumOf(base))) / 10000), base, places.others);
     const now = soldOfIts(a);
@@ -236,11 +240,13 @@ export function placeMonthFigures({ lines, suppliers, own: allOwn, typed: allTyp
     const onActual = withSuppliers(cell ? workOut(cell, wholeSen) : asUsual, suppliers, a, wholeSen, purchases);
     const given = !onActual ? {} : onActual.keyed === 'average' ? byItself : giveOut(a, onActual.amountSen);
     const forOne = onActual?.keyed === 'suppliers' ? undefined : ownOf(own, a.code);
-    const system = forOne ? withDepartments(a, given, forOne, wholeSen) : given;
+    const asGiven = forOne ? withDepartments(a, given, forOne, wholeSen) : given;
+    const covered = opex?.covers.includes(a.code) === true;
+    const system = covered ? only(asGiven, (key) => !paysRate(key)) : asGiven;
     const whole = ownOf(cells, WHOLE_COMPANY);
     const stands = whole ? giveOut(a, workOut(whole, wholeSen).amountSen) : system;
     const parts = partsAt(stands, stands, only(cells, (key) => key !== WHOLE_COMPANY), basis);
-    if (parts.size === 0 && !onActual && !whole) continue;
+    if (parts.size === 0 && (!onActual || (covered && anyIn(asGiven))) && !whole) continue;
     put(parts, wholeAt(parts, whole, sumOf(system), wholeSen), { keyed: forOne ? 'amount' : onActual?.keyed ?? 'average', bySupplier: onActual?.bySupplier ?? [] });
   }
 

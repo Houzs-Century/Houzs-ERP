@@ -96,7 +96,7 @@ describe('any other figure', () => {
   });
 
   test("operating and logistics: the month's rate and, at the second one, why; keyed on Actual, its part by its own sales", () => {
-    const places: ForecastPlaces = { ...PLACES, opex: { code: ADS.code, rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } };
+    const places: ForecastPlaces = { ...PLACES, opex: { code: ADS.code, covers: [], rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } };
     const opex = (over: Partial<Parameters<typeof placeSays>[0]>) => says({ places, ...over });
     const SET = "the rate under Settings on the Department P&L's Performance.";
     expect([isOpex(ADS, places), isOpex(GOODS, places), isOpex(ADS, PLACES)]).toEqual([true, false, false]);

@@ -401,7 +401,7 @@ describe("operating and logistics at the month's rate (owner 2026-12-29: 「应�
     vi.setSystemTime(new Date('2026-12-10T04:00:00Z'));
     const placesOf = async (settings: Row) => (await shopWith(settings).get('/forecast/departments')).body.departments;
     const d = await placesOf(RATE);
-    expect(d.places.opex).toEqual({ code: '900-O001', rateBp: 1_600, above: { sen: 5_000_000, bp: 1_400 } });
+    expect(d.places.opex).toEqual({ code: '900-O001', covers: ['900-T004', '900-T005', '900-T099'], rateBp: 1_600, above: { sen: 5_000_000, bp: 1_400 } });
     expect([d.lines['900-T005'], d.lines['900-T030']]).toEqual([undefined, { exhibition: Math.round(8_000 / 3) }]);
     expect((await placesOf(AS_BOOKED)).places.opex).toBeNull();
   });

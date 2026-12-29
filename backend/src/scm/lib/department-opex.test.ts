@@ -39,7 +39,8 @@ describe('the rate of a month', () => {
 
   test('0% and no second rate charges nothing: the bills stand as booked', () => {
     expect([{ rateBp: 0, above: null }, { rateBp: 1, above: null }, { rateBp: 0, above: { sen: 1, bp: 1_400 } }].map(chargesOpex)).toEqual([false, true, true]);
-    expect([opexTermsOf(rule()), opexTermsOf(rule({ rateBp: 0, above: null }))]).toEqual([{ code: '900-O001', rateBp: 1_600, above: { sen: 40_000_000, bp: 1_400 } }, null]);
+    expect([opexTermsOf(rule()), opexTermsOf(rule({ rateBp: 0, above: null }))])
+      .toEqual([{ code: '900-O001', covers: ['900-T004', '900-T005', '900-T006', '900-T007'], rateBp: 1_600, above: { sen: 40_000_000, bp: 1_400 } }, null]);
     expect(deptOpexOf(rule({ rateBp: 0, above: null }), [{ month: '2026-10', opex: 0 }])).toBeNull();
   });
 });

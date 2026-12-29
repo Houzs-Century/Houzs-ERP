@@ -305,7 +305,7 @@ describe('the rate also covers other accounts', () => {
     expect(lines.find((n) => n.code === '900-T006')?.amountSen).toBe(0);
     expect(lines.find((n) => n.code === '900-T008')?.amountSen).toBe(19090);
     expect(lines.find((n) => n.code === '900-O001')?.label)
-      .toContain('also covers 900-T004 TRANSPORTATION FEE (with the accounts under them)');
+      .toContain('also covers 900-T004 TRANSPORTATION FEE (with the accounts under them, less any the chart gives another department)');
   });
 
   test('a company that names none keeps its transport as booked', async () => {
@@ -343,6 +343,22 @@ describe('a second rate for a month above an amount', () => {
     expect(body.settings).toEqual({ rateBp: 1600, account: '900-O001', also: [], above: { sen: 600_000, bp: 1000 } });
     expect(body.layout.expenses.find((n: any) => n.key === '900-O001').label)
       .toBe('Operating expense — 16.00% of sales excluding service (12,777.00), 10.00% in a month above 6,000.00, in place of 900-O001 OPERATIING EXPENSE');
+  });
+
+  test('part of a month pays the rate of the whole of it, so its parts add up to it; a draft or cancelled order takes no month above', async () => {
+    const at = async (settings: Row, qs: string) => (await read(harness([GL_PERM], [settings]).app, qs)).body;
+    const LOWER = { ...RATES, performance_opex_above_sen: 400_000 };
+    expect(await at(LOWER, 'from=2026-07-01&to=2026-07-09')).toMatchObject({ orders: { counted: 1, excludedDraft: 0, excludedCancelled: 0 }, operatingExpense: { baseSen: 300_000, amountSen: 30_000 } });
+    expect((await at(LOWER, 'from=2026-07-10&to=2026-07-31')).operatingExpense).toMatchObject({ baseSen: 200_000, amountSen: 20_000 });
+    expect((await at(LOWER, 'from=2026-07-01&to=2026-07-31')).operatingExpense.amountSen).toBe(50_000);
+    expect((await at(RATES, 'from=2026-07-01&to=2026-07-09')).operatingExpense.amountSen).toBe(48_000);
+    const sofa = (doc_no: string, total_sen: number) => ({ doc_no, item_group: 'sofa', item_code: 'SOFA-L3', qty: 1, total_sen, unit_cost_sen: 0, line_cost_sen: 0, cancelled: false });
+    const drafted = buildPerformanceReport({
+      from: '2026-07-01', to: '2026-07-31', expenses: [], account: null, settings: { rateBp: 1600, account: '900-O001', also: [], above: { sen: 600_000, bp: 1000 } },
+      orders: [{ doc_no: 'SO-1', so_date: '2026-07-03', status: 'CONFIRMED', delivery_fee_sen: null }, { doc_no: 'SO-2', so_date: '2026-07-04', status: 'DRAFT', delivery_fee_sen: null }],
+      lines: [sofa('SO-1', 300_000), sofa('SO-2', 400_000)],
+    });
+    expect(drafted.operatingExpense).toMatchObject({ baseSen: 300_000, amountSen: 48_000 });
   });
 
   test('saving the first rate and its accounts here leaves the second as it is', async () => {
