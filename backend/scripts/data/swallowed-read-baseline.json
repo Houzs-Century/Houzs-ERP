@@ -298,7 +298,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/mfg-sales-orders.ts": {
-      "reads": 65,
+      "reads": 63,
       "catches": 2
     },
     "backend/src/scm/routes/mfg-sales-orders/cross-category.ts": {
