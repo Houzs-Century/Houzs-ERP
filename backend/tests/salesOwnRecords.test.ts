@@ -17,6 +17,7 @@ import { ordersWithMoneyHandler, soConvertSourcesHandler } from '../src/scm/rout
 import { deliveryOrdersMfg } from '../src/scm/routes/delivery-orders-mfg';
 import { salesInvoices } from '../src/scm/routes/sales-invoices';
 import { mfgSalesOrders } from '../src/scm/routes/mfg-sales-orders';
+import { listScanFilesHandler, scanFileContentHandler } from '../src/scm/routes/scan-files';
 import { deliveryOrderPodAttempts } from '../src/scm/routes/delivery-order-pod-attempts';
 import { completePhone, doIdsInSight, salesRepDoBlocked, soDocNosInSight } from '../src/scm/lib/so-self-scope';
 import { withSoLineCosts } from '../src/scm/lib/do-item-row';
@@ -55,6 +56,7 @@ class Query {
     const hit = this.rows.filter((r) => this.preds.every((p) => p(r)));
     return this.window ? hit.slice(this.window[0], this.window[1] + 1) : hit;
   }
+  update() { return this; }
   maybeSingle() { return Promise.resolve({ data: this.run()[0] ?? null, error: null }); }
   then(ok: (v: any) => any, no?: (e: any) => any) {
     return Promise.resolve({ data: this.run(), error: null, count: null }).then(ok, no);
@@ -162,6 +164,53 @@ describe('the routes themselves', () => {
   });
   test('delivery photo: 404 for another salesperson', async () => {
     expect((await get(REP, '/dos/do-9/pod-photo/0')).status).toBe(404);
+  });
+});
+
+describe('what hangs off an order follows the order list too', () => {
+  test.each(['payments', 'slip-url', 'audit-log', 'related-audit-log', 'status-changes', 'revisions', 'price-overrides'])(
+    '%s: refused for another salesperson order, open on own and downline, and to office', async (child) => {
+      expect(await json(REP, `/sos/SO-9/${child}`)).toEqual({ error: 'not_found' });
+      for (const [who, doc] of [[REP, 'SO-7'], [REP, 'SO-8'], [REP_WITH_TICK, 'SO-9'], [OFFICE, 'SO-9']] as const) {
+        expect((await json(who, `/sos/${doc}/${child}`)).error).not.toBe('not_found');
+      }
+    });
+
+  const hold = async (who: Row, path: string) => (await app(who).request(path, {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ onHold: true, reason: 'x' }),
+  }, {})).status;
+  test('hold: refused on another salesperson order or delivery, kept for own, downline and office', async () => {
+    expect(await hold(REP, '/sos/SO-9/hold')).toBe(404);
+    expect(await hold(REP, '/sos/SO-7/hold')).toBe(200);
+    expect(await hold(REP, '/sos/SO-8/hold')).toBe(200);
+    expect(await hold(OFFICE, '/sos/SO-9/hold')).toBe(200);
+    expect(await hold(REP, '/dos/do-9/hold')).toBe(404);
+    expect(await hold(OFFICE, '/dos/do-9/hold')).toBe(200);
+  });
+
+  const scans = (over: Row) => ({
+    ...tables(),
+    mfg_sales_order_payments: [{ id: 'pay-7', so_doc_no: 'SO-7', company_id: 1 }, { id: 'pay-9', so_doc_no: 'SO-9', company_id: 1 }],
+    scan_files: [{ id: 'F', company_id: 1, storage_key: 'k', mime: 'image/jpeg', ...over }],
+  });
+  const opened = async (who: Row, kind: 'so' | 'payment', documentId: string | null) => {
+    const ctx = {
+      ...context(who, scans({ kind, document_id: documentId })),
+      env: { SO_ITEM_PHOTOS: { get: async () => null } },
+      req: { param: (k: string) => (k === 'id' ? 'F' : documentId) },
+      json: (b: Row) => b,
+    } as never;
+    const [list, bytes] = [await listScanFilesHandler(kind, ctx), await scanFileContentHandler(kind, ctx)] as unknown as Row[];
+    return [list!.files?.length ?? list!.error, bytes!.error];
+  };
+  test('kept original scans: of an order, of a payment, and one not on a document yet', async () => {
+    for (const [kind, mine, theirs] of [['so', 'SO-7', 'SO-9'], ['payment', 'pay-7', 'pay-9']] as const) {
+      expect(await opened(REP, kind, mine)).toEqual([1, 'object_missing']);
+      expect(await opened(REP, kind, theirs)).toEqual(['not_found', 'not_found']);
+      expect(await opened(OFFICE, kind, theirs)).toEqual([1, 'object_missing']);
+    }
+    expect((await opened(REP, 'so', null))[1]).toBe('not_found');
+    expect((await opened(OFFICE, 'so', null))[1]).toBe('object_missing');
   });
 });
 

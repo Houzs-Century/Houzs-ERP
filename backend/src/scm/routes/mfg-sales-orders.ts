@@ -54,7 +54,7 @@ import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRem
 import { linkPaymentScan } from '../lib/scan-files';
 import { enqueueSoPaymentEdit } from '../lib/ac-so-payment-edit';
 import { paymentMethodFieldRefusal } from '../lib/payment-method-fields';
-import { selfScopedSalesBlocked, salesRepScopeIds, salesRepSoScopeIds } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepScopeIds, salesRepSoScopeIds, convertSourceBlocked, convertSourceRefusal } from '../lib/so-self-scope';
 import { recomputeSiPaidForOrder } from '../lib/si-order-deposit';
 export { recordSoPaymentRow };
 export type { SoPaymentRowInput };
@@ -2816,6 +2816,10 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
   const convertPlans = new Map<number, ConvertPlan>();
   for (const [i, p] of (posPayments ?? []).entries()) {
     if (p.method !== 'converted') continue;
+    if (await convertSourceBlocked(c, p.convertedFromDocNo, { customerId: orderCustomerId, phone: typeof body.phone === 'string' ? body.phone : null, debtorCode: (body.debtorCode as string) ?? null, debtorName: (body.debtorName as string) ?? null })) {
+      await rollbackPwpClaims();
+      return c.json(convertSourceRefusal(p.convertedFromDocNo), 404);
+    }
     const g = await convertGuard(sb, Number(companyId), { fromDocNo: p.convertedFromDocNo, toDocNo: '', amountSen: p.amountSen });
     if (!g.ok) { await rollbackPwpClaims(); return c.json({ error: g.error, message: g.message }, g.status); }
     convertPlans.set(i, g.plan);
@@ -8074,7 +8078,7 @@ export const postSoPaymentHandler = async (c: any) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo'); const user = c.get('user');
   if (await selfScopedSalesBlocked(c, docNo)) return c.json({ error: 'not_found' }, 404);
 
-  const { data: so, error: soErr } = await sb.from('mfg_sales_orders').select('doc_no').eq('doc_no', docNo).maybeSingle();
+  const { data: so, error: soErr } = await sb.from('mfg_sales_orders').select('doc_no, customer_id, phone, debtor_code, debtor_name').eq('doc_no', docNo).maybeSingle();
   if (soErr) return c.json(readFailure('sales_orders', soErr), 500);
   if (!so) return c.json({ error: 'sales_order_not_found' }, 404);
 
@@ -8156,6 +8160,10 @@ export const postSoPaymentHandler = async (c: any) => {
   /* Money moved from a cancelled order (docs/bugs/0927): the cancelled order's remaining is the ceiling; the row takes its first payment's day and collector. */
   let plan: ConvertPlan | null = null;
   if (p.method === 'converted') {
+    const into = so as { customer_id?: string | null; phone?: string | null; debtor_code?: string | null; debtor_name?: string | null };
+    if (await convertSourceBlocked(c, p.convertedFromDocNo, { customerId: into.customer_id, phone: into.phone, debtorCode: into.debtor_code, debtorName: into.debtor_name })) {
+      return c.json(convertSourceRefusal(p.convertedFromDocNo), 404);
+    }
     const g = await convertGuard(sb, Number(activeCompanyId(c)), { fromDocNo: p.convertedFromDocNo, toDocNo: docNo, amountSen: p.amountSen });
     if (!g.ok) return c.json({ error: g.error, message: g.message }, g.status);
     plan = g.plan;

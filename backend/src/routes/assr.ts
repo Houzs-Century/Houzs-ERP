@@ -56,7 +56,7 @@ import {
   assrUnrestricted, assrVisibleUserIds, assrVisibilityPredicateSql,
   assrCaseRowInScope, assrCallerIsScoped, stripCreditorFields, listMyCases,
 } from "../services/assrVisibility";
-import { repOrderSql, salesRepUserIds, searchMirrorOrders } from "../services/assrOrderReach";
+import { caseWarningOnly, openCasesForAsker, repOrderSql, salesRepUserIds, searchMirrorOrders } from "../services/assrOrderReach";
 import { notifyServiceCaseResponsible } from "../services/assrNotify";
 import { grantCaseAccess, revokeCaseAccess } from "./assrAccess";
 import { isDirectorUser } from "../services/pmsAccess";
@@ -1182,8 +1182,8 @@ app.get("/so-cases/:docNo", requireServiceCaseAccess(), async (c) => {
       LIMIT 10`
   )
     .bind(docNo.toLowerCase())
-    .all();
-  return c.json({ cases: rows.results ?? [] });
+    .all<{ id: number }>();
+  return c.json({ cases: await openCasesForAsker(c, docNo, rows.results, caseWarningOnly) });
 });
 
 app.get("/delivery-issue/:issueId", requireServiceCaseAccess(["service_cases.create", "service_cases.write", "service_cases.manage"]), (c) => reportCaseDraftRoute(c));
@@ -1456,7 +1456,7 @@ app.post(
           message: existing.length === 1
             ? `Case #${existing[0]!.id} is already open on this SO for ${existing[0]!.items.join(", ")}. Please add to that case instead of opening a new one.`
             : `${existing.length} cases are already open on this SO for the item(s) you selected. Please add to one of them instead of opening a new one.`,
-          existing,
+          existing: await openCasesForAsker(c, body.doc_no, existing, (found) => ({ ...found, customerName: null })),
         }, 409);
       }
     }

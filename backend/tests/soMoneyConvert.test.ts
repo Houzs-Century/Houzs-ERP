@@ -27,7 +27,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Hono } from 'hono';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { deleteSoPaymentHandler, postSoPaymentHandler } from '../src/scm/routes/mfg-sales-orders';
 import { cancelledWithMoneyHandler, convertSearchHandler, ordersWithMoneyHandler, soConvertSourcesHandler, soMoneyHandler, soMoneyRefundHandler } from '../src/scm/routes/so-money-routes';
@@ -35,6 +35,8 @@ import { searchConvertSources } from '../src/scm/lib/so-money';
 import { applySoScope } from '../src/scm/lib/salesScope';
 import { soRouterSource } from './lib/so-router-source';
 const rawSo = soRouterSource();
+
+vi.mock('../src/services/orgScope', () => ({ subtreeUserIds: async (_e: unknown, id: number) => [id] }));
 
 const CO = 2;
 const OLD = '2990-SO-2607-010';
@@ -66,7 +68,9 @@ const je = (id: string, jeNo: string, paymentId: string, date: string): Row => (
   entry_date: date, posted: true, narration: `Payment on ${paymentId}`, total_debit_sen: 0, total_credit_sen: 0,
 });
 
-function harness(tables: Record<string, Row[]> = {}) {
+const REP = { id: 9, name: 'Sales A', position_name: 'Sales Executive', permissions_set: new Set(['scm.sales.orders']) };
+
+function harness(tables: Record<string, Row[]> = {}, caller: Row = { id: 9, name: 'Sales A', permissions_set: ['*'] }) {
   const sb = fakeSb(
     {
       accounts: CHART.map((r) => ({ ...r })),
@@ -118,7 +122,7 @@ function harness(tables: Record<string, Row[]> = {}) {
     c.set('supabase' as never, sb as never);
     c.set('companyId' as never, CO as never);
     c.set('user' as never, { id: 'u1', user_metadata: { name: 'Sales A' } } as never);
-    c.set('houzsUser' as never, { id: 9, name: 'Sales A', permissions_set: ['*'] } as never);
+    c.set('houzsUser' as never, caller as never);
     c.set('allowedCompanyIds' as never, [CO] as never);
     c.set('companies' as never, [{ id: CO, code: '2990' }] as never);
     c.set('companyCode' as never, '2990' as never);
@@ -548,5 +552,45 @@ describe('the Convert pickers\' type-ahead (owner 2026-12-08: 打的时候调出
     expect(mine.ok && mine.sources.map((x) => x.docNo)).toEqual([OLD2]);
     const everyone = await searchConvertSources(sb, CO, { text: '2607-010', limit: 8, scope: (q) => applySoScope(q, null) });
     expect(everyone.ok && everyone.sources.map((x) => x.docNo)).toEqual([OLD]);
+  });
+});
+
+describe('a salesperson moves money only from an order they may draw on', () => {
+  const mine = { salesperson_id: 'st-me', access_staff_ids: ['st-me'], open_to_all: false };
+  const theirs = { salesperson_id: 'st-other', access_staff_ids: ['st-other'], open_to_all: false };
+  const repHarness = () => harness({
+    staff: [{ id: 'st-me', user_id: 9 }, { id: 'st-other', user_id: 10 }],
+    mfg_sales_orders: [
+      order(OLD, 'CANCELLED', theirs),
+      order(OLD2, 'CANCELLED', { ...mine, debtor_name: 'Someone Else', customer_id: 'cust-2', phone: '0999' }),
+      order(NEW, 'CONFIRMED', mine),
+      order(OTHER, 'CONFIRMED', { ...mine, debtor_name: 'Third', customer_id: 'cust-9', phone: '0555' }),
+    ],
+  }, REP);
+  const sourceRows = (sb: ReturnType<typeof harness>['sb']) => sb.tables.mfg_sales_order_payments.filter((r) => r.converted_from_so_doc_no);
+
+  test('a colleague\'s order of another customer is refused and nothing is written', async () => {
+    const { app, sb } = repHarness();
+    const res = await convert(app, OTHER, OLD, 30_000);
+    expect(res.status, await res.clone().text()).toBe(404);
+    expect(((await res.json()) as { error: string }).error).toBe('convert_source_not_yours');
+    expect(sourceRows(sb)).toEqual([]);
+  });
+
+  test('their own order is drawn on as before', async () => {
+    const { app, sb } = repHarness();
+    const res = await convert(app, OTHER, OLD2, 10_000);
+    expect(res.status, await res.clone().text()).toBe(201);
+    expect(sourceRows(sb).length).toBeGreaterThan(0);
+  });
+
+  test('the same customer\'s order under a colleague is drawn on, as the picker offers it', async () => {
+    const { app } = repHarness();
+    const res = await convert(app, NEW, OLD, 30_000);
+    expect(res.status, await res.clone().text()).toBe(201);
+  });
+
+  test('a new order applies the same rule before anything is booked', () => {
+    expect(rawSo).toContain('convertSourceBlocked(c, p.convertedFromDocNo, { customerId: orderCustomerId,');
   });
 });

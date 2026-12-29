@@ -1,6 +1,6 @@
 import type { Env } from "../types";
 import type { AuthUser } from "./auth";
-import { assrUnrestricted } from "./assrVisibility";
+import { assrCaseRowInScope, assrUnrestricted } from "./assrVisibility";
 import { agentNamesForUserIds, subtreeUserIds } from "./orgScope";
 import { hasPermission } from "./permissions";
 import { isSalesUser } from "./pmsAccess";
@@ -55,4 +55,33 @@ export async function searchMirrorOrders(
     ? await read(MIRROR_COLUMNS, "LOWER(doc_no) = ? OR LOWER(COALESCE(ref, '')) = ?", [typed, typed])
     : [];
   return [...own, ...exact];
+}
+
+const WARNING_KEYS = new Set([
+  "id", "assr_no", "assrNo", "doc_no", "docNo", "stage", "status",
+  "complained_date", "complainedDate", "created_at", "createdAt",
+]);
+
+export function caseWarningOnly(row: object): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(row).filter(([key]) => WARNING_KEYS.has(key)));
+}
+
+/** The "a case is already open" warning reaches every asker. What a case says
+ *  goes only to someone whose order list shows the order, or who may open the
+ *  case itself. */
+export async function openCasesForAsker<T extends { id: number }, W>(
+  c: Parameters<typeof assrCaseRowInScope>[0],
+  docNo: string,
+  cases: T[],
+  warningOnly: (found: T) => W,
+): Promise<Array<T | W>> {
+  const repIds = await salesRepUserIds(c.env, c.get("user") as AuthUser | undefined);
+  if (repIds === null || !cases.length) return cases;
+  const own = await c.env.DB.prepare(
+    `SELECT 1 AS ok FROM scm."mfg_sales_orders" o WHERE LOWER(o.doc_no) = ?${repOrderSql(repIds, "o")} LIMIT 1`,
+  )
+    .bind(docNo.toLowerCase())
+    .first();
+  if (own) return cases;
+  return Promise.all(cases.map(async (found) => ((await assrCaseRowInScope(c, found)) ? found : warningOnly(found))));
 }
