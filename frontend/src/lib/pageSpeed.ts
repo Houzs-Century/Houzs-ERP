@@ -1,3 +1,5 @@
+import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestTimes } from "./requestTimes";
+
 /**
  * How long each page takes until its figures are on the screen. The browser adds
  * the times up and sends the sums every few minutes. Only a page pattern leaves
@@ -27,12 +29,13 @@ const MAX_ROWS = 100;
 type Opening = { page: string; startedAt: number; busy: number; doneAt: number };
 
 export type PageSpeedDeps = {
-  send: (rows: PageSpeedRow[], leaving: boolean) => void;
+  send: (rows: PageSpeedRow[], leaving: boolean, requests: RequestTimes | null) => void;
   isPhone: () => boolean;
   now: () => number;
   afterPaint: (run: () => void) => void;
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
+  ownOrigin?: string;
 };
 
 /** How long to wait for the browser to draw before going on without it. */
@@ -59,6 +62,13 @@ export function createPageSpeed(deps: PageSpeedDeps) {
   let opening: Opening | null = null;
   let quietTimer: unknown = null;
   let giveUpTimer: unknown = null;
+  let visits: { at: number; page: string | null }[] = [];
+
+  const showPage = (page: string | null, at: number) => {
+    visits = [{ at, page }, ...visits].slice(0, 20);
+  };
+  const pageAt = (ms: number) => visits.find((visit) => visit.at <= ms)?.page ?? null;
+  const requests = createRequestTimes({ pageAt, isPhone: deps.isPhone, ownOrigin: deps.ownOrigin ?? "" });
 
   const stopTimers = () => {
     if (quietTimer !== null) deps.clearTimer(quietTimer);
@@ -103,6 +113,7 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       if (opening && deps.now() - opening.startedAt > SLOW_MS) finish(deps.now());
       opening = null;
       stopTimers();
+      showPage(page, startedAt);
       if (!page) return;
       const mine: Opening = { page, startedAt, busy: 0, doneAt: startedAt };
       opening = mine;
@@ -116,9 +127,12 @@ export function createPageSpeed(deps: PageSpeedDeps) {
 
     renamePage(page: string | null) {
       if (!opening) { this.openPage(page); return; }
+      showPage(page, opening.startedAt);
       if (page) opening.page = page;
       else { opening = null; stopTimers(); }
     },
+
+    noteRequest: (entry: RequestEntry) => requests.note(entry),
 
     requestStarted(): () => void {
       const mine = opening;
@@ -144,10 +158,11 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     },
 
     flush(leaving: boolean) {
-      if (sums.size === 0) return;
+      const asked = requests.take();
+      if (sums.size === 0 && !asked) return;
       const rows = [...sums.values()];
       sums.clear();
-      deps.send(rows, leaving);
+      deps.send(rows, leaving, asked);
     },
   };
 }
@@ -168,7 +183,7 @@ export function startPageSpeed(o: {
 }) {
   const quietly = (run: () => void) => { try { run(); } catch { } };
   const speed = createPageSpeed({
-    send: (rows, leaving) => quietly(() => o.send(rows, leaving)),
+    send: (rows, leaving, requests) => quietly(() => o.send(rows, leaving, requests)),
     isPhone: o.isPhone,
     now: () => performance.now(),
     // eslint-disable-next-line houzs/no-imperative-timers -- one short wait for a window that is not being drawn
@@ -176,6 +191,7 @@ export function startPageSpeed(o: {
     // eslint-disable-next-line houzs/no-imperative-timers -- the meter's quiet period and give-up limit, both cleared by it
     setTimer: (run, ms) => window.setTimeout(run, ms),
     clearTimer: (timer) => window.clearTimeout(timer as number),
+    ownOrigin: location.origin,
   });
 
   let path = location.pathname;
@@ -196,5 +212,6 @@ export function startPageSpeed(o: {
   // eslint-disable-next-line houzs/no-imperative-timers -- sends the sums every few minutes for the life of the tab; nothing is fetched to poll
   window.setInterval(() => speed.flush(false), SEND_EVERY_MS);
   if (!document.hidden) quietly(() => speed.openPage(o.pageOf(path), 0));
+  watchRequestTimes((entry) => quietly(() => speed.noteRequest(entry)));
   return speed;
 }

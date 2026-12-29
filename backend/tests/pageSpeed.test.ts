@@ -73,6 +73,16 @@ describe("POST /api/page-speed", () => {
     expect(calls).toHaveLength(0);
   });
 
+  test("the requests behind the pages go on too, also without a page, and only their own fields", async () => {
+    const calls = fakeHub(() => new Response("{}", { status: 201 }));
+    const slow = { page: "/scm/grns/:id", device: "desktop", path: "/api/scm/grns/:id", slow_n: 1, failed_n: 0, worst_ms: 4200 };
+    const requests = { n: 40, over_1500: 2, over_2000: 1, failed_n: 0, slow: [slow] };
+    expect((await post({ rows: [], requests: { ...requests, extra: "x", slow: [{ ...slow, query: "x" }] } })).status).toBe(204);
+    expect(calls[0].body).toEqual({ person: { key: "42", name: "Test Person" }, rows: [], requests });
+    expect((await post({ rows: [ROW], requests: { ...requests, n: -1 } })).status).toBe(400);
+    expect((await post({ rows: [ROW], requests: { ...requests, slow: [{ ...slow, path: "x" }] } })).status).toBe(400);
+  });
+
   test("bad rows are refused and nothing is passed on", async () => {
     const calls = fakeHub(() => new Response("{}"));
     const bad = [
