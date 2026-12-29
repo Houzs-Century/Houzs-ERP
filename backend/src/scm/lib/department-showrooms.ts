@@ -27,11 +27,11 @@
 //   before. The stored plan, Actual and a company selling at fairs are as they were. Pure.
 // ----------------------------------------------------------------------------
 
-import type { LaidLine, LaidNode, LayoutItem } from '../../acc/report-layout';
+import { eachPnlBlock, layOutPnl, type LaidLine, type LaidNode, type LayoutBlocks, type PnlLaid } from '../../acc/report-layout';
 import { isRelease } from '../../acc/commission-bills';
 import { copiedLineOf } from '../../acc/expense-estimates';
 import { chargesOf, type MonthCharges } from './department-charges';
-import { PNL_BLOCKS, laidBlock, viewMonths, type DeptLines, type DeptMonthSplit, type DeptViewMonth, type Estimated, type Place, type Placer, type PnlBlock, type SplitPnlLine } from './department-pnl';
+import { PNL_BLOCKS, viewMonths, type DeptLines, type DeptMonthSplit, type DeptViewMonth, type Estimated, type Place, type Placer, type SplitPnlLine } from './department-pnl';
 import type { DepartmentPlan } from './department-rows';
 import { projectOfOrder, type ShowroomProject } from './showroom-project';
 import { venueKey } from './venue-renames';
@@ -186,7 +186,7 @@ export const unitMonth = (unit: string, month: string): string => `${unit}|${mon
     showrooms and the months it is asked for. */
 export type ShowroomsView = {
   units: ShowroomUnit[];
-  tree: Record<PnlBlock, LaidNode[]>;
+  tree: PnlLaid;
   between: LaidNode[];
   perMonth: Array<DeptViewMonth & { unit: string }>;
   orders: Record<string, { counted: number; notDelivered: number }>;
@@ -214,11 +214,10 @@ function mergeNodes(of: ReadonlyArray<{ unit: string; nodes: readonly LaidNode[]
 export function buildShowroomsView(input: {
   units: readonly ShowroomUnit[]; lines: ReadonlyMap<string, DeptLines>; whole: DeptLines;
   months: readonly string[]; bases: ReadonlyMap<string, ReadonlyMap<string, number>>;
-  layout: Readonly<Record<string, readonly LayoutItem[]>>; companyId: number;
+  layout: LayoutBlocks; companyId: number;
 }): ShowroomsView {
   const of = input.units.flatMap((u) => { const dl = input.lines.get(u.key); return dl ? [{ unit: u.key, dl }] : []; });
-  const tree = {} as Record<PnlBlock, LaidNode[]>;
-  for (const { block } of PNL_BLOCKS) {
+  const tree = layOutPnl(eachPnlBlock((block) => {
     const by = new Map<string, LaidLine & { cells: Cells }>();
     for (const { unit, dl } of of) {
       for (const l of dl.blocks[block].lines) {
@@ -230,9 +229,9 @@ export function buildShowroomsView(input: {
       }
     }
     const lines = [...by.values()].map((l) => ({ ...l, amountSen: sumOf(l.cells) })).sort((a, b) => a.code.localeCompare(b.code));
-    const figures = mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.blocks[block].figures })), input.whole.blocks[block].figures);
-    tree[block] = laidBlock(input.layout[block], lines, figures, input.companyId);
-  }
+    return { lines, figures: mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.blocks[block].figures })), input.whole.blocks[block].figures) };
+  }), input.layout, input.companyId, null);
+  const between = mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.between })), input.whole.between);
   const estimated: Estimated = {};
   for (const { unit, dl } of of) {
     for (const [key, byMonth] of Object.entries(dl.estimated)) {
@@ -243,8 +242,8 @@ export function buildShowroomsView(input: {
   return {
     units: [...input.units],
     tree,
-    between: mergeNodes(of.map((x) => ({ unit: x.unit, nodes: x.dl.between })), input.whole.between),
-    perMonth: of.flatMap(({ unit, dl }) => viewMonths(dl, input.months, input.bases.get(unit) ?? null).map((m) => ({ unit, ...m }))),
+    between,
+    perMonth: of.flatMap(({ unit }) => viewMonths({ tree, between, cell: (m) => unitMonth(unit, m) }, input.months, input.bases.get(unit) ?? null).map((m) => ({ unit, ...m }))),
     orders: Object.fromEntries(of.flatMap(({ unit, dl }) => (dl.orders ? [[unit, dl.orders] as const] : []))),
     estimated,
   };

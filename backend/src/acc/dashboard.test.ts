@@ -6,7 +6,7 @@
    group); months add up; the ratios divide by nothing gracefully. */
 import { describe, expect, test } from 'vitest';
 import {
-  addFigures, addMonths, compareAccountsOf, compareGroupOfItemGroup, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
+  addMonths, compareAccountsOf, compareGroupOfItemGroup, compareGroupOfPerformance, compareGroupOfPurchaseAccount, compareGroupOfSalesAccount,
   compareList, compareTotals, costGroupOfItemGroup, costGroupOfPerformance, costStructureList, emptyCompare, emptyCostStructure, emptyFigures,
   monthEnd, monthsBetween, periodsFor, quarterStart, ratiosOf,
 } from './dashboard';
@@ -104,14 +104,8 @@ describe('cost structure groups', () => {
 });
 
 describe('figures and ratios', () => {
-  test('months add up field by field', () => {
-    const a = { ...emptyFigures(), salesSen: 100, netProfitSen: 10 };
-    const b = { ...emptyFigures(), salesSen: 50, netProfitSen: -4 };
-    expect(addFigures([a, b])).toMatchObject({ salesSen: 150, netProfitSen: 6, costOfSalesSen: 0 });
-    expect(addFigures([])).toEqual(emptyFigures());
-  });
   test('ratios divide, one decimal for %, two for a ratio, null with nothing to divide by', () => {
-    const actual = { ...emptyFigures(), salesSen: 200_000, grossProfitSen: 90_000, netProfitSen: 15_000 };
+    const actual = { ...emptyFigures(), baseSen: 200_000, salesSen: 210_000, grossProfitSen: 90_000, netProfitSen: 15_000 };
     const bs = { assetsSen: 1_000_000, liabilitiesSen: 400_000, equitySen: 500_000, earningsSen: 100_000, currentAssetsSen: 300_000, currentLiabilitiesSen: 120_000, inventorySen: 90_000, debtToAssetPct: 40, checkSen: 0 };
     expect(ratiosOf(actual, bs)).toEqual({ grossMarginPct: 45, netMarginPct: 7.5, currentRatio: 2.5, quickRatio: 1.75, roePct: 2.5, roaPct: 1.5 });
     expect(ratiosOf(null, null)).toEqual({ grossMarginPct: null, netMarginPct: null, currentRatio: null, quickRatio: null, roePct: null, roaPct: null });

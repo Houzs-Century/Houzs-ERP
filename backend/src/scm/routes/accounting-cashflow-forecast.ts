@@ -681,7 +681,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const byId = new Map(master.rows.map((s) => [String(s.id), s]));
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const termOf = (s: SupplierMasterRow | undefined): TermInfo => parseTermMonths(s?.payment_terms ?? null);
-  const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
+  const salaryCodes = new Set(codesUnder(Object.values(pnlLayout.layout.blocks).flat(), STAFF_COST_CATEGORY_ID));
   const costAccrual = depositCostAccruals(roles);
   const built = buildPnlCashLegs({
     grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, rebates: grid.rebates, accounts: accs.accounts, arCode: roles.AR,

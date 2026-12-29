@@ -404,8 +404,8 @@ export function summarisePosPeriod(
 }
 
 
-type Figures = Partial<Record<(typeof FIG_KEYS)[number], number>>;
 const FIG_KEYS = ["salesSen", "costOfSalesSen", "grossProfitSen", "expensesSen", "netProfitSen"] as const;
+type Figures = Partial<Record<(typeof FIG_KEYS)[number] | "baseSen", number>>;
 
 /**
  * The finance dashboard's monthly periods summed over a set of months; null when
@@ -419,7 +419,7 @@ export function dashboardFigures(dashboard: unknown, months: readonly string[]):
   const out: Figures = {};
   for (const x of periods) {
     const a = obj(x.actual);
-    for (const k of FIG_KEYS) if (has(a, k)) out[k] = (out[k] ?? 0) + num(a[k]);
+    for (const k of ["baseSen", ...FIG_KEYS] as const) if (has(a, k)) out[k] = (out[k] ?? 0) + num(a[k]);
   }
   return out;
 }
@@ -464,7 +464,7 @@ const figOut = (f: Figures | null, p: Figures | null) =>
   f
     ? {
         ...figRm(f),
-        ...(f.salesSen && f.grossProfitSen !== undefined ? { grossMarginPct: Math.round((f.grossProfitSen / f.salesSen) * 1000) / 10 } : {}),
+        ...(f.baseSen && f.grossProfitSen !== undefined ? { grossMarginPct: Math.round((f.grossProfitSen / f.baseSen) * 1000) / 10 } : {}),
         ...(p ? { previous: figRm(p), ...(f.salesSen !== undefined ? { salesChangePct: change(f.salesSen, p.salesSen ?? 0) } : {}), ...(f.grossProfitSen !== undefined ? { grossProfitChangePct: change(f.grossProfitSen, p.grossProfitSen ?? 0) } : {}) } : {}),
       }
     : null;

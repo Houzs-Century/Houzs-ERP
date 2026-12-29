@@ -639,6 +639,57 @@ describe('GET /departments/lines — the lines behind a figure add up to it', ()
     expect(it.body.lines.map((l: any) => [l.team, l.text, l.sen])).toEqual([['IT', "IT SALARY - OCT'26", 60_000]]);
   });
 
+  test("with lines the layout has in other blocks (owner 2026-12-28: 「P&L 也要能随便拖， total sub total会自动算」): every row still opens to lines that add up to it, and no profit moves", async () => {
+    const at = (code: string) => ({ kind: 'account', code });
+    const group = (id: string, codes: string[]) => ({ kind: 'category', id, label: id, children: codes.map(at) });
+    const moved = [{ report: 'pnl', updated_at: '2026-12-29T02:00:00Z', updated_by: 'T', tree: { version: 1, blocks: {
+      tradingIncome: [at('501-0000'), group('less', ['900-R009'])],
+      costOfSales: [group('deliver', ['600-0001', '900-R004', '900-T005', '599-0000'])],
+      otherIncome: [group('people', ['900-S100', '900-B003'])],
+      expenses: [at('900-P001')],
+      taxation: [at('900-D100')],
+    } } }];
+    const opens = async (h: ReturnType<typeof harness>, tree: any, query: string, cells: Array<[string, (n: any) => number]>): Promise<number> => {
+      let checked = 0;
+      for (const block of BLOCKS) {
+        for (const n of nodes(tree[block]).filter((x) => !leaves(x).some((k) => k.startsWith('order:')))) {
+          for (const [rest, cell] of cells) {
+            const res = await h.get(`/departments/lines?${query}&block=${block}&keys=${keysOf(n)}${rest}`);
+            expect(res.body.totalSen, `${query} ${block} ${n.id}${rest}`).toBe(cell(n));
+            checked += 1;
+          }
+        }
+      }
+      return checked;
+    };
+    const byMonth = [...months, null].map((m): [string, (n: any) => number] => [range(m), (n) => cellOf(n, m)]);
+    const [on, off] = [harness(booked({ acc_report_layouts: moved })), harness(booked())];
+
+    const all = `/departments/all?dbasis=actual${both}`;
+    const [laid, plain] = [(await on.get(all)).body, (await off.get(all)).body];
+    const columns = [...laid.columns.map((c: any) => c.key), 'total'];
+    for (const col of columns) expect(laid.totals[col].netProfitSen, col).toBe(plain.totals[col].netProfitSen);
+    const overall = (await on.get(`/accounting/reports/pnl?${both.slice(1)}`)).body;
+    for (const k of TOTAL_KEYS) expect(laid.totals.total[k], k).toBe(overall.totals[k]);
+    expect(laid.totals.total.grossProfitSen).toBe(plain.totals.total.grossProfitSen - 220_000 - 180_000 - 150_000 + 111_000);
+    expect(leaf(laid.blocks.costOfSales, '599-0000')).toMatchObject({ home: 'otherIncome', amountSen: -111_000 });
+    const byColumn = columns.map((col: string): [string, (n: any) => number] => [`&d=${col === 'total' ? 'all' : col}${both}`, (n) => n.cells?.[col] ?? 0]);
+    expect(await opens(on, laid.blocks, 'view=all&dbasis=actual', byColumn)).toBeGreaterThan(20);
+
+    for (const [d, view] of [['exhibition', 'view=dept&d=exhibition'], ['operation', 'view=dept&d=operation'], ['ga', 'view=ga']] as const) {
+      for (const basis of ['actual', 'performance']) {
+        const page = `/departments/dept?d=${d}&dbasis=${basis}${both}`;
+        const [mine, was] = [(await on.get(page)).body, (await off.get(page)).body];
+        expect(mine.perMonth.map((m: any) => [m.netSen, m.baseSen]), `${d} ${basis}`).toEqual(was.perMonth.map((m: any) => [m.netSen, m.baseSen]));
+        expect(await opens(on, mine.tree, `${view}&dbasis=${basis}`, byMonth)).toBeGreaterThan(5);
+      }
+    }
+    const ga = (await on.get(`/departments/dept?d=ga${both}`)).body;
+    expect(nodes(ga.tree.otherIncome).find((n: any) => n.key === 'team:FINANCE')).toMatchObject({ home: 'expenses', amountSen: -80_000 });
+    const orders = await on.get(`/departments/lines?view=dept&d=exhibition&block=costOfSales&keys=order%3Abedframe${both}`);
+    expect(orders.body.error).toBe('from_orders');
+  });
+
   test("a line names its journal and the document that is filed under, with the page that opens (owner 2026-12-29: 看detail 要可以看到pi或pv reference)", async () => {
     const h = harness(booked({
       accounts: [

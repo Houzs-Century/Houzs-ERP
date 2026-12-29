@@ -17,7 +17,7 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import {
-  REPORT_BLOCKS, defaultLayout, isReportKey, validateLayout,
+  REPORT_BLOCKS, defaultLayout, isReportKey, pnlLayoutOnChartMove, validateLayout,
   type ChartAccount, type Layout, type LayoutItem, type ReportKey,
 } from '../../acc/report-layout';
 import { defaultSectionFor } from '../lib/account-sections';
@@ -124,6 +124,17 @@ export async function resolveLayout(sb: Sb, ids: number[], report: ReportKey): P
   const union = await loadChartUnion(sb, ids);
   if (!union.ok) return union;
   return { ok: true, stored: false, layout: defaultLayout(report, union.accounts), asOf: new Date().toISOString(), updatedAt: null, updatedBy: null };
+}
+
+/** The Chart of Accounts moved `codes` to `section`: the P&L's saved layout keeps none of them in another block. */
+export async function chartMoveOnPnl(sb: Sb, codes: readonly string[], section: string, by: string | null): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const { data, error } = await sb.from('acc_report_layouts').select('tree').eq('report', 'pnl').maybeSingle();
+  if (error) return { ok: false, reason: `P&L layout: ${failed(error)}` };
+  const checked = data ? validateLayout('pnl', (data as { tree: unknown }).tree) : null;
+  const tree = checked?.ok ? pnlLayoutOnChartMove(checked.layout, codes, section) : null;
+  if (!tree) return { ok: true };
+  const saved = await sb.from('acc_report_layouts').update({ tree, updated_at: new Date().toISOString(), updated_by: by }).eq('report', 'pnl');
+  return saved.error ? { ok: false, reason: `P&L layout: ${failed(saved.error)}` } : { ok: true };
 }
 
 const reportOf = (c: Ctx): ReportKey | null => {

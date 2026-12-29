@@ -3,8 +3,10 @@
 // the Balance Sheet's blocks, a department's own, and the Cash Flow. The server lays
 // each report it works out; the page lays one it has read again when a line is dragged
 // on it (owner 2026-12-28: 「我希望houzs的报表特别是cash flow， pnl都要能拖」), so no figure
-// is read again and the row stands where the server will stand it. Pure, and the same
-// file on both sides. What a layout may be is the server's acc/report-layout.ts.
+// is read again and the row stands where the server will stand it. On the P&L a line
+// stands in the block the layout has it in, whatever its chart section (owner 2026-12-28:
+// 「P&L 也要能随便拖， total sub total会自动算」): layOutPnl. Pure, and the same file on both
+// sides. What a layout may be is the server's acc/report-layout.ts.
 // ----------------------------------------------------------------------------
 
 import { isRebateKey } from './forecast-rebates';
@@ -72,6 +74,8 @@ export type LaidNode = {
   flow?: Flow;
   totalLabel?: string;
   sd?: SettleDeposit;
+  /** The P&L: the block the line is of by its chart section, where the layout has it in another. */
+  home?: PnlBlock;
   children: LaidNode[];
 };
 
@@ -185,29 +189,118 @@ function layOutLeaves(items: LayoutItem[], leaves: readonly Leaf[], companyId: n
 export const layOutBlock = (items: LayoutItem[], lines: LaidLine[], companyId: number, baseSen: number | null): LaidNode[] =>
   layOutLeaves(items, lines.map((l) => leafOf(l, baseSen)), companyId, baseSen);
 
-/** The same with the block's figures that are no account's (a supplier's rebates, estimated): the tree places each by its id,
-    as an account by its code (owner 2026-12-28), an unplaced one under Unassigned like an account. */
-export const layOutWithFigures = (items: LayoutItem[], lines: LaidLine[], figures: readonly LaidNode[], companyId: number): LaidNode[] =>
-  layOutLeaves(items, [...lines.map((l) => leafOf(l, null)), ...figures.map((f): Leaf => ({ at: f.id, key: f.id, node: f }))], companyId, null);
-
-/** What a layout places a laid line by: an account by its code, a supplier's rebate by its key; null for what no layout
-    places (the orders' product groups). */
+/** What a layout places a laid line by: an account by its code, a supplier's rebate, estimated, by its key (owner 2026-12-28);
+    null for what no layout places (the orders' product groups). */
 export const placedBy = (n: Pick<LaidNode, 'code' | 'id'>): string | null => n.code ?? (isRebateKey(n.id) ? n.id : null);
 
 const linesUnder = (n: LaidNode): LaidNode[] => (n.kind === 'account' ? [n] : n.children.flatMap(linesUnder));
 const byCode = (a: LaidNode, b: LaidNode): number =>
   Number(a.code === undefined) - Number(b.code === undefined) || (a.code ?? '').localeCompare(b.code ?? '');
 
+/** A laid block taken apart: what no layout places (`foot`), its unplaced lines in their order (`loose`), the lines on its tree. */
+function takenApart(nodes: readonly LaidNode[]): { foot: LaidNode[]; loose: LaidNode[]; placed: LaidNode[] } {
+  const foot = nodes.filter((n) => n.kind === 'account' && placedBy(n) === null);
+  return {
+    foot, loose: nodes.flatMap((n) => (n.kind === 'unassigned' ? n.children : [])),
+    placed: nodes.filter((n) => n.kind !== 'unassigned' && !foot.includes(n)).flatMap(linesUnder),
+  };
+}
+const putByCode = (lines: LaidNode[], line: LaidNode): void => {
+  const at = lines.findIndex((x) => byCode(line, x) < 0);
+  lines.splice(at < 0 ? lines.length : at, 0, line);
+};
+const leafOfNode = (n: LaidNode): Leaf => ({ at: placedBy(n) ?? n.id, key: n.key ?? n.id, node: n });
+
 /** A laid block on another tree: its own lines, each where that tree has it; the unplaced keep their order, one that leaves
     the tree goes among them by its code. What no layout places stays at the foot, as it stood. */
 export function layOutAgain(nodes: readonly LaidNode[], items: LayoutItem[], companyId: number, baseSen: number | null): LaidNode[] {
-  const own = nodes.filter((n) => n.kind === 'account' && placedBy(n) === null);
-  const lines = nodes.flatMap((n) => (n.kind === 'unassigned' ? n.children : []));
-  for (const line of nodes.filter((n) => n.kind !== 'unassigned' && !own.includes(n)).flatMap(linesUnder)) {
-    const at = lines.findIndex((x) => byCode(line, x) < 0);
-    lines.splice(at < 0 ? lines.length : at, 0, line);
+  const { foot, loose, placed } = takenApart(nodes);
+  for (const line of placed) putByCode(loose, line);
+  return [...layOutLeaves(items, loose.map(leafOfNode), companyId, baseSen), ...foot];
+}
+
+/** The P&L's blocks in the order it is read, and which way each reads: the profit is the income blocks less the cost blocks. */
+export const PNL_READS = { tradingIncome: 1, costOfSales: -1, otherIncome: 1, expenses: -1, taxation: -1 } as const;
+export type PnlBlock = keyof typeof PNL_READS;
+export const PNL_BLOCK_KEYS = Object.keys(PNL_READS) as PnlBlock[];
+export const eachPnlBlock = <T>(of: (block: PnlBlock) => T): Record<PnlBlock, T> =>
+  Object.fromEntries(PNL_BLOCK_KEYS.map((b) => [b, of(b)] as const)) as Record<PnlBlock, T>;
+export type PnlLaid = Record<PnlBlock, LaidNode[]>;
+/** A layout's blocks, by their key. */
+export type LayoutBlocks = Readonly<Partial<Record<string, readonly LayoutItem[]>>>;
+
+/** A figure of one block as another prints it: a rebate that stands under Cost of sales takes from the cost. */
+export const senIn = (sen: number, from: PnlBlock, to: PnlBlock): number => (PNL_READS[from] === PNL_READS[to] ? sen : 0 - sen);
+
+/** The block the P&L's layout has each line in, for one company: an account by its code, a supplier's rebate by its key. The
+    first place wins, as it does inside a block; a category the company unticked places nothing. */
+export function pnlPlaces(blocks: LayoutBlocks, companyId: number | null): ReadonlyMap<string, PnlBlock> {
+  const out = new Map<string, PnlBlock>();
+  const walk = (items: readonly LayoutItem[], block: PnlBlock): void => {
+    for (const it of items) {
+      if (it.kind === 'subtotal' || (it.kind === 'category' && companyId !== null && it.hiddenFor?.includes(companyId))) continue;
+      if (it.code && !out.has(it.code)) out.set(it.code, block);
+      if (it.kind === 'category') walk(it.children, block);
+    }
+  };
+  for (const block of PNL_BLOCK_KEYS) walk(blocks[block] ?? [], block);
+  return out;
+}
+
+/** A line in another block than its own (`home`), or back in its own (null): its figure as that block prints it. */
+function standing(n: LaidNode, from: PnlBlock, to: PnlBlock, home: PnlBlock | null, baseSen: number | null): LaidNode {
+  const at: LaidNode = { ...n };
+  if (home === null) delete at.home; else at.home = home;
+  if (PNL_READS[from] === PNL_READS[to]) return at;
+  at.amountSen = senIn(n.amountSen, from, to);
+  if (n.pct !== null) at.pct = pctOf(at.amountSen, baseSen);
+  if (n.cells) at.cells = Object.fromEntries(Object.entries(n.cells).map(([k, v]) => [k, senIn(v, from, to)]));
+  return at;
+}
+
+function housed(own: Record<PnlBlock, { leaves: readonly Leaf[]; foot: readonly LaidNode[] }>, blocks: LayoutBlocks, companyId: number, baseSen: number | null): PnlLaid {
+  const places = pnlPlaces(blocks, companyId);
+  const at = eachPnlBlock((): Leaf[] => []);
+  for (const home of PNL_BLOCK_KEYS) {
+    for (const l of own[home].leaves) {
+      const to = places.get(l.at) ?? home;
+      at[to].push(to === home ? l : { ...l, node: standing(l.node, home, to, home, baseSen) });
+    }
   }
-  return [...layOutLeaves(items, lines.map((n): Leaf => ({ at: placedBy(n) ?? n.id, key: n.key ?? n.id, node: n })), companyId, baseSen), ...own];
+  return eachPnlBlock((b) => [...layOutLeaves([...(blocks[b] ?? [])], at[b], companyId, baseSen), ...own[b].foot]);
+}
+
+/** The P&L on its layout. `own`: each block's lines by their chart section, and its figures that are no account's. A line
+    stands in the block the layout has it in, turned where that one reads the other way; one the layout does not place is
+    under Unassigned in its own block. What no layout places (the orders' product groups) is at its block's foot. */
+export const layOutPnl = (
+  own: Record<PnlBlock, { lines: readonly LaidLine[]; figures: readonly LaidNode[] }>, blocks: LayoutBlocks, companyId: number, baseSen: number | null,
+): PnlLaid => housed(eachPnlBlock((b) => ({
+  leaves: [...own[b].lines.map((l) => leafOf(l, baseSen)), ...own[b].figures.filter((f) => placedBy(f) !== null).map(leafOfNode)],
+  foot: own[b].figures.filter((f) => placedBy(f) === null),
+})), blocks, companyId, baseSen);
+
+/** The laid P&L on another layout, a line that changed blocks among them, as layOutAgain does a block's. */
+export function layOutPnlAgain(laid: PnlLaid, blocks: LayoutBlocks, companyId: number, baseSen: number | null): PnlLaid {
+  const parts = eachPnlBlock((b) => takenApart(laid[b]));
+  for (const b of PNL_BLOCK_KEYS) for (const n of parts[b].placed) putByCode(parts[n.home ?? b].loose, n.home ? standing(n, b, n.home, null, baseSen) : n);
+  return housed(eachPnlBlock((b) => ({ leaves: parts[b].loose.map(leafOfNode), foot: parts[b].foot })), blocks, companyId, baseSen);
+}
+
+/** What a laid block comes to, whole or in one column. */
+export const laidSum = (nodes: readonly LaidNode[], cell: string | null): number =>
+  nodes.reduce((s, n) => s + (cell === null ? n.amountSen : n.cells?.[cell] ?? 0), 0);
+
+export type PnlTotals = {
+  tradingIncomeSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
+  expensesSen: number; profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
+};
+/** The P&L's totals from what each block comes to. */
+export function pnlTotals(sum: (block: PnlBlock) => number): PnlTotals {
+  const [tradingIncomeSen, costOfSalesSen, otherIncomeSen, expensesSen, taxationSen] = PNL_BLOCK_KEYS.map(sum) as [number, number, number, number, number];
+  const grossProfitSen = tradingIncomeSen - costOfSalesSen;
+  const profitBeforeTaxSen = grossProfitSen + otherIncomeSen - expensesSen;
+  return { tradingIncomeSen, costOfSalesSen, grossProfitSen, otherIncomeSen, expensesSen, profitBeforeTaxSen, taxationSen, netProfitSen: profitBeforeTaxSen - taxationSen };
 }
 
 /** How deep a laid-out tree goes (1 = only top-level rows) — the L1..Ln buttons. */

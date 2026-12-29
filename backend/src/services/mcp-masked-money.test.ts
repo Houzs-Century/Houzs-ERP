@@ -76,7 +76,7 @@ describe("money a person may not see prints hidden (no access), never 0", () => 
   });
 
   it("a quick answer read as a person with no cost sight never prints a cost as 0", async () => {
-    const dashboard = { periods: [{ key: "2026-12", actual: { salesSen: 1000000, costOfSalesSen: 600000, grossProfitSen: 400000 } }] };
+    const dashboard = { periods: [{ key: "2026-12", actual: { baseSen: 1000000, salesSen: 1000000, costOfSalesSen: 600000, grossProfitSen: 400000 } }] };
     const read = async (path: string): Promise<R3Read> => {
       if (path === "/api/scm/accounting/dashboard") return { ok: true, status: 200, value: redactMoney(dashboard, NONE).value, removed: [], target: path };
       return { ok: false, status: 403, message: "You don't have access to this.", note: "no access", target: path };
