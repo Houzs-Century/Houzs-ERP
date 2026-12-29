@@ -3,15 +3,14 @@ import { createPortal } from 'react-dom';
 import { fmtSen } from '@2990s/shared';
 import { COURIER_EMPTY, otherSos, parcelWeight, shipTo, type Parcel } from '../vendor/scm/lib/courier-parcels';
 import {
-  BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, correctOnDo, draftResult, ordersWord, useCreateDrafts, useRetryDrafts, useSlotChoice,
+  BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, correctOnDo, draftResult, ordersWord, useCreateForm, useRetryDrafts, useSlotChoice,
   type Booking, type ReadyTab, type SlotChoice,
 } from '../vendor/scm/lib/courier-booking';
-import { FEE_HINT, FEE_TOTAL, useFeeEstimates } from '../vendor/scm/lib/spx-fees';
+import { FEE_HINT, FEE_TOTAL } from '../vendor/scm/lib/spx-fees';
 import {
-  SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
-  slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
+  ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  slotsOn, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
-import { serviceConfirm } from '../vendor/scm/lib/dialog-service';
 import { MOVE_BACK, useMoveBack } from '../vendor/scm/lib/postage-convert';
 
 const RED = 'var(--red, #b8331f)';
@@ -53,35 +52,37 @@ function MeasureFields({ name, value, onChange }: { name: string; value: Measure
   );
 }
 
-function PlanCard({ plan, edit }: { plan: SoPlan; edit: (e: PlanEdit) => void }) {
+function PlanCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[]; edit: (e: PlanEdit) => void }) {
   const { so, parcels } = plan;
   return (
     <section aria-label={so.soNumber} style={{ ...CARD, marginBottom: 0 }}>
       <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--teal)' }}>{so.soNumber}</div>
       <div style={{ fontSize: 14, fontWeight: 700 }}>{so.customerName}</div>
       <div style={MUTED}>From {warehousesOf(so.lines).join(', ')}</div>
-      {so.lines.map((l) => (
+      {so.lines.map((l) => ({ l, with: sharedWith(plans, plan, l) })).map(({ l, with: other }) => (
         <label key={l.soItemId} style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 8, fontSize: 13 }}>
-          <span style={{ flex: 1, minWidth: 0 }}>{itemName(l)} x{l.qty}<div style={MUTED}>{l.warehouseName}</div></span>
+          <span style={{ flex: 1, minWidth: 0 }}>{itemName(l)} x{l.qty}<div style={MUTED}>{l.warehouseName}</div>{other && <div style={{ ...MUTED, color: 'var(--teal)' }}>{other}</div>}</span>
           <span style={MUTED}>In parcel</span>
-          <select className="fld-i" style={{ width: 62 }} aria-label={`Parcel of ${itemName(l)}`} value={parcels.find((p) => p.lineIds.includes(l.soItemId))?.key}
-            onChange={(e) => edit({ t: 'move', soNumber: so.soNumber, soItemId: l.soItemId, to: Number(e.target.value) })}>
-            {parcels.map((p, i) => <option key={p.key} value={p.key}>{i + 1}</option>)}
+          <select className="fld-i" style={{ width: other ? 110 : 62 }} aria-label={`Parcel of ${itemName(l)}`} value={parcelOf(plans, l.soItemId)}
+            onChange={(e) => edit({ t: 'move', soItemId: l.soItemId, to: Number(e.target.value) })}>
+            {parcelChoices(plans, plan, l).map(({ to, label }) => <option key={to} value={to}>{label}</option>)}
           </select>
         </label>
       ))}
       {parcels.map((p, i) => {
-        const problem = parcelProblem(so, p);
+        const problem = parcelProblem(plans, p);
         return (
           <div key={p.key} style={{ borderTop: '1px solid var(--line)', marginTop: 10, paddingTop: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>Parcel {i + 1} of {parcels.length}</div>
-            <div style={MUTED}>{itemsText(linesOf(so, p)) || 'No items'}</div>
-            <MeasureFields name={`parcel ${i + 1} of ${so.soNumber}`} value={p} onChange={(to) => edit({ t: 'measure', soNumber: so.soNumber, key: p.key, to })} />
+            {p.lineIds.length === 0 && <div style={MUTED}>No items</div>}
+            {goodsIn(plans, p).map((g, _, all) => <div key={g.so.soNumber} style={MUTED}>{all.length > 1 && `${g.so.soNumber}: `}{itemsText(g.lines)}</div>)}
+            <MeasureFields name={`parcel ${i + 1} of ${so.soNumber}`} value={p} onChange={(to) => edit({ t: 'measure', key: p.key, to })} />
             {problem && <div style={{ fontSize: 12, fontWeight: 600, color: RED, marginTop: 6 }}>{problem}</div>}
-            {p.lineIds.length === 0 && <button type="button" style={LINK} onClick={() => edit({ t: 'remove', soNumber: so.soNumber, key: p.key })}>Remove</button>}
+            {p.lineIds.length === 0 && <button type="button" style={LINK} onClick={() => edit({ t: 'remove', key: p.key })}>Remove</button>}
           </div>
         );
       })}
+      {parcels.length === 0 && <div style={{ ...MUTED, marginTop: 8 }}>No parcel of its own.</div>}
       <button type="button" style={{ ...LINK, marginTop: 6 }} onClick={() => edit({ t: 'add', soNumber: so.soNumber })}>+ Add parcel</button>
     </section>
   );
@@ -105,45 +106,57 @@ function SlotFields({ choice, locked }: { choice: SlotChoice; locked: boolean })
   );
 }
 
+function OnePlaceSheet({ question, onPick, onNo, onClose }: { question: AddressQuestion; onPick: (soNumber: string) => void; onNo: () => void; onClose: () => void }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  return (
+    <Sheet title={ONE_PLACE.title} onClose={onClose} footer={<div style={{ display: 'grid', gap: 8, width: '100%' }}>
+      <button type="button" className="btn-ghost" onClick={onNo}>{ONE_PLACE.no}</button>
+      <button type="button" className="btn" style={picked === null ? { opacity: 0.5 } : undefined} disabled={picked === null} onClick={() => onPick(picked!)}>{ONE_PLACE.yes}</button>
+    </div>}>
+      <div role="alert" style={HINT}><b>Nothing was created yet.</b> {ONE_PLACE.why}</div>
+      <div style={MUTED}>{question.items}</div>
+      <div style={{ fontSize: 13, fontWeight: 700 }}>{ONE_PLACE.ask}</div>
+      {question.addresses.map((a) => (
+        <label key={a.soNumber} style={{ ...HINT, display: 'flex', gap: 10, alignItems: 'flex-start', ...(picked === a.soNumber ? { borderColor: 'var(--teal)' } : {}) }}>
+          <input type="radio" name="parcel-address" style={{ marginTop: 3 }} aria-label={`Use the address of ${a.soNumber}`} checked={picked === a.soNumber} onChange={() => setPicked(a.soNumber)} />
+          <span><b style={{ color: 'var(--teal)' }}>{a.soNumber}</b><br /><b>{a.customerName}</b>, {a.phone}{addressLines(a).map((l) => <span key={l} style={{ display: 'block' }}>{l}</span>)}</span>
+        </label>
+      ))}
+      <div style={MUTED}>{ONE_PLACE.effect}</div>
+    </Sheet>
+  );
+}
+
 function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly ReadySo[]; booking: Booking; onClose: () => void; onCreated: () => void }) {
-  const [plans, setPlans] = useState(() => plansFor(sos));
-  const [step, setStep] = useState<1 | 2>(1);
-  const choice = useSlotChoice(step === 2);
-  const fee = useFeeEstimates(plans, step === 2);
-  const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
+  const { plans, step, choice, fee, creating, error, unsure, question, edit, next, back, submit, pickAddressOf, notOnePlace, close } = useCreateForm(sos, booking.book, onClose, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
   const { slot } = choice;
-  const close = async () => {
-    if (creating) return;
-    const typed = parcels.some(({ plan }) => plan.kg !== '');
-    if (typed && !await serviceConfirm({ title: 'Close without creating?', body: 'The weights you keyed in will be lost.', confirmLabel: 'Close' })) return;
-    onClose();
-  };
+  if (question) return <OnePlaceSheet key={question.key} question={question} onPick={pickAddressOf} onNo={notOnePlace} onClose={() => void close()} />;
   if (step === 1) {
     return (
-      <Sheet title="Create SPX Orders - parcels" onClose={() => void close()} footer={<button type="button" className="btn" style={{ flex: 1, ...(problem ? { opacity: 0.5 } : {}) }} disabled={problem !== null} onClick={() => setStep(2)}>Next: pickup and fee</button>}>
+      <Sheet title="Create SPX Orders - parcels" onClose={() => void close()} footer={<button type="button" className="btn" style={{ flex: 1, ...(problem ? { opacity: 0.5 } : {}) }} disabled={problem !== null} onClick={next}>Next: pickup and fee</button>}>
         <div style={MUTED}>Step 1 of 2. One parcel = one postage DO = one SPX order. Weight over 0.1 and up to 30 kg. Size can be left empty.</div>
-        {plans.map((p) => <PlanCard key={p.so.soNumber} plan={p} edit={(e) => setPlans((was) => editPlans(was, e))} />)}
+        {plans.map((p) => <PlanCard key={p.so.soNumber} plan={p} plans={plans} edit={edit} />)}
+        {canShare(plans) && <div style={MUTED}>{SHARE_HINT}</div>}
         {problem && <div style={MUTED}>{problem}</div>}
       </Sheet>
     );
   }
   return (
     <Sheet title="Create SPX Orders - pickup and fee" onClose={() => void close()} footer={<>
-      <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={creating || unsure} onClick={() => setStep(1)}>Back</button>
-      <button type="button" className="btn" style={{ flex: 2, ...(creating || slot === null ? { opacity: 0.5 } : {}) }} disabled={creating || slot === null} onClick={() => create({ plans, slot: slot! })}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
+      <button type="button" className="btn-ghost" style={{ flex: 1 }} disabled={creating || unsure} onClick={back}>Back</button>
+      <button type="button" className="btn" style={{ flex: 2, ...(creating || slot === null ? { opacity: 0.5 } : {}) }} disabled={creating || slot === null} onClick={submit}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
     </>}>
       <div style={MUTED}>Step 2 of 2. SPX is booked only when you press Create SPX Orders.</div>
       <SlotFields choice={choice} locked={creating} />
       {error && <Alert><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</Alert>}
-      {parcels.map(({ so, plan, place }, i) => {
-        const lines = linesOf(so, plan);
+      {parcels.map(({ plan, place, sos: inIt, lines, shipTo: to }, i) => {
         const m = measured(plan);
         return (
-          <div key={`${so.soNumber}-${plan.key}`} style={HINT}>
-            <b>{so.soNumber}</b> <span style={MUTED}>{place}</span>
-            <div>To {shipToReady(so)}, from {warehousesOf(lines).join(', ')}</div>
+          <div key={plan.key} style={HINT}>
+            <b>{inIt.map((s) => s.soNumber).join(', ')}</b> <span style={MUTED}>{place}</span>
+            <div>To {shipToReady(to)}, from {warehousesOf(lines).join(', ')}</div>
             <div>{'problem' in m ? '-' : `${(m.weightG / 1000).toFixed(2)} kg`}, value {fmtSen(valueOf(lines))}</div>
             <div style={fee.parcels[i]?.missing ? { color: RED } : undefined}>Est. fee: {fee.parcels[i]?.text}</div>
           </div>

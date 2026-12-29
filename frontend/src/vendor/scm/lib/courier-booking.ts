@@ -6,7 +6,9 @@ import { tms } from '../../../lib/tmsClient';
 import { authedFetch } from './authed-fetch';
 import { COURIER_PARCELS_KEY, fetchAllParcels, type CourierError, type Parcel, type PickupSlot } from './courier-parcels';
 import { writeFailedAs } from './mutation-error';
-import { findReady, itemsText, measured, newParcels, slotKey, slotsOn, valueOf, type Measures, type NewParcel, type ParcelDetails, type ReadySo, type SoPlan } from './spx-parcels';
+import { serviceConfirm } from './dialog-service';
+import { useFeeEstimates } from './spx-fees';
+import { addressQuestion, editPlans, findReady, itemsText, measured, newParcels, plansFor, slotKey, slotsOn, splitBySo, valueOf, withAddressOf, withoutAddresses, type Measures, type NewParcel, type ParcelDetails, type PlanEdit, type ReadySo, type SoPlan } from './spx-parcels';
 
 export type BookingResult = {
   doId: string;
@@ -200,7 +202,49 @@ export function useCreateDrafts(book: Booking['book'], onCreated: () => void) {
       if (!stillOpen()) writeFailedAs(unknown ? 'We do not know yet whether the postage DOs were made' : 'The SPX orders were not created')(e);
     },
   });
-  return { create: create.mutate, creating: create.isPending, error: create.error, unsure };
+  return { create: create.mutate, creating: create.isPending, error: create.error, unsure, forget: create.reset };
+}
+
+/**
+ * The Create SPX Orders form of both screens. `question`: the SOs of one parcel have different addresses, and staff say
+ * whether it is one place. A picked address is sent at once, unless the picked slot is gone, and picks for other parcels stay. Back clears them all.
+ */
+export function useCreateForm(sos: readonly ReadySo[], book: Booking['book'], onClose: () => void, onCreated: () => void) {
+  const [plans, setPlans] = useState(() => plansFor(sos));
+  const [step, setStep] = useState<1 | 2>(1);
+  const choice = useSlotChoice(step === 2);
+  const fee = useFeeEstimates(plans, step === 2);
+  const { create, creating, error, unsure, forget } = useCreateDrafts(book, onCreated);
+  const { slot } = choice;
+  const question = addressQuestion(error, plans);
+  const send = (now: readonly SoPlan[]) => { if (slot) create({ plans: now, slot }); else forget(); };
+  const toStep1 = (now: SoPlan[]) => {
+    setPlans(now);
+    setStep(1);
+  };
+  return {
+    plans, step, choice, fee, creating, error, unsure, question,
+    edit: (e: PlanEdit) => setPlans((was) => editPlans(was, e)),
+    next: () => setStep(2),
+    back: () => toStep1(withoutAddresses(plans)),
+    submit: () => send(plans),
+    pickAddressOf: (soNumber: string) => {
+      const now = withAddressOf(plans, question!.key, soNumber);
+      setPlans(now);
+      if (choice.pickedIsGone) forget();
+      else send(now);
+    },
+    notOnePlace: () => {
+      forget();
+      toStep1(splitBySo(plans, question!.key));
+    },
+    close: async () => {
+      if (creating) return;
+      const typed = plans.some((p) => p.parcels.some(({ kg }) => kg !== ''));
+      if (typed && !await serviceConfirm({ title: 'Close without creating?', body: 'The weights you keyed in will be lost.', confirmLabel: 'Close' })) return;
+      onClose();
+    },
+  };
 }
 
 type DoForPost = { deliveryOrder: { warehouse_id: string | null }; items: Array<{ line_total_sen: number | null }> };

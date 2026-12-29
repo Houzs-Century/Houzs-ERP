@@ -29,12 +29,14 @@ interface TmsErrorDetails {
 /**
  * A `/api/tms/*` call that did not succeed. `message` is plain words for staff, so `writeFailed` can show it.
  * `status` is null when no answer arrived. `code` is the TMS's own `error` code, null when the answer was not the TMS's.
+ * `answer` is the whole body of the TMS's refusal, for a screen that reads more than the message.
  * `transient` means nobody knows whether a write went through; `failedWriteTail` reads it.
  */
 export class TmsError extends Error {
   readonly status: number | null;
   readonly code: string | null;
   readonly transient: boolean;
+  answer: unknown = null;
 
   constructor(message: string, { status, code, transient }: TmsErrorDetails) {
     super(message);
@@ -132,10 +134,11 @@ async function sendWithFreshPass(request: TmsRequest, caller: Caller): Promise<R
   return send(request, caller);
 }
 
-function refusalIn(body: string): { code: string; message: string } | null {
+function refusalIn(body: string): { code: string; message: string; answer: unknown } | null {
   try {
-    const { error, message } = JSON.parse(body) as { error?: unknown; message?: unknown };
-    return typeof error === "string" && typeof message === "string" && message.trim() !== "" ? { code: error, message } : null;
+    const answer = JSON.parse(body) as { error?: unknown; message?: unknown };
+    const { error, message } = answer;
+    return typeof error === "string" && typeof message === "string" && message.trim() !== "" ? { code: error, message, answer } : null;
   } catch {
     return null;
   }
@@ -151,7 +154,9 @@ async function failure(request: TmsRequest, response: Response): Promise<TmsErro
   const refusal = refusalIn(body);
   if (refusal) {
     const transient = !request.savesNothing && CODES_WHERE_A_WRITE_MAY_HAVE_GONE_THROUGH.has(refusal.code);
-    return new TmsError(refusal.message, { status, code: refusal.code, transient });
+    const refused = new TmsError(refusal.message, { status, code: refusal.code, transient });
+    refused.answer = refusal.answer;
+    return refused;
   }
   if (status >= 500 && !request.savesNothing) return lostAnswer(request, status);
   return new TmsError(humanHttpMessage(status, body), { status, code: null, transient: false });
