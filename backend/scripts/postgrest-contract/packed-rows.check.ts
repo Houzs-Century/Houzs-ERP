@@ -25,9 +25,7 @@ const proxy = createServer((req, res) => {
     res.end(cut ? body.subarray(0, body.length - 3) : body);
   })();
 });
-await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done));
-const address = proxy.address();
-const port = typeof address === 'object' && address ? address.port : 0;
+let port = 0;
 
 const client = (REST_PACKED: string) =>
   getSupabaseService({ SUPABASE_URL: `http://127.0.0.1:${port}`, SUPABASE_SERVICE_ROLE_KEY: 'contract', REST_PACKED } as Env);
@@ -54,23 +52,31 @@ const expectThat = (label: string, ok: boolean) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
 };
 
-for (const [label, { packed, read }] of Object.entries(READS)) {
-  const plain = JSON.stringify(await read(client('off')));
-  answered.length = 0;
-  const viaPacked = JSON.stringify(await read(client('on')));
-  expectThat(`${label}: same answer`, viaPacked === plain);
-  expectThat(`${label}: ${packed ? 'came packed' : 'was not packed'}`, answered.some((t) => t.includes('vnd.houzs.packed')) === packed);
+async function main(): Promise<void> {
+  await new Promise<void>((done) => proxy.listen(0, '127.0.0.1', done));
+  const address = proxy.address();
+  port = typeof address === 'object' && address ? address.port : 0;
+
+  for (const [label, { packed, read }] of Object.entries(READS)) {
+    const plain = JSON.stringify(await read(client('off')));
+    answered.length = 0;
+    const viaPacked = JSON.stringify(await read(client('on')));
+    expectThat(`${label}: same answer`, viaPacked === plain);
+    expectThat(`${label}: ${packed ? 'came packed' : 'was not packed'}`, answered.some((t) => t.includes('vnd.houzs.packed')) === packed);
+  }
+
+  damage = true;
+  asked.length = 0;
+  const repaired = JSON.stringify(await READS['a thousand rows']!.read(client('on')));
+  damage = false;
+  expectThat('a damaged answer is read again, plain', repaired === JSON.stringify(await READS['a thousand rows']!.read(client('off'))));
+  expectThat('the damaged read asked once packed and once plain', asked[0]!.includes('vnd.houzs.packed') && !asked[1]!.includes('vnd.houzs.packed'));
+
+  proxy.close();
+  if (failures.length) {
+    console.error(`${failures.length} failed`);
+    process.exit(1);
+  }
 }
 
-damage = true;
-asked.length = 0;
-const repaired = JSON.stringify(await READS['a thousand rows']!.read(client('on')));
-damage = false;
-expectThat('a damaged answer is read again, plain', repaired === JSON.stringify(await READS['a thousand rows']!.read(client('off'))));
-expectThat('the damaged read asked once packed and once plain', asked[0]!.includes('vnd.houzs.packed') && !asked[1]!.includes('vnd.houzs.packed'));
-
-proxy.close();
-if (failures.length) {
-  console.error(`${failures.length} failed`);
-  process.exit(1);
-}
+void main();
