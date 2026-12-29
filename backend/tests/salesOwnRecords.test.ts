@@ -70,7 +70,7 @@ const so = (doc: string, staff: string, company = 1): Row => ({
 
 const tables = (): Record<string, Row[]> => ({
   staff: [{ id: 'st-7', user_id: 7 }, { id: 'st-8', user_id: 8 }, { id: 'st-9', user_id: 9 }],
-  mfg_sales_orders: [so('SO-7', 'st-7'), so('SO-8', 'st-8'), so('SO-9', 'st-9'), so('SO-OTHER', 'st-7', 2)],
+  mfg_sales_orders: [so('SO-7', 'st-7'), so('SO-8', 'st-8'), so('SO-9', 'st-9'), so('SO-OTHER', 'st-7', 2), so('SO-OTHER-9', 'st-9', 2)],
   delivery_orders: [
     { id: 'do-7', company_id: 1, salesperson_id: 'st-7' },
     { id: 'do-9', company_id: 1, salesperson_id: 'st-9' },
@@ -81,20 +81,21 @@ const tables = (): Record<string, Row[]> => ({
 });
 
 const REP = { id: 7, position_name: 'Sales Executive', permissions_set: new Set<string>() };
+const REP_WITH_TICK = { ...REP, can_view_other_sales: true };
 const OFFICE = { id: 30, position_name: 'Logistics Admin', department_name: 'Operations', permissions_set: new Set<string>() };
 
-function context(houzsUser: Row, db = tables()) {
+function context(houzsUser: Row, db = tables(), company = 1) {
   const vars: Row = {
     supabase: { from: (t: string) => new Query(db[t] ?? []) },
-    companyId: 1, allowedCompanyIds: [1], houzsUser, user: { id: SCM_SYSTEM_STAFF_ID },
+    companyId: company, allowedCompanyIds: [company], houzsUser, user: { id: SCM_SYSTEM_STAFF_ID },
   };
   return { env: {}, get: (k: string) => vars[k] };
 }
 
-function app(houzsUser: Row) {
+function app(houzsUser: Row, company = 1) {
   const a = new Hono();
   a.use('*', async (c, next) => {
-    const ctx = context(houzsUser);
+    const ctx = context(houzsUser, tables(), company);
     for (const k of ['supabase', 'companyId', 'allowedCompanyIds', 'houzsUser', 'user']) c.set(k as never, ctx.get(k) as never);
     await next();
   });
@@ -127,8 +128,8 @@ describe('pickers name only what the order list shows', () => {
   });
 });
 
-const get = (who: Row, path: string) => app(who).request(path, {}, {});
-const json = async (who: Row, path: string) => (await (await get(who, path)).json()) as Row;
+const get = (who: Row, path: string, company = 1) => app(who, company).request(path, {}, {});
+const json = async (who: Row, path: string, company = 1) => (await (await get(who, path, company)).json()) as Row;
 
 describe('the routes themselves', () => {
   test('delivery picker: another salesperson order is refused; nobody without the finance right gets cost', async () => {
@@ -183,8 +184,25 @@ describe('customer search', () => {
     expect(await debtors(REP, 'ZZTEST')).toEqual(['SO-7', 'SO-8']);
     expect(await debtors(OFFICE, 'ZZTEST')).toEqual(['SO-7', 'SO-8', 'SO-9']);
   });
-  test('a complete phone number finds that customer across salespeople', async () => {
-    expect(await debtors(REP, '012-000 0009')).toEqual(['SO-9']);
+  test("a complete phone number finds own and downline customers, never a colleague's", async () => {
+    expect(await debtors(REP, '012-000 0009')).toEqual([]);
+    expect(await debtors(REP, '012-000 0001')).toEqual(['SO-7', 'SO-8']);
+  });
+  test('the POS returning-customer search follows the order list, in both companies', async () => {
+    const found = async (who: Row, company: number) =>
+      ((await json(who, '/sos/customer-search?name=ZZTEST', company)).customers as Row[]).map((x) => x.lastDocNo);
+    expect(await found(REP, 1)).toEqual(['SO-7', 'SO-8']);
+    expect(await found(REP, 2)).toEqual(['SO-OTHER']);
+    expect(await found(REP_WITH_TICK, 1)).toEqual(['SO-7', 'SO-8', 'SO-9']);
+    expect(await found(OFFICE, 1)).toEqual(['SO-7', 'SO-8', 'SO-9']);
+    const [mine] = (await json(REP, '/sos/customer-search?name=SO-7', 1)).customers as Row[];
+    expect(mine).toMatchObject({ phone: '+60120000001', emergencyContactName: 'ZZTEST Kin' });
+  });
+  test('the linked-order check names the customer only to a caller who gave that customer\'s phone', async () => {
+    const check = (phone: string) => json(REP, `/sos/cross-category-eligibility?docNo=SO-9&phone=${encodeURIComponent(phone)}`);
+    expect(await check('')).toMatchObject({ eligible: true, debtorName: null });
+    expect(await check('012-000 0001')).toMatchObject({ eligible: false, debtorName: null });
+    expect(await check('012-000 0009')).toMatchObject({ eligible: true, debtorName: 'ZZTEST Customer SO-9' });
   });
   test('only a whole number counts', () => {
     expect(completePhone('012-000 0009')).toBe('+60120000009');

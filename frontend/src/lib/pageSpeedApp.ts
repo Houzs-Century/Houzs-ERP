@@ -3,24 +3,24 @@ import { appSurfaceForPath } from "../routing/appSurface";
 import { isMobileViewportNow } from "../mobile/useIsMobile";
 import { companyHeader } from "./activeCompany";
 import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
-import { startPageSpeed, type PageSpeedRow } from "./pageSpeed";
+import { startPageSpeed, type PageSpeedDeps } from "./pageSpeed";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 import type { EarlyScreen } from "./pageSpeedStart";
 
 let speed: ReturnType<typeof startPageSpeed> | null = null;
 let firstPhoneScreenIsTheLoad = false;
 
-function sender(): (rows: PageSpeedRow[]) => void {
+function sender(): PageSpeedDeps["send"] {
   const pages = import("./pageSpeedPages");
   const unsent = (e: unknown) => console.debug("page timings not sent", e);
   pages.catch(unsent);
-  return (rows) => {
+  return (rows, _leaving, requests) => {
     const token = readAuthToken();
     if (!token) return;
     void pages
-      .then(async ({ toPatternRows }) => {
+      .then(async ({ toPatternRequests, toPatternRows }) => {
         const named = toPatternRows(rows);
-        if (named.length === 0) return;
+        if (named.length === 0 && !requests) return;
         await correlatedFetch(`${api.baseUrl}/api/page-speed`, {
           method: "POST",
           keepalive: true,
@@ -29,7 +29,7 @@ function sender(): (rows: PageSpeedRow[]) => void {
             "Content-Type": "application/json",
             ...companyHeader(),
           },
-          body: JSON.stringify({ rows: named }),
+          body: JSON.stringify({ rows: named, ...(requests && { requests: toPatternRequests(requests) }) }),
         });
       })
       .catch(unsent);

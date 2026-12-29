@@ -75,6 +75,19 @@ follows the new SLA at once.
   unresolved-SO case is visible to anyone the **company** predicate admits
   (no agent test). `assr_case_access` is a 6th arm granting named staff
   (+upline) visibility without taking an assignee/salesperson slot.
+- **Order search at intake** (`GET /api/assr/search-so`, desktop and phone):
+  service staff search every order of their companies. A salesperson (not
+  `manage`, a director, `scm.so.view_all` or ticked to see every salesperson's
+  orders) gets ERP orders by the Sales Order list's rule (own, downline,
+  shared, open to all) and AutoCount orders carrying their own or downline's
+  name; any other AutoCount order appears only for its whole order or reference
+  number, without the phone (`services/assrOrderReach.ts`). `POST
+  /resync-so/:docNo` answers them with the number only.
+- `GET /api/assr/lookup-items/:docNo` answers 404 for an order of a company the
+  caller is not granted.
+- A case id in the path is digits only; anything else that starts like a number
+  is 404. Archiving a file or note, and changing a file's customer visibility,
+  need the caller to see that case.
 - `/my-cases` answers "did I raise or am I named on this" — `created_by` in
   subtree OR legacy `sales_agent` text match — a different, narrower question
   than the main list.

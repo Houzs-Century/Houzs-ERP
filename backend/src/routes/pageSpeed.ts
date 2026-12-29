@@ -13,12 +13,22 @@ const RL_MAX = 60;
 const RL_WINDOW_SEC = 600;
 
 const whole = z.number().int().min(0);
+const page = z.string().min(1).max(120).regex(/^(\/|phone:)/);
+const device = z.enum(["phone", "desktop"]);
+const requestsSchema = z.object({
+  n: whole,
+  over_1500: whole,
+  over_2000: whole,
+  failed_n: whole,
+  slow: z.array(z.object({ page, device, path: z.string().min(1).max(120).regex(/^\//), slow_n: whole, failed_n: whole, worst_ms: whole })).max(50),
+});
 const bodySchema = z.object({
+  requests: requestsSchema.optional(),
   rows: z
     .array(
       z.object({
-        page: z.string().min(1).max(120).regex(/^(\/|phone:)/),
-        device: z.enum(["phone", "desktop"]),
+        page,
+        device,
         n: whole,
         total_ms: whole,
         worst_ms: whole,
@@ -26,9 +36,8 @@ const bodySchema = z.object({
         stuck_n: whole,
       }),
     )
-    .min(1)
     .max(100),
-});
+}).refine((body) => body.rows.length > 0 || body.requests !== undefined);
 
 async function forward(url: string, key: string, body: string): Promise<void> {
   try {
@@ -75,7 +84,7 @@ app.post("/", async (c) => {
 
   const viewer = user.impersonator ?? user;
   const person = { key: String(viewer.id).slice(0, 60), name: (viewer.name ?? "").slice(0, 80) };
-  c.executionCtx.waitUntil(forward(`${base}/api/v1/sys/page-speed`, key, JSON.stringify({ person, rows: parsed.data.rows })));
+  c.executionCtx.waitUntil(forward(`${base}/api/v1/sys/page-speed`, key, JSON.stringify({ person, ...parsed.data })));
   return c.body(null, 204);
 });
 
