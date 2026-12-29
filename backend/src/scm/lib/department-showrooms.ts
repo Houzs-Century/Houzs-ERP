@@ -23,9 +23,10 @@
 //     goes by the other rules.
 //     The commission release goes by 3 and 5 alone: the bills that take its place on
 //     orders are the company's, and stand in Others.
-//   Each place pays the charges between departments on its own sales, adding up to what
-//   the company pays. Exhibition, the showrooms, Others and G&A add up to the company as
-//   before. The stored plan and a company selling at fairs are as they were. Pure.
+//   Each place pays the charges between departments, and on orders its operating and
+//   logistics (department-opex.ts), on its own sales, adding up to what the company
+//   pays. Exhibition, the showrooms, Others and G&A add up to the company as before.
+//   The stored plan and a company selling at fairs are as they were. Pure.
 // ----------------------------------------------------------------------------
 
 import { eachPnlBlock, layOutPnl, type LaidLine, type LaidNode, type LayoutBlocks, type PnlLaid } from '../../acc/report-layout';
@@ -152,7 +153,7 @@ export function parseShowroomAccounts(raw: unknown): Map<string, number> {
   return out;
 }
 
-const CHARGES = ['baseSen', 'ga', 'operation', 'logistics', 'setupDismantle', 'merchandise'] as const;
+const CHARGES = ['baseSen', 'ga', 'operation', 'logistics', 'setupDismantle', 'merchandise', 'opex'] as const;
 const mapCharges = (a: MonthCharges, b: MonthCharges, f: (x: number, y: number) => number): MonthCharges => {
   const out = { ...a };
   for (const k of CHARGES) out[k] = f(a[k], b[k]);
