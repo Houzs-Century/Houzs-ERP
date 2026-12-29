@@ -198,6 +198,12 @@ describe('customer search', () => {
     const [mine] = (await json(REP, '/sos/customer-search?name=SO-7', 1)).customers as Row[];
     expect(mine).toMatchObject({ phone: '+60120000001', emergencyContactName: 'ZZTEST Kin' });
   });
+  test('the linked-order check names the customer only to a caller who gave that customer\'s phone', async () => {
+    const check = (phone: string) => json(REP, `/sos/cross-category-eligibility?docNo=SO-9&phone=${encodeURIComponent(phone)}`);
+    expect(await check('')).toMatchObject({ eligible: true, debtorName: null });
+    expect(await check('012-000 0001')).toMatchObject({ eligible: false, debtorName: null });
+    expect(await check('012-000 0009')).toMatchObject({ eligible: true, debtorName: 'ZZTEST Customer SO-9' });
+  });
   test('only a whole number counts', () => {
     expect(completePhone('012-000 0009')).toBe('+60120000009');
     expect(completePhone('0120000')).toBeNull();
