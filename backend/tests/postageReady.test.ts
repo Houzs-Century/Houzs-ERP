@@ -30,7 +30,7 @@ const deliver = (id: string, soItemId: string, docNo: string, status: string, qt
   own.do_lines = [...((own.do_lines as Row[] | undefined) ?? []), { id: line.id, qty, parent: { status } }];
 };
 
-type Ready = { soNumber: string; problem: string | null; phone: string | null; lines: Array<{ soItemId: string; qty: number; valueSen: number; warehouseName: string | null }> };
+type Ready = { soNumber: string; problem: string | null; phone: string | null; address: string | null; lines: Array<{ soItemId: string; qty: number; valueSen: number; warehouseName: string | null }> };
 async function ask(company: number | null = 1) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => {
@@ -65,6 +65,12 @@ describe('GET /delivery-orders-mfg/postage-ready', () => {
     expect(json.salesOrders).toHaveLength(1);
     expect(json.salesOrders[0]).toMatchObject({ soNumber: 'SO-1', problem: null, phone: '0123456789',
       lines: [{ soItemId: 'a', qty: 2, valueSen: 1800, warehouseName: 'PG Warehouse' }] });
+  });
+  it('gives the address as one line, and the parcel address when the SO has one', async () => {
+    Object.assign(tables.mfg_sales_orders![0]!, { address2: ' Taman Contoh ' });
+    expect((await ask()).json.salesOrders[0]!.address).toBe('12 Jalan ABC, Taman Contoh, Shah Alam, Selangor');
+    tables.mfg_sales_orders![0]!.postage_address = { address1: '9 Jalan XYZ', address2: null, city: 'Ipoh', postcode: '30000', state: 'Perak', country: 'Malaysia' };
+    expect((await ask()).json.salesOrders[0]).toMatchObject({ address: '9 Jalan XYZ, Ipoh, Perak', postcode: '30000' });
   });
   it('leaves out an SO that still has lorry goods, but not one whose lorry goods are delivered or which has a service line', async () => {
     tables.mfg_sales_orders!.push(so('SO-2'), so('SO-3'));

@@ -6,6 +6,7 @@ import {
   BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, correctOnDo, draftResult, ordersWord, useCreateDrafts, useRetryDrafts, useSlotChoice,
   type Booking, type ReadyTab, type SlotChoice,
 } from '../vendor/scm/lib/courier-booking';
+import { FEE_HINT, FEE_TOTAL, useFeeEstimates } from '../vendor/scm/lib/spx-fees';
 import {
   SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
@@ -108,6 +109,7 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
   const [plans, setPlans] = useState(() => plansFor(sos));
   const [step, setStep] = useState<1 | 2>(1);
   const choice = useSlotChoice(step === 2);
+  const fee = useFeeEstimates(plans, step === 2);
   const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
@@ -135,7 +137,7 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
       <div style={MUTED}>Step 2 of 2. SPX is booked only when you press Create SPX Orders.</div>
       <SlotFields choice={choice} locked={creating} />
       {error && <Alert><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</Alert>}
-      {parcels.map(({ so, plan, place }) => {
+      {parcels.map(({ so, plan, place }, i) => {
         const lines = linesOf(so, plan);
         const m = measured(plan);
         return (
@@ -143,13 +145,16 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
             <b>{so.soNumber}</b> <span style={MUTED}>{place}</span>
             <div>To {shipToReady(so)}, from {warehousesOf(lines).join(', ')}</div>
             <div>{'problem' in m ? '-' : `${(m.weightG / 1000).toFixed(2)} kg`}, value {fmtSen(valueOf(lines))}</div>
+            <div style={fee.parcels[i]?.missing ? { color: RED } : undefined}>Est. fee: {fee.parcels[i]?.text}</div>
           </div>
         );
       })}
+      <div style={{ fontSize: 13, fontWeight: 700 }}>{FEE_TOTAL} {fee.total}</div>
+      {fee.note && <div role="status" style={{ ...MUTED, ...(fee.again ? { color: RED } : {}) }}>{fee.note} {fee.again && <button type="button" style={LINK} disabled={creating} onClick={fee.again}>Ask again</button>}</div>}
       <div style={{ ...HINT, color: 'var(--teal)' }}>
         <b>After you press Create SPX Orders:</b> the system makes a draft postage DO for each parcel, then books SPX. SPX accepts: the DO is Confirmed and the stock goes out. SPX refuses: the draft DO is kept and the reason is shown.
       </div>
-      <div style={MUTED}>SPX gives its fee estimate when it accepts the order. It is shown on the parcel and is not posted to accounts.</div>
+      <div style={MUTED}>{FEE_HINT}</div>
     </Sheet>
   );
 }

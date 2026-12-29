@@ -5,6 +5,7 @@ import { cn } from '../../lib/utils';
 import { fmtSen } from '@2990s/shared';
 import { otherSos, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
 import { useCreateDrafts, useRetryDrafts, useSlotChoice, type Booking, type SlotChoice } from '../../vendor/scm/lib/courier-booking';
+import { FEE_HINT, FEE_TOTAL, useFeeEstimates } from '../../vendor/scm/lib/spx-fees';
 import {
   SIDES, editPlans, itemName, itemsText, linesOf, measured, parcelProblem, plannedParcels, plansFor, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type Measures, type PlanEdit, type ReadySo, type SoPlan,
@@ -113,6 +114,7 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
   const [plans, setPlans] = useState(() => plansFor(sos));
   const [step, setStep] = useState<1 | 2>(1);
   const choice = useSlotChoice(step === 2);
+  const fee = useFeeEstimates(plans, step === 2);
   const { create, creating, error, unsure } = useCreateDrafts(booking.book, onCreated);
   const problem = plansProblem(plans);
   const parcels = plannedParcels(plans);
@@ -141,11 +143,11 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
       <button type="button" className={secondaryBtn} disabled={creating || unsure} onClick={() => setStep(1)}>Back</button>
       <button type="button" className={primaryBtn} disabled={creating || slot === null} onClick={() => create({ plans, slot: slot! })}>{creating ? 'Creating...' : `Create SPX Orders (${parcels.length})`}</button>
     </>}>
-      <div className={LABEL}>Step 2 of 2 - pickup slot. SPX is booked only when you press Create SPX Orders.</div>
+      <div className={LABEL}>Step 2 of 2 - pickup slot and estimated fee. SPX is booked only when you press Create SPX Orders.</div>
       <SlotFields choice={choice} locked={creating} />
       {error && <RedBox><b>{unsure ? 'We do not know yet whether the postage DOs were made.' : 'Nothing was created.'}</b> {error.message}</RedBox>}
-      <Table head={['Parcel', 'Ship to', 'From', 'Weight', 'Value']}>
-        {parcels.map(({ so, plan, place }) => {
+      <Table head={['Parcel', 'Ship to', 'From', 'Weight', 'Value', 'Est. fee']}>
+        {parcels.map(({ so, plan, place }, i) => {
           const lines = linesOf(so, plan);
           const m = measured(plan);
           return (
@@ -153,16 +155,20 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
               <td className={TD}><span className="font-mono font-semibold">{so.soNumber}</span><div className="text-[11.5px] text-ink-muted">{place}</div></td>
               <td className={TD}>{shipToReady(so)}</td><td className={TD}>{warehousesOf(lines).join(', ')}</td>
               <td className={TD}>{'problem' in m ? '-' : `${(m.weightG / 1000).toFixed(2)} kg`}</td><td className={TD}>{fmtSen(valueOf(lines))}</td>
+              <td className={TD}><span className={fee.parcels[i]?.missing ? 'text-err' : undefined}>{fee.parcels[i]?.text}</span></td>
             </tr>
           );
         })}
       </Table>
-      <p className="text-[13px] font-semibold text-ink">{parcels.length} parcel{parcels.length === 1 ? '' : 's'}, {plans.length} SO{plans.length === 1 ? '' : 's'}</p>
+      <p className="flex flex-wrap justify-between gap-2 text-[13px] font-semibold text-ink">
+        <span>{parcels.length} parcel{parcels.length === 1 ? '' : 's'}, {plans.length} SO{plans.length === 1 ? '' : 's'}</span><span>{FEE_TOTAL} {fee.total}</span>
+      </p>
+      {fee.note && <p role="status" className={cn('text-[12.5px]', fee.again ? 'text-err' : 'text-ink-muted')}>{fee.note} {fee.again && <button type="button" className="font-semibold underline" disabled={creating} onClick={fee.again}>Ask again</button>}</p>}
       <div className="rounded-md border border-primary/30 bg-primary-soft px-3 py-2 text-[12.5px] leading-relaxed text-primary-ink">
         <b>After you press Create SPX Orders:</b><br />The system makes a draft postage DO for each parcel, then books the SPX order.<br />
         SPX accepts: the DO is Confirmed, the stock goes out, and the tracking number is saved on the DO.<br />SPX refuses: the draft postage DO is kept and the reason is shown on the row.
       </div>
-      <p className="text-[12px] text-ink-muted">SPX gives its fee estimate when it accepts the order. It is shown on the parcel and is not posted to accounts.</p>
+      <p className="text-[12px] text-ink-muted">{FEE_HINT}</p>
     </Drawer>
   );
 }
