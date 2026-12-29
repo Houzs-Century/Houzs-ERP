@@ -26,7 +26,7 @@ describe("MrpAsOf", () => {
   it("warns when the stored plan was too old and the list computed live", () => {
     render(<MrpAsOf status={{ meta: { ...snap, source: "live", fallback: "stale" }, refresh: () => {}, refreshing: false }} />);
     const el = screen.getByTestId("mrp-as-of");
-    expect(el.textContent).toContain("stored plan over 30 min old");
+    expect(el.textContent).toContain("stored plan too old");
     expect(el.className).toContain("text-warning-text");
   });
 

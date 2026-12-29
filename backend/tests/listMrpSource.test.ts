@@ -4,7 +4,7 @@
 //   1. PARITY - the snapshot answer, after its jsonb round trip, has the same
 //      fields and shape as a live run on the same data, and so the same per-line
 //      coverage (SO list) and the same reverse coverage (PO / GRN / PI lists).
-//   2. STALE FALLBACK - missing or older than 30 min computes live and says so.
+//   2. STALE FALLBACK - missing or older than the age limit computes live and says so.
 //   3. REFRESH - one live run, stored, rate-limited to one per 60 s.
 //   4. COMPANY SCOPE - only the active company's snapshot is read or written.
 //   5. R2 COPY - the body comes from R2 when it is the stored row's body, and is
@@ -155,10 +155,10 @@ const T0 = Date.parse('2026-11-10T06:00:00.000Z');
 beforeEach(() => { forgetLiveMrp(); forgetListMrpSnapshotBodies(); });
 
 describe('decideListMrp', () => {
-  it('serves a snapshot up to 30 minutes old', () => {
+  it('serves a snapshot up to the age limit', () => {
     expect(decideListMrp(new Date(T0 - LIST_MRP_MAX_AGE_MS).toISOString(), false, T0)).toEqual({ use: 'snapshot' });
   });
-  it('falls back to live when the snapshot is missing or older than 30 minutes', () => {
+  it('falls back to live when the snapshot is missing or older than the age limit', () => {
     expect(decideListMrp(null, false, T0)).toEqual({ use: 'live', reason: 'missing' });
     expect(decideListMrp('not-a-date', false, T0)).toEqual({ use: 'live', reason: 'missing' });
     expect(decideListMrp(new Date(T0 - LIST_MRP_MAX_AGE_MS - 1).toISOString(), false, T0)).toEqual({ use: 'live', reason: 'stale' });
@@ -200,7 +200,7 @@ describe('list snapshot parity with live MRP', () => {
 });
 
 describe('stale fallback', () => {
-  it('a snapshot older than 30 minutes computes live, says so, and stores the new run', async () => {
+  it('a snapshot older than the age limit computes live, says so, and stores the new run', async () => {
     const { sb, snapshots } = world(tables(2));
     const old = new Date(T0 - LIST_MRP_MAX_AGE_MS - 60_000).toISOString();
     snapshots.mrp_list_snapshots.set(2, { result: { skus: [], sofaSets: [], stale: true }, computed_at: old });
