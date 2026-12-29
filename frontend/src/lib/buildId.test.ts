@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { BUILD_ID_META, readBuildId } from "./buildId";
+import { BUILD_ID_META, isJustReleased, readBuildId } from "./buildId";
 
 describe("build id comes from index.html, not from the code chunks", () => {
   it("reads the meta tag the build writes into index.html", () => {
@@ -22,6 +22,13 @@ describe("build id comes from index.html, not from the code chunks", () => {
     doc.head.appendChild(meta);
     expect(readBuildId(doc)).toBe("dev");
     expect(readBuildId(undefined)).toBe("dev");
+  });
+
+  it("a build is just released for ten minutes, and 'dev' never is", () => {
+    const built = Date.UTC(2026, 11, 28, 15, 0, 0);
+    const minutes = (n: number) => isJustReleased(built + n * 60_000, built.toString(36));
+    expect([0, 3, 9, 10, 600].map(minutes)).toEqual([true, true, true, false, false]);
+    expect(isJustReleased(built, "dev")).toBe(false);
   });
 
   it("no source file compiles a per-build define into the bundle", () => {
