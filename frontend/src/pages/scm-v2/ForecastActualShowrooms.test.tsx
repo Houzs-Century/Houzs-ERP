@@ -77,7 +77,6 @@ const SUPPLIERS: ForecastResponse['supplierList'] = [{ id: 'sup-a', code: '400-A
 const PURCHASES: ForecastResponse['purchases'] = { months: WINDOW, lines: { '601-0003': { 'sup-a': { '2026-11': 900_000 } } } };
 
 const node = (n: Pick<DeptNode, 'id' | 'label'> & Partial<DeptNode>): DeptNode => ({ kind: 'account', amountSen: 0, pct: null, children: [], ...n });
-/* November in the books: North 20,000.00 of sofa and South 5,000.00, their goods half of it, North's rent and what each pays G&A. */
 const NOV = '2026-11';
 const at = (byUnit: Record<string, number>) => Object.fromEntries(Object.entries(byUnit).map(([unit, sen]) => [unitMonth(unit, NOV), sen]));
 const monthOf = (unit: string, salesSen: number, costOfSalesSen: number, expensesSen: number, betweenSen: number) => ({
@@ -106,7 +105,6 @@ const booked = (sales: number): ActualPnl => ({
   tradingIncome: sales === 0 ? [] : [{ code: '500-0003', name: 'SOFA', amountSen: sales }], costOfSales: [], otherIncome: [], expenses: [], taxation: [], estimates: [],
   totals: { tradingIncomeSen: sales, costOfSalesSen: 0, grossProfitSen: sales, otherIncomeSen: 0, expensesSen: 0, profitBeforeTaxSen: sales, taxationSen: 0, netProfitSen: sales },
 });
-/* The forecast December would be kept with, kept here for a month gone by: told apart by place, or as one Showroom. */
 const keptWith = (d: DepartmentShares): DepartmentMonth =>
   actualByDepartment(['2026-12'], effectiveForecast({}, {}, {}, INPUTS, PLACE_ACCOUNTS, {}, NO_PURCHASES), { grid: {}, sup: {}, departments: {} }, INPUTS, PLACE_ACCOUNTS, NO_PURCHASES, d).months['2026-12']!;
 
@@ -170,7 +168,6 @@ const page = (search: string) => render(
 const department = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Department' })).getByRole('button', { name }));
 const bar = () => within(screen.getByRole('group', { name: 'Department' })).getAllByRole('button').map((b) => b.textContent);
 const told = () => waitFor(() => expect(bar()).toContain('Showroom'));
-/* The forecast alone: what stands beside it is pinned last. */
 const draw = async (search = '') => { page(`fbeside=0${search}`); await screen.findByRole('table', { name: /^Forecast P&L, Actual/ }); await told(); };
 const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
 const ticks = () => within(screen.getByRole('group', { name: 'Showrooms' })).getAllByRole<HTMLInputElement>('checkbox');
@@ -304,7 +301,7 @@ describe('the Showroom', () => {
     expect(screen.getByText(/^Typed for this place only\. Its part of the company's figures: its sales follow the orders typed for it on Performance/)).toBeTruthy();
     expect(screen.getByText('Pays G&A 8% of the sales excluding service.')).toBeTruthy();
     department('G&A');
-    expect([row('auto') !== null, dec('between:charge:ga')]).toEqual([true, '4,000.00']);
+    expect([rowIds().includes('auto'), dec('between:charge:ga')]).toEqual([true, '4,000.00']);
   });
 
   test('what Others holds is said while it is not ticked; none ticked, no table', async () => {
@@ -384,7 +381,7 @@ describe('beside the forecast', () => {
   const open = async (search: string) => {
     page(`ffrom=2026-11-01&fto=2026-12-31${search}`);
     await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
-    await waitFor(() => expect(cellAt('acc:500-0003', `A:${NOV}`)?.textContent).not.toBe(''));
+    await waitFor(() => expect(cellAt('acc:500-0003', `A:${NOV}`).textContent).not.toBe(''));
   };
   const november = (id: string) => figures(id).slice(0, 3);
 

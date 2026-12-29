@@ -41,7 +41,7 @@ const errText = (e: unknown): string => (e instanceof Error && e.message ? e.mes
     is counted with (vendor/shared/forecast-past.ts). */
 export function useForecastCompare(at: {
   current: string; today: string; from: string; to: string; byMonth: boolean; ahead: readonly string[]; ran: ReadonlySet<string>; since: TypedFigures;
-  dept: string; rooms: ShowroomsShown | null; split: PastAt; live: Readonly<Record<string, Readonly<Record<string, MonthView | undefined>>>>;
+  dept: string; rooms: ShowroomsShown | null; split: PastAt; live: Readonly<Partial<Record<string, Readonly<Record<string, MonthView | undefined>>>>>;
 }) {
   const [params, setParams] = useSearchParams();
   const on = params.get(BESIDE) !== '0';
@@ -98,7 +98,7 @@ export function useForecastCompare(at: {
   }, [whose, at.rooms, places, onDept, deptRead.data, read, company, accounts]);
   const itsMonth = (month: string): ActualMonth | undefined => actual.get(at.dept)?.[month];
 
-  const views = useMemo<Readonly<Record<string, Readonly<Record<string, MonthView>>>>>(() => Object.fromEntries(whose.map((on) => {
+  const views = useMemo<Readonly<Partial<Record<string, Readonly<Record<string, MonthView>>>>>>(() => Object.fromEntries(whose.map((on) => {
     const out: Record<string, MonthView> = {};
     for (const p of past) {
       const now = forecasts.get(p.month)?.now;

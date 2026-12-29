@@ -296,7 +296,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const monthAt = (m: string): DepartmentMonth | undefined => beside.forecasts.get(m)?.now ?? byDept?.months[m];
   const companyAt = useMemo(() => {
     const its = (m: string): Pick<MonthView, 'lines'> | undefined =>
-      (byDept ? (beside.forecasts.get(m)?.now ?? ownOf(byDept.months, m))?.total : beside.views[dept]?.[m] ?? views[dept]?.[m]);
+      (byDept ? (beside.forecasts.get(m)?.now ?? ownOf(byDept.months, m))?.total : beside.views[dept]?.[m] ?? views[dept][m]);
     return linesOf([...new Set([...held, ...beside.forecasts.keys()])], (m) => its(m)?.lines ?? []);
   }, [held, byDept, dept, views, beside.views, beside.forecasts]);
   const backAt = useMemo(() => new Map([...beside.forecasts].flatMap(([m, { now, kept }]) => (now && kept ? [[m, keptAt(kept, now.total.salesSen, split)] as const] : []))), [beside.forecasts, split]);
@@ -308,7 +308,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const rebates = byDept?.rebates ?? base.rebates;
   const workedAt = useMemo(
     () => new Map(inputs ? [...autoMonths].map(([m, r]) => [m, base.autoMonths.includes(m)
-      ? workedOut(r.revenueSen, views[dept]?.[m]?.salesSen ?? 0, inputs.profile, rebates[m] ?? [], inputs.window, accounts)
+      ? workedOut(r.revenueSen, views[dept][m]?.salesSen ?? 0, inputs.profile, rebates[m] ?? [], inputs.window, accounts)
       : workedSales(r.revenueSen, ownOf(inputs.typedSales, m) ?? {}, accounts)] as const) : []),
     [inputs, base, autoMonths, views, dept, rebates, accounts],
   );
