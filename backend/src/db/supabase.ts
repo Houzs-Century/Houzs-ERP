@@ -2,7 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Env } from "../types";
 import { recordStep } from "../lib/step-timing";
 import { countRestBytes } from "@houzs-it/egress-tracking";
-import { unsealRows } from "./packed";
+import { isMissingPacker, unsealRows } from "./packed";
 
 
 function requireConfig(env: Env): { url: string; serviceKey: string } {
@@ -48,18 +48,23 @@ const PACKED = "application/vnd.houzs.packed";
 async function packedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   const accept = headers.get("accept") ?? "*/*";
-  const url = input instanceof Request ? input.url : String(input);
-  const isListRead = !(input instanceof Request)
-    && (init?.method ?? "GET").toUpperCase() === "GET"
+  const url = String(input);
+  const isListRead = (init?.method ?? "GET").toUpperCase() === "GET"
     && (accept === "application/json" || accept === "*/*")
     && url.includes("/rest/v1/") && !url.includes("/rest/v1/rpc/");
   if (!isListRead) return retryingFetch(input, init);
 
   headers.set("accept", `${PACKED}, application/json;q=0.9`);
   const res = await retryingFetch(input, { ...init, headers });
+  if (!res.ok) {
+    const error: unknown = await res.clone().json().catch(() => null);
+    if (!isMissingPacker(error)) return res;
+    console.warn(`[packed] served plain: ${res.status} ${JSON.stringify(error).slice(0, 160)}`);
+    return retryingFetch(input, init);
+  }
   if (!res.headers.get("content-type")?.startsWith(PACKED)) return res;
   const sealed = new Uint8Array(await res.arrayBuffer());
-  let json: string;
+  let json: Uint8Array;
   try {
     json = unsealRows(sealed);
   } catch (e) {

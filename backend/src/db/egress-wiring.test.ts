@@ -45,9 +45,9 @@ describe("egress-tracking wiring", () => {
     expect(log.mock.calls.map((c) => (c[0] as { bytes?: number }).bytes)).toEqual([sent.byteLength]);
   });
 
-  it("an answer that cannot be opened is read again without packing", async () => {
+  it.each([0, 3])("an answer cut to %i bytes is read again without packing", async (length) => {
     const fetched = vi.fn()
-      .mockResolvedValueOnce(new Response(sent.slice(0, 3), { headers: PACKED_TYPE }))
+      .mockResolvedValueOnce(new Response(sent.slice(0, length), { headers: PACKED_TYPE }))
       .mockResolvedValueOnce(Response.json(ROWS));
     vi.stubGlobal("fetch", fetched);
     vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -60,6 +60,23 @@ describe("egress-tracking wiring", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["the packer is missing", "42883", ROWS, 2],
+    ["the read timed out", "57014", null, 1],
+  ])("an error answer because %s (%s)", async (_why, code, rows, sends) => {
+    const fetched = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code, message: "x" }, { status: 500 }))
+      .mockResolvedValueOnce(Response.json(ROWS));
+    vi.stubGlobal("fetch", fetched);
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const { data } = await getSupabaseService(PACKED_ENV, null).from("so").select("doc_no");
+
+    expect(data).toEqual(rows);
+    expect(fetched).toHaveBeenCalledTimes(sends);
+  });
+
   it("writes, single rows and head counts never ask for packing, and off means no read does", async () => {
     const fetched = vi.fn(async () => Response.json({}));
     vi.stubGlobal("fetch", fetched);
@@ -69,7 +86,7 @@ describe("egress-tracking wiring", () => {
     await on.from("so").insert({ doc_no: "SO-3" }).select();
     await on.from("so").select("doc_no").single();
     await on.from("so").select("*", { count: "exact", head: true });
-    await on.rpc("fn_x");
+    await on.rpc("fn_x", {}, { get: true });
     await getSupabaseService(ENV, null).from("so").select("doc_no");
 
     expect(fetched).toHaveBeenCalledTimes(5);
