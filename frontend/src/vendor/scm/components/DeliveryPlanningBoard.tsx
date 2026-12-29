@@ -293,8 +293,6 @@ const stopRow = {
   onDoubleClick: (e: ReactMouseEvent) => e.stopPropagation(),
 };
 
-/** A pick cell lists its choices once it is pressed or tabbed to: forty closed
-    selects with every choice inside were a large part of the board's first draw. */
 function useChoicesOnOpen(): { opened: boolean; openOn: { onPointerDown: () => void; onFocus: () => void } } {
   const [opened, setOpened] = useState(false);
   const open = () => setOpened(true);

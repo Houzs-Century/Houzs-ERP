@@ -81,11 +81,11 @@ describe("DataTable row windowing", () => {
   it("first draws only the rows that fit below where the loading table stood", () => {
     const place = vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 470 } as DOMRect);
     let firstDraw = 0;
-    const table = (rows: Row[] | undefined) => (
+    const table = (rows: Row[] | null) => (
       <DataTable tableId="win-below" columns={columns} rows={rows} loading={!rows} getRowKey={(r) => r.id}
         onFilteredRowsChange={() => { firstDraw = mounted(); }} />
     );
-    const view = render(table(undefined));
+    const view = render(table(null));
     view.rerender(table(ROWS));
     place.mockRestore();
     expect(firstDraw).toBe(10);
