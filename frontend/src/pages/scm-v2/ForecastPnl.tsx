@@ -65,6 +65,7 @@ function ForecastViews() {
   const typed = grid.draft;
   if (!typed || !q.data) return <ReportMessage>Loading…</ReportMessage>;
   const Performance = performance === 'places' ? ForecastPlaces : ForecastPerformance;
+  const profile = q.data.auto?.ok === true ? q.data.auto.inputs.profile : null;
   return (
     <>
       {performance && (
@@ -76,7 +77,7 @@ function ForecastViews() {
       )}
       {toast.node}
       {basis === 'performance'
-        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} blocksWith={blocksWith} arrange={arrange} tools={tools} unread={unread} say={toast.say} />
+        ? <Performance actual={typed} accounts={accounts} purchases={q.data.purchases ?? NO_PURCHASES} profile={profile} blocksWith={blocksWith} arrange={arrange} tools={tools} unread={unread} say={toast.say} />
         : <ForecastActual read={q.data} typed={typed} grid={grid} blocks={blocks} arrange={arrange} split={split} tools={tools} unread={unread} say={toast.say} />}
     </>
   );

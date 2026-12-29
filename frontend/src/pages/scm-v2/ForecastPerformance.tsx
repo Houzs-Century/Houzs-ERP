@@ -37,6 +37,7 @@ import {
   FAIR_LINES, LINE_ID, costRebates, fairColumn, standInCodes, typedOn,
   type FairForecast, type FairLineDef, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type SupplierPurchases,
 } from '../../vendor/shared/forecast-pnl';
+import type { LineProfile } from '../../vendor/shared/forecast-auto';
 import type { RebateKind } from '../../vendor/shared/forecast-rebates';
 import { useForecastDepartments, useForecastFairs, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import type { DrillRow } from './DepartmentPnlLines';
@@ -44,10 +45,11 @@ import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment, type ForecastTools, type useUnread } from './ForecastTools';
 import { hasFigure, typedRow, useTypeOver, type TypedTableLine } from './ForecastTypedRow';
-import { fmtBp, windowName, type ActualLine } from './forecastActualView';
+import { fmtBp, windowName } from './forecastActualView';
 import {
-  ALL_DEPARTMENTS, departmentChoices, departmentHint, departmentMonths, figureLines, performanceMonths, performanceRange, viewOf, type MonthView, type OnActual, type ShownFigure,
+  ALL_DEPARTMENTS, departmentChoices, departmentHint, departmentMonths, figureLines, performanceMonths, performanceRange, viewOf, type OnActual, type ShownFigure,
 } from './forecastPerformanceView';
+import { printingOf, type PrintedLine, type PrintedLines, type PrintedMonth } from './forecastPrinted';
 import type { ForecastBlock, ForecastFigure } from './forecastRows';
 import { figuresOver, forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
@@ -99,6 +101,7 @@ export type PerformanceProps = {
   actual: OnActual;
   accounts: ForecastAccount[];
   purchases: SupplierPurchases;
+  profile: LineProfile | null;
   blocksWith: (figures: readonly ForecastFigure[]) => ForecastBlock[];
   arrange: LayoutMoves;
   tools: ForecastTools;
@@ -106,7 +109,7 @@ export type PerformanceProps = {
   say: (text: string) => void;
 };
 
-export function ForecastPerformance({ actual, accounts, purchases, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
+export function ForecastPerformance({ actual, accounts, purchases, profile, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
   const today = todayMyt().slice(0, 7);
   const gridMonths = useMemo(() => [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort(), [actual]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
@@ -121,6 +124,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   const blocks = useMemo(() => blocksWith(depts ? figureLines(depts) : []), [blocksWith, depts]);
   const standIns = useMemo<FairStandIns>(() => q.data?.standIns ?? {}, [q.data]);
   const replaced = useMemo(() => standInCodes(standIns), [standIns]);
+  const printing = useMemo(() => printingOf(blocks, { standIns, profile }), [blocks, standIns, profile]);
   const months = useMemo(() => performanceMonths([...gridMonths, ...Object.keys(typed ?? {})], q.data?.months ?? [], range), [gridMonths, typed, q.data, range]);
   const byMonth = useMemo(
     () => (depts && typed ? departmentMonths(months, actual, accounts, purchases, q.data?.months ?? [], replaced, depts, typed) : {}),
@@ -129,9 +133,9 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   const choices = useMemo(() => departmentChoices(Object.values(byMonth), []), [byMonth]);
   const { dept, label: deptLabel, choose } = useForecastDepartment(choices);
   const all = dept === ALL_DEPARTMENTS;
-  const views = useMemo<Record<string, MonthView | undefined>>(
-    () => Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, viewOf(x, dept)])),
-    [byMonth, dept],
+  const views = useMemo<Record<string, PrintedMonth | undefined>>(
+    () => Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, printing.month(viewOf(x, dept))])),
+    [byMonth, dept, printing],
   );
   const linesAt = useMemo(() => new Map(Object.entries(views).map(([m, v]) => [m, new Map(v?.lines.map((l) => [l.code, l]))])), [views]);
   const shown = useMemo(() => monthsWithin(months, tools.from, tools.to), [months, tools.from, tools.to]);
@@ -141,7 +145,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     [shown, linesAt, showEmpty, accounts, replaced],
   );
 
-  const onType = useTypeOver(depts, typed, type, say);
+  const onType = useTypeOver(depts, typed, printing, type, say);
 
   if (q.isError) return <ReportMessage tone="error">{q.error instanceof Error && q.error.message ? q.error.message : 'The fairs could not be read.'}</ReportMessage>;
   if (!q.data) return <ReportMessage>Reading the fairs…</ReportMessage>;
@@ -157,7 +161,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   });
   const monthsOf = (key: string): readonly string[] => scopes.get(key) ?? [];
   const salesOf = (m: string): number => views[m]?.salesSen ?? 0;
-  const lineAt = (m: string, code: string): ActualLine | undefined => linesAt.get(m)?.get(code);
+  const lineAt = (m: string, code: string): PrintedLine | undefined => linesAt.get(m)?.get(code);
   const fairAt = (m: string, key: FairLineDef['key']): ShownFigure | undefined => views[m]?.fairs.find((x) => x.key === key);
   const figureAt = (m: string, id: string): ShownFigure | undefined => views[m]?.figures.find((x) => x.id === id);
 
@@ -167,7 +171,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     return `Typed${whose}. The system's figure is ${fmtSenPlain(x.systemSen)}.${typing ? ' Empty the box to go back to it.' : ''}`;
   };
   type Line = Pick<TypedTableLine, 'id' | 'name' | 'income' | 'at' | 'averaged' | 'detail'> & { from: (m: string) => string | null };
-  const figureRow = ({ from, ...line }: Line): Omit<GridRow, 'id' | 'label'> => typedRow({ scopes, shown, showPct: tools.showPct, unread, onType }, {
+  const figureRow = ({ from, ...line }: Line): Omit<GridRow, 'id' | 'label'> => typedRow({ scopes, shown, showPct: tools.showPct, printing, unread, onType }, {
     ...line, on: dept, typing: canType, base: salesOf, pctSays: null,
     says: (m, x) => (x.typed ? typedSays(m, line.id, x, canType) : line.averaged(m) ? averaged : from(m)),
   });
@@ -182,7 +186,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     if (x.typed) return [sourceRow({ ...at, id: `${m}:${id}`, sen: x.amountSen, how: typedSays(m, id, x, false) })];
     const own = fairs.flatMap((p) => {
       const line = p.month === m ? p.lines[l.key] : undefined;
-      return line ? [sourceRow({ ...at, id: `${m}:${id}:${p.id}`, day: p.start, sen: line.sen, text: p.name, how: FAIR_HOW[line.source] })] : [];
+      return line ? [sourceRow({ ...at, id: `${m}:${id}:${p.id}`, day: p.start, sen: printing.sen(id, line.sen), text: p.name, how: FAIR_HOW[line.source] })] : [];
     });
     const rest = x.amountSen - own.reduce((s, r) => s + r.sen, 0);
     if (rest === 0) return own;
@@ -198,7 +202,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   });
   const takesFairLine = (key: FairLineDef['key']): boolean => all || fairColumn(depts, key) === dept;
   const fairGroup = (key: ForecastBlockKey): GridRow[] => {
-    const lines = FAIR_LINES.filter((l) => l.block === key && (shown.some((m) => hasFigure(fairAt(m, l.key))) || (showEmpty && takesFairLine(l.key))));
+    const lines = FAIR_LINES.filter((l) => printing.at(LINE_ID.fair(l.key)) === key && (shown.some((m) => hasFigure(fairAt(m, l.key))) || (showEmpty && takesFairLine(l.key))));
     if (lines.length === 0) return [];
     return [{
       id: `${key}:fairs`, label: FAIRS_LABEL, kids: lines.map(fairLine),
@@ -207,12 +211,12 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     }];
   };
 
-  type Part = ShownFigure & { keyed?: ActualLine['keyed'] };
-  const partsRows = (id: string, account: string, says: (m: string, x: Part) => string, at: (d: Pick<MonthView, 'lines' | 'figures'>) => Part | undefined) => (m: string): DrillRow[] => {
+  type Part = ShownFigure & { keyed?: PrintedLine['keyed'] };
+  const partsRows = (id: string, account: string, says: (m: string, x: Part) => string, at: (d: Pick<PrintedLines, 'lines' | 'figures'>) => Part | undefined) => (m: string): DrillRow[] => {
     const how = (x: Part): string => (x.typed ? typedSays(m, id, x, false) : says(m, x));
     if (!all) { const x = views[m] && at(views[m]); return hasFigure(x) ? [sourceRow({ id: m, month: m, sen: x.amountSen, account, how: how(x) })] : []; }
     return (m in byMonth ? byMonth[m].departments : []).flatMap((d) => {
-      const x = at(d);
+      const x = at(printing.lines(d));
       return hasFigure(x) ? [sourceRow({ id: `${m}:${d.key}`, month: m, row: d.label, sen: x.amountSen, account, how: x.typed ? `Typed. The system's figure is ${fmtSenPlain(x.systemSen)}.` : how(x) })] : [];
     });
   };
@@ -223,7 +227,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
     return figureRow({
       id, name, at: (m) => lineAt(m, a.code), averaged: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, from: () => KEYED,
       detail: panel(name, partsRows(id, name, (_m, x) => (x.keyed === 'average' ? averaged : KEYED), (d) => d.lines.find((l) => l.code === a.code)), (m) => hasFigure(lineAt(m, a.code)),
-        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, key: a.code, months: depts.months, places: null }) : null),
+        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, home: usual.home, key: a.code, months: depts.months, places: null }) : null),
     });
   };
   const costOf = (m: string): number => fairAt(m, 'cogs_matt_sofa')?.amountSen ?? 0;
@@ -236,7 +240,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   const figureLine = (own: string): GridRow | null => {
     const line = figureOf.get(own);
     if (!line || (!showEmpty && !shown.some((m) => figureAt(m, own)))) return null;
-    const { label, block } = line;
+    const { label, block: home } = line;
     const id = LINE_ID.figure(own);
     const rebate = rebateAt(own);
     return {
@@ -244,7 +248,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
       ...figureRow({
         id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
         detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-          linesBehind({ basis: 'performance', dept, block, key: own, months: depts.months, places: null })),
+          linesBehind({ basis: 'performance', dept, block: printing.at(id) ?? home, home, key: own, months: depts.months, places: null })),
       }),
     };
   };
@@ -271,7 +275,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   });
   return (
     <ForecastSheet
-      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
+      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange} blocks={blocks}
       department={{ dept, label: deptLabel, selling, choices, choose, hint: departmentHint(dept, canType) }}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={depts}
       note={noteOf(depts.months.length > 0 ? windowName(depts.months) : null, depts.columns.find((c) => c.key === depts.selling)?.label ?? null)}

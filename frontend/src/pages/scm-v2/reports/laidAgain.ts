@@ -12,7 +12,7 @@ import { unitMonth, type AllTotals, type DepartmentView, type DepartmentsAll, ty
 import type { PnlViewsPayload } from '../../../vendor/scm/lib/pnl-views-queries';
 import type { LaidNode, Layout, LayoutItem } from '../../../vendor/scm/lib/report-layout';
 import type { RpReport } from '../../../vendor/scm/lib/rp-report-queries';
-import { laidSum, layOutAgain, layOutCashRows, layOutPnlAgain, pnlTotals, type PnlLaid, type PnlTotals } from '../../../vendor/shared/report-laying';
+import { laidSum, layOutAgain, layOutCashRows, layOutPnlAgain, pnlTotals, withCharges, type PnlLaid, type PnlTotals } from '../../../vendor/shared/report-laying';
 
 /** The layout a read is to be laid on again, and for which company. */
 export type LayoutFor = { layout: Layout; companyId: number };
@@ -44,10 +44,7 @@ export const viewsOn = (r: PnlViewsPayload, at: LayoutFor | null): PnlViewsPaylo
 export function allDepartmentsOn(r: DepartmentsAll, at: LayoutFor | null): DepartmentsAll {
   if (!at) return r;
   const blocks = pnlBlocksOn(r.blocks, at, null);
-  const on = (key: string, had: AllTotals): AllTotals => {
-    const t = totalsOf(blocks, key);
-    return { ...t, betweenSen: had.betweenSen, profitBeforeTaxSen: t.profitBeforeTaxSen + had.betweenSen, netProfitSen: t.netProfitSen + had.betweenSen };
-  };
+  const on = (key: string, had: AllTotals): AllTotals => withCharges(totalsOf(blocks, key), had.betweenSen);
   return { ...r, blocks, totals: Object.fromEntries(Object.entries(r.totals).flatMap(([key, had]) => (had ? [[key, on(key, had)]] : []))) };
 }
 

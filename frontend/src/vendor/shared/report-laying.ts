@@ -310,6 +310,9 @@ export function pnlTotals(sum: (block: PnlBlock) => number): PnlTotals {
   const profitBeforeTaxSen = grossProfitSen + otherIncomeSen - expensesSen;
   return { tradingIncomeSen, costOfSalesSen, grossProfitSen, otherIncomeSen, expensesSen, profitBeforeTaxSen, taxationSen, netProfitSen: profitBeforeTaxSen - taxationSen };
 }
+/** The same of a department: what the departments charge each other is in its profit, before the tax. */
+export const withCharges = (t: PnlTotals, betweenSen: number): PnlTotals & { betweenSen: number } =>
+  ({ ...t, betweenSen, profitBeforeTaxSen: t.profitBeforeTaxSen + betweenSen, netProfitSen: t.netProfitSen + betweenSen });
 
 /** How deep a laid-out tree goes (1 = only top-level rows) — the L1..Ln buttons. */
 export const laidDepth = (nodes: LaidNode[]): number =>

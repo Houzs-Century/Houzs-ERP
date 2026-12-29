@@ -17,14 +17,15 @@ export const sourceRow = ({ day = null, row = null, account = null, text = null,
   ({ ...x, day, row, region: null, doc: null, document: null, ref: null, account, text, how });
 
 /** The Department P&L's lines behind an average: the booked ones of the account, or of an HQ team's pay (`team:…`), over the
- *  months averaged. None for All departments on orders, where the Total has no lines of its own, and none for sales and cost
- *  on orders, which are the orders' own. `places`: a company told apart by place has its showrooms' lines, and those that
- *  name none, under its one Showroom department. */
+ *  months averaged, as the block it stands in (`block`) prints them. None for All departments on orders, where the Total has
+ *  no lines of its own, and none for sales and cost on orders (`home`, the block it is of), which are the orders' own.
+ *  `places`: a company told apart by place has its showrooms' lines, and those that name none, under its one Showroom
+ *  department. */
 export function linesBehind(at: {
-  basis: DeptLinesAsk['basis']; dept: string; block: ForecastBlockKey; key: string; months: readonly string[]; places: ForecastPlaces | null;
+  basis: DeptLinesAsk['basis']; dept: string; block: ForecastBlockKey; home: ForecastBlockKey; key: string; months: readonly string[]; places: ForecastPlaces | null;
 }): DeptLinesAsk | null {
-  const { basis, dept, block, key, months, places } = at;
-  if (months.length === 0 || (basis === 'performance' && (dept === ALL_DEPARTMENTS || block === 'tradingIncome' || block === 'costOfSales'))) return null;
+  const { basis, dept, block, home, key, months, places } = at;
+  if (months.length === 0 || (basis === 'performance' && (dept === ALL_DEPARTMENTS || home === 'tradingIncome' || home === 'costOfSales'))) return null;
   const view = dept === ALL_DEPARTMENTS ? 'all' : key.startsWith(TEAM_KEY) ? 'ga' : 'dept';
   const inShowrooms = places !== null && dept !== places.fairs && [...places.sell, places.others].includes(dept);
   return { view, basis, d: (inShowrooms ? places.department : dept) as DeptLinesAsk['d'], block, ...datesOf(months), keys: [key], showrooms: inShowrooms ? [dept] : null };
@@ -93,8 +94,10 @@ export function tableSources(at: {
       detail: (team, title) => (key, close) => {
         const parts = monthsOf(key).map((m) => ({ m, sen: teamParts(list, usual, views[m])[team] ?? 0 })).filter((x) => x.sen !== 0);
         if (parts.length === 0) return null;
+        const paidOn = new Set(list.filter((t) => t.key === team).map((t) => t.code));
+        const { block, home } = parts.flatMap(({ m }) => views[m]!.lines).find((l) => paidOn.has(l.code))!;
         return (
-          <SourcePanel title={title} sub={sub(key)} ask={linesBehind({ basis, dept, block: 'expenses', key: team, months: averagedOver, places: null })} onClose={close}
+          <SourcePanel title={title} sub={sub(key)} ask={linesBehind({ basis, dept, block, home, key: team, months: averagedOver, places: null })} onClose={close}
             rows={() => parts.map((x) => sourceRow({ id: x.m, month: x.m, sen: x.sen, how: `Its part of the pay above, as the teams' pay was booked over ${windowName(averagedOver)}.` }))} />
         );
       },

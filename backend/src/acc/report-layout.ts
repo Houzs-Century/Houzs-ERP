@@ -49,7 +49,7 @@ import {
 
 export {
   PNL_BLOCK_KEYS, SPLIT_MAX_PART, cashFlowLines, eachPnlBlock, laidDepth, laidLineNode, laidSum, layOutBlock, layOutCashFlow, layOutCashRows, layOutPnl, pctOf, pnlTotals,
-  senIn, splitOf,
+  senIn, splitOf, withCharges,
   type CashFlowLaid, type CashFlowRow, type CashSplit, type Flow, type LaidLine, type LaidNode, type Layout, type LayoutAccount, type LayoutBlocks, type LayoutCategory,
   type LayoutItem, type LayoutSubtotal, type PnlBlock, type PnlLaid, type PnlTotals, type SettleDeposit, type Side, type SplitTo,
 } from '../scm/shared/report-laying';

@@ -10,7 +10,7 @@
 // line. Pure: the route reads, this lays out.
 // ----------------------------------------------------------------------------
 
-import { eachPnlBlock, layOutPnl, type LaidLine, type LaidNode, type LayoutBlocks, type PnlBlock, type PnlLaid } from '../../acc/report-layout';
+import { eachPnlBlock, layOutPnl, pnlTotals, withCharges, type LaidLine, type LaidNode, type LayoutBlocks, type PnlLaid } from '../../acc/report-layout';
 import { columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import type { DeptCells, DeptLines, Estimated } from './department-pnl';
 
@@ -116,16 +116,7 @@ export function buildAllView(input: {
   const betweenSum = sumNodes(between);
 
   const totals: Record<string, AllTotals> = {};
-  for (const key of keysOf(input.columns)) {
-    const v = (b: PnlBlock) => blockSum[b][key] ?? 0;
-    const grossProfitSen = v('tradingIncome') - v('costOfSales');
-    const betweenSen = betweenSum[key] ?? 0;
-    const profitBeforeTaxSen = grossProfitSen + v('otherIncome') - v('expenses') + betweenSen;
-    totals[key] = {
-      tradingIncomeSen: v('tradingIncome'), costOfSalesSen: v('costOfSales'), grossProfitSen, otherIncomeSen: v('otherIncome'), expensesSen: v('expenses'),
-      betweenSen, profitBeforeTaxSen, taxationSen: v('taxation'), netProfitSen: profitBeforeTaxSen - v('taxation'),
-    };
-  }
+  for (const key of keysOf(input.columns)) totals[key] = withCharges(pnlTotals((b) => blockSum[b][key] ?? 0), betweenSum[key] ?? 0);
 
   const estimated: Record<string, Estimated> = {};
   const total: Estimated = {};
