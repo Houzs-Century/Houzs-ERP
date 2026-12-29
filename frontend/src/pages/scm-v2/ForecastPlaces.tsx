@@ -16,9 +16,10 @@
 // forecastPlacesView.ts. Actual's new orders are the sales typed here
 // (vendor/shared/forecast-auto.ts).
 // ----------------------------------------------------------------------------
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useForecastDepartments, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import { placeSalesCodes, typedPlaces } from '../../vendor/shared/forecast-places';
@@ -54,8 +55,8 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const tq = useForecastTyped(true);
   const { typed, type } = useTypeForecast(tq.data?.months);
   const canType = useAuth().can('scm.payment_voucher.write');
-  const [showEmpty, setShowEmpty] = useState(false);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(NONE);
+  const [showEmpty, setShowEmpty] = useReturnState('showEmpty', false);
+  const [closed, setClosed] = useReturnState<ReadonlySet<string>>('closed', NONE);
   const depts = dq.data?.departments ?? null;
   const places = depts?.places ?? null;
   const blocks = useMemo(() => blocksWith([]), [blocksWith]);

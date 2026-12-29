@@ -19,6 +19,7 @@ import {
   Table as TableIcon, Pin, PinOff, EyeOff, Eye, MoveHorizontal, Filter, Rows3, WrapText,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { returnBox } from "../lib/returnState";
 import { headerLabel } from "../lib/columnHeaderLabel";
 import { columnDescription } from "../lib/columnDescriptions";
 import { rowsToTsv } from "./dataTableClipboard";
@@ -1985,6 +1986,7 @@ function DataTableInner<T, L>({
         >
           <div
             ref={scrollWrapRef}
+            {...returnBox(tableId ?? "table")}
             onKeyDown={handleCopyKey}
             {...cellRange.wrapProps}
             className="thin-scroll overflow-x-auto overflow-y-auto"

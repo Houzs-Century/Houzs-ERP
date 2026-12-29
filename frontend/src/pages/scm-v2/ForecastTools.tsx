@@ -2,6 +2,7 @@ import { useCallback, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { DateRangeButton } from '../../components/DateRangeButton';
 import type { RangePresetKey } from '../../lib/dateRangePresets';
+import { useReturnState } from '../../lib/returnState';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import type { GridFold } from './reports/FinanceGrid';
 import { ReportSwitch, ReportTool, ReportToolbar, Segmented } from './reports/reportParts';
@@ -31,7 +32,7 @@ export type ForecastTools = {
 };
 export function useForecastTools(): ForecastTools {
   const [params, setParams] = useSearchParams();
-  const [level, setLevel] = useState<Level>('all');
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
   const { open, toggle } = useReportTree(level);
   const [showCodes, setShowCodes] = useShowCodes();
   const put = (at: Record<string, string | null>) => setParams((cur) => {

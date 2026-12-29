@@ -4,6 +4,7 @@ import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
 import { fmtSenPlain } from '../../../../../shared/src/vendor/shared/format';
 import { fmtPct, folderOpen, foldsChildren, nameWithoutCode, totalsBelow } from '../../../vendor/scm/lib/report-layout';
 import { headCells } from '../../../vendor/scm/lib/report-sheet';
+import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { AccountLinesRow } from '../AccountLinesRow';
 import { AccountCell } from '../JournalEntryCards';
 import type { Level, ReportTree } from '../ReportLayoutTree';
@@ -79,8 +80,8 @@ export function StatementTable({
   figureOpens, onOpenRow, accountCell = false, estimateOf, drag,
 }: StatementTableProps) {
   const w = useStatementWidths(widthsKey);
-  const [drill, setDrill] = useState<Record<string, string>>({});
-  useEffect(() => { setDrill({}); }, [drillKey]);
+  const [drill, setDrill] = useReturnState<Record<string, string>>(`drill:${widthsKey}`, {});
+  useWhenChanged(drillKey, () => setDrill({}));
   const toggleDrill = (id: string, key: string) => setDrill((d) => {
     const next = { ...d };
     if (next[id] === key) delete next[id]; else next[id] = key;
@@ -160,6 +161,7 @@ export function StatementTable({
       <div
         className={s.scroll}
         ref={wrapRef}
+        {...returnBox(widthsKey)}
         style={room ? ({ '--st-visible': `${room.visible}px`, '--st-name': `${room.name}px` } as React.CSSProperties) : undefined}
       >
         <table className={[s.table, grouped ? s.tableGrouped : '', w.widths.acc ? s.tableWrapNames : ''].join(' ')} aria-label={ariaLabel}>

@@ -28,8 +28,9 @@
 // typed their own (forecastReplaceAsk.ts). Saved as each box is left; a typed box
 // is coloured, and emptied it goes back to the figure above.
 // ----------------------------------------------------------------------------
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
@@ -115,7 +116,7 @@ export function ForecastPerformance({ actual, accounts, purchases, blocksWith, a
   const tq = useForecastTyped(sellsAtFairs);
   const { typed, type } = useTypeForecast(tq.data?.months);
   const canType = useAuth().can('scm.payment_voucher.write');
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [showEmpty, setShowEmpty] = useReturnState('showEmpty', false);
   const depts = dq.data?.departments ?? null;
   const blocks = useMemo(() => blocksWith(depts ? figureLines(depts) : []), [blocksWith, depts]);
   const standIns = useMemo<FairStandIns>(() => q.data?.standIns ?? {}, [q.data]);

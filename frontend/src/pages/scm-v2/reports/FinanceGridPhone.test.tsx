@@ -11,7 +11,7 @@ const columns = [
 
 describe('a finance table on a phone', () => {
   it('shows the name and the total, and the months one press down', () => {
-    render(<FinanceGridPhone columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
+    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
       rows={[{ id: 'rent', label: 'Rent', cells: { jan: 1000, all: 2500 } }]} />);
     expect(screen.getByText('25.00')).toBeTruthy();
     expect(screen.queryByText('10.00')).toBeNull();
@@ -20,7 +20,7 @@ describe('a finance table on a phone', () => {
   });
 
   it('keeps a typed box', () => {
-    render(<FinanceGridPhone columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
+    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
       rows={[{ id: 'fc', label: 'Forecast', cells: { jan: { sen: 100, look: 'typed', title: null, boxes: <input aria-label="January forecast" /> } } }]} />);
     fireEvent.click(screen.getByRole('button', { name: /Forecast/ }));
     expect(screen.getByLabelText('January forecast')).toBeTruthy();

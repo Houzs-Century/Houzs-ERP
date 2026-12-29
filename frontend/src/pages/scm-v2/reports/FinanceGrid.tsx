@@ -21,6 +21,7 @@ import { useIsMobile } from '../../../mobile/useIsMobile';
 import { FinanceGridPhone } from './FinanceGridPhone';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, GripVertical, Info } from 'lucide-react';
+import { returnBox, useReturnState, useWhenChanged } from '../../../lib/returnState';
 import { folderOpen } from '../../../vendor/scm/lib/report-layout';
 import type { Level } from '../ReportLayoutTree';
 import { readGridLayout, writeGridLayout } from './reportPrefs';
@@ -172,13 +173,13 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   }), [layoutKey]);
 
   const phone = useIsMobile(GRID_PHONE_WIDTH);
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(null);
+  const [closed, setClosed] = useReturnState<Set<string>>(`closed:${layoutKey}`, new Set());
+  const [sort, setSort] = useReturnState<{ key: string; dir: 1 | -1 } | null>(`sort:${layoutKey}`, null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  const [drill, setDrill] = useState<{ row: string; col: string; at: 'title' | 'total' } | null>(null);
-  const closeDrill = useCallback(() => setDrill(null), []);
+  const [drill, setDrill] = useReturnState<{ row: string; col: string; at: 'title' | 'total' } | null>(`drill:${layoutKey}`, null);
+  const closeDrill = useCallback(() => setDrill(null), [setDrill]);
   const [dropAt, setDropAt] = useState<string | null>(null);
-  useEffect(() => { setDrill(null); setClosed(new Set()); }, [drillKey]);
+  useWhenChanged(drillKey ?? '', () => { setDrill(null); setClosed(new Set()); });
   const tableRef = useRef<HTMLTableElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState<number | null>(null);
@@ -496,7 +497,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
   if (phone) {
     return (
       <section className={s.card} aria-label={ariaLabel}>
-        <FinanceGridPhone columns={shown} rows={tree} isOpen={isOpen} toggle={toggle} showPct={showPct} />
+        <FinanceGridPhone layoutKey={layoutKey} columns={shown} rows={tree} isOpen={isOpen} toggle={toggle} showPct={showPct} />
         {foot && <div className={s.foot}>{foot}</div>}
       </section>
     );
@@ -504,7 +505,7 @@ export function FinanceGrid({ layoutKey, nameColumn, columns, rows, fold, showPc
 
   return (
     <section className={s.card} aria-label={ariaLabel}>
-      <div className={s.scroll} ref={scrollRef} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
+      <div className={s.scroll} ref={scrollRef} {...returnBox(layoutKey)} style={{ scrollPaddingLeft: frozenWidth + 8, ...(visible ? { '--fg-visible': `${visible}px` } : {}) } as CSSProperties}>
         <table ref={tableRef} className={`${s.table} ${typing ? s.typed : ''}`} style={{ width: widths.reduce((a, b) => a + b, 0) }} aria-label={ariaLabel}>
           <colgroup>{widths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
           <thead>

@@ -3,17 +3,19 @@ import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, ChevronRight, X } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
+import { noteReturn } from '../../lib/returnState';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
 import { counterLabel, fmtLedger, fmtSide, useLedger, type LedgerLine } from '../../vendor/scm/lib/ledger-queries';
 import { ACCOUNTING_TAB_TITLES, accountingTabFromSearch } from './accounting-tabs';
+import { REF_COLUMNS } from './finance/JournalDocLink';
 import s from './reports/Statement.module.css';
 
 const COLUMNS: Column<LedgerLine>[] = [
   { key: 'date', label: 'Date', width: '96px', getValue: (l) => l.date, render: (l) => fmtDate(l.date) },
   { key: 'description', label: 'Description', getValue: (l) => l.description ?? '', render: (l) => l.description ?? '—' },
   { key: 'other', label: 'Other side', getValue: (l) => counterLabel(l.counter), render: (l) => counterLabel(l.counter) || '—' },
-  { key: 'ref1', label: 'Ref. 1', getValue: (l) => l.doc ?? '', render: (l) => l.doc ?? '—' },
-  { key: 'ref2', label: 'Ref. 2', getValue: (l) => l.doc2 ?? '', render: (l) => l.doc2 ?? '—' },
+  REF_COLUMNS.ref1,
+  REF_COLUMNS.ref2,
   {
     key: 'debit', label: 'Debit', align: 'right', width: '120px', getValue: (l) => l.debitSen / 100, render: (l) => fmtSide(l.debitSen),
     total: (rows) => fmtLedger(rows.reduce((t, l) => t + l.debitSen, 0)),
@@ -54,7 +56,7 @@ export const AccountLinesRow = ({ code, from, to, colSpan, title, onClose }: {
               <span className={s.linesName}>{title ?? code}</span>
               <span className={s.linesSub}> · {period}</span>
             </span>
-            <Link to={`${ledgerHref([code], from, to)}&in=reports`} state={{ back }} className={s.linesGl}>
+            <Link to={`${ledgerHref([code], from, to)}&in=reports`} state={{ back }} className={s.linesGl} onClick={noteReturn}>
               Open in General ledger<ChevronRight size={13} strokeWidth={2} aria-hidden />
             </Link>
             {onClose && (

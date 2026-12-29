@@ -203,7 +203,7 @@ beforeEach(() => {
     if (month && month in PNL) return Promise.resolve(PNL[month]);
     if (path === '/acc-events/departments/dept?d=ga&dbasis=actual&from=2026-09-01&to=2026-12-31') return Promise.resolve(GA);
     if (path.startsWith('/acc-events/departments/lines?')) {
-      return Promise.resolve({ lines: [{ id: 'e1', day: '2026-10-31', month: '2026-10', ref: 'JE-1', accountCode: '900-S001', accountName: 'SALARY', text: 'October pay', source: 'ledger', sen: 1_000_000 }], totalSen: 1_000_000, releaseEstimate: null });
+      return Promise.resolve({ lines: [{ id: 'e1', day: '2026-10-31', month: '2026-10', doc: null, document: null, ref: 'JE-1', accountCode: '900-S001', accountName: 'SALARY', text: 'October pay', source: 'ledger', sen: 1_000_000 }], totalSen: 1_000_000, releaseEstimate: null });
     }
     return Promise.reject(new Error(`unexpected read ${path}`));
   });

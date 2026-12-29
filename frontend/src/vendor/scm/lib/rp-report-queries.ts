@@ -13,8 +13,9 @@ import { flattenLaid, leafKeys, type LaidNode } from './report-layout';
 
 export type RpColumn = { code: string; name: string };
 export type RpRow = CashFlowRow;
+/** One entry behind a figure. `orderNo`: the sales order the money is on, where the report knows it. */
 export type RpEntry = {
-  jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null;
+  jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null; orderNo: string | null;
   narration: string | null; party: string | null; side: 'R' | 'P'; rowKey: string; column: string; sen: number;
 };
 export type RpReport = {

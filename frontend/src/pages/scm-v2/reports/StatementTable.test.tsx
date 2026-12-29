@@ -13,7 +13,7 @@ vi.mock('../../../vendor/scm/lib/ledger-queries', async (orig) => ({
       data: {
         blocks: [{
           code: p.accounts?.[0], name: 'X', type: 'EXPENSE', openingSen: 0, debitSen: 12_000, creditSen: 0, closingSen: 12_000,
-          lines: [{ lineId: 'l1', date: p.from, jeNo: 'JE-1', journal: 'GENERAL', counter: { code: '310-0010', name: 'BANK', more: 0 }, doc: 'PV-1', doc2: null, description: 'Advert', who: null, debitSen: 12_000, creditSen: 0, balanceSen: 12_000, reversal: '' }],
+          lines: [{ lineId: 'l1', date: p.from, jeNo: 'JE-1', journal: 'GENERAL', counter: { code: '310-0010', name: 'BANK', more: 0 }, doc: 'PV-1', doc2: null, document: { kind: 'PV', id: 'pv-id-1', number: 'PV-1' }, description: 'Advert', who: null, debitSen: 12_000, creditSen: 0, balanceSen: 12_000, reversal: '' }],
         }],
       },
     };
@@ -102,6 +102,7 @@ function Table({ showPct = true, showCodes = true, onCategoryFigure = vi.fn() }:
 
 beforeEach(() => {
   ledger.calls = [];
+  window.sessionStorage.clear();
   window.localStorage.removeItem('fin-reports-colw-v2');
 });
 
@@ -152,6 +153,28 @@ describe('the statement table', () => {
     fireEvent.click(screen.getByRole('button', { name: '900-A001 · ADVERT · Oct 2026' }));
     expect(screen.getAllByRole('region', { name: /^Lines of/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: 'Close the lines' }));
+    expect(screen.queryByRole('region', { name: /^Lines of/ })).toBeNull();
+  });
+
+  test("a line's document opens from it, and Back finds the table as it stood: the figure's lines open, the group folded (owner 2026-12-29: 退回也是退回从哪里打开)", () => {
+    const page = render(<Table />);
+    fireEvent.click(screen.getByRole('button', { name: '900-A014 · REFUND · Oct 2026' }));
+    fireEvent.click(screen.getByRole('button', { name: '900-A001 · ADVERT · Oct 2026' }));
+    const [first] = screen.getAllByRole('link', { name: 'PV-1' });
+    expect(first!.getAttribute('href')).toBe('/scm/payment-vouchers/pv-id-1');
+    fireEvent.click(first!);
+    page.unmount();
+
+    const back = render(<Table />);
+    expect(screen.getAllByRole('region', { name: /^Lines of/ }).map((r) => r.getAttribute('aria-label'))).toEqual(['Lines of 900-A001 ADVERT', 'Lines of 900-A014 REFUND']);
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Operating expense' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Operating expense' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Operating expense' }));
+    expect(screen.queryByRole('link', { name: 'PV-1' })).toBeNull();
+    back.unmount();
+
+    render(<Table />);
+    expect(screen.getByText('ADVERT')).toBeTruthy();
     expect(screen.queryByRole('region', { name: /^Lines of/ })).toBeNull();
   });
 

@@ -40,9 +40,19 @@
 //   STOCKADJ        doc = "Stock mm/yyyy"
 //   COMMREL         doc = "Commission mm/yyyy"
 //   MANUAL          nothing — the narration says what it is
+//
+// `document` is the page the entry opens (owner 2026-12-29: 「看detail 要可以看到pi或
+// pv reference， 然后可以点那个pi和pv打开看是什么」): the numbered document's own, a
+// payment's order or invoice; null where there is none to open — a settlement, the
+// month's stock, a journal keyed by hand — or it is another company's.
 // ----------------------------------------------------------------------------
 
+import { mapBounded } from '../scm/lib/concurrency';
 import { fmtDate } from '../scm/shared/format';
+
+export type JournalDocumentKind = 'SI' | 'DI' | 'SO' | 'PI' | 'API' | 'PV' | 'NOTE' | 'SUPPLIER_NOTE' | 'RCT' | 'ODR' | 'ODB';
+/** `id` is what the document's page goes by: its row, an order's its number. */
+export type JournalDocument = { kind: JournalDocumentKind; id: string; number: string };
 
 export type JournalRefSource = {
   jeNo: string;
@@ -57,6 +67,26 @@ export type JournalRef = {
   who: string | null;
   doc: string | null;
   doc2: string | null;
+  document: JournalDocument | null;
+};
+
+/** The documents that post under their own number: where each is found by it, the column that is its Ref. 2 and the one
+    that says whose it is where the entry names nobody. */
+type Paper = { kind: JournalDocumentKind; table: string; number: string; second: string | null; whose: string | null; label: string };
+const NOTE = { table: 'acc_credit_notes', number: 'note_number', label: 'credit notes' };
+const PAPERS: Readonly<Record<string, Paper>> = {
+  PI: { kind: 'PI', table: 'purchase_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'purchase invoices' },
+  API: { kind: 'API', table: 'ap_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'AP invoices' },
+  SI: { kind: 'SI', table: 'sales_invoices', number: 'invoice_number', second: 'so_doc_no', whose: 'debtor_name', label: 'sales invoices' },
+  DI: { kind: 'DI', table: 'acc_deposit_invoices', number: 'di_number', second: 'so_doc_no', whose: 'party_name', label: 'deposit invoices' },
+  CN: { kind: 'NOTE', ...NOTE, second: 'so_doc_no', whose: 'party_name' },
+  DN: { kind: 'NOTE', ...NOTE, second: null, whose: null },
+  OCN: { kind: 'NOTE', ...NOTE, second: null, whose: null },
+  SCN: { kind: 'SUPPLIER_NOTE', ...NOTE, second: null, whose: null },
+  PV: { kind: 'PV', table: 'payment_vouchers', number: 'pv_number', second: 'refund_source_doc_no', whose: 'payee_name', label: 'vouchers' },
+  RCT: { kind: 'RCT', table: 'acc_receipts', number: 'receipt_number', second: null, whose: null, label: 'sundry receipts' },
+  ODR: { kind: 'ODR', table: 'acc_debtor_receipts', number: 'receipt_number', second: null, whose: null, label: 'debtor receipts' },
+  ODB: { kind: 'ODB', table: 'acc_debtor_bills', number: 'bill_number', second: null, whose: null, label: 'debtor bills' },
 };
 
 type Db = any;
@@ -83,8 +113,9 @@ export const commissionMonthLabel = (doc: string): string => {
   return m ? `Commission ${m[2]}/${m[1]}` : doc;
 };
 
-async function lookup(sb: Db, companyId: number, table: string, keyCol: string, cols: string, keys: string[], label: string): Promise<{ ok: true; rows: Map<string, Record<string, unknown>> } | { ok: false; reason: string }> {
-  const rows = new Map<string, Record<string, unknown>>();
+type Rows = Map<string, Record<string, unknown>>;
+async function lookup(sb: Db, companyId: number, table: string, keyCol: string, cols: string, keys: string[], label: string): Promise<{ ok: true; rows: Rows } | { ok: false; reason: string }> {
+  const rows: Rows = new Map();
   for (const ks of chunks(keys)) {
     const { data, error } = await sb.from(table).select(cols).eq('company_id', companyId).in(keyCol, ks);
     if (error) return { ok: false, reason: `${label}: ${String(error.message ?? error)}` };
@@ -96,8 +127,8 @@ async function lookup(sb: Db, companyId: number, table: string, keyCol: string, 
 const str = (v: unknown): string | null => (v == null || v === '' ? null : String(v));
 
 /**
- * Resolve the reference, the who and the two document handles of every
- * entry given, keyed by je_no. Reads only what the entries call for — the
+ * Resolve the reference, the who, the two document handles and the document of
+ * every entry given, keyed by je_no. Reads only what the entries call for — the
  * payments, orders, receipts, invoices and settlement rows they name — and
  * answers for the rest without a read. An entry the reads cannot place keeps
  * its source document number.
@@ -130,18 +161,26 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
     for (const o of (Array.isArray(data) ? data : []) as Array<{ doc_no: string; debtor_name: string | null }>) customerOfOrder.set(String(o.doc_no), String(o.debtor_name ?? ''));
   }
 
-  const pis = await lookup(sb, companyId, 'purchase_invoices', 'invoice_number', 'invoice_number, supplier_invoice_ref', docsOf(['PI']), 'purchase invoices');
-  if (!pis.ok) return pis;
-  const apis = await lookup(sb, companyId, 'ap_invoices', 'invoice_number', 'invoice_number, supplier_invoice_ref', docsOf(['API']), 'AP invoices');
-  if (!apis.ok) return apis;
-  const sis = await lookup(sb, companyId, 'sales_invoices', 'invoice_number', 'invoice_number, so_doc_no, debtor_name', docsOf(['SI']), 'sales invoices');
-  if (!sis.ok) return sis;
-  const dis = await lookup(sb, companyId, 'acc_deposit_invoices', 'di_number', 'di_number, so_doc_no, party_name', docsOf(['DI']), 'deposit invoices');
-  if (!dis.ok) return dis;
-  const cns = await lookup(sb, companyId, 'acc_credit_notes', 'note_number', 'note_number, so_doc_no, party_name', docsOf(['CN']), 'credit notes');
-  if (!cns.ok) return cns;
-  const pvs = await lookup(sb, companyId, 'payment_vouchers', 'pv_number', 'pv_number, payee_name, refund_source_doc_no', docsOf(['PV']), 'vouchers');
-  if (!pvs.ok) return pvs;
+  const papers = new Map<string, Rows>();
+  const papersAsked = Object.entries(PAPERS).flatMap(([type, p]) => chunks(docsOf([type])).map((numbers) => ({ type, p, numbers })));
+  const papersRead = await mapBounded(papersAsked, 6, async ({ type, p, numbers }) => ({
+    type, read: await lookup(sb, companyId, p.table, p.number, ['id', p.number, p.second, p.whose].filter(Boolean).join(', '), numbers, p.label),
+  }));
+  for (const { type, read } of papersRead) {
+    if (!read.ok) return read;
+    papers.set(type, new Map([...(papers.get(type) ?? []), ...read.rows]));
+  }
+  const invoicePayments = await lookup(sb, companyId, 'sales_invoice_payments', 'id', 'id, sales_invoice_id', docsOf(['SIPAY']), 'invoice payments');
+  if (!invoicePayments.ok) return invoicePayments;
+  const paidIds = [...new Set([...invoicePayments.rows.values()].flatMap((p) => str(p.sales_invoice_id) ?? []))];
+  const paidInvoices = await lookup(sb, companyId, 'sales_invoices', 'id', 'id, invoice_number', paidIds, 'sales invoices');
+  if (!paidInvoices.ok) return paidInvoices;
+  const orderDocument = (so: string | null): JournalDocument | null => (so ? { kind: 'SO', id: so, number: so } : null);
+  const paidDocument = (payment: string): JournalDocument | null => {
+    const id = str(invoicePayments.rows.get(payment)?.sales_invoice_id);
+    const number = id && str(paidInvoices.rows.get(id)?.invoice_number);
+    return id && number ? { kind: 'SI', id, number } : null;
+  };
 
   const settleKeys = docsOf(['SETTLE', 'SETTLEMOVE']);
   const rowIds = [...new Set(settleKeys.map((k) => Number(k.split('-')[1])).filter((n) => Number.isInteger(n)))];
@@ -184,6 +223,7 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
 
   for (const e of entries) {
     const base = baseTypeOf(e.sourceType);
+    const paper = Object.hasOwn(PAPERS, base) ? PAPERS[base]! : null;
     const doc = e.sourceDocNo ? String(e.sourceDocNo) : null;
     const party = e.partyName ? String(e.partyName) : null;
     const note = e.notes ? String(e.notes) : null;
@@ -196,6 +236,7 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
         who: (so ? customerOfOrder.get(so) : null) || party || note,
         doc: so ?? doc,
         doc2: from,
+        document: orderDocument(so),
       };
     } else if ((base === 'SOPAY' || base === 'SIPAY') && doc) {
       const so = orderOfPayment.get(doc) ?? null;
@@ -205,46 +246,38 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
         who: (so ? customerOfOrder.get(so) : null) || party || note,
         doc: or ?? so ?? doc,
         doc2: or ? so : null,
+        document: orderDocument(so) ?? paidDocument(doc),
       };
     } else if (base === 'SETTLEBANK' && doc) {
       const [, batch, receipt] = doc.split('-');
       const acquirer = acquirerOfBatch.get(Number(batch)) ?? 'Card';
       const r = receipts.get(Number(receipt));
-      ref = { reference: `${acquirer} payout${r?.received_on ? ` ${fmtDate(r.received_on)}` : ''}`, who: acquirer, doc: `${acquirer} payout${r?.received_on ? ` ${fmtDate(r.received_on)}` : ''}`, doc2: r?.bank_ref ?? null };
+      ref = { reference: `${acquirer} payout${r?.received_on ? ` ${fmtDate(r.received_on)}` : ''}`, who: acquirer, doc: `${acquirer} payout${r?.received_on ? ` ${fmtDate(r.received_on)}` : ''}`, doc2: r?.bank_ref ?? null, document: null };
     } else if ((base === 'SETTLE' || base === 'SETTLEMOVE') && doc) {
       const row = settleRows.get(Number(doc.split('-')[1]));
       const acquirer = row?.acquirer_code ?? 'Card';
-      ref = { reference: doc, who: party ?? acquirer, doc: row ? `${acquirer} settlement${row.txn_date ? ` ${fmtDate(String(row.txn_date).slice(0, 10))}` : ''}` : doc, doc2: row?.ref ?? null };
+      ref = { reference: doc, who: party ?? acquirer, doc: row ? `${acquirer} settlement${row.txn_date ? ` ${fmtDate(String(row.txn_date).slice(0, 10))}` : ''}` : doc, doc2: row?.ref ?? null, document: null };
     } else if (base === 'SETTLECHARGE' && doc && KEPT_CHARGE.test(doc)) {
       const r = receipts.get(Number(KEPT_CHARGE.exec(doc)?.[1]));
       const acquirer = r?.batch_id != null ? (acquirerOfBatch.get(r.batch_id) ?? 'Card') : 'Card';
-      ref = { reference: doc, who: party ?? acquirer, doc: r ? `${acquirer} charge${r.received_on ? ` ${fmtDate(r.received_on)}` : ''}` : doc, doc2: r?.bank_ref ?? null };
+      ref = { reference: doc, who: party ?? acquirer, doc: r ? `${acquirer} charge${r.received_on ? ` ${fmtDate(r.received_on)}` : ''}` : doc, doc2: r?.bank_ref ?? null, document: null };
     } else if (base === 'SETTLECHARGE' && doc) {
       const ch = charges.get(Number(doc.split('-')[1]));
       const acquirer = ch?.batch_id != null ? (acquirerOfBatch.get(ch.batch_id) ?? 'Card') : 'Card';
-      ref = { reference: doc, who: party ?? acquirer, doc: ch ? `${acquirer} charge${ch.settled_on ? ` ${fmtDate(ch.settled_on)}` : ''}` : doc, doc2: null };
+      ref = { reference: doc, who: party ?? acquirer, doc: ch ? `${acquirer} charge${ch.settled_on ? ` ${fmtDate(ch.settled_on)}` : ''}` : doc, doc2: null, document: null };
     } else if (base === 'STOCKADJ' && doc) {
-      ref = { reference: doc, who: party ?? note, doc: stockMonthLabel(doc), doc2: null };
+      ref = { reference: doc, who: party ?? note, doc: stockMonthLabel(doc), doc2: null, document: null };
     } else if (base === 'COMMREL' && doc) {
-      ref = { reference: doc, who: party ?? note, doc: commissionMonthLabel(doc), doc2: null };
-    } else if (base === 'PI' && doc) {
-      ref = { reference: doc, who: party ?? note, doc, doc2: str(pis.rows.get(doc)?.supplier_invoice_ref) };
-    } else if (base === 'API' && doc) {
-      ref = { reference: doc, who: party ?? note, doc, doc2: str(apis.rows.get(doc)?.supplier_invoice_ref) };
-    } else if (base === 'SI' && doc) {
-      const si = sis.rows.get(doc);
-      ref = { reference: doc, who: party ?? str(si?.debtor_name) ?? note, doc, doc2: str(si?.so_doc_no) };
-    } else if (base === 'DI' && doc) {
-      const di = dis.rows.get(doc);
-      ref = { reference: doc, who: party ?? str(di?.party_name) ?? note, doc, doc2: str(di?.so_doc_no) };
-    } else if (base === 'CN' && doc) {
-      const cn = cns.rows.get(doc);
-      ref = { reference: doc, who: party ?? str(cn?.party_name) ?? note, doc, doc2: str(cn?.so_doc_no) };
-    } else if (base === 'PV' && doc) {
-      const pv = pvs.rows.get(doc);
-      ref = { reference: doc, who: party ?? str(pv?.payee_name) ?? note, doc, doc2: str(pv?.refund_source_doc_no) };
+      ref = { reference: doc, who: party ?? note, doc: commissionMonthLabel(doc), doc2: null, document: null };
+    } else if (paper && doc) {
+      const row = papers.get(base)?.get(doc);
+      const id = str(row?.id);
+      ref = {
+        reference: doc, who: party ?? (paper.whose ? str(row?.[paper.whose]) : null) ?? note, doc, doc2: paper.second ? str(row?.[paper.second]) : null,
+        document: id ? { kind: paper.kind, id, number: doc } : null,
+      };
     } else {
-      ref = { reference: doc, who: party ?? note, doc, doc2: null };
+      ref = { reference: doc, who: party ?? note, doc, doc2: null, document: null };
     }
     refs.set(e.jeNo, ref);
   }
@@ -255,5 +288,5 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
 export async function withJournalRefs<T extends JournalRefSource>(sb: Db, companyId: number, entries: T[]): Promise<{ ok: true; entries: Array<T & JournalRef> } | { ok: false; reason: string }> {
   const r = await resolveJournalRefs(sb, companyId, entries);
   if (!r.ok) return r;
-  return { ok: true, entries: entries.map((e) => ({ ...e, ...(r.refs.get(e.jeNo) ?? { reference: e.sourceDocNo ?? null, who: e.partyName ?? null, doc: e.sourceDocNo ?? null, doc2: null }) })) };
+  return { ok: true, entries: entries.map((e) => ({ ...e, ...(r.refs.get(e.jeNo) ?? { reference: e.sourceDocNo ?? null, who: e.partyName ?? null, doc: e.sourceDocNo ?? null, doc2: null, document: null }) })) };
 }

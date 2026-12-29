@@ -1,19 +1,21 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useReturnState } from '../../../lib/returnState';
 import { cellText, fmtPctBeside, type GridColumn, type GridRow, type GridValue } from './FinanceGrid';
 
 const boxesOf = (v: GridValue) => (v != null && typeof v === 'object' && 'sen' in v ? v.boxes : null);
 
 /** The same rows on a phone: the name, its total, and every other column one press down. */
-export function FinanceGridPhone({ columns, rows, isOpen, toggle, showPct }: {
+export function FinanceGridPhone({ layoutKey, columns, rows, isOpen, toggle, showPct }: {
+  layoutKey: string;
   columns: GridColumn[];
   rows: GridRow[];
   isOpen: (r: GridRow, depth: number) => boolean;
   toggle: (id: string, openNow: boolean) => void;
   showPct: boolean;
 }) {
-  const [shownRows, setShownRows] = useState<ReadonlySet<string>>(() => new Set());
-  const [drill, setDrill] = useState<{ key: string; col: string } | null>(null);
+  const [shownRows, setShownRows] = useReturnState<ReadonlySet<string>>(`phone-shown:${layoutKey}`, new Set());
+  const [drill, setDrill] = useReturnState<{ key: string; col: string } | null>(`phone-drill:${layoutKey}`, null);
   const close = () => setDrill(null);
   const main = columns.find((c) => c.total) ?? [...columns].reverse().find((c) => c.kind === 'money');
   const printed = (r: GridRow, c: GridColumn): ReactNode => {

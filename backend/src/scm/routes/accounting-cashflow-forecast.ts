@@ -207,7 +207,7 @@ export function forecastMonthReport(month: string, legs: readonly CashLeg[], lai
     row.totalSen += l.sen;
     book.set(l.key, row);
     entries.push({
-      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, narration: l.note,
+      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, orderNo: l.source === 'order' ? l.ref : null, narration: l.note,
       party: l.party, side: l.flow === 'in' ? 'R' : 'P', rowKey: l.key, column: FORECAST_COLUMN, sen: l.sen,
     });
   }

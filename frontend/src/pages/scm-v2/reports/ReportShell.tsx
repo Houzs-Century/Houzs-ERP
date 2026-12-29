@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../../components/Layout';
+import { useReturnPlace } from '../../../lib/returnState';
 import { todayMyt } from '../../../vendor/scm/lib/dates';
 import { PNL_CHOICES, PNL_SIDE_BY_SIDE, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportById, type ReportId } from '../reports-catalog';
 import { ReportRail, reportListEntries, useRailPinned, useVisibleReports } from './ReportRail';
@@ -34,6 +35,7 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
   useEffect(() => {
     if (item.gate) writeLastReport(item.navTo);
   }, [item]);
+  useReturnPlace();
   const reports = useVisibleReports();
   const [pinned, setPinned] = useRailPinned();
   const [params] = useSearchParams();

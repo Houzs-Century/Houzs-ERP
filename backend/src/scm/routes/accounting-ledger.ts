@@ -33,7 +33,7 @@ import { chunkIn, PAGE } from '../lib/paginate-all';
 import { resolveRoles } from '../../acc/rules';
 import { dayBefore } from '../../acc/books-opening';
 import { classifyJournal, type JournalClass } from '../../acc/journal-class';
-import { resolveJournalRefs } from '../../acc/journal-refs';
+import { resolveJournalRefs, type JournalDocument, type JournalRef } from '../../acc/journal-refs';
 import { ledgerLines, ledgerReadStatus, ledgerSums, wholeRead } from '../../acc/ledger-reads';
 import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
 
@@ -57,6 +57,7 @@ export type LedgerLine = {
   counter: { code: string; name: string; more: number } | null;
   doc: string | null;
   doc2: string | null;
+  document: JournalDocument | null;
   description: string | null;
   who: string | null;
   debitSen: number;
@@ -226,6 +227,7 @@ export const ledgerReport = async (c: any): Promise<Response> => {
         counter: counterOf(l, entry),
         doc: ref?.doc ?? l.source_doc_no ?? null,
         doc2: ref?.doc2 ?? null,
+        document: ref?.document ?? null,
         description: (l.notes && String(l.notes)) || narration.get(l.je_no) || null,
         who: ref?.who ?? l.party_name ?? null,
         debitSen,
@@ -244,4 +246,44 @@ export const ledgerReport = async (c: any): Promise<Response> => {
     totals: { debitSen: blocks.reduce((s, b) => s + b.debitSen, 0), creditSen: blocks.reduce((s, b) => s + b.creditSen, 0) },
   };
   return c.json(report);
+};
+
+/** The most entries and bills one read names. */
+export const JOURNAL_REFS_MAX = 300;
+const BILL_TYPES = ['PI', 'API', 'ODB'] as const;
+const listed = (v: unknown): string[] => [...new Set(String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
+
+/** GET /gl/refs?je=<entries' numbers>&bill=<bills' numbers>, by commas — the document each is filed under and the page
+    it opens, for a list that holds only the numbers: the Cash Flow's entries and the supplier bills of its forecast,
+    Operation's sheet with the bills to its other debtors. A number that is nothing of the company's is left out. */
+export const journalRefsReport = async (c: any): Promise<Response> => {
+  if (!requirePerm(c)) return c.json(NO_PERM, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const jeNos = listed(c.req.query('je'));
+  const billNos = listed(c.req.query('bill'));
+  const asked = jeNos.length + billNos.length;
+  if (asked === 0 || asked > JOURNAL_REFS_MAX) {
+    return c.json({ error: 'bad_entries', message: `Name from 1 to ${JOURNAL_REFS_MAX} entries and bills.` }, 400);
+  }
+  const sb = c.get('supabase');
+  const entries = await chunkIn<{ je_no: string; source_type: string | null; source_doc_no: string | null; narration: string | null }>(jeNos, (batch, f, t) =>
+    sb.from('journal_entries').select('je_no, source_type, source_doc_no, narration').eq('company_id', co.companyId).in('je_no', batch).order('je_no').range(f, t));
+  if (entries.error) return c.json({ error: 'load_failed', reason: entries.error.message }, 500);
+  const refs = await resolveJournalRefs(sb, co.companyId, [
+    ...entries.data.map((e) => ({ jeNo: e.je_no, sourceType: e.source_type, sourceDocNo: e.source_doc_no, partyName: null, notes: e.narration })),
+    ...BILL_TYPES.flatMap((type) => billNos.map((no) => ({ jeNo: `${type}:${no}`, sourceType: type, sourceDocNo: no }))),
+  ]);
+  if (!refs.ok) return c.json({ error: 'load_failed', reason: refs.reason }, 500);
+  const byEntry: Record<string, Pick<JournalRef, 'doc' | 'document'>> = {};
+  for (const e of entries.data) {
+    const r = refs.refs.get(e.je_no);
+    if (r) byEntry[e.je_no] = { doc: r.doc, document: r.document };
+  }
+  const byBill: Record<string, JournalDocument> = {};
+  for (const no of billNos) {
+    const [d] = BILL_TYPES.flatMap((type) => refs.refs.get(`${type}:${no}`)?.document ?? []);
+    if (d) byBill[no] = d;
+  }
+  return c.json({ entries: byEntry, bills: byBill });
 };
