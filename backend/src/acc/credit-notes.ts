@@ -10,7 +10,7 @@
 // here: the number, the header and its lines, the journal by kind through
 // the one gate, the contra on cancel. The route keeps what is the caller's —
 // permissions, the party lookup, the leaf check on a typed account, the
-// draft edit.
+// edit.
 //
 //   CN  — to a customer: Dr each line's account / Cr AR, party the customer.
 //   DN  — to a customer: Dr AR, party the customer / Cr each line's account.
@@ -115,6 +115,26 @@ export type InsertCreditNoteInput = {
   createdBy: string | null;
 };
 
+const noteLineRows = (companyId: number, noteId: string, lines: readonly CreditNoteLineInput[]): Row[] => lines.map((l, i) => ({
+  company_id: companyId, note_id: noteId, line_no: i + 1, description: l.description, account_code: l.code, amount_sen: l.amountSen,
+  project_id: l.projectId ?? null,
+  delivery_return_item_id: l.returnItemId ?? null, qty: l.returnItemId ? l.qty ?? null : null,
+}));
+
+/** A note's lines, replaced by these: null once they are in, else the
+    database's own words. An edit runs on PostgREST, which answers a refusal, or
+    inside a transaction, whose client throws it. */
+export async function replaceNoteLines(sb: Db, p: { companyId: number; noteId: string; lines: readonly CreditNoteLineInput[] }): Promise<string | null> {
+  try {
+    const { error: delErr } = await sb.from('acc_credit_note_lines').delete().eq('company_id', p.companyId).eq('note_id', p.noteId);
+    if (delErr) return String(delErr.message);
+    const { error } = await sb.from('acc_credit_note_lines').insert(noteLineRows(p.companyId, p.noteId, p.lines));
+    return error ? String(error.message) : null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
 /** Raise a DRAFT note: the number, the header, the lines — the lines' failure
     takes the header with it, so a note is never on file without them. */
 export async function insertCreditNote(sb: Db, p: InsertCreditNoteInput): Promise<{ ok: true; note: Row } | { ok: false; reason: string }> {
@@ -151,11 +171,7 @@ export async function insertCreditNote(sb: Db, p: InsertCreditNoteInput): Promis
     created_by: p.createdBy,
   }).select(CREDIT_NOTE_HEADER).single();
   if (insErr || !note) return { ok: false, reason: insErr?.message ?? 'insert returned nothing' };
-  const { error: lineErr } = await sb.from('acc_credit_note_lines').insert(lines.map((l, i) => ({
-    company_id: p.companyId, note_id: (note as Row).id, line_no: i + 1, description: l.description, account_code: l.code, amount_sen: l.amountSen,
-    project_id: l.projectId ?? null,
-    delivery_return_item_id: l.returnItemId ?? null, qty: l.returnItemId ? l.qty ?? null : null,
-  })));
+  const { error: lineErr } = await sb.from('acc_credit_note_lines').insert(noteLineRows(p.companyId, String((note as Row).id), lines));
   if (lineErr) {
     await sb.from('acc_credit_notes').delete().eq('company_id', p.companyId).eq('id', (note as Row).id);
     return { ok: false, reason: lineErr.message };
@@ -163,14 +179,10 @@ export async function insertCreditNote(sb: Db, p: InsertCreditNoteInput): Promis
   return { ok: true, note: note as Row };
 }
 
-/** Post one note's journal through the one gate — keyed (kind, note number),
-    so a second post echoes — and mark it POSTED. A cancelled note refuses. */
-export async function postCreditNote(
-  sb: Db,
-  p: { companyId: number; note: Row; actor: string | null },
-): Promise<{ ok: true; jeNo: string; status: 'posted' | 'already_posted' } | { ok: false; status: string; reason: string }> {
+type Booked = { ok: true; jeNo: string; status: 'posted' | 'already_posted' } | { ok: false; status: string; reason: string };
+
+async function bookNote(sb: Db, p: { companyId: number; note: Row; edited: boolean }): Promise<Booked> {
   const note = p.note;
-  if (note.status === 'CANCELLED') return { ok: false, status: 'cancelled', reason: `${note.note_number} is cancelled.` };
   const { data: lineRows, error: lErr } = await sb.from('acc_credit_note_lines')
     .select(CREDIT_NOTE_LINE).eq('company_id', p.companyId).eq('note_id', note.id).order('line_no');
   if (lErr) return { ok: false, status: 'load_failed', reason: lErr.message };
@@ -220,17 +232,52 @@ export async function postCreditNote(
     entryDate: String(note.note_date),
     sourceType: kind,
     sourceDocNo: String(note.note_number),
-    narration: `${NOTE_KIND_WORD[kind]} ${note.note_number} — ${party.name ?? party.code ?? 'party'}${note.reason ? ` (${note.reason})` : ''}`,
+    narration: `${NOTE_KIND_WORD[kind]} ${note.note_number} — ${party.name ?? party.code ?? 'party'}${note.reason ? ` (${note.reason})` : ''}${p.edited ? ' — edited' : ''}`,
     lines: ruleLines,
   });
   if (!je.ok) return { ok: false, status: je.status, reason: (je as { reason?: string }).reason ?? je.status };
+  return { ok: true, jeNo: je.jeNo, status: je.status === 'already_posted' ? 'already_posted' : 'posted' };
+}
+
+/** Post one note's journal through the one gate — keyed (kind, note number),
+    so a second post echoes — and mark it POSTED. A cancelled note refuses. */
+export async function postCreditNote(sb: Db, p: { companyId: number; note: Row; actor: string | null }): Promise<Booked> {
+  const note = p.note;
+  if (note.status === 'CANCELLED') return { ok: false, status: 'cancelled', reason: `${note.note_number} is cancelled.` };
+  const je = await bookNote(sb, { companyId: p.companyId, note, edited: false });
+  if (!je.ok) return je;
   if (note.status === 'DRAFT') {
     const { error: upErr } = await sb.from('acc_credit_notes').update({
       status: 'POSTED', je_no: je.jeNo, posted_at: new Date().toISOString(), posted_by: p.actor, updated_at: new Date().toISOString(),
     }).eq('company_id', p.companyId).eq('id', note.id);
     if (upErr) return { ok: false, status: 'save_failed', reason: upErr.message };
   }
-  return { ok: true, jeNo: je.jeNo, status: je.status === 'already_posted' ? 'already_posted' : 'posted' };
+  return je;
+}
+
+/** A posted note's journal written again for the note as it now stands (owner
+    2026-12-29: 「可以做了」 — as a posted supplier bill's): the old entry gets
+    its contra on the note's old date, the fresh one is dated as the note now
+    is, and the note names it. One transaction with the edit, or neither. */
+export async function repostCreditNote(
+  sb: Db,
+  p: { companyId: number; note: Row; oldDate: string },
+): Promise<{ ok: true; jeNo: string; note: Row } | { ok: false; status: string; reason: string }> {
+  const kind = String(p.note.kind) as NoteKind;
+  const rev = await reverseJournal(sb, {
+    sourceType: kind,
+    sourceDocNo: String(p.note.note_number),
+    companyId: p.companyId,
+    narration: (orig) => `Reversal of ${orig.je_no} — ${NOTE_KIND_WORD[kind].toLowerCase()} ${p.note.note_number} edited`,
+    entryDate: p.oldDate,
+  });
+  if (!rev.ok) return { ok: false, status: rev.status, reason: (rev as { reason?: string }).reason ?? rev.status };
+  const je = await bookNote(sb, { companyId: p.companyId, note: p.note, edited: true });
+  if (!je.ok) return je;
+  const { data, error } = await sb.from('acc_credit_notes').update({ je_no: je.jeNo })
+    .eq('company_id', p.companyId).eq('id', p.note.id).select(CREDIT_NOTE_HEADER).single();
+  if (error || !data) return { ok: false, status: 'save_failed', reason: error?.message ?? 'update returned nothing' };
+  return { ok: true, jeNo: je.jeNo, note: data as Row };
 }
 
 /** Cancel one note: the contra for a posted one (dated the day of the

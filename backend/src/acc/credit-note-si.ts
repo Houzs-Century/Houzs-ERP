@@ -177,6 +177,16 @@ export async function depositPapers(sb: Db, companyId: number, notes: readonly R
   return { ok: true, value: out };
 }
 
+/** Why a posted deposit paper is not edited: the system raised it, its date and
+    its amount are its deposit's. */
+export const depositPaperEditRefusal = (noteNo: string, paper: DepositPaper): string => {
+  const does = paper.kind === 'refund' ? 'takes back a deposit for a refund'
+    : paper.kind === 'move' ? 'moved a deposit to another order'
+    : paper.kind === 'autocount' ? 'brings the deposit paid in AutoCount onto the customer'
+    : `closes deposit invoice ${paper.di ?? ''} at the final invoice`;
+  return `${noteNo} ${does} — its date and amount are the deposit's, so it is not edited.`;
+};
+
 /** Why a deposit paper is refused a knock-off, in the words the note page shows. */
 export const depositPaperRefusal = (noteNo: string, paper: DepositPaper): string => {
   if (paper.kind === 'refund') return `${noteNo} takes back a deposit for a refund — that money went back to the customer, so it knocks nothing off.`;

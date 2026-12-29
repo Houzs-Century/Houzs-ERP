@@ -176,7 +176,7 @@ export const useUpdateCreditNote = () => {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, ...body }: { id: string; noteDate?: string; reason?: string | null; sourceDocNo?: string | null; notes?: string | null; lines?: CreditNoteLineInput[]; allocations?: KnockOffTarget[] }) =>
-      authedFetch<{ ok: boolean; note: CreditNote }>(`/credit-notes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+      authedFetch<{ ok: boolean; note: CreditNote; reposted?: boolean; jeNo?: string }>(`/credit-notes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: () => invalidate(qc),
   });
 };
