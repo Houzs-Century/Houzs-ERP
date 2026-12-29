@@ -22,7 +22,7 @@ mfgSalesOrders.get('/debtors/search', async (c) => {
 
   const seen = new Set<string>();
   const out = [];
-  for (const r of (data ?? []) as Array<Record<string, string | null>>) {
+  for (const r of data as Array<Record<string, string | null>>) {
     const key = (r.debtor_code || r.debtor_name || '').trim().toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);
