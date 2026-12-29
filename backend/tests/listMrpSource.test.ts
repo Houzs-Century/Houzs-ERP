@@ -430,11 +430,22 @@ describe('SO detail coverage (YH 14 Dec 2026: from the snapshot, live after this
   });
 });
 
-describe('snapshot age vs the office-hours refresh', () => {
-  it('a snapshot from one due tick is still served until 5 min after the next due tick', () => {
-    const ticks = Array.from({ length: 48 }, (_, i) => Date.parse('2026-12-02T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
+describe('snapshot age vs the refresh schedule', () => {
+  it('a snapshot from one due tick is served until 5 min after the next due tick, nights and Sunday included', () => {
+    const ticks = Array.from({ length: 96 * 8 }, (_, i) => Date.parse('2026-11-30T00:00:00Z') + i * 15 * 60_000).filter(planningRefreshDue);
     for (let i = 1; i < ticks.length; i++) {
-      expect(decideListMrp(new Date(ticks[i - 1]!).toISOString(), false, ticks[i]! + 5 * 60_000)).toEqual({ use: 'snapshot' });
+      expect(decideListMrp(new Date(ticks[i - 1]!).toISOString(), false, ticks[i]! + 5 * 60_000), new Date(ticks[i]!).toISOString()).toEqual({ use: 'snapshot' });
     }
+  });
+
+  it('at 23:58 Malaysia time the coverage run reads the 23:00 snapshot and runs no live MRP', async () => {
+    const { sb, snapshots } = world(tables(2));
+    const stored = { skus: [], sofaSets: [], from: 'snapshot' };
+    snapshots.mrp_list_snapshots.set(2, { result: stored, computed_at: '2026-12-29T15:00:00.000Z' });
+    expect(await coverageMrp(sb, ctx(2).c, null, () => Date.parse('2026-12-29T15:58:00.000Z'))).toEqual(stored);
+  });
+
+  it('a night snapshot that missed its next refresh by more than 15 min is still replaced by a live run', () => {
+    expect(decideListMrp('2026-12-29T15:00:00.000Z', false, Date.parse('2026-12-29T16:15:00.001Z'))).toEqual({ use: 'live', reason: 'stale' });
   });
 });

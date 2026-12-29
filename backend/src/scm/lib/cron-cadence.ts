@@ -4,6 +4,14 @@ export const OFFICE_HOURS_REFRESH_MIN = 30;
 /** The :00 tick of the 15-minute cron. The Procurement Overview rebuilds on it day and night (Supabase egress, 28 Dec 2026), the MRP snapshot at night and on Sunday. */
 export const hourlyRefreshDue = (scheduledTime: number): boolean => new Date(scheduledTime).getUTCMinutes() < 15;
 
+function inOfficeHours(ms: number): boolean {
+  const t = new Date(ms);
+  return t.getUTCDay() !== 0 && t.getUTCHours() < 12;
+}
+
+/** Minutes from a planning refresh at `ms` to the next one. */
+export const planningRefreshStepMin = (ms: number): number => (inOfficeHours(ms) ? OFFICE_HOURS_REFRESH_MIN : 60);
+
 /**
  * Schedule A (owner, 2 Dec 2026): the MRP snapshot
  * rebuilds every OFFICE_HOURS_REFRESH_MIN in office hours and hourly otherwise. Office hours are
@@ -11,7 +19,5 @@ export const hourlyRefreshDue = (scheduledTime: number): boolean => new Date(sch
  * `scheduledTime` is the cron event's epoch ms; the hourly run is the :00 tick.
  */
 export function planningRefreshDue(scheduledTime: number): boolean {
-  const t = new Date(scheduledTime);
-  const officeHours = t.getUTCDay() !== 0 && t.getUTCHours() < 12;
-  return (officeHours && t.getUTCMinutes() % OFFICE_HOURS_REFRESH_MIN < 15) || hourlyRefreshDue(scheduledTime);
+  return (inOfficeHours(scheduledTime) && new Date(scheduledTime).getUTCMinutes() % OFFICE_HOURS_REFRESH_MIN < 15) || hourlyRefreshDue(scheduledTime);
 }
