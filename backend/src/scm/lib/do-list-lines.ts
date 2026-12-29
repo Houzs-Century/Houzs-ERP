@@ -9,6 +9,7 @@
 // list's filter matches. Both go through attachDoLines.
 // ----------------------------------------------------------------------------
 
+import { eager } from './concurrency';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { activeCompanyId, scopeToCompany, type CompanyScopeCtx } from './companyScope';
@@ -113,14 +114,15 @@ type HeaderFields = { id: string } & Record<string, unknown> & {
 };
 
 async function doBookHeaders(sb: Sb, c: CompanyScopeCtx, rows: readonly HeaderFields[], ids: string[]) {
-  const acNo = await lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
+  const acNoRead = lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
     scopeToCompany(sb.from('delivery_orders').select('id, linked_ac_docno, do_number, status, debtor_code, debtor_name'), c)
       .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}` };
-  const staff = await lookupByIds<{ id: string; name: string | null }>(
+  const staffRead = lookupByIds<{ id: string; name: string | null }>(
     rows.map((r) => r.salesperson_id ?? null),
     (batch, from, to) => sb.from('staff').select('id, name')
       .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const [acNo, staff] = await Promise.all([acNoRead, staffRead]);
+  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}` };
   if (staff.error) return { error: `staff: ${staff.error}` };
   const bookOf = (r: HeaderFields): { inBook: boolean; book: DoBookHeader } => {
     const acDocNo = text(acNo.byId.get(r.id)?.linked_ac_docno);
@@ -145,9 +147,11 @@ export async function buildDoListHeads(
   deps: DoListRowDeps,
 ): Promise<{ error: string | null; rows: Array<{ id: string } & Record<string, unknown>> }> {
   if (raw.length === 0) return { error: null, rows: [] };
-  const books = await doBookHeaders(sbIn as unknown as Sb, c, raw, [...new Set(raw.map((r) => r.id))]);
+  const [books, processing] = await Promise.all([
+    doBookHeaders(sbIn as unknown as Sb, c, raw, [...new Set(raw.map((r) => r.id))]),
+    soProcessingDates(sbIn, raw),
+  ]);
   if (books.error !== null) return { error: books.error, rows: [] };
-  const processing = await soProcessingDates(sbIn, raw);
   const hidden = canViewScmFinance(c) ? [] : deps.financeKeys;
   return {
     error: null,
@@ -176,6 +180,15 @@ export async function attachDoLines(
   const ids = [...new Set(rows.map((r) => r.id))];
   if (ids.length === 0) return { error: null, lineCount: 0 };
 
+  const booksRead = eager(doBookHeaders(sb, c, rows, ids));
+  const pendingRead = eager(booksRead.then((read) => {
+    const books = read();
+    return books.error === null ? doLineRemaining(sb, ids, 'invoiceable', books.headers) : null;
+  }));
+  const whRead = eager(lookupByIds<{ id: string; code: string | null; name: string | null }>(
+    rows.map((r) => r.warehouse_id ?? null),
+    (batch, from, to) => sb.from('warehouses').select('id, code, name')
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>));
   const lineRead = await chunkIn<LineRow>(ids, (batch, from, to) =>
     scopeToCompany(sb.from('delivery_order_items').select(opts.charges ? `${DO_LINE_READ_COLS}, line_total_sen` : DO_LINE_READ_COLS), c)
       .in('delivery_order_id', batch).order('delivery_order_id', { ascending: true }).order('id', { ascending: true })
@@ -183,21 +196,37 @@ export async function attachDoLines(
   if (lineRead.error) return { error: `lines: ${lineRead.error.message}`, lineCount: 0 };
   const all = lineRead.data;
 
-  const books = await doBookHeaders(sb, c, rows, ids);
-  if (books.error !== null) return { error: books.error, lineCount: 0 };
-
-  const pending = await doLineRemaining(sb, ids, 'invoiceable', books.headers);
-  if (!pending.ok) return { error: `invoiced quantities: ${pending.reason}`, lineCount: 0 };
-
   type SiLine = { id: string; do_item_id: string | null; sales_invoice_id: string | null };
-  const siLines = await chunkIn<SiLine>(all.map((l) => l.id), (batch, from, to) =>
+  const invoicedRead = eager(chunkIn<SiLine>(all.map((l) => l.id), (batch, from, to) =>
     scopeToCompany(sb.from('sales_invoice_items').select('id, do_item_id, sales_invoice_id'), c)
-      .in('do_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+      .in('do_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>)
+    .then(async (siLines) => ({
+      siLines,
+      sis: await lookupByIds<{ id: string; invoice_number: string | null; status: string | null }>(
+        siLines.data.map((l) => l.sales_invoice_id),
+        (batch, from, to) => scopeToCompany(sb.from('sales_invoices').select('id, invoice_number, status'), c)
+          .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>),
+    })));
+  type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null };
+  const orderedRead = eager(chunkIn<PoLine>([...new Set(all.map((l) => l.so_item_id).filter((x): x is string => !!x))], (batch, from, to) =>
+    scopeToCompany(sb.from('purchase_order_items').select('id, so_item_id, purchase_order_id'), c)
+      .in('so_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>)
+    .then(async (poLines) => ({
+      poLines,
+      pos: await lookupByIds<{ id: string; po_number: string | null; status: string | null }>(
+        poLines.data.map((l) => l.purchase_order_id),
+        (batch, from, to) => scopeToCompany(sb.from('purchase_orders').select('id, po_number, status'), c)
+          .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>),
+    })));
+  const bindingsRead = eager(bindingsFor(sb as never, (c.get('companyId') as number | undefined) ?? null, all.map((l) => l.item_code ?? '')));
+
+  const books = (await booksRead)();
+  if (books.error !== null) return { error: books.error, lineCount: 0 };
+  const pending = (await pendingRead)();
+  if (!pending) return { error: 'invoiced quantities: not read', lineCount: 0 };
+  if (!pending.ok) return { error: `invoiced quantities: ${pending.reason}`, lineCount: 0 };
+  const { siLines, sis } = (await invoicedRead)();
   if (siLines.error) return { error: `sales invoice lines: ${siLines.error.message}`, lineCount: 0 };
-  const sis = await lookupByIds<{ id: string; invoice_number: string | null; status: string | null }>(
-    siLines.data.map((l) => l.sales_invoice_id),
-    (batch, from, to) => scopeToCompany(sb.from('sales_invoices').select('id, invoice_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (sis.error) return { error: `sales invoices: ${sis.error}`, lineCount: 0 };
   const invoiceNos = new Map<string, Set<string>>();
   for (const l of siLines.data) {
@@ -223,16 +252,8 @@ export async function attachDoLines(
   const companyId = activeCompanyId(c) ?? null;
   const soDocOf = (l: LineRow): string | null =>
     l.si && (companyId == null || Number(l.si.company_id) === Number(companyId)) ? text(l.si.doc_no) : null;
-  type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null };
-  const soItemIds = [...new Set(all.map((l) => l.so_item_id).filter((x): x is string => !!x))];
-  const poLines = await chunkIn<PoLine>(soItemIds, (batch, from, to) =>
-    scopeToCompany(sb.from('purchase_order_items').select('id, so_item_id, purchase_order_id'), c)
-      .in('so_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const { poLines, pos } = (await orderedRead)();
   if (poLines.error) return { error: `purchase order lines: ${poLines.error.message}`, lineCount: 0 };
-  const pos = await lookupByIds<{ id: string; po_number: string | null; status: string | null }>(
-    poLines.data.map((l) => l.purchase_order_id),
-    (batch, from, to) => scopeToCompany(sb.from('purchase_orders').select('id, po_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (pos.error) return { error: `purchase orders: ${pos.error}`, lineCount: 0 };
   const poNosBySoItem = new Map<string, Set<string>>();
   for (const l of poLines.data) {
@@ -241,15 +262,12 @@ export async function attachDoLines(
     poNosBySoItem.set(l.so_item_id, (poNosBySoItem.get(l.so_item_id) ?? new Set()).add(p.po_number));
   }
 
-  const wh = await lookupByIds<{ id: string; code: string | null; name: string | null }>(
-    rows.map((r) => r.warehouse_id ?? null),
-    (batch, from, to) => sb.from('warehouses').select('id, code, name')
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const wh = (await whRead)();
   if (wh.error) return { error: `warehouses: ${wh.error}`, lineCount: 0 };
 
   let bindings: Map<string, string>;
   try {
-    bindings = await bindingsFor(sb as never, (c.get('companyId') as number | undefined) ?? null, all.map((l) => l.item_code ?? ''));
+    bindings = (await bindingsRead)();
   } catch (e) {
     return { error: `item bindings: ${(e as Error).message}`, lineCount: 0 };
   }
