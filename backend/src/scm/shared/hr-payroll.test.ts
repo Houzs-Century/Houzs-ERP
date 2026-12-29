@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 
 const FLAT_PRE_BANDS_RULES = normalizePayRules({});
-import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, perkesoContributionSen, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
+import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, otByMultiplier, perkesoContributionSen, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
 import { residentPcbSen, residentTaxSen, resolvePcb } from "./hr-pcb";
 
 const deepavali = new Set(["2026-10-20"]);
@@ -68,7 +68,7 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
     });
     expect(p.daysWorked).toBe(25);
     expect(p.absentDates).toEqual(["2026-11-24"]);
-    expect(p.otDays).toEqual([{ date: "2026-11-25", hours: 2, kind: "WEEKDAY" }]);
+    expect(p.otDays).toMatchObject([{ date: "2026-11-25", hours: 2, kind: "WEEKDAY", paySen: p.otPaySen }]);
     expect(p.basicEarnedSen).toBe(260000 - p.dayRateSen);
   });
 
@@ -196,7 +196,7 @@ describe("computeMonthlyPay", () => {
     expect(clean.daysWorked).toBe(13);
     expect(clean.absentDates).toEqual(after);
     expect(clean.basicEarnedSen).toBe(260000 - 13 * clean.dayRateSen);
-    expect(clean.otDays).toEqual([{ date: "2026-10-15", hours: 2, kind: "WEEKDAY" }]);
+    expect(clean.otDays).toMatchObject([{ date: "2026-10-15", hours: 2, kind: "WEEKDAY", paySen: clean.otPaySen }]);
     expect(stray).toEqual(clean);
     const daily = computeMonthlyPay({ ...base, employee: { ...leaver, payMode: "DAILY", dailyRateSen: 8000 }, days: october([], {}), confirmedOtHoursByDate: null });
     expect(daily.daysWorked).toBe(13);
@@ -398,5 +398,43 @@ describe("PCB", () => {
   test("off is DISABLED; non-resident is a flat 30%", () => {
     expect(resolvePcb({ ...base, pcbEnabled: false, residency: "RESIDENT", category: "SINGLE", childReliefSen: 0, currentRemunerationSen: 600000 }).status).toBe("DISABLED");
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: "NON_RESIDENT", category: null, childReliefSen: null, currentRemunerationSen: 200000 })).toMatchObject({ status: "COMPUTED", pcbSen: 60000 });
+  });
+});
+
+describe("overtime by multiplier and by day", () => {
+  const rules = normalizePayRules({ ...DEFAULT_PAY_RULES, restDayOtNeedsApproval: true, sundayOtTier1Hours: 4, sundayOtTier1Multiplier: 0.5, sundayOtTier2Hours: 8, sundayOtTier2Multiplier: 1, sundayOtMultiplier: 2 });
+  const pay = (confirmed: [string, number][], over: Partial<PayEmployee> = {}, holidays = new Set<string>()) =>
+    computeMonthlyPay({
+      employee: { ...monthly, salarySen: 205000, workingHoursPerDay: 7.5, ...over },
+      year: 2026, month: 12, cycle: DEC, window: DEC, days: [], holidays, shortHours: 0, rulesOn: () => rules, absenceThrough: "2026-11-22", halfPaidLeave: null,
+      confirmedOtHoursByDate: new Map(confirmed),
+    });
+
+  test("the month's hours are split by the multiplier they were paid at, and add up to the overtime pay", () => {
+    const p = pay([["2026-11-24", 2.5], ["2026-11-28", 2.5], ["2026-12-01", 4.5], ["2026-12-04", 1.5], ["2026-12-08", 3], ["2026-12-09", 2.25], ["2026-12-13", 22], ["2026-12-15", 1.5], ["2026-12-16", 2.75], ["2026-12-21", 2], ["2026-12-22", 2]]);
+    expect(otByMultiplier(p.otDays)).toEqual([
+      { multiplier: 0.5, hours: 4, paySen: 1856 },
+      { multiplier: 1, hours: 4, paySen: 3712 },
+      { multiplier: 1.5, hours: 24.5, paySen: 34104 },
+      { multiplier: 2, hours: 14, paySen: 25984 },
+    ]);
+    expect(p.otPaySen).toBe(65656);
+    expect(p.otDays.find((d) => d.date === "2026-12-13")).toEqual({
+      date: "2026-12-13", hours: 22, kind: "SUNDAY", paySen: 31552,
+      bands: [{ hours: 4, multiplier: 0.5, paySen: 1856 }, { hours: 4, multiplier: 1, paySen: 3712 }, { hours: 14, multiplier: 2, paySen: 25984 }],
+    });
+  });
+
+  test("odd hours still add up to the sen, day by day and band by band", () => {
+    const p = pay([["2026-11-24", 1.33], ["2026-11-25", 0.77], ["2026-11-26", 2.41], ["2026-11-29", 5.67], ["2026-12-02", 9.13], ["2026-12-06", 8.29]], { salarySen: 213700, workingHoursPerDay: 9 }, new Set(["2026-12-02"]));
+    const total = (rows: readonly { paySen: number }[]) => rows.reduce((s, r) => s + r.paySen, 0);
+    expect(total(p.otDays)).toBe(p.otPaySen);
+    expect(total(otByMultiplier(p.otDays))).toBe(p.otPaySen);
+    expect(p.otDays.every((d) => total(d.bands) === d.paySen)).toBe(true);
+    expect(total(p.otDays.filter((d) => d.kind === "WEEKDAY"))).toBe(p.otWeekdayPaySen);
+  });
+
+  test("no overtime, no rows", () => {
+    expect(otByMultiplier(pay([]).otDays)).toEqual([]);
   });
 });

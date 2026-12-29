@@ -28,7 +28,7 @@ import { hasPermission } from "../services/permissions";
 import { audit } from "../services/audit";
 import { computePeriod, cutoffDayResolver, lockedPeriods, payslipRow, periodBounds } from "./lib/hr-payroll-store";
 import { payRulesResolver } from "./lib/hr-attendance-store";
-import { variablePayWindow } from "../scm/shared/hr-payroll";
+import { variablePayWindow, type OtDay } from "../scm/shared/hr-payroll";
 import { advanceInstallmentForMonth, advanceRemainingAfterMonth } from "../scm/shared/hr-advance-installment";
 import { advancePayrollMonth, penaltyPeriod, type AllowanceLine } from "./lib/hr-payslip";
 import { mintPenaltyNo } from "./lib/hr-penalty-no";
@@ -107,7 +107,7 @@ export function slipOut(r: SlipRow) {
       daysAfterCycle?: number;
       daysAfterCyclePaySen?: number;
       paidLeaveDates?: string[];
-      otDays: { date: string; hours: number; kind: string }[];
+      otDays: (Pick<OtDay, "date" | "hours" | "kind"> & Partial<OtDay>)[];
       advanceDates: string[];
       pcbNote: string;
       allowances?: AllowanceLine[];

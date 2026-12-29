@@ -426,7 +426,7 @@ export function EmployeeDrawer({ employee, canManage, onClose, onSaved }: { empl
             </Field>
             <Field
               label="Paid outside the ERP up to"
-              hint="PCB settles against the whole year. Copy the totals from 1 January to this month from the other payroll. Leave blank when every month was paid in the ERP."
+              hint="PCB settles against the whole year. Copy the totals from 1 January to this month from the other payroll. Leave blank if the ERP paid the whole year."
               className="col-span-2 max-sm:col-span-1"
             >
               <input type="month" className={inputCls} value={d.taxYtdThrough ?? ""} max={today.slice(0, 7)} onChange={(e) => set("taxYtdThrough", e.target.value || null)} />

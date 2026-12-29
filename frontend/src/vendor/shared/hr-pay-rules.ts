@@ -181,7 +181,7 @@ export type RestDayOtRules = Pick<
  *  multiplier of the band it falls in, past the last band at the flat multiplier
  *  (owner 2026-12-19: Sunday first 4h x1.0, 4 to 8h x1.5, past 8h x2.0; holiday
  *  first 8h x2.0, past 8h x3.0). A band of 0 hours is unused. */
-export function restDayOtUnits(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): number {
+export function restDayOtBands(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): { hours: number; multiplier: number }[] {
   const bands =
     kind === "SUNDAY"
       ? [
@@ -193,16 +193,18 @@ export function restDayOtUnits(hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: R
           { upTo: cfg.holidayOtTier2Hours, x: cfg.holidayOtTier2Multiplier },
         ];
   const top = kind === "SUNDAY" ? cfg.sundayOtMultiplier : cfg.holidayOtMultiplier;
-  let units = 0;
+  const out: { hours: number; multiplier: number }[] = [];
   let from = 0;
-  for (const b of bands) {
-    if (b.upTo <= from) continue;
-    units += Math.max(0, Math.min(hours, b.upTo) - from) * b.x;
+  for (const b of [...bands, { upTo: Number.POSITIVE_INFINITY, x: top }]) {
+    if (b.upTo <= from || hours <= from) continue;
+    out.push({ hours: Math.min(hours, b.upTo) - from, multiplier: b.x });
     from = b.upTo;
-    if (hours <= from) return units;
   }
-  return units + Math.max(0, hours - from) * top;
+  return out;
 }
+
+/** The same hours as one figure: each band's hours times its multiplier. */
+export const restDayOtUnits = (hours: number, kind: "SUNDAY" | "HOLIDAY", cfg: RestDayOtRules): number => restDayOtBands(hours, kind, cfg).reduce((s, b) => s + b.hours * b.multiplier, 0);
 
 /** The rules in force on dateYmd (YYYY-MM-DD). Versions may arrive unsorted. */
 export function resolvePayRulesAsOf(

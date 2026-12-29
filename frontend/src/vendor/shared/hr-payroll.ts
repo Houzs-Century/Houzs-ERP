@@ -6,7 +6,7 @@
  *                   + a leaver's days after the cycle - docked hours x hour rate
  *                   (daily-paid: days worked x day rate - docked hours)
  *   OT            = per day, on that day's pay rules: Sunday and public holiday
- *                   hours in the rules' bands (restDayOtUnits), weekday hours
+ *                   hours in the rules' bands (restDayOtBands), weekday hours
  *                   above the standard day x the employee's multiplier (15 min
  *                   minimum)
  *   gross         = basic earned + OT
@@ -27,7 +27,7 @@
  * (check-shared-mirrors.mjs).
  */
 import type { PayRulesConfig } from "./hr-pay-rules";
-import { payrollDayRateSen, payrollHourRateSen, restDayOtUnits } from "./hr-pay-rules";
+import { payrollDayRateSen, payrollHourRateSen, restDayOtBands } from "./hr-pay-rules";
 import { isWorkingDay } from "./hr-labor";
 
 /** Weekday OT shorter than this earns nothing. */
@@ -118,13 +118,26 @@ export type PayEmployee = {
   resignedOn: string;
 };
 
+export type OtBand = { hours: number; multiplier: number; paySen: number };
+export type OtDay = { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY"; paySen: number; bands: OtBand[] };
+
+/** The month's overtime by multiplier, lowest first: how many hours were paid at x1, at x1.5 and so on. Adds up to the overtime pay. */
+export function otByMultiplier(days: ReadonlyArray<{ bands: readonly OtBand[] }>): OtBand[] {
+  const by = new Map<number, OtBand>();
+  for (const b of days.flatMap((d) => d.bands)) {
+    const at = by.get(b.multiplier) ?? { hours: 0, multiplier: b.multiplier, paySen: 0 };
+    by.set(b.multiplier, { ...at, hours: round2(at.hours + b.hours), paySen: at.paySen + b.paySen });
+  }
+  return [...by.values()].sort((a, b) => a.multiplier - b.multiplier);
+}
+
 export type MonthlyPay = {
   daysWorked: number;
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
   halfAbsentDates: string[];
-  otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
+  otDays: OtDay[];
   otWeekdayHours: number;
   otSundayHours: number;
   otHolidayHours: number;
@@ -190,10 +203,16 @@ export function computeMonthlyPay(input: {
   let otWeekdayHours = 0;
   let otSundayHours = 0;
   let otHolidayHours = 0;
-  let wk = 0;
-  let sun = 0;
-  let hol = 0;
-  const otDays: MonthlyPay["otDays"] = [];
+  const exactSen = { WEEKDAY: 0, SUNDAY: 0, HOLIDAY: 0 };
+  const otDays: OtDay[] = [];
+  const addOtDay = (date: string, kind: OtDay["kind"], baseSen: number, bands: ReadonlyArray<{ hours: number; multiplier: number }>) => {
+    const paid = bands.map((b) => {
+      const before = Math.round(exactSen[kind]);
+      exactSen[kind] += b.hours * b.multiplier * baseSen;
+      return { hours: round2(b.hours), multiplier: b.multiplier, paySen: Math.round(exactSen[kind]) - before };
+    });
+    otDays.push({ date, hours: round2(bands.reduce((s, b) => s + b.hours, 0)), kind, paySen: paid.reduce((s, b) => s + b.paySen, 0), bands: paid });
+  };
   // A confirmed-OT map (HC-0125) makes weekday OT the worker-reported, supervisor-
   // confirmed hours, so a punch that merely ran past the shift end no longer pays
   // OT. Its dates join the logged days so an OT claim still pays on a day with no
@@ -210,21 +229,15 @@ export function computeMonthlyPay(input: {
     if (sunday || holiday) {
       const rh = cfg.restDayOtNeedsApproval && input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : h;
       if (rh <= 0) continue;
-      const pay = restDayOtUnits(rh, sunday ? "SUNDAY" : "HOLIDAY", cfg) * base;
-      if (sunday) {
-        otSundayHours += rh;
-        sun += pay;
-      } else {
-        otHolidayHours += rh;
-        hol += pay;
-      }
-      otDays.push({ date, hours: round2(rh), kind: sunday ? "SUNDAY" : "HOLIDAY" });
+      const kind = sunday ? "SUNDAY" : "HOLIDAY";
+      if (sunday) otSundayHours += rh;
+      else otHolidayHours += rh;
+      addOtDay(date, kind, base, restDayOtBands(rh, kind, cfg));
     } else if (std > 0) {
       const ot = input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : countableOt(h - std);
       if (ot > 0) {
         otWeekdayHours += ot;
-        wk += ot * base * mult;
-        otDays.push({ date, hours: ot, kind: "WEEKDAY" });
+        addOtDay(date, "WEEKDAY", base, [{ hours: ot, multiplier: mult }]);
       }
     }
   }
@@ -254,9 +267,9 @@ export function computeMonthlyPay(input: {
   const basicEarnedSen = daily
     ? Math.max(0, Math.round(daysWorked * e.dailyRateSen) - shortHourDeductionSen)
     : Math.max(0, Math.max(0, e.salarySen + daysAfterCyclePaySen - absenceDeductionSen) - shortHourDeductionSen);
-  const otWeekdayPaySen = Math.round(wk);
-  const otSundayPaySen = Math.round(sun);
-  const otHolidayPaySen = Math.round(hol);
+  const otWeekdayPaySen = Math.round(exactSen.WEEKDAY);
+  const otSundayPaySen = Math.round(exactSen.SUNDAY);
+  const otHolidayPaySen = Math.round(exactSen.HOLIDAY);
   const otPaySen = otWeekdayPaySen + otSundayPaySen + otHolidayPaySen;
   return {
     daysWorked,

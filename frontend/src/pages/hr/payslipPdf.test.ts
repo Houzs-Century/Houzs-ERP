@@ -49,6 +49,18 @@ describe("payslip PDF", () => {
     expect(t).toContain("Maybank");
   });
 
+  test("overtime prints the hours at each multiplier, then each day", async () => {
+    const otDays = [
+      { date: "2026-09-10", hours: 2, kind: "WEEKDAY", paySen: 2538, bands: [{ hours: 2, multiplier: 1.5, paySen: 2538 }] },
+      { date: "2026-09-13", hours: 6, kind: "SUNDAY", paySen: 5922, bands: [{ hours: 4, multiplier: 1, paySen: 3384 }, { hours: 2, multiplier: 1.5, paySen: 2538 }] },
+    ];
+    const t = (await render({ detail: { ...SLIP.detail, otDays } })).join("\n");
+    expect(t).toContain("Overtime x1.0, 4 h");
+    expect(t).toContain("Overtime x1.5, 4 h");
+    expect(t).toContain("RM 50.76");
+    expect(t.replace(/\s+/g, " ")).toContain("Sunday 4 h x1.0 + 2 h x1.5 RM 59.22");
+  });
+
   test("earnings and deductions reconcile to net, penalty included", async () => {
     const t = (await render()).join("\n");
     expect(t).toMatch(/Less absence: 2 day\(s\)/);
