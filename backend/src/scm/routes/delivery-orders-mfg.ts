@@ -1675,16 +1675,18 @@ deliveryOrdersMfg.get('/', async (c) => {
     const listParams = await withSoRefDocNos(sb, c, readDoListParams((k) => c.req.query(k)));
     let q = filterDoList(orderDoList(fromDoList(sb, DO_LIST_HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
-    const res = await q;
+    const pageRead = eager((async () => q)());
+    const countsRead = eager(doListStatusCounts((sel) => {
+      let cq = scopeToCompany(sb.from('delivery_orders').select(sel), c);
+      if (scopeIds) cq = cq.in('salesperson_id', scopeIds);
+      return windowDoList(cq, listParams);
+    }));
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
 
-    const counted = await doListStatusCounts((sel) => {
-      let cq = scopeToCompany(sb.from('delivery_orders').select(sel), c);
-      if (scopeIds) cq = cq.in('salesperson_id', scopeIds);
-      return windowDoList(cq, listParams);
-    });
+    const counted = (await countsRead)();
     if (counted.ok) statusCounts = counted.counts; else countError = counted.reason;
   }
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);

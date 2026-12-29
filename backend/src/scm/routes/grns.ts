@@ -643,6 +643,7 @@ grns.get('/', async (c) => {
     let q = orderGrnList(filterGrnList(sb.from('grns').select(grnListSelect(filters), { count: 'exact' }), filters, c), filters.sort);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
 
+    const pageRead = eager((async () => q)());
     const countBase = () => {
       let cq = sb.from('grns').select('*', { count: 'exact', head: true });
       cq = scopeToCompany(cq, c);
@@ -656,7 +657,7 @@ grns.get('/', async (c) => {
       countBase().in('status', GRN_STATUS_BUCKETS.cancelled),
       countBase().or(HELD_OR_TERM),
     ]));
-    const res = await q;
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
@@ -669,6 +670,7 @@ grns.get('/', async (c) => {
 
   const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
   const ids = rows.map((g) => g.id);
+  const linesRead = paginate ? eager(attachGrnLines(sb, c, rows)) : null;
   const linesByGrn = new Map<string, Array<{ qty_accepted: number | null; invoiced_qty: number | null; returned_qty: number | null }>>();
   // Owner 2026-07-02 — "Transfer To" list column: map each grn_item → its GRN so
   // the per-line downstream (PI/PR) can be rolled up to a per-GRN doc-number set.
@@ -717,9 +719,11 @@ grns.get('/', async (c) => {
     downstream: [...(downstreamByGrn.get(g.id)?.values() ?? [])],
     ...computeGrnFlags(linesByGrn.get(g.id) ?? []),
   }));
-  if (!paginate) return c.json({ grns });
-  const withLines = await attachGrnLines(sb, c, grns); if (withLines.error !== null) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
-  return c.json({ grns: withLines.rows, total, page, pageSize, statusCounts });
+  if (!linesRead) return c.json({ grns });
+  const withLines = (await linesRead)();
+  if (withLines.error !== null) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
+  const linesOf = new Map(withLines.rows.map((r) => [r.id, r]));
+  return c.json({ grns: grns.map((g) => ({ ...g, ac_doc_no: linesOf.get(g.id)?.ac_doc_no ?? null, lines: linesOf.get(g.id)?.lines ?? [] })), total, page, pageSize, statusCounts });
 });
 
 grns.get('/outstanding-po-items', async (c) => {
