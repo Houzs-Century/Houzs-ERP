@@ -2,9 +2,15 @@
    cash flow， pnl都要能拖」), on a made-up server that keeps each layout and lays every read on it as the real one does
    (vendor/shared/report-laying.ts). Pinned, on the P&L by month, the views side by side, All departments, a department's page,
    the Balance Sheet and the Cash Flow:
-     • a line into another group, a whole group beside another: there at once in every column, one save, no figure read again,
-       no figure or total changed but the groups' own; read again, the table is to the letter what the page had drawn itself;
-     • Undo back to exactly the layout there was; a save refused puts the row back and says why;
+     • a line into another group, a whole group beside another: there at once in every column, held and not saved, no figure
+       read again, no figure or total changed but the groups' own; saved, all moves in one save, and read again, the table is to
+       the letter what the page had drawn itself;
+     • the last move undone, or none of them saved, it is exactly what there was; a save refused leaves the rows as moved, says
+       why and can be pressed again; what is moved stays from one page of the report to another, and leaving the report asks
+       (owner 2026-12-29: 「拖了后，离开前会问要不要保存下来」);
+     • on the P&L's pages a line or a group into another block, and a whole block into another as a group (owner 2026-12-29:
+       「PNL 大组拖着大组分类可以做了」): both blocks' totals and the gross profit follow in every column, the net profit does not
+       change; the block it left can take it back;
      • who may not arrange has no grip, is told nothing of it and the layout is not even read; nor on a phone, nor while
        Layout is open;
      • a report read on a layout saved later than this browser's, by somebody else, is shown on that one, and one put back to
@@ -20,8 +26,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { layOutBlock, layOutCashRows, type CashFlowRow, type Flow, type LaidLine, type LaidNode, type Layout, type LayoutItem } from '../../vendor/shared/report-laying';
+import { confirmLeaving, leaveGuardActive, setLeaveGuardAsker, type Unsaved } from '../../lib/leaveGuard';
+import {
+  eachPnlBlock, laidSum, layOutBlock, layOutCashRows, layOutPnl, pnlTotals, withCharges,
+  type CashFlowRow, type Flow, type LaidLine, type LaidNode, type Layout, type LayoutItem, type PnlLaid,
+} from '../../vendor/shared/report-laying';
 import type { CashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
+import { unitMonth, type DepartmentsAll, type DeptMonth } from '../../vendor/scm/lib/department-queries';
 import type { ForecastFairsResponse, ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import { useResetReportLayout, type ReportKey } from '../../vendor/scm/lib/report-layout';
 import fixture from './DepartmentPnl.fixture.json';
@@ -41,8 +52,8 @@ const xlsx = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('./ReportLayoutEditor', () => ({ ReportLayoutEditor: () => <div role="dialog" aria-label="Layout">editor</div> }));
 
-import { row, rowIds } from './forecastTable.testutil';
-import { bar, drag, draggable, drop, inTheWindow, lift, mouse, nameOf, settled, shape, undo } from './reports/dragRows.testutil';
+import { row, rowIds, senOf } from './forecastTable.testutil';
+import { bar, doNotSave, drag, draggable, inTheWindow, lift, mouse, nameOf, nothingHeld, pressSave, saveMoves, settled, shape, undoLast } from './reports/dragRows.testutil';
 import { DepartmentPnlTab } from './DepartmentPnl';
 import { PnlSideBySideTab } from './PnlSideBySide';
 import { ReceiptsPaymentsTab } from './ReceiptsPayments';
@@ -102,21 +113,13 @@ const PNL_BOOKS: Books = {
   '900-T009': ['TOLL', 0, 700, 0, -700], '900-U014': ['UPKEEP OF LORRY', 0, 2_000, 0, 0],
 };
 const EXPENSES = Object.keys(PNL_BOOKS).filter((c) => c.startsWith('900-'));
-const pnl = (from: string, to: string, codes = EXPENSES) => {
+const pnl = (from: string, to: string, expenses = EXPENSES) => {
   const { blocks, stored, asOf } = on('pnl');
-  const lines = { tradingIncome: ['500-0001'], costOfSales: ['601-0001'], otherIncome: ['599-0000'], expenses: codes, taxation: [] as string[] };
-  const by = Object.fromEntries(Object.entries(lines).map(([b, c]) => [b, linesOf(PNL_BOOKS, c, from, to)])) as Record<keyof typeof lines, LaidLine[]>;
-  const base = total(by.tradingIncome);
-  const gross = base - total(by.costOfSales);
-  const profit = gross + total(by.otherIncome) - total(by.expenses);
-  return {
-    ...by,
-    layout: { stored, asOf, baseSen: base, ...Object.fromEntries(Object.entries(by).map(([b, l]) => [b, layOutBlock(blocks[b] ?? [], l, 1, base)])) as Record<keyof typeof lines, LaidNode[]> },
-    totals: {
-      tradingIncomeSen: base, costOfSalesSen: total(by.costOfSales), grossProfitSen: gross, otherIncomeSen: total(by.otherIncome), expensesSen: total(by.expenses),
-      profitBeforeTaxSen: profit, taxationSen: 0, netProfitSen: profit,
-    },
-  };
+  const codes = { tradingIncome: ['500-0001'], costOfSales: ['601-0001'], otherIncome: ['599-0000'], expenses, taxation: [] };
+  const by = eachPnlBlock((b) => linesOf(PNL_BOOKS, codes[b], from, to));
+  const baseSen = total(by.tradingIncome);
+  const laid = layOutPnl(eachPnlBlock((b) => ({ lines: by[b], figures: [] })), blocks, 1, baseSen);
+  return { ...by, layout: { stored, asOf, baseSen, ...laid }, totals: pnlTotals((b) => laidSum(laid[b], null)) };
 };
 
 const BALANCES: Books = {
@@ -175,15 +178,29 @@ const cashForecast = (party: boolean): CashFlowForecast => {
 };
 
 const leavesOf = (nodes: LaidNode[]): LaidNode[] => nodes.flatMap((n) => (n.kind === 'account' ? [n] : leavesOf(n.children)));
-const againOn = <B extends string>(tree: Record<B, unknown>, without: string[] = []): Record<B, LaidNode[]> => Object.fromEntries(Object.entries(tree).map(([block, nodes]) => {
-  const leaves = leavesOf(nodes as LaidNode[]).filter((n) => !without.includes(n.code ?? ''));
-  const lines = leaves.filter((n) => n.code).sort((a, b) => (a.code! < b.code! ? -1 : 1)).map((n): LaidLine => ({ code: n.code!, name: '', label: n.label, key: n.key ?? n.code!, amountSen: n.amountSen, cells: n.cells! }));
-  return [block, [...layOutBlock(on('pnl').blocks[block] ?? [], lines, 1, null), ...leaves.filter((n) => !n.code)]];
-})) as Record<B, LaidNode[]>;
-const department = (reply: { tree: object; showrooms?: { tree: object } | null }) => ({
-  ...reply, layoutAsOf: on('pnl').asOf, tree: againOn(reply.tree as Record<string, unknown>),
-  ...(reply.showrooms ? { showrooms: { ...reply.showrooms, tree: againOn(reply.showrooms.tree as Record<string, unknown>) } } : {}),
+const laidOn = (tree: PnlLaid, without: string[] = []): PnlLaid => layOutPnl(eachPnlBlock((block) => {
+  const leaves = leavesOf(tree[block]).filter((n) => !without.includes(n.code ?? ''));
+  const coded = leaves.filter((n) => n.code).sort((a, b) => (a.code! < b.code! ? -1 : 1));
+  return { lines: coded.map((n): LaidLine => ({ code: n.code!, name: '', label: n.label, key: n.key ?? n.code!, amountSen: n.amountSen, cells: n.cells! })), figures: leaves.filter((n) => !n.code) };
+}), on('pnl').blocks, 1, null);
+const monthsOn = <M extends DeptMonth>(months: M[], laid: PnlLaid, cell: (m: M) => string): M[] => months.map((m) => {
+  const t = pnlTotals((b) => laidSum(laid[b], cell(m)));
+  return { ...m, salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, grossSen: t.grossProfitSen, otherIncomeSen: t.otherIncomeSen, expensesSen: t.expensesSen, taxationSen: t.taxationSen };
 });
+type DepartmentReply = { tree: PnlLaid; perMonth: DeptMonth[]; showrooms?: { tree: PnlLaid; perMonth: Array<DeptMonth & { unit: string }> } | null };
+const department = (reply: DepartmentReply) => {
+  const tree = laidOn(reply.tree);
+  const rooms = reply.showrooms && { ...reply.showrooms, tree: laidOn(reply.showrooms.tree) };
+  return {
+    ...reply, layoutAsOf: on('pnl').asOf, tree, perMonth: monthsOn(reply.perMonth, tree, (m) => m.month),
+    ...(rooms ? { showrooms: { ...rooms, perMonth: monthsOn(rooms.perMonth, rooms.tree, (m) => unitMonth(m.unit, m.month)) } } : {}),
+  };
+};
+const allDepartments = (without: string[]) => {
+  const all = fixture.all as unknown as DepartmentsAll;
+  const blocks = laidOn(all.blocks, without);
+  return { ...all, layoutAsOf: on('pnl').asOf, blocks, totals: Object.fromEntries(Object.entries(all.totals).map(([key, had]) => [key, withCharges(pnlTotals((b) => laidSum(blocks[b], key)), had!.betweenSen)])) };
+};
 let sells: 'fairs' | 'showrooms';
 
 const forecast = (): ForecastResponse => {
@@ -242,8 +259,8 @@ const answer = async (path: string, init?: { method?: string; body?: string }): 
   if (path.startsWith('/accounting/forecast/fairs?')) return FAIRS;
   const world = sells === 'fairs' ? { ...fixture, plan: { ...fixture.plan, showrooms: null } } : showrooms;
   if (path.startsWith('/acc-events/departments/plan?')) return world.plan;
-  if (path.startsWith('/acc-events/departments/all?')) return { ...fixture.all, layoutAsOf: on('pnl').asOf, blocks: againOn(fixture.all.blocks, from.slice(0, 7) === to.slice(0, 7) ? ['900-B003'] : ['900-T005']) };
-  if (path.startsWith('/acc-events/departments/dept?')) return department((world as unknown as Record<string, { tree: object }>)[said.get('d')!]!);
+  if (path.startsWith('/acc-events/departments/all?')) return allDepartments(from.slice(0, 7) === to.slice(0, 7) ? ['900-B003'] : ['900-T005']);
+  if (path.startsWith('/acc-events/departments/dept?')) return department((world as unknown as Record<string, DepartmentReply>)[said.get('d')!]!);
   throw new Error(`unexpected read ${path}`);
 };
 
@@ -261,6 +278,7 @@ beforeEach(() => {
   sells = 'fairs';
   asked = [];
   window.localStorage.clear();
+  nothingHeld();
   notify.mockClear();
   fetched.mockReset();
   fetched.mockImplementation(answer);
@@ -335,38 +353,47 @@ const reset = async (report: ReportKey) => {
   await allRead();
 };
 const notified = () => notify.mock.calls.map(([o]) => o as { title: string; body: string });
-const HINT = /^Drag .* saves at once, for /;
+const HINT = /^Drag .* Nothing is saved until you press Save, then for /;
+const NOT_SAVED = / moved, not saved yet\.$/;
+const SAVED = /^Saved for every company/;
+/** Read again, saved, and read again, the table stays to the letter as it was dragged. */
+const staysSo = async () => {
+  const there = printed();
+  await readAgain();
+  expect(printed()).toEqual(there);
+  await saveMoves();
+  expect(printed()).toEqual(there);
+  await readAgain();
+  expect(printed()).toEqual(there);
+};
 
 describe.each(Object.entries(PAGES))('%s', (_name, page) => {
-  test('a line goes into another group at once: one save, no figure read again, none changed but the groups; read again, it is the very same table', async () => {
+  test('a line goes into another group at once and is held there: no figure read again, none changed but the groups; saved, and read again, it is the very same table', async () => {
     await opened(page);
     const before = new Map(printed());
     const ids = rowIds();
     const reads = figuresRead(page);
-    let saveIt = () => {};
-    server.gate = new Promise((done) => { saveIt = done; });
-    lift(page.line);
-    expect(mouse('dragOver', nameOf(page.above), 0.2)).toBe(true);
-    await drop(page.above, 0.2);
-    expect(bar()).toBe('Saving the move…');
-    const atOnce = printed();
-    await act(async () => { saveIt(); });
-    await settled();
-    expect(printed()).toEqual(atOnce);
+    await drag(page.line, page.above, 0.2);
     const left = ids.filter((id) => id !== page.line);
-    const want = [...left.slice(0, left.indexOf(page.above)), page.line, ...left.slice(left.indexOf(page.above))];
-    expect(rowIds()).toEqual(want);
-    const after = printed();
-    const changed = after.filter(([id, text]) => before.get(id) !== text).map(([id]) => id);
+    expect(rowIds()).toEqual([...left.slice(0, left.indexOf(page.above)), page.line, ...left.slice(left.indexOf(page.above))]);
+    const held = printed();
+    const changed = held.filter(([id, text]) => before.get(id) !== text).map(([id]) => id);
     expect(changed).toEqual(page.report === 'rp' ? [page.line, `total:${page.into}`, 'total:blk:out', 'net', 'net:sum'].filter((id) => changed.includes(id)) : [`total:${page.into}`]);
     expect(changed).toContain(`total:${page.into}`);
+    expect([bar(), server.puts]).toEqual([expect.stringMatching(NOT_SAVED), []]);
+    let answered = () => {};
+    server.gate = new Promise((done) => { answered = done; });
+    await pressSave();
+    expect([bar(), printed()]).toEqual(['Saving where the rows stand…', held]);
+    await act(async () => { answered(); });
+    await settled();
+    expect([bar(), printed()]).toEqual([expect.stringMatching(SAVED), held]);
     expect(figuresRead(page)).toEqual(reads);
     expect(server.puts.map(([report]) => report)).toEqual([page.report]);
     expect(layoutsAsked()).toEqual([`GET /accounting/reports/layout?report=${page.report}`, `GET /accounting/reports/layout?report=${page.report}`, `PUT /accounting/reports/layout?report=${page.report}`]);
-    expect(bar()).toMatch(/ moved\. Saved for every company/);
     expect(laidByTheServer().map((q) => q.state.isInvalidated)).toEqual(laidByTheServer().map(() => true));
     await readAgain();
-    expect(printed()).toEqual(after);
+    expect(printed()).toEqual(held);
     expect(server.puts).toHaveLength(1);
   });
 
@@ -374,6 +401,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     await opened(page);
     inTheLayoutsOrder(page);
     await drag(page.group, page.before, 0.1);
+    await saveMoves();
     inTheLayoutsOrder(page);
   });
 
@@ -381,6 +409,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     await opened(page);
     const before = printed();
     await drag(page.line, page.above, 0.2);
+    await saveMoves();
     const reads = figuresRead(page).length;
     await reset(page.report);
     expect(printed()).toEqual(before);
@@ -388,40 +417,59 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(screen.getByText(/No layout is saved yet/)).toBeTruthy();
   });
 
-  test('a whole group goes before another with all it holds, then back by Undo to exactly the layout there was', async () => {
+  test('a whole group goes before another with all it holds; the last move undone, then none saved, it is exactly what there was', async () => {
     await opened(page);
     const before = printed();
-    const kept = outline(page.report);
     await drag(page.group, page.before, 0.1);
     const ids = rowIds();
     expect(ids.indexOf(page.group)).toBeLessThan(ids.indexOf(page.before));
     expect([...printed()].sort()).toEqual([...before].sort());
-    const after = printed();
-    expect(after).not.toEqual(before);
+    const held = printed();
+    expect(held).not.toEqual(before);
     await readAgain();
-    expect(printed()).toEqual(after);
-    await undo();
-    expect(printed()).toEqual(before);
-    expect(outline(page.report)).toEqual(kept);
-    expect(server.layouts[page.report]!.tree).toEqual(TREES[page.report]);
-    expect(bar()).toBeNull();
+    expect(printed()).toEqual(held);
+    await drag(page.line, page.above, 0.2);
+    expect(bar()).toMatch(/^2 moves not saved yet, the last /);
+    await undoLast();
+    expect(printed()).toEqual(held);
+    expect(leaveGuardActive()).toBe(true);
+    await doNotSave();
+    expect([printed(), bar(), server.puts, leaveGuardActive()]).toEqual([before, null, [], false]);
   });
 
-  test('a save refused puts the row back and says why', async () => {
+  test('dragged back to where it stood there is nothing to save; saved in between, it saves exactly the layout there was', async () => {
     await opened(page);
     const before = printed();
+    await drag(page.group, page.before, 0.1);
+    await drag(page.before, page.group, 0.1);
+    expect([printed(), bar(), leaveGuardActive()]).toEqual([before, null, false]);
+    await drag(page.group, page.before, 0.1);
+    await saveMoves();
+    expect(server.layouts[page.report]!.tree).not.toEqual(TREES[page.report]);
+    await drag(page.before, page.group, 0.1);
+    await saveMoves();
+    expect(printed()).toEqual(before);
+    expect(server.layouts[page.report]!.tree).toEqual(TREES[page.report]);
+  });
+
+  test('a save refused leaves the rows where they were dragged and says why; pressed again, it goes through', async () => {
+    await opened(page);
     server.refuse = new Error('Not allowed.');
     await drag(page.line, page.above, 0.2);
-    expect(printed()).toEqual(before);
+    const held = printed();
+    await saveMoves();
+    expect([printed(), bar()]).toEqual([held, expect.stringMatching(NOT_SAVED)]);
     expect(notified()).toEqual([expect.objectContaining({ title: 'The move was not saved', body: 'Not allowed.' })]);
-    expect(bar()).toBeNull();
+    server.refuse = null;
+    await saveMoves();
+    expect([printed(), bar(), server.puts.length]).toEqual([held, expect.stringMatching(SAVED), 1]);
   });
 
   test('let go on the middle of a folded group it goes last in it; on the title of an open one, first', async () => {
     await opened(page);
     await drag(page.line, page.into, 0.5);
     expect(rowIds()[rowIds().indexOf(page.into) + 1]).toBe(page.line);
-    await undo();
+    await doNotSave();
     fireEvent.click(within(row(page.into)).getAllByRole('button')[0]!);
     expect(rowIds()).not.toContain(page.above);
     await drag(page.line, page.into, 0.5);
@@ -471,9 +519,125 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(printed()).toEqual(there);
     await drag(page.line, page.above, 0.2);
     expect(rowIds()[rowIds().indexOf(page.above) - 1]).toBe(page.line);
-    const moved = printed();
+    await staysSo();
+  });
+});
+
+describe('from block to block of the P&L', () => {
+  const EXHIBITION: Page = {
+    report: 'pnl', ...under('expenses:'), line: 'expenses:acc:900-T009', figures: /departments\/dept/, open: () => { draw('tab=departments&from=2026-09-01&to=2026-10-31&dbasis=performance&dv=exhibition&dm=months', <DepartmentPnlTab />); },
+  };
+  const P_AND_L = Object.entries(PAGES).filter(([, p]) => p.report === 'pnl');
+  const idOf = (end: string): string => rowIds().find((id) => id.endsWith(end) && !id.startsWith('total:')) ?? '';
+  const title = (block: string): string => rowIds().find((id) => id === block || id === `blk:${block}`) ?? '';
+  const sen = (id: string): number[] => [...row(id).children].slice(1).map((td) => senOf(/^\(?[\d,]+\.\d\d\)?/.exec(td.textContent)?.[0] ?? '0'));
+  const comesTo = (id: string): number[] => sen(rowIds().includes(`total:${id}`) ? `total:${id}` : id);
+  const firstUnder = (id: string): string => rowIds().slice(rowIds().indexOf(id) + 1).filter((x) => !/fairs?:/.test(x))[0]!;
+  const [plus, less] = [(a: number[], b: number[]) => a.map((x, i) => x + b[i]!), (a: number[], b: number[]) => a.map((x, i) => x - b[i]!)];
+  const nought = (a: number[]) => a.map(() => 0);
+  const profits = () => ['gross', 'net'].map((id) => idOf(id)).map((id) => (id ? sen(id) : null));
+
+  test.each(P_AND_L)('%s: a cost among the income takes from it; both totals follow, both profits stay', async (_name, page) => {
+    await opened(page);
+    const [line, income, expenses, kept] = [sen(page.line), comesTo(title('otherIncome')), comesTo(title('expenses')), profits()];
+    await drag(page.line, idOf('acc:599-0000'), 0.2);
+    const there = idOf(page.line.replace('expenses|', '').replace('expenses:', ''));
+    expect(rowIds().slice(rowIds().indexOf(title('otherIncome')) + 1).slice(0, 2)).toEqual([there, idOf('acc:599-0000')]);
+    expect(sen(there)).toEqual(less(nought(line), line));
+    expect([comesTo(title('otherIncome')), comesTo(title('expenses')), profits()]).toEqual([less(income, line), less(expenses, line), kept]);
+    await staysSo();
+    const { blocks } = server.layouts.pnl!.tree;
+    expect([shape(blocks.otherIncome!), JSON.stringify(blocks.expenses).includes('900-P001')]).toEqual([['900-P001', '599-0000'], false]);
+  });
+
+  test.each([...P_AND_L.filter(([name]) => name !== "a department's page"), ["a selling department's page", EXHIBITION] as const])('%s: a whole group under Cost of sales; the gross profit follows, the net profit stays', async (_name, page) => {
+    await opened(page);
+    const [staff, cost, expenses, [gross, net]] = [comesTo(page.group), comesTo(title('costOfSales')), comesTo(title('expenses')), profits()];
+    expect(staff.some((x) => x !== 0)).toBe(true);
+    await drag(page.group, title('costOfSales'), 0.5);
+    expect(firstUnder(title('costOfSales'))).toBe(idOf('staff'));
+    expect([comesTo(idOf('staff')), comesTo(title('costOfSales')), comesTo(title('expenses')), profits()]).toEqual([staff, plus(cost, staff), less(expenses, staff), [less(gross!, staff), net]]);
+    await staysSo();
+  });
+
+  test.each(P_AND_L)('%s: a whole block into another is a group there; what it left stays to take it back, and then there is nothing to save', async (_name, page) => {
+    await opened(page);
+    const before = printed();
+    const [income, expenses, kept] = [comesTo(title('otherIncome')), comesTo(title('expenses')), profits()];
+    await drag(title('otherIncome'), title('expenses'), 0.5);
+    const group_ = idOf('block:otherIncome');
+    expect([firstUnder(title('expenses')), firstUnder(group_)]).toEqual([group_, idOf('acc:599-0000')]);
+    expect([sen(idOf('acc:599-0000')), comesTo(title('otherIncome')), comesTo(title('expenses')), profits()]).toEqual([less(nought(income), income), nought(income), less(expenses, income), kept]);
+    const there = printed();
     await readAgain();
-    expect(printed()).toEqual(moved);
+    expect(printed()).toEqual(there);
+    await drag(group_, title('otherIncome'), 0.5);
+    expect([printed(), bar(), leaveGuardActive()]).toEqual([before, null, false]);
+  });
+
+  test('on the Balance Sheet a line has no place in another block', async () => {
+    await opened(PAGES['the Balance Sheet by month']!);
+    lift('acc:320-0000');
+    for (const over of ['blk:liabilities', 'acc:400-0000', 'total:blk:equity']) expect(mouse('dragOver', nameOf(over), 0.2)).toBe(false);
+    expect(draggable().filter((id) => id.startsWith('blk:'))).toEqual([]);
+  });
+});
+
+describe('leaving with rows moved and not saved', () => {
+  const answering = (answer: 'save' | 'discard' | 'stay') => { const ask = vi.fn(async (_unsaved: Unsaved) => answer); setLeaveGuardAsker(ask); return ask; };
+  const leave = async (): Promise<boolean> => { let left = false; await act(async () => { left = await confirmLeaving(); }); return left; };
+  const page = PAGES['the P&L by month']!;
+
+  test('nothing moved, or all of it saved: it does not ask', async () => {
+    await opened(page);
+    const ask = answering('stay');
+    expect(await leave()).toBe(true);
+    await drag(page.line, page.above, 0.2);
+    await saveMoves();
+    expect(await leave()).toBe(true);
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  test('it asks: to stay, they are held on; to leave without them, they are back where they were', async () => {
+    await opened(page);
+    const before = printed();
+    await drag(page.line, page.above, 0.2);
+    const held = printed();
+    const ask = answering('stay');
+    expect(await leave()).toBe(false);
+    expect(ask).toHaveBeenCalledWith({ typed: false, moved: true });
+    expect([printed(), bar()]).toEqual([held, expect.stringMatching(NOT_SAVED)]);
+    answering('discard');
+    expect(await leave()).toBe(true);
+    expect([printed(), bar(), server.puts]).toEqual([before, null, []]);
+  });
+
+  test('to save them first: all in one save, and it leaves; refused, it stays with the rows as moved', async () => {
+    await opened(page);
+    await drag(page.line, page.above, 0.2);
+    await drag(page.group, page.before, 0.1);
+    const held = printed();
+    answering('save');
+    server.refuse = new Error('Not allowed.');
+    expect(await leave()).toBe(false);
+    expect([printed(), bar(), notified().map((n) => n.body)]).toEqual([held, expect.stringMatching(/^2 moves not saved yet/), ['Not allowed.']]);
+    server.refuse = null;
+    expect(await leave()).toBe(true);
+    expect([printed(), server.puts.length, leaveGuardActive()]).toEqual([held, 1, false]);
+  });
+
+  test('from All departments to one department it is the same report: the rows moved are held there too, and back', async () => {
+    await opened(PAGES['All departments']!);
+    await drag('expenses|acc:900-P001', 'expenses|acc:900-S100', 0.2);
+    const held = printed();
+    press('G&A');
+    await waitFor(() => expect(rowIds()).toContain('expenses:staff'));
+    expect(rowIds().indexOf('expenses:acc:900-P001')).toBe(rowIds().indexOf('expenses:acc:team:FINANCE') - 1);
+    expect(bar()).toMatch(NOT_SAVED);
+    press('All departments');
+    await waitFor(() => expect(rowIds()).toContain('expenses|staff'));
+    expect(printed()).toEqual(held);
+    expect(server.puts).toEqual([]);
   });
 });
 
@@ -497,9 +661,7 @@ describe('the Cash Flow', () => {
     await drag('out:acc:900-A004', 'total:blk:out', 0.2);
     expect(totalThenEachMonth('out:acc:900-A004').filter(Boolean)).toEqual(['0.15', 'both 0.04', 'both 0.05', 'both 0.06']);
     expect(rowIds().slice(rowIds().indexOf('out:acc:900-S100'), rowIds().indexOf('total:blk:out') + 1)).toEqual(['out:acc:900-S100', 'total:office', 'out:acc:900-T005', 'out:acc:900-A004', 'total:blk:out']);
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
+    await staysSo();
   });
 
   test('a section goes above another with its total, the running subtotal between them counting what is now before it', async () => {
@@ -512,9 +674,7 @@ describe('the Cash Flow', () => {
     expect(totalThenEachMonth('net:surplus')).toEqual(surplus);
     await drag('net', 'blk:out', 0.1);
     expect(totalThenEachMonth('net')[0]).toBe('22.67');
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
+    await staysSo();
     expect(outline('rp')).toEqual([{ in: [{ customers: ['300-0000'] }, '590-0000'] }, { funding: ['350-0000'] }, 'net', { out: [{ purchases: ['601-0001'] }, { office: ['900-A004', '900-S100'] }, '900-P001', '900-T005'] }]);
   });
 
@@ -532,9 +692,7 @@ describe('the Cash Flow', () => {
     ]);
     for (const id of ['out:acc:900-T005', 'out:acc:601-0001', 'net:surplus', 'bal:closing']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
     expect(asked.filter((a) => a.includes('cash-flow-forecast'))).toHaveLength(1);
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
+    await staysSo();
     await reset('rp');
     expect(new Map(printed())).toEqual(before);
   });
@@ -547,11 +705,9 @@ describe('the Cash Flow', () => {
     expect(draggable()).not.toEqual(expect.arrayContaining([expect.stringContaining('300-0000')]));
     expect(draggable()).toContain('in:acc:590-0000');
     await drag('in:acc:590-0000', 'in:acc:300-0000:C1', 0.9);
-    expect(outline('rp')[0]).toEqual({ in: [{ customers: ['300-0000', '590-0000'] }] });
     expect(rowIds().slice(1, 7)).toEqual(['blk:in', 'customers', 'in:acc:300-0000:C1', 'in:acc:300-0000:C2', 'in:acc:590-0000', 'total:customers']);
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
+    await staysSo();
+    expect(outline('rp')[0]).toEqual({ in: [{ customers: ['300-0000', '590-0000'] }] });
   });
 
   test('in Total, and its Excel is in the new order', async () => {
@@ -578,12 +734,6 @@ describe('the Cash Flow', () => {
     expect(screen.queryByText(HINT)).toBeNull();
     press('Layout');
     expect(draggable()).toEqual(all);
-    await drag('office', 'purchases', 0.1);
-    expect(bar()).not.toBeNull();
-    press('Layout');
-    press('Layout');
-    expect(draggable()).toContain('office');
-    expect(bar()).toBeNull();
   });
 
   test('money both ways on one line, let go on Unassigned, is its money in and its money out again; back in a group, one line', async () => {
@@ -596,7 +746,7 @@ describe('the Cash Flow', () => {
     const there = printed();
     await readAgain();
     expect(printed()).toEqual(there);
-    await undo();
+    await doNotSave();
     expect(totalThenEachMonth('net:acc:350-0000')).toEqual(net);
   });
 
@@ -622,12 +772,11 @@ describe('the Balance Sheet', () => {
     await waitFor(() => expect(rowIds()).toContain('owed'));
     expect(await screen.findByText(NONE)).toBeTruthy();
     await drag('acc:340-0000', 'owed', 0.1);
+    expect(screen.getByText(NONE)).toBeTruthy();
+    await staysSo();
     expect(outline('balance_sheet')).toEqual([{ bank: ['310-0010', '310-0020'] }, '340-0000', { owed: ['330-0000'] }, '320-0000', '325-0000']);
     expect(screen.queryByText(NONE)).toBeNull();
     expect(screen.getByText(HINT)).toBeTruthy();
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
   });
 
   test('its forecast months follow too', async () => {
@@ -640,9 +789,7 @@ describe('the Balance Sheet', () => {
     await drag('acc:320-0000', 'acc:310-0020', 0.2);
     expect(rowIds().slice(0, 6)).toEqual(['blk:assets', 'bank', 'acc:310-0010', 'acc:320-0000', 'acc:310-0020', 'total:bank']);
     expect(asked.filter((a) => a.includes('balance-sheet-forecast'))).toHaveLength(1);
-    const there = printed();
-    await readAgain();
-    expect(printed()).toEqual(there);
+    await staysSo();
     await reset('balance_sheet');
     expect(printed()).toEqual(before);
   });
@@ -658,7 +805,5 @@ test("a department's showrooms: the ticked ones' figures go with the line", asyn
   expect(rowIds().slice(rowIds().indexOf('expenses:rental')).slice(0, 4)).toEqual(['expenses:rental', 'expenses:acc:900-R001', 'expenses:acc:900-U001', 'total:expenses:rental']);
   expect(rowIds()).not.toContain('expenses:unassigned');
   for (const id of ['expenses:acc:900-U001', 'expenses:acc:900-R001', 'total:expenses', 'net']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
-  const there = printed();
-  await readAgain();
-  expect(printed()).toEqual(there);
+  await staysSo();
 });
