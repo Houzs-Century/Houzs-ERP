@@ -3,8 +3,7 @@ import { grnLineDownstream } from './grns';
 
 type Call = { table: string; col: string; values: string[] };
 
-/** A database that refuses a request with a list as long as the one production refused. */
-function db(tables: Record<string, Array<Record<string, unknown>>>, broken?: string) {
+function dbRefusingLongLists(tables: Record<string, Array<Record<string, unknown>>>, broken?: string) {
   const calls: Call[] = [];
   const from = (table: string) => {
     let picked: Array<Record<string, unknown>> = tables[table] ?? [];
@@ -42,7 +41,7 @@ const tables = {
 
 describe('the invoices and returns a goods receipt line went to', () => {
   it('are found for a list of 690 lines, which one request cannot carry', async () => {
-    const { sb, calls } = db(tables);
+    const { sb, calls } = dbRefusingLongLists(tables);
     const { byLine, error } = await grnLineDownstream(sb, lineIds);
     expect(error).toBeNull();
     expect(byLine.size).toBe(LINES / 2);
@@ -56,13 +55,13 @@ describe('the invoices and returns a goods receipt line went to', () => {
 
   it.each(['purchase_invoice_items', 'purchase_return_items', 'purchase_invoices', 'purchase_returns'])(
     'are reported as unread, not as none, when %s cannot be read', async (table) => {
-      const { sb } = db(tables, table);
+      const { sb } = dbRefusingLongLists(tables, table);
       const { error } = await grnLineDownstream(sb, lineIds);
       expect(error).toEqual({ message: 'Bad Request' });
     });
 
   it('asks nothing when there are no lines', async () => {
-    const { sb, calls } = db(tables);
+    const { sb, calls } = dbRefusingLongLists(tables);
     expect((await grnLineDownstream(sb, [])).byLine.size).toBe(0);
     expect(calls).toEqual([]);
   });
