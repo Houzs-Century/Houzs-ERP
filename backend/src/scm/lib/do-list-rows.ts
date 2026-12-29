@@ -2,13 +2,14 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
-import { resolveDoHeaderSources, resolveDoSourceSos } from './source-po-trace';
+import { resolveDoHeaderSources } from './source-po-trace';
 import { resolveDoSourceChains, chainPos } from './do-line-source';
 import { listMrpResult, resolveListMrp, type ListMrp, type ListMrpMeta } from './list-mrp-source';
 import { activeCompanyId } from './companyScope';
 import type { ChainDoLine, SourceChain } from './stock-source-chain';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleDr, type DoLifecycleSi } from './do-lifecycle';
-import { toFollowInvoicesOf } from './gifts-to-follow';
+import { toFollowInvoicesOf, type FollowedOn } from './gifts-to-follow';
+import { chunkIn, type PageResult } from './paginate-all';
 
 const PC_BATCH = /(?:^|-)PC[OR]-/i;
 
@@ -16,6 +17,9 @@ const headerPos = (traced: readonly string[], chains: SourceChain[] | undefined)
   const pos = traced.filter((po) => !PC_BATCH.test(po));
   return pos.length > 0 ? pos : chainPos(chains);
 };
+
+/** The invoices listing each delivery line's gift to follow, per company read. */
+export type FollowedByCompany = ReadonlyMap<number, ReadonlyMap<string, FollowedOn[]>>;
 
 export type DoListRowDeps = {
   financeKeys: readonly string[];
@@ -27,7 +31,7 @@ export async function buildDoListRows(
   rows: Array<{ id: string } & Record<string, unknown>>,
   deps: DoListRowDeps,
   refreshMrp: boolean,
-): Promise<{ rows: Array<{ id: string } & Record<string, unknown>>; mrp: ListMrpMeta | null }> {
+): Promise<{ rows: Array<{ id: string } & Record<string, unknown>>; mrp: ListMrpMeta | null; followed: FollowedByCompany }> {
   const DO_FINANCE_KEYS = deps.financeKeys;
   const childIds = new Set<string>();
   const invoicedSiByDo = new Map<string, Set<string>>();
@@ -88,18 +92,24 @@ export async function buildDoListRows(
      variant keys) as phantom chips no item line could explain. Header ≡ ∪(lines)
      by construction now; the orphan buckets stay visible to the read-only check
      (check-so-source-trace.mjs), not to this cell. */
-  const sourceTraceByDo = rows.length > 0
-    ? await resolveDoHeaderSources(sb, rows.map((r) => r.id))
-    : new Map<string, { pos: string[]; adjQty: number }>();
+  let sourceTraceByDo = new Map<string, { pos: string[]; adjQty: number }>();
+  const sourceSosByDo = new Map<string, Set<string>>();
+  const followedByCompany = new Map<number, ReadonlyMap<string, FollowedOn[]>>();
   const chainsByDo = new Map<string, SourceChain[]>();
   const mrpRun: { p: Promise<ListMrp> | null } = { p: null };
   const loadMrp = () => listMrpResult(mrpRun.p ??= resolveListMrp(sb, c, refreshMrp));
   if (rows.length > 0) {
-    const { data: lineRows, error: lineErr } = await sb.from('delivery_order_items')
-      .select('id, delivery_order_id, item_code, item_group, variants, so_item_id')
-      .in('delivery_order_id', rows.map((r) => r.id));
-    if (lineErr) throw new Error(`delivery_order_items: ${lineErr.message}`);
-    const lines = (lineRows ?? []) as unknown as ChainDoLine[];
+    type ListedLine = ChainDoLine & { si: { doc_no: string | null } | null };
+    const lineRead = await chunkIn<ListedLine>(rows.map((r) => r.id), (batch, from, to) => sb
+      .from('delivery_order_items')
+      .select('id, delivery_order_id, item_code, item_group, variants, so_item_id, si:mfg_sales_order_items!so_item_id(doc_no)')
+      .in('delivery_order_id', batch).order('id').range(from, to) as unknown as PromiseLike<PageResult<ListedLine>>);
+    if (lineRead.error) throw new Error(`delivery_order_items: ${lineRead.error.message}`);
+    const lines = lineRead.data;
+    for (const l of lines) {
+      if (l.si?.doc_no) sourceSosByDo.set(l.delivery_order_id, (sourceSosByDo.get(l.delivery_order_id) ?? new Set()).add(l.si.doc_no));
+    }
+    sourceTraceByDo = await resolveDoHeaderSources(sb, lines);
     const companyId = activeCompanyId(c) ?? null;
     const companyOf = new Map(rows.map((r) => [r.id, companyId ?? Number(r.company_id)]));
     const followedSis: DoLifecycleSi[] = [];
@@ -107,6 +117,7 @@ export async function buildDoListRows(
       // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
       const followed = await toFollowInvoicesOf(sb, co, lines.filter((l) => companyOf.get(l.delivery_order_id) === co));
       if (!followed.ok) throw new Error(`gifts to follow: ${followed.reason}`);
+      followedByCompany.set(co, followed.byDoItem);
       for (const l of lines) {
         for (const s of followed.byDoItem.get(l.id) ?? []) {
           invoicedSiByDo.set(l.delivery_order_id, (invoicedSiByDo.get(l.delivery_order_id) ?? new Set<string>()).add(s.invoiceNumber));
@@ -121,9 +132,6 @@ export async function buildDoListRows(
       if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);
     }
   }
-  const sourceSosByDo = rows.length > 0
-    ? await resolveDoSourceSos(sb, rows.map((r) => r.id))
-    : new Map<string, string[]>();
   const showFinance = canViewScmFinance(c);
   const deliveryOrders = rows.map((r) => {
     const row: Record<string, unknown> = {
@@ -133,7 +141,7 @@ export async function buildDoListRows(
       so_processing_date: soProcByDoc.get((r.so_doc_no as string | null) ?? '') ?? null,
       source_pos: headerPos(sourceTraceByDo.get(r.id)?.pos ?? [], chainsByDo.get(r.id)),
       source_chains: chainsByDo.get(r.id) ?? [],
-      source_sos: sourceSosByDo.get(r.id) ?? [],
+      source_sos: [...(sourceSosByDo.get(r.id) ?? [])].sort(),
       source_adj: (sourceTraceByDo.get(r.id)?.adjQty ?? 0) > 0,
       invoiced_si_nos: sortedNos(invoicedSiByDo.get(r.id)),
       return_nos: sortedNos(returnedDrByDo.get(r.id)),
@@ -141,5 +149,5 @@ export async function buildDoListRows(
     if (!showFinance) for (const k of DO_FINANCE_KEYS) delete row[k];
     return row;
   });
-  return { rows: deliveryOrders as Array<{ id: string } & Record<string, unknown>>, mrp: mrpRun.p ? (await mrpRun.p).meta : null };
+  return { rows: deliveryOrders as Array<{ id: string } & Record<string, unknown>>, mrp: mrpRun.p ? (await mrpRun.p).meta : null, followed: followedByCompany };
 }

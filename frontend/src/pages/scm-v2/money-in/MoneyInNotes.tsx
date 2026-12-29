@@ -46,7 +46,7 @@ import { useAuth as useHouzsAuth } from '../../../auth/AuthContext';
 import { useToastOptional } from '../../../hooks/useToast';
 import { fmtDate, fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { FinanceDocLink } from '../finance/FinanceDocLink';
-import { NoteForm, emptyForm, noteEditValues } from '../CreditNotes';
+import { NoteForm, emptyForm, noteEditBlock, noteEditValues, postedNoteOf } from '../CreditNotes';
 import { fromReturnValues, nothingToCredit, skippedReturnLines } from '../credit-note-from-return';
 import { AskBanner, type Ask } from './AskBanner';
 import { batchTitle, useMoneyInPrint } from './moneyInPrint';
@@ -233,7 +233,7 @@ export function MoneyInNotes() {
     const kind = x.note?.kind;
     return tidyMenu([
       open,
-      ...(x.status === 'draft' && canWrite ? [{ label: 'Edit', onClick: () => openForm('edit', x) }] : []),
+      ...(canWrite && x.note && noteEditBlock(x.note, !!x.note.depositPaper) === null ? [{ label: 'Edit', onClick: () => openForm('edit', x) }] : []),
       ...(x.status === 'draft' && canPost ? [{ label: 'Post to ledger', onClick: () => { void postNotes([x]); } }] : []),
       ...(x.status === 'posted' && kind === 'OCN' ? [{ label: 'Knock off', onClick: () => openRow(x) }] : []),
       ...(x.status === 'posted' && kind === 'CN' && !x.note?.depositPaper && canPost ? [{ label: 'Knock off', onClick: () => openForm('knock', x) }] : []),
@@ -419,7 +419,7 @@ function NoteFormPage({ mode, id, kind, switches, fromReturn, onClose, onSaved, 
   const blocked = mode === 'new' && fromReturn && prefill ? nothingToCredit(prefill) : null;
   const skipped = mode === 'new' && fromReturn && prefill ? skippedReturnLines(prefill) : [];
   const title = mode === 'edit' ? `Edit ${n?.note_number ?? ''}` : mode === 'copy' ? `New note · copy of ${n?.note_number ?? ''}` : 'New note';
-  const locked = mode === 'edit' && n != null && n.status !== 'DRAFT';
+  const locked = mode === 'edit' && n ? noteEditBlock(n, !!d.depositPaper) : null;
 
   return (
     <FormTouchScope onTouch={markTouched}>
@@ -427,21 +427,21 @@ function NoteFormPage({ mode, id, kind, switches, fromReturn, onClose, onSaved, 
       {!initial || locked || blocked
         ? (
           <div className={ui.hint} role={detailQ.isError || prefillQ.isError || locked || blocked ? 'alert' : undefined}>
-            {locked ? `${n.note_number} is ${n.status === 'POSTED' ? 'posted' : 'cancelled'} — only a draft changes.`
-              : blocked ?? (prefillQ.isError ? `The delivery return did not load — ${errText(prefillQ.error)}`
-                : detailQ.isError ? `The note did not load — ${errText(detailQ.error)}` : fromReturn ? 'Loading the delivery return…' : 'Loading the note…')}
+            {locked ?? blocked ?? (prefillQ.isError ? `The delivery return did not load — ${errText(prefillQ.error)}`
+              : detailQ.isError ? `The note did not load — ${errText(detailQ.error)}` : fromReturn ? 'Loading the delivery return…' : 'Loading the note…')}
           </div>
         )
         : (
           <div className={ui.formCard}>
             {skipped.length > 0 && <div className={ui.hint} aria-label="Returned lines left off">Left off: {skipped.join('; ')}.</div>}
             <NoteForm key={`${mode}-${initial.kind}-${id ?? ''}`} inline mode={mode === 'edit' ? 'edit' : 'new'} id={mode === 'edit' ? n?.id : undefined}
+              posted={mode === 'edit' && d ? postedNoteOf(d.note, d.allocations ?? []) : null}
               kinds={[initial.kind]} initial={initial} onClose={onClose}
               onSaved={(noteId, done) => {
                 onSaved();
                 const no = done?.number ?? n?.note_number ?? '';
                 allowLeave();
-                toast?.success(done?.posted ? `${no} saved and posted` : mode === 'edit' ? `${no} saved` : `${no} saved as Draft`);
+                toast?.success(done?.posted ? `${no} saved and posted` : done?.rebookedAs ? `${no} saved · re-posted as ${done.rebookedAs}` : mode === 'edit' ? `${no} saved` : `${no} saved as Draft`);
                 onClose();
                 if (mode !== 'edit' && noteId) openDoc(`/scm/credit-notes/${encodeURIComponent(noteId)}`);
               }} />

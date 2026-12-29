@@ -202,7 +202,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/source-po-trace.ts": {
-      "reads": 13,
+      "reads": 10,
       "catches": 0
     },
     "backend/src/scm/lib/venue-binding.ts": {
