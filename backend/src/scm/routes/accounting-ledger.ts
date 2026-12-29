@@ -33,7 +33,7 @@ import { chunkIn, PAGE } from '../lib/paginate-all';
 import { resolveRoles } from '../../acc/rules';
 import { dayBefore } from '../../acc/books-opening';
 import { classifyJournal, type JournalClass } from '../../acc/journal-class';
-import { resolveJournalRefs, type JournalDocument, type JournalRef } from '../../acc/journal-refs';
+import { BILL_TYPES, resolveJournalRefs, type JournalDocument, type JournalRef } from '../../acc/journal-refs';
 import { ledgerLines, ledgerReadStatus, ledgerSums, wholeRead } from '../../acc/ledger-reads';
 import { isReversalPair, withoutReversalPairs } from '../../acc/reversal-pairs';
 
@@ -250,7 +250,6 @@ export const ledgerReport = async (c: any): Promise<Response> => {
 
 /** The most entries and bills one read names. */
 export const JOURNAL_REFS_MAX = 300;
-const BILL_TYPES = ['PI', 'API', 'ODB'] as const;
 const listed = (v: unknown): string[] => [...new Set(String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean))];
 
 /** GET /gl/refs?je=<entries' numbers>&bill=<bills' numbers>, by commas — the document each is filed under and the page

@@ -70,24 +70,26 @@ export type JournalRef = {
   document: JournalDocument | null;
 };
 
-/** The documents that post under their own number: where each is found by it, the column that is its Ref. 2 and the one
-    that says whose it is where the entry names nobody. */
-type Paper = { kind: JournalDocumentKind; table: string; number: string; second: string | null; whose: string | null; label: string };
-const NOTE = { table: 'acc_credit_notes', number: 'note_number', label: 'credit notes' };
+/** The documents that post under their own number: where each is found by it, the column that is its Ref. 2, the one
+    that says whose it is where the entry names nobody, and whether it is a bill. */
+type Paper = { kind: JournalDocumentKind; table: string; number: string; second: string | null; whose: string | null; label: string; bill: boolean };
+const NOTE = { table: 'acc_credit_notes', number: 'note_number', label: 'credit notes', bill: false };
 const PAPERS: Readonly<Record<string, Paper>> = {
-  PI: { kind: 'PI', table: 'purchase_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'purchase invoices' },
-  API: { kind: 'API', table: 'ap_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'AP invoices' },
-  SI: { kind: 'SI', table: 'sales_invoices', number: 'invoice_number', second: 'so_doc_no', whose: 'debtor_name', label: 'sales invoices' },
-  DI: { kind: 'DI', table: 'acc_deposit_invoices', number: 'di_number', second: 'so_doc_no', whose: 'party_name', label: 'deposit invoices' },
+  PI: { kind: 'PI', table: 'purchase_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'purchase invoices', bill: true },
+  API: { kind: 'API', table: 'ap_invoices', number: 'invoice_number', second: 'supplier_invoice_ref', whose: null, label: 'AP invoices', bill: true },
+  SI: { kind: 'SI', table: 'sales_invoices', number: 'invoice_number', second: 'so_doc_no', whose: 'debtor_name', label: 'sales invoices', bill: false },
+  DI: { kind: 'DI', table: 'acc_deposit_invoices', number: 'di_number', second: 'so_doc_no', whose: 'party_name', label: 'deposit invoices', bill: false },
   CN: { kind: 'NOTE', ...NOTE, second: 'so_doc_no', whose: 'party_name' },
   DN: { kind: 'NOTE', ...NOTE, second: null, whose: null },
   OCN: { kind: 'NOTE', ...NOTE, second: null, whose: null },
   SCN: { kind: 'SUPPLIER_NOTE', ...NOTE, second: null, whose: null },
-  PV: { kind: 'PV', table: 'payment_vouchers', number: 'pv_number', second: 'refund_source_doc_no', whose: 'payee_name', label: 'vouchers' },
-  RCT: { kind: 'RCT', table: 'acc_receipts', number: 'receipt_number', second: null, whose: null, label: 'sundry receipts' },
-  ODR: { kind: 'ODR', table: 'acc_debtor_receipts', number: 'receipt_number', second: null, whose: null, label: 'debtor receipts' },
-  ODB: { kind: 'ODB', table: 'acc_debtor_bills', number: 'bill_number', second: null, whose: null, label: 'debtor bills' },
+  PV: { kind: 'PV', table: 'payment_vouchers', number: 'pv_number', second: 'refund_source_doc_no', whose: 'payee_name', label: 'vouchers', bill: false },
+  RCT: { kind: 'RCT', table: 'acc_receipts', number: 'receipt_number', second: null, whose: null, label: 'sundry receipts', bill: false },
+  ODR: { kind: 'ODR', table: 'acc_debtor_receipts', number: 'receipt_number', second: null, whose: null, label: 'debtor receipts', bill: false },
+  ODB: { kind: 'ODB', table: 'acc_debtor_bills', number: 'bill_number', second: null, whose: null, label: 'debtor bills', bill: true },
 };
+/** What a bill's number may be the number of, where nothing says which. */
+export const BILL_TYPES: readonly string[] = Object.keys(PAPERS).filter((type) => PAPERS[type]!.bill);
 
 type Db = any;
 
@@ -285,8 +287,14 @@ export async function resolveJournalRefs(sb: Db, companyId: number, entries: Jou
 }
 
 /** The entries with their reference and who written on — what a list prints. */
-export async function withJournalRefs<T extends JournalRefSource>(sb: Db, companyId: number, entries: T[]): Promise<{ ok: true; entries: Array<T & JournalRef> } | { ok: false; reason: string }> {
+export async function withJournalRefs<T extends JournalRefSource>(sb: Db, companyId: number, entries: T[]): Promise<{ ok: true; entries: Array<T & Omit<JournalRef, 'document'>> } | { ok: false; reason: string }> {
   const r = await resolveJournalRefs(sb, companyId, entries);
   if (!r.ok) return r;
-  return { ok: true, entries: entries.map((e) => ({ ...e, ...(r.refs.get(e.jeNo) ?? { reference: e.sourceDocNo ?? null, who: e.partyName ?? null, doc: e.sourceDocNo ?? null, doc2: null, document: null }) })) };
+  return {
+    ok: true,
+    entries: entries.map((e) => {
+      const { reference, who, doc, doc2 } = r.refs.get(e.jeNo) ?? { reference: e.sourceDocNo ?? null, who: e.partyName ?? null, doc: e.sourceDocNo ?? null, doc2: null };
+      return { ...e, reference, who, doc, doc2 };
+    }),
+  };
 }
