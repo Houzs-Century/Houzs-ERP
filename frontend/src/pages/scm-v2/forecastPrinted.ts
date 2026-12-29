@@ -9,12 +9,13 @@
 // in brackets or not, and it is kept as the line's own. Pure.
 // ----------------------------------------------------------------------------
 
+import type { ForecastResponse } from '../../vendor/scm/lib/forecast-queries';
 import type { LineProfile } from '../../vendor/shared/forecast-auto';
 import {
   FAIR_LINES, LINE_ID, isAmountCell, ownOf,
   type FairLineDef, type FairStandIns, type ForecastBlockKey, type ForecastCell, type SupplierFigure, type TypedLine, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
-import { PNL_READS, pnlTotals, senIn, withCharges } from '../../vendor/shared/report-laying';
+import { PNL_READS, pnlTotals, senIn, withCharges, type PnlTotals } from '../../vendor/shared/report-laying';
 import type { MonthView } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
 
@@ -45,9 +46,10 @@ export type Printing = {
   month: (own: MonthView) => PrintedMonth;
 };
 
-/** The accounts each fairs' line stands in for, and what each account comes to lately (`profile`, Actual's; null where that
-    could not be read): the line goes with them. */
+/** The accounts each fairs' line stands in for, and what each account comes to lately (`profile`): the line goes with them. */
 export type FairsPlaced = { standIns: FairStandIns; profile: LineProfile | null };
+/** What the forecast's accounts come to lately; null where the last months could not be read. */
+export const profileOf = ({ auto }: Pick<ForecastResponse, 'auto'>): LineProfile | null => (auto?.ok === true ? auto.inputs.profile : null);
 /** The block a fairs' line stands in: a cost of the fairs goes where the layout has most of what its accounts come to; the sales
     and the cost of goods, the orders' own, are on no layout. */
 function fairLineAt(line: FairLineDef, { standIns, profile }: FairsPlaced, at: (id: string) => ForecastBlockKey | undefined): ForecastBlockKey {
@@ -59,6 +61,17 @@ function fairLineAt(line: FairLineDef, { standIns, profile }: FairsPlaced, at: (
     if (block) most.set(block, (most.get(block) ?? 0) + Math.max(1, comesTo(code)));
   }
   return [...most].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+}
+
+/** A period's totals once its lines stand where they print: each figure, as printed (`amountSen`), is out of the block it is of
+    and in the one it stands in. */
+export function printedTotals(own: Omit<PnlTotals, 'grossProfitSen' | 'profitBeforeTaxSen' | 'netProfitSen'>, lines: Iterable<{ block: ForecastBlockKey; home: ForecastBlockKey; amountSen: number }>): PnlTotals {
+  const sums = { tradingIncome: own.tradingIncomeSen, costOfSales: own.costOfSalesSen, otherIncome: own.otherIncomeSen, expenses: own.expensesSen, taxation: own.taxationSen };
+  for (const { block, home, amountSen } of lines) {
+    sums[home] -= senIn(amountSen, block, home);
+    sums[block] += amountSen;
+  }
+  return pnlTotals((b) => sums[b]);
 }
 
 /** The forecast on the rows it is laid on (`blocks`); `fairs`: null where it has no fairs' lines. */
@@ -87,13 +100,8 @@ export function printingOf(blocks: readonly ForecastBlock[], fairs: FairsPlaced 
     cells: (id, typed) => Object.fromEntries(Object.entries(typed).map(([key, c]) => [key, cell(id, c)])),
     month: (own) => {
       const on = lines(own);
-      const { tradingIncomeSen, costOfSalesSen, otherIncomeSen, expensesSen, betweenSen, taxationSen } = own.totals;
-      const sums = { tradingIncome: tradingIncomeSen, costOfSales: costOfSalesSen, otherIncome: otherIncomeSen, expenses: expensesSen, taxation: taxationSen };
-      for (const x of [...on.fairs, ...on.lines, ...on.figures]) {
-        sums[x.home] -= senIn(x.amountSen, x.block, x.home);
-        sums[x.block] += x.amountSen;
-      }
-      return { ...own, ...on, soldSen: tradingIncomeSen, totals: withCharges(pnlTotals((b) => sums[b]), betweenSen) };
+      const { tradingIncomeSen, betweenSen } = own.totals;
+      return { ...own, ...on, soldSen: tradingIncomeSen, totals: withCharges(printedTotals(own.totals, [...on.fairs, ...on.lines, ...on.figures]), betweenSen) };
     },
   };
 }
