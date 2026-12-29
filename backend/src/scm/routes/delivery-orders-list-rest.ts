@@ -35,7 +35,7 @@ export async function doListRestHandler(c: Ctx) {
 
   const building = buildDoListRows(sb, c, raw, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
   const followed = building.then((built) => built.followed);
-  followed.catch(() => undefined);
+  void Promise.allSettled([followed]);
   const withLines: Row[] = raw.map((r) => ({ ...r }));
   const attaching = eager(attachDoLines(sb, c, withLines, { charges: canViewScmFinance(c), followed }));
   const { rows, mrp } = await building;
