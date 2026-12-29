@@ -17,6 +17,7 @@ describePg('scm.packed_rows on real Postgres', () => {
     if (!['127.0.0.1', 'localhost'].includes(new URL(url).hostname)) throw new Error('refusing a non-local TEST_DATABASE_URL');
     sql = postgres(url, { max: 1, onnotice: () => undefined });
     await sql.unsafe(`DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+      DO $$ BEGIN CREATE ROLE hyperdrive_test; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
       CREATE SCHEMA IF NOT EXISTS scm; CREATE SCHEMA IF NOT EXISTS extensions; GRANT USAGE ON SCHEMA scm, extensions TO service_role`).simple();
     await sql.unsafe(REVERSAL.replaceAll('DROP AGGREGATE', 'DROP AGGREGATE IF EXISTS').replaceAll('DROP FUNCTION', 'DROP FUNCTION IF EXISTS').replaceAll('DROP DOMAIN', 'DROP DOMAIN IF EXISTS')).simple();
     await sql.unsafe(MIGRATION).simple();
@@ -27,7 +28,7 @@ describePg('scm.packed_rows on real Postgres', () => {
   test.each([0, 1, 5, 1000])('%i rows open to what json_agg gives', async (n) => {
     const [packed] = await sql.unsafe<{ body: Uint8Array }[]>(`SELECT scm.packed_rows(q) AS body FROM (${page(n)}) q`);
     const [plain] = await sql.unsafe<{ body: string }[]>(`SELECT coalesce(json_agg(q)::text, '[]') AS body FROM (${page(n)}) q`);
-    expect(JSON.parse(unsealRows(packed!.body))).toEqual(JSON.parse(plain!.body));
+    expect(JSON.parse(unsealRows(packed!.body).toString())).toEqual(JSON.parse(plain!.body));
     if (n === 1000) expect(packed!.body.length).toBeLessThan(new TextEncoder().encode(plain!.body).length / 2);
   });
 
@@ -38,5 +39,10 @@ describePg('scm.packed_rows on real Postgres', () => {
     const left = await sql`SELECT proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'scm' AND proname LIKE 'packed%'`;
     expect([...left]).toEqual([]);
     await sql.unsafe(MIGRATION).simple();
+  });
+
+  test('a hyperdrive login may use the compressor', async () => {
+    const [row] = await sql`SELECT has_schema_privilege('hyperdrive_test', 'extensions', 'USAGE') AS allowed`;
+    expect(row).toEqual({ allowed: true });
   });
 });

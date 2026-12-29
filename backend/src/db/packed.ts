@@ -52,8 +52,8 @@ function openMessage(message: Buffer): Buffer {
   return literal.subarray(6 + literal[1]!);
 }
 
-/** Text from one or many frames: [4-byte length][message]. Length 0 means the rest is plain text. */
-export function unseal(input: Uint8Array): string {
+/** One or many frames: [4-byte length][message]. Length 0 means the rest is plain text. No answer is ever empty. */
+function openFrames(input: Uint8Array): [Buffer, ...Buffer[]] {
   const buf = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   const out: Buffer[] = [];
   for (let i = 0; i < buf.length; ) {
@@ -65,11 +65,18 @@ export function unseal(input: Uint8Array): string {
     out.push(openMessage(buf.subarray(i, i + len)));
     i += len;
   }
-  return Buffer.concat(out).toString("utf8");
+  const [first, ...rest] = out;
+  if (!first) throw new Error("packed: empty");
+  return [first, ...rest];
 }
 
-/** The rows scm.packed_rows sent, as one JSON array. Each row arrives with a comma in front. */
-export const unsealRows = (input: Uint8Array): string => `[${unseal(input).slice(1)}]`;
+export const unseal = (input: Uint8Array): string => Buffer.concat(openFrames(input)).toString("utf8");
+
+/** The rows scm.packed_rows sent, as the bytes of one JSON array. Each row arrives with a comma in front. */
+export function unsealRows(input: Uint8Array): Buffer {
+  const [first, ...rest] = openFrames(input);
+  return Buffer.concat([Uint8Array.of(0x5b), first.subarray(1), ...rest, Uint8Array.of(0x5d)]);
+}
 
 /** A SELECT whose whole result Postgres compresses into one text value. */
 export const packedSql = (text: string) => `SELECT encode(int4send(octet_length(m)) || m, 'base64') AS packed FROM (
@@ -81,7 +88,7 @@ function openRows<T>(rows: { packed: string }[]): T[] {
   return JSON.parse(unseal(Buffer.from(rows[0].packed, "base64"))) as T[];
 }
 
-const isMissingPacker = (e: unknown) => ["42883", "3F000", "42501"].includes(String((e as { code?: unknown }).code));
+export const isMissingPacker = (e: unknown) => ["42883", "3F000", "42501"].includes(String((e as { code?: unknown } | null)?.code));
 
 /** Runs a list SELECT packed. Without the packer, or with an answer that cannot be opened, the same JSON is read
     uncompressed. Any other database error is thrown: a second run would only repeat it.

@@ -4,6 +4,7 @@
 -- application/vnd.houzs.packed gets its rows through scm.packed_rows; every other
 -- request is answered exactly as before. pgcrypto is used only as a compressor and
 -- the key protects nothing. Adds objects only: no table, view or row is changed.
+-- A hyperdrive% login (staging has one, production has none) may also use schema extensions.
 --
 -- The answer is a run of [int4 length][message]; length 0 means the rest is plain.
 -- Rows are sealed every 32 kB. Each row copies the answer so far, so time grows with
@@ -14,7 +15,7 @@
 --   DROP FUNCTION scm.packed_finish(bytea[]), scm.packed_step(bytea[], anyelement), scm.packed_seal(bytea);
 --   DROP DOMAIN scm."application/vnd.houzs.packed";
 --   NOTIFY pgrst, 'reload schema';
---   Leave pgcrypto installed: DB_PACKED uses it too.
+--   Leave pgcrypto and the grant on schema extensions: DB_PACKED uses them too.
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 
@@ -58,4 +59,11 @@ CREATE OR REPLACE AGGREGATE scm.packed_rows(anyelement) (
 
 REVOKE EXECUTE ON FUNCTION scm.packed_seal(bytea), scm.packed_step(bytea[], anyelement), scm.packed_finish(bytea[]), scm.packed_rows(anyelement) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION scm.packed_seal(bytea), scm.packed_step(bytea[], anyelement), scm.packed_finish(bytea[]), scm.packed_rows(anyelement) TO service_role;
+
+DO $$ DECLARE r record; BEGIN
+  FOR r IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'hyperdrive%' LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA extensions TO %I', r.rolname);
+  END LOOP;
+END $$;
+
 NOTIFY pgrst, 'reload schema';
