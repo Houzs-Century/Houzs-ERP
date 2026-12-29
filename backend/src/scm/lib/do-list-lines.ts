@@ -15,7 +15,7 @@ import { activeCompanyId, scopeToCompany, type CompanyScopeCtx } from './company
 import { lookupByIds, type ExportWindow } from './document-line-export';
 import { chunkIn } from './paginate-all';
 import { filterDoList, fromDoList, orderDoList, type DoListParams } from './do-list-read';
-import { buildDoListRows, type DoListRowDeps } from './do-list-rows';
+import { buildDoListRows, type DoListRowDeps, type FollowedByCompany } from './do-list-rows';
 import { canViewScmFinance } from './houzs-perms';
 import { doLineRemaining, type DoRemainingHeader } from './do-line-remaining';
 import { toFollowInvoicesOf } from './gifts-to-follow';
@@ -119,7 +119,7 @@ export async function attachDoLines(
   sbIn: unknown,
   c: CompanyScopeCtx,
   rows: HeaderFields[],
-  opts: { charges: boolean },
+  opts: { charges: boolean; followed?: FollowedByCompany },
 ): Promise<{ error: string | null; lineCount: number }> {
   const sb = sbIn as Sb;
   const ids = [...new Set(rows.map((r) => r.id))];
@@ -156,12 +156,18 @@ export async function attachDoLines(
     if (!l.do_item_id || !si?.invoice_number || String(si.status ?? '').toUpperCase() === 'CANCELLED') continue;
     invoiceNos.set(l.do_item_id, (invoiceNos.get(l.do_item_id) ?? new Set()).add(si.invoice_number));
   }
+  const active = activeCompanyId(c) ?? null;
   for (const co of new Set(all.map((l) => Number(l.si?.company_id)).filter((n) => Number.isFinite(n) && n > 0))) {
-    // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
-    const followed = await toFollowInvoicesOf(sb, co, all.filter((l) => Number(l.si?.company_id) === co).map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
-    if (!followed.ok) return { error: `gifts to follow: ${followed.reason}`, lineCount: 0 };
-    for (const [doItemId, on] of followed.byDoItem) {
-      for (const s of on) invoiceNos.set(doItemId, (invoiceNos.get(doItemId) ?? new Set()).add(s.invoiceNumber));
+    const own = all.filter((l) => Number(l.si?.company_id) === co);
+    let byDoItem = active === co ? opts.followed?.get(co) : undefined;
+    if (!byDoItem) {
+      // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
+      const followed = await toFollowInvoicesOf(sb, co, own.map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
+      if (!followed.ok) return { error: `gifts to follow: ${followed.reason}`, lineCount: 0 };
+      byDoItem = followed.byDoItem;
+    }
+    for (const { id: doItemId } of own) {
+      for (const s of byDoItem.get(doItemId) ?? []) invoiceNos.set(doItemId, (invoiceNos.get(doItemId) ?? new Set()).add(s.invoiceNumber));
     }
   }
 
@@ -283,8 +289,8 @@ export async function buildDoExportRows(
   const out: Array<{ id: string } & Record<string, unknown>> = [];
   let lineCount = 0;
   for (let i = 0; i < raw.length; i += ROW_PAGE) {
-    const { rows: page } = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps, false);
-    const attached = await attachDoLines(sb, c, page, { charges: canViewScmFinance(c) });
+    const { rows: page, followed } = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps, false);
+    const attached = await attachDoLines(sb, c, page, { charges: canViewScmFinance(c), followed });
     if (attached.error) return { error: attached.error };
     lineCount += attached.lineCount;
     out.push(...page);
