@@ -16,14 +16,16 @@
 // the vouchers book it.
 //
 // Planned draws: Finance names the suppliers the facility pays. Each of their
-// dues — a bill the books still owe (step 4's: on its plan, due date or term,
-// past due in the current month) or, from the current month on, its figure or
-// its part of a Forecast P&L purchase line after the supplier's term (the
+// dues — a bill the books still owe (on its planned day, else by the supplier's
+// term, never by the due date on the bill unless the supplier has no term: owner
+// 2026-12-29; past due in the current month) or, from the current month on, its
+// figure or its part of a Forecast P&L purchase line after the same term (the
 // current month's less what it billed in it already), less its rebates there —
 // is drawn in its month unless unticked, and repaid a tenor later with its
 // interest. No limit (D3).
-// The drawdown sits on the facility as money in; the bills it pays stay where
-// they are, so the month nets to nothing and the cash leaves at repayment.
+// The drawdown sits on the facility as money in; the Cash Flow pays the same
+// bills by the same rule, so the month nets to nothing and the cash leaves at
+// repayment.
 // Pure: no reads.
 // ----------------------------------------------------------------------------
 

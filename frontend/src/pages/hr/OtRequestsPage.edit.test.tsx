@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { apiPost, apiPut, reload } = vi.hoisted(() => ({ apiPost: vi.fn(), apiPut: vi.fn(), reload: vi.fn() }));
 const row = (id: number, status: string, employeeName: string) => ({ id, workDate: "2026-12-04", startMin: 1080, endMin: 1349, note: "", status, rejectReason: null, employeeName, empNo: `ZZ${id}`, reviewedAt: null });
-const CLAIMS = { month: "2026-12", claims: [row(1, "PENDING", "ZZTEST One"), row(2, "CONFIRMED", "ZZTEST Two")] };
+const CLAIMS = { month: "2026-12", cycle: { from: "2026-11-23", to: "2026-12-22" }, claims: [row(1, "PENDING", "ZZTEST One"), row(2, "CONFIRMED", "ZZTEST Two")] };
 const PEOPLE = { canManage: true, employees: [{ id: 5, name: "ZZTEST Helper", empNo: "ZZ5", position: "Helper" }, { id: 6, name: "ZZTEST Driver", empNo: "ZZ6", position: "Lorry Driver" }] };
 
 vi.mock("../../api/client", () => ({ api: { get: vi.fn(), post: apiPost, put: apiPut } }));

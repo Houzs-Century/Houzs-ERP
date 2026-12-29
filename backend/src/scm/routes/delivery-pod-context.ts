@@ -7,6 +7,7 @@ import { ASSR_LEG_BY_STOP } from '../lib/assr-board-scope';
 import { userPhasesOfProject, type ProjectCrewRow } from '../../services/projects';
 import { doProblemFlow } from '../lib/delivery-problems';
 import { todayMyt } from '../lib/my-time';
+import { salesRepDoBlocked } from '../lib/so-self-scope';
 
 const NOT_YOUR_JOB = "You can only update a delivery job assigned to you.";
 
@@ -136,6 +137,7 @@ export async function ownServiceAndProjectRowKeys(
 
 export const doPodPhotoHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   const sb = c.get('supabase');
+  if (await salesRepDoBlocked(c, c.req.param('id') ?? '')) return c.json({ error: 'not_found' }, 404);
   const { data, error } = await scopeToAllowedCompanies(
     sb.from('delivery_orders').select('pod_r2_key, pod_photo_keys').eq('id', c.req.param('id') ?? ''), c,
   ).maybeSingle();

@@ -20,9 +20,16 @@ const SALARY: ForecastAccount = { code: '900-S001', name: 'SALARY', section: 'EX
 const ACCOUNTS = [SALES, GOODS, SALARY];
 const WINDOW = ['2026-09', '2026-10', '2026-11'];
 const SHARES: DepartmentShares = {
-  months: WINDOW, columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }], selling: 'showroom', service: [],
+  months: WINDOW, columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }], selling: 'showroom', service: [], places: null,
   lines: { '900-S001': { showroom: 100, ga: 300 } }, homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-S001': 'ga' },
   between: [{ id: 'charge:ga', label: 'G&A share', payer: 'showroom', payee: 'ga', bp: 500, averageSen: 0 }],
+};
+const BY_PLACE: DepartmentShares = {
+  ...SHARES,
+  places: {
+    sell: ['exhibition', '11'], fairs: 'exhibition', others: 'others', department: 'showroom', homes: {}, lines: { '500-0003': { 11: 1 }, '900-S001': { 11: 60, others: 40 } },
+    columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: '11', label: 'North' }, { key: 'others', label: 'Others' }], sold: { typed: {}, averages: {}, books: {} },
+  },
 };
 const INPUTS: AutoInputs = {
   current: '2026-12', remainingFraction: 1, window: WINDOW, horizon: ['2026-12'],
@@ -101,7 +108,7 @@ describe('a line’s two boxes', () => {
   });
 
   const says = (over: Partial<Parameters<typeof lineTitle>[0]>) =>
-    lineTitle({ line: line({}), account: SALARY, dept: 'all', cell: null, cells: {}, companySen: 0, worked: null, shares: SHARES, canType: true, ...over });
+    lineTitle({ line: line({}), account: SALARY, dept: 'all', cell: null, cells: {}, columns: SHARES.columns, companySen: 0, worked: null, bySales: false, shares: SHARES, canType: true, ...over });
 
   test('for the company: where it comes from, typed, typed for departments, both', () => {
     const worked = workedAt(SALARY);
@@ -122,6 +129,20 @@ describe('a line’s two boxes', () => {
     expect(says({ dept: 'ga', companySen: 533 })).toBe("Its part of the company's 5.33, as the Department P&L's Actual split the line over Sep 2026 – Nov 2026.");
     expect(says({ dept: 'showroom', account: GOODS, companySen: 533 })).toBe("All of the company's: nothing was booked on the line over Sep 2026 – Nov 2026, so it goes to its own department.");
     expect(says({ dept: 'ga', line: line({ typed: 'percent', systemSen: 300 }) })).toBe("Typed. Its part of the company's figure is 3.00. Empty the box to go back to it.");
+  });
+
+  /* Owner 2026-12-29: 「Actual forecast 没有each showroom」. */
+  test('for a place: its sales by its own orders, its goods by what it sells of them, any other line by what each place had of it, or whose the account is', () => {
+    const at = (over: Partial<Parameters<typeof lineTitle>[0]>) => says({ dept: '11', shares: BY_PLACE, companySen: 533, ...over });
+    const ORDERS = "Its part of the company's 5.33, by its own orders: the deposits of its new ones, as typed for it on Performance or at their 3-month average, and what its earlier ones still owe.";
+    const OVER = 'over Sep 2026 – Nov 2026';
+    expect(at({ account: SALES, bySales: true })).toBe(ORDERS);
+    expect(at({ account: SALES })).toBe(`Its part of the company's 5.33, by what each place had of the line ${OVER}.`);
+    expect(at({ account: { ...GOODS, basis: ['500-0003'] } })).toBe("Its part of the company's 5.33, by its own sales of the product.");
+    expect([at({}), at({ dept: 'others' })]).toEqual(Array(2).fill(`Its part of the company's 5.33, by what each place had of the line ${OVER}.`));
+    expect(at({ account: GOODS })).toBe(`Its part of the company's 5.33, as nothing was booked on it for any place ${OVER}: it goes to the showroom Finance keeps the account to, else to Others.`);
+    expect(at({ dept: 'ga' })).toBe(`Its part of the company's 5.33, as the Department P&L's Actual split the line ${OVER}.`);
+    expect(says({ worked: workedAt(SALARY), line: line({ typed: 'amount', systemSen: 500 }), cells: { 11: { amtSen: 1 } }, columns: [...BY_PLACE.places!.columns, ...SHARES.columns], shares: BY_PLACE })).toBe("Typed for North. The system's figure is 5.00. Empty the box to go back to it.");
   });
 });
 
@@ -167,7 +188,7 @@ describe('a month gone by', () => {
     code: '900-S001', name: 'SALARY', section: 'EXPENSES', block: 'expenses', amountSen: 400, bp: 40, basisSen: 100_000, keyed: 'amount', bySupplier: [], typed: null, systemSen: 400, ...over,
   });
   const says = (over: Partial<Parameters<typeof pastTitle>[0]>) =>
-    pastTitle({ line: line({}), dept: 'all', cell: null, cells: {}, companySen: 533, shares: SHARES, keptSen: 400, backSen: 400, how: 'Kept that day.', canType: true, ...over });
+    pastTitle({ line: line({}), dept: 'all', cell: null, cells: {}, columns: SHARES.columns, companySen: 533, shares: SHARES, keptSen: 400, backSen: 400, how: 'Kept that day.', apart: false, canType: true, ...over });
 
   test('a line says how it came to be, that it follows the sales typed, or that it is typed and what it goes back to', () => {
     const own = { typed: 'amount' as const, systemSen: 500 };
@@ -180,6 +201,9 @@ describe('a month gone by', () => {
     expect(says({ dept: 'ga' })).toBe("Its part of the company's 5.33, split as in the forecast kept.");
     expect(says({ dept: 'ga', line: line(own) })).toBe('Typed. Empty the box to go back to 5.00.');
     expect(says({ line: undefined })).toBeNull();
+    const APART = 'The forecast kept has the showrooms and Exhibition as one: each has its usual share of it here, as over Sep 2026 – Nov 2026.';
+    expect([says({ dept: '11', shares: BY_PLACE, apart: true }), says({ dept: '11', shares: BY_PLACE }), says({ dept: 'ga', shares: BY_PLACE, apart: true })])
+      .toEqual([`Its part of the company's 5.33. ${APART}`, ...Array(2).fill("Its part of the company's 5.33, split as in the forecast kept.")]);
   });
 
   test('a supplier’s figure under a purchase line', () => {

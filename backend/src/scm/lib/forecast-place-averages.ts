@@ -6,7 +6,8 @@
 // column's month-average of every account, and of its orders by product group on
 // the accounts the group sells and costs on (Finance's item group accounts), so
 // each month's arithmetic (scm/shared/forecast-places.ts) has one kind of line.
-// What the selling department pays the others at a rate, each of its places pays.
+// What the selling department pays the others at a rate, each of its places pays,
+// and so its operating and logistics (`opex`, department-opex.ts).
 // Pure; the route reads (acc-departments.ts placeColumnsOver).
 // ----------------------------------------------------------------------------
 
@@ -82,6 +83,6 @@ export function placeDepartments(read: PlaceColumns, bound: readonly GroupAccoun
     figures: [],
     between: forecastBetween(read.rated, [], read.months).flatMap((b) => (b.payer === read.selling ? paying.map((payer) => ({ ...b, payer })) : [b])),
     salesShares: {}, rebates: [],
-    places: { sell: read.sell, fairs: 'exhibition', others: OTHERS, department: read.selling, service: read.service, groups },
+    places: { sell: read.sell, fairs: 'exhibition', others: OTHERS, department: read.selling, service: read.service, groups, opex: read.opex },
   };
 }

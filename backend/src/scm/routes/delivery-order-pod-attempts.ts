@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { scopeToCompany } from '../lib/companyScope';
+import { salesRepDoBlocked } from '../lib/so-self-scope';
 import { podPhotoKeysOf } from '../lib/do-pod-attempts';
 import { podPhotoResponse } from './delivery-pod-context';
 
@@ -14,6 +15,7 @@ const LIST_COLUMNS =
 
 deliveryOrderPodAttempts.get('/:id/pod-attempts', async (c) => {
   const sb = c.get('supabase');
+  if (await salesRepDoBlocked(c, c.req.param('id'))) return c.json({ error: 'not_found' }, 404);
   const { data, error } = await scopeToCompany(
     sb.from('delivery_order_pod_attempts').select(LIST_COLUMNS).eq('delivery_order_id', c.req.param('id')),
     c,
@@ -29,6 +31,7 @@ deliveryOrderPodAttempts.get('/:id/pod-attempts', async (c) => {
 
 deliveryOrderPodAttempts.get('/:id/pod-attempts/:attemptId/photo/:n', async (c) => {
   const sb = c.get('supabase');
+  if (await salesRepDoBlocked(c, c.req.param('id'))) return c.json({ error: 'not_found' }, 404);
   const { data, error } = await scopeToCompany(
     sb.from('delivery_order_pod_attempts').select('pod_r2_key, pod_photo_keys')
       .eq('id', c.req.param('attemptId')).eq('delivery_order_id', c.req.param('id')),

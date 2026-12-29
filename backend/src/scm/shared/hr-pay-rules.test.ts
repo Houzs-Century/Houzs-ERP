@@ -39,6 +39,12 @@ describe("normalizePayRules", () => {
     expect(r.dayRateDivisorMode).toBe("fixed26");
   });
 
+  test("a version saved with the old flat RM amounts takes the statutory rates of the law", () => {
+    const r = normalizePayRules({ epfEmployeePct: 11, socsoEmployeeSen: 745, eisEmployeeSen: 390 });
+    expect(r).toMatchObject({ epfEmployerHighPct: 12, socsoEmployeePct: 0.5, socsoEmployerPct: 1.75, skbbkEmployeePct: 0.75, eisEmployeePct: 0.2, eisEmployerPct: 0.2, socsoWageCeilingSen: 600000, epfEmployer60Pct: 4, socsoEmployer60Pct: 1.25 });
+    expect(Object.keys(r)).not.toContain("socsoEmployeeSen");
+  });
+
   test("only an explicit false turns the forgotten punch-in leniency off", () => {
     expect(normalizePayRules({}).brokenPunchCreditsFullDay).toBe(true);
     expect(normalizePayRules({ brokenPunchCreditsFullDay: false }).brokenPunchCreditsFullDay).toBe(false);
@@ -60,6 +66,10 @@ describe("payRulesProblem", () => {
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, shiftEndMin: 480 })).toMatch(/after shift start/);
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, shiftStartMin: 720, shiftEndMin: 780, lunchMin: 60 })).toMatch(/Lunch/);
     expect(payRulesProblem({ ...DEFAULT_PAY_RULES, epfEmployeePct: 110 })).toMatch(/EPF/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, skbbkEmployeePct: 110 })).toMatch(/SKBBK/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, epfEmployer60Pct: 110 })).toMatch(/EPF/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, socsoEmployer60Pct: 110 })).toMatch(/SOCSO/);
+    expect(payRulesProblem({ ...DEFAULT_PAY_RULES, socsoWageCeilingSen: 605000 })).toMatch(/wage ceiling/);
   });
 });
 

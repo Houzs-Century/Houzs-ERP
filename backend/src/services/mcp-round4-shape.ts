@@ -404,8 +404,8 @@ export function summarisePosPeriod(
 }
 
 
-type Figures = Partial<Record<(typeof FIG_KEYS)[number], number>>;
 const FIG_KEYS = ["salesSen", "costOfSalesSen", "grossProfitSen", "expensesSen", "netProfitSen"] as const;
+type Figures = Partial<Record<(typeof FIG_KEYS)[number] | "baseSen", number>>;
 
 /**
  * The finance dashboard's monthly periods summed over a set of months; null when
@@ -419,7 +419,7 @@ export function dashboardFigures(dashboard: unknown, months: readonly string[]):
   const out: Figures = {};
   for (const x of periods) {
     const a = obj(x.actual);
-    for (const k of FIG_KEYS) if (has(a, k)) out[k] = (out[k] ?? 0) + num(a[k]);
+    for (const k of ["baseSen", ...FIG_KEYS] as const) if (has(a, k)) out[k] = (out[k] ?? 0) + num(a[k]);
   }
   return out;
 }
@@ -460,11 +460,13 @@ export function reportMonths(period: string, today: string): { label: string; mo
 
 const RM_NAMES: Record<(typeof FIG_KEYS)[number], string> = { salesSen: "salesRm", costOfSalesSen: "costOfSalesRm", grossProfitSen: "grossProfitRm", expensesSen: "expensesRm", netProfitSen: "netProfitRm" };
 const figRm = (f: Figures): Obj => Object.fromEntries(FIG_KEYS.filter((k) => f[k] !== undefined).map((k) => [RM_NAMES[k], rm(f[k])]));
+const marginOf = (grossSen: number | undefined, baseSen: number | undefined): Obj =>
+  grossSen !== undefined && baseSen ? { grossMarginPct: Math.round((grossSen / baseSen) * 1000) / 10 } : {};
 const figOut = (f: Figures | null, p: Figures | null) =>
   f
     ? {
         ...figRm(f),
-        ...(f.salesSen && f.grossProfitSen !== undefined ? { grossMarginPct: Math.round((f.grossProfitSen / f.salesSen) * 1000) / 10 } : {}),
+        ...marginOf(f.grossProfitSen, f.baseSen ?? f.salesSen),
         ...(p ? { previous: figRm(p), ...(f.salesSen !== undefined ? { salesChangePct: change(f.salesSen, p.salesSen ?? 0) } : {}), ...(f.grossProfitSen !== undefined ? { grossProfitChangePct: change(f.grossProfitSen, p.grossProfitSen ?? 0) } : {}) } : {}),
       }
     : null;

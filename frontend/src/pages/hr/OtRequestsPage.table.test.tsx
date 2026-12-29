@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const row = (id: number, status: string, employeeName: string, startMin: number, endMin: number, note: string) => ({ id, workDate: `2026-12-0${id}`, startMin, endMin, note, status, rejectReason: status === "REJECTED" ? "Not approved by HR" : null, employeeName, empNo: `ZZ${id}`, reviewedAt: status === "PENDING" ? null : "2026-12-20T02:00:00Z" });
 const CLAIMS = {
   month: "2026-12",
+  cycle: { from: "2026-11-23", to: "2026-12-22" },
   claims: [
     row(1, "PENDING", "ZZTEST One", 1080, 1200, "Unloading"),
     row(2, "PENDING", "ZZTEST Two", 1140, 1551, "Night setup"),
@@ -17,7 +18,8 @@ const CLAIMS = {
 vi.mock("../../api/client", async (orig) => ({ ...(await orig<typeof import("../../api/client")>()), api: { get: vi.fn(() => new Promise(() => {})), post: vi.fn(), put: vi.fn() } }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: vi.fn(async () => true) }) }));
-vi.mock("../../hooks/useQuery", () => ({ useQuery: () => ({ data: CLAIMS, loading: false, error: null, reload: vi.fn() }) }));
+const { asked } = vi.hoisted(() => ({ asked: vi.fn() }));
+vi.mock("../../hooks/useQuery", () => ({ useQuery: (key: unknown) => { asked(key); return { data: CLAIMS, loading: false, error: null, reload: vi.fn() }; } }));
 
 import { OtRequestsPage } from "./OtRequestsPage";
 import { TimeSpan } from "./HrTablePage";
@@ -42,6 +44,23 @@ describe("the OT Requests table", () => {
     expect(screen.getByRole("button", { name: /Columns/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Export/ })).toBeTruthy();
     expect(within(document.querySelector("tfoot") as HTMLElement).getByText("9h 21m")).toBeTruthy();
+  });
+
+  it("says which days the picked payroll month covers", () => {
+    show();
+    expect(screen.getByText("2026/11/23 – 2026/12/22")).toBeTruthy();
+    expect(asked).toHaveBeenLastCalledWith(["attendance-ot-admin", "month=2026-12"]);
+  });
+
+  it("does not put another month's days beside the picked month", () => {
+    show("/?period=2027-01");
+    expect(screen.queryByText("2026/11/23 – 2026/12/22")).toBeNull();
+  });
+
+  it("a notice asks for its request and shows the month that pays it", () => {
+    show("/?request=4");
+    expect(asked).toHaveBeenLastCalledWith(["attendance-ot-admin", "request=4"]);
+    expect((screen.getByLabelText("Month") as HTMLInputElement).value).toBe("2026-12");
   });
 
   it("sorts by hours from the header", () => {

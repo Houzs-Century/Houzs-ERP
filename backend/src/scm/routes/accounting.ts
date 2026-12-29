@@ -28,7 +28,7 @@ import { resolveJournalRefs } from '../../acc/journal-refs';
 import { resolveJournalDocument } from '../../acc/journal-document';
 import { runControlCheck } from '../../acc/control-check';
 import { selfCheckRunHandler } from './accounting-self-check';
-import { ledgerReport } from './accounting-ledger';
+import { journalRefsReport, ledgerReport } from './accounting-ledger';
 import {
   settlementSetup, settlementSetupSave, settlementUpload, settlementBatches,
   settlementBatchDetail, settlementConfirmRow, settlementConfirmGroup, settlementConfirmMatched, settlementRowUnconfirm,
@@ -977,6 +977,7 @@ accounting.get('/gl', glStreamHandler);
    running balance, the journal's references (docs/bugs/0924). Handler in
    accounting-ledger.ts. */
 accounting.get('/gl/ledger', ledgerReport);
+accounting.get('/gl/refs', journalRefsReport);
 
 export const balancesHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   const sb = c.get('supabase');

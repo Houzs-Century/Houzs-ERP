@@ -1,7 +1,15 @@
-import { act, createEvent, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { expect, vi } from 'vitest';
-import type { Layout, LayoutItem } from '../../../vendor/scm/lib/report-layout';
+import { resetLeaveGuardForTests } from '../../../lib/leaveGuard';
+import type { Layout, LayoutItem, ReportKey } from '../../../vendor/scm/lib/report-layout';
 import { row } from '../forecastTable.testutil';
+import { dropHeldMoves } from './heldMoves';
+
+/** As every test begins: no row moved on any report, nobody to ask on leaving. */
+export const nothingHeld = () => {
+  for (const report of ['pnl', 'balance_sheet', 'rp', 'performance'] satisfies ReportKey[]) dropHeldMoves(report);
+  resetLeaveGuardForTests();
+};
 
 export const TOP = 300;
 export const HEIGHT = 40;
@@ -21,18 +29,24 @@ export const mouse = (kind: 'dragEnter' | 'dragOver' | 'drop', target: Element, 
   return !fireEvent(target, e);
 };
 export const lift = (id: string) => fireEvent.dragStart(nameOf(id), { dataTransfer: carried });
-export const settled = () => waitFor(() => expect(screen.queryByText('Saving the move…')).toBeNull());
 export const drop = async (over: string, part: number) => { await act(async () => { mouse('drop', nameOf(over), part); }); };
-/** A row held by its name, moved to this far down another and let go, and saved. */
+/** A row held by its name, moved to this far down another and let go: held there, not saved. */
 export const drag = async (id: string, over: string, part: number) => {
   lift(id);
   expect(mouse('dragOver', nameOf(over), part)).toBe(true);
   await drop(over, part);
-  await settled();
 };
-export const undo = async () => { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); }); await settled(); };
-/** What the bar over the table says, null while there is none. */
-export const bar = (): string | null => screen.queryAllByRole('status').map((el) => el.textContent).find((said) => / moved\. |^Saving the move/.test(said)) ?? null;
+const theBar = (): HTMLElement | undefined => screen.queryAllByRole('status').find((el) => / not saved yet|^Saving where the rows stand|^Saved for every company/.test(el.textContent));
+/** What the bar under the table says, its buttons apart; null while there is none. */
+export const bar = (): string | null => theBar()?.querySelector('span')?.textContent ?? null;
+export const settled = () => waitFor(() => expect(screen.queryByText('Saving where the rows stand…')).toBeNull());
+const pressOnBar = (name: string) => act(async () => { fireEvent.click(within(theBar()!).getByRole('button', { name })); });
+export const pressSave = () => pressOnBar('Save');
+/** The moves saved, or refused. */
+export const saveMoves = async () => { await pressSave(); await settled(); };
+export const undoLast = () => pressOnBar('Undo the last');
+export const doNotSave = () => pressOnBar('Don’t save');
+export const closeBar = () => pressOnBar('Close');
 export const mark = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-mark]:not([hidden])');
 /** The rows that can be held, in order. */
 export const draggable = (): string[] =>

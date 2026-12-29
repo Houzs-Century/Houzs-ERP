@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -38,7 +38,11 @@ beforeEach(() => {
     })),
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("DataTable row windowing", () => {
   it("mounts only a screenful of 1,000 rows, yet Export writes all 1,000", () => {
@@ -117,5 +121,36 @@ describe("DataTable row windowing", () => {
     root.unmount();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("keeps its height once scrolled past, so what stands below it stays where it is", () => {
+    const rowHeight = 26;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches("tr[data-vrow]") ? rowHeight : 0;
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    render(<DataTable tableId="win-past" embedded columns={columns} rows={ROWS.slice(0, 64)} getRowKey={(r) => r.id} />);
+    const body = document.querySelector("tbody")!;
+    const height = () =>
+      [...body.children].reduce((total, tr) => total + (tr.hasAttribute("data-vrow")
+        ? rowHeight
+        : Number.parseFloat(tr.querySelector("td")?.style.height || "0")), 0);
+    const scrolledBy = (past: number) => {
+      vi.spyOn(body, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -past, 1000, height()));
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+        frames.splice(0).forEach((frame) => frame(0));
+      });
+    };
+
+    for (const past of [800, 1_664, 2_400, 5_000, 12_000]) {
+      scrolledBy(past);
+      expect(height(), `scrolled ${past} px past its top`).toBe(64 * rowHeight);
+    }
+    scrolledBy(0);
+    expect(screen.getByText("Row 0000")).toBeTruthy();
+    expect(height()).toBe(64 * rowHeight);
   });
 });

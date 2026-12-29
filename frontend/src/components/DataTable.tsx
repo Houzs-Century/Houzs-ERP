@@ -20,6 +20,7 @@ import {
   Table as TableIcon, Pin, PinOff, EyeOff, Eye, MoveHorizontal, Filter, Rows3, WrapText,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { returnBox } from "../lib/returnState";
 import { headerLabel } from "../lib/columnHeaderLabel";
 import { columnDescription } from "../lib/columnDescriptions";
 import { rowsToTsv } from "./dataTableClipboard";
@@ -1756,7 +1757,7 @@ function DataTableInner<T, L>({
       const rh = rowHeightRef.current || ROW_HEIGHT_ESTIMATE;
       const top = el.getBoundingClientRect().top / fit.scaleRef.current;
       const vh = window.innerHeight / fit.scaleRef.current;
-      const first = Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN);
+      const first = Math.min(renderList.length, Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN));
       const count = Math.ceil(vh / rh) + VIRTUAL_OVERSCAN * 2;
       const last = Math.min(renderList.length, first + count);
       setWinRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
@@ -1993,6 +1994,7 @@ function DataTableInner<T, L>({
         >
           <div
             ref={scrollWrapRef}
+            {...returnBox(tableId ?? "table")}
             onKeyDown={handleCopyKey}
             {...cellRange.wrapProps}
             className="thin-scroll overflow-x-auto overflow-y-auto"

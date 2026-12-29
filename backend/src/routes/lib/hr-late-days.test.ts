@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { toAttendanceRules } from "../../scm/shared/hr-attendance";
 import { DEFAULT_PAY_RULES } from "../../scm/shared/hr-pay-rules";
-import { lateDayOf, parseLateAdjustment, periodsPaying } from "./hr-late-days";
+import { lateDayOf, parseLateAdjustment, payMonthOf, periodsPaying } from "./hr-late-days";
 
 const rules = toAttendanceRules({ ...DEFAULT_PAY_RULES, shiftStartMin: 540, shiftEndMin: 1140, lateGraceMin: 9 });
 
@@ -28,6 +28,20 @@ describe("periodsPaying", () => {
   });
   test("a leaver's days after the cutoff are paid in the leaving month", () => {
     expect(periodsPaying("2026-12-26", cutoff, "2026-12-28")).toContain("2026-12");
+  });
+});
+
+describe("payMonthOf", () => {
+  const cutoff = () => 22;
+  test("one month each: a leaver's last days stay in the leaving month", () => {
+    expect(payMonthOf("2026-11-23", cutoff, "")).toBe("2026-12");
+    expect(payMonthOf("2026-12-23", cutoff, "")).toBe("2027-01");
+    expect(payMonthOf("2026-12-26", cutoff, "2026-12-28")).toBe("2026-12");
+  });
+  test("a day no cycle covers after the cut-off changed stays in its own month", () => {
+    const toMonthEnd = (p: string) => (p < "2027-01" ? 22 : 0);
+    expect(periodsPaying("2026-12-25", toMonthEnd, "")).toEqual([]);
+    expect(payMonthOf("2026-12-25", toMonthEnd, "")).toBe("2026-12");
   });
 });
 

@@ -11,7 +11,7 @@ import { useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useIsMobile } from '../../mobile/useIsMobile';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { lineOfId, type ForecastDepartments } from '../../vendor/shared/forecast-pnl';
+import type { ForecastDepartments } from '../../vendor/shared/forecast-pnl';
 import { folderOpen } from '../../vendor/scm/lib/report-layout';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
@@ -22,42 +22,34 @@ import { MonthBars, PNL_SERIES, pnlBars } from './reports/ReportBarChart';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, useReportSubtitle } from './reports/reportParts';
 import { levelWord } from './reports/statementTools';
 import { gridRows, withGrips } from './reports/tableRows';
-import { IN_ITS_BLOCK, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
-import { ForecastToolbar, type ForecastTools } from './ForecastTools';
+import { ACROSS_BLOCKS, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
+import { ForecastToolbar, type ForecastDepartment, type ForecastTools } from './ForecastTools';
+import { othersHold, type LeftOut } from './departmentPnlPage';
 import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
-import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
+import { ALL_DEPARTMENTS } from './forecastPerformanceView';
+import type { PrintedMonth } from './forecastPrinted';
+import { rowPlaces, type ForecastBlock } from './forecastRows';
 import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
 import { gridSheet } from './logisticsColumns';
-import s from './Logistics.module.css';
 
 const NAME_WIDTH = 380;
-const placedAs = (id: string): string | null => {
-  const line = lineOfId(id);
-  if (line?.kind === 'account') return line.code;
-  return line?.kind === 'figure' ? line.id : null;
-};
 const DRAGGED = {
   report: 'pnl', chart: null, shownBy: 'the Department P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every company and the Department P&L', 'New groups, names and what each company shows are under Layout, on All departments.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every company and the Department P&L', 'New groups, names and what each company shows are under Layout, on All departments.'),
 } as const;
 
-function Rates({ dept, split }: { dept: string; split: Pick<ForecastDepartments, 'columns' | 'between'> }) {
+function ratesSay(dept: string, split: Pick<ForecastDepartments, 'columns' | 'between'>): string[] {
   const nameOf = (key: string): string => split.columns.find((c) => c.key === key)?.label ?? key;
   const rates = split.between.filter((b) => b.bp !== null && b.bp !== 0 && (b.payee === dept || b.payer === dept));
-  if (rates.length === 0) return null;
+  if (rates.length === 0) return [];
   const says = (id: string): string => {
     const of = rates.filter((b) => b.id === id);
     const { bp, payee } = of[0]!;
     return payee === dept
-      ? `Paid ${rateText(bp ?? 0)}% of the sales excluding service by ${of.map((b) => nameOf(b.payer)).join(', ')}`
-      : `Pays ${nameOf(payee)} ${rateText(bp ?? 0)}% of the sales excluding service`;
+      ? `Paid ${rateText(bp ?? 0)}% of the sales excluding service by ${of.map((b) => nameOf(b.payer)).join(', ')}.`
+      : `Pays ${nameOf(payee)} ${rateText(bp ?? 0)}% of the sales excluding service.`;
   };
-  return (
-    <div className={s.rates}>
-      {[...new Set(rates.map((b) => b.id))].map((id) => <span key={id} className={s.rate}>{says(id)}</span>)}
-      <span className={s.rate}>The rates are Actual&rsquo;s too: change them on the Department P&amp;L, under G&amp;A or Operation, or in the Logistics cost report.</span>
-    </div>
-  );
+  return [...[...new Set(rates.map((b) => b.id))].map(says), 'The rates are Actual’s too: change them on the Department P&L, under Settings on G&A or Operation, or in the Logistics cost report.'];
 }
 
 function Chart({ months, views, tools }: { months: readonly string[]; views: MonthViews; tools: ForecastTools }) {
@@ -69,10 +61,10 @@ function Chart({ months, views, tools }: { months: readonly string[]; views: Mon
       span={spanText(months)}
       series={PNL_SERIES}
       months={months.map((m) => {
-        const t = views[m]?.totals;
+        const v = views[m];
         return {
           month: `${m}-01`,
-          ...(t ? pnlBars({ salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, expensesSen: t.expensesSen, netProfitSen: t.netProfitSen }) : { values: {}, bottom: [], under: null }),
+          ...(v ? pnlBars({ ...v.totals, salesSen: v.totals.tradingIncomeSen }, v.soldSen) : { values: {}, bottom: [], under: null }),
         };
       })}
       loading={false}
@@ -97,70 +89,80 @@ type SheetProps = {
   salesSub: string;
   tools: ForecastTools;
   arrange: LayoutMoves;
-  department: { dept: string; label: string | null; selling: boolean; choices: ReadonlyArray<{ value: string; label: string }>; choose: (dept: string) => void; hint: string };
+  department: ForecastDepartment & { selling: boolean; choices: ReadonlyArray<{ value: string; label: string }>; hint: string };
   every: readonly string[];
   months: readonly string[];
   views: MonthViews;
   columns: GridColumn[];
+  blocks: readonly ForecastBlock[];
   rows: GridRow[];
   split: Pick<ForecastDepartments, 'columns' | 'between'> | null;
+  leftOut: LeftOut | null;
   note: string;
+  about: readonly string[];
+  save: ReactNode;
+  display: ReactNode;
   extra: ReactNode;
   bar: ReactNode;
   instead: ReactNode;
 };
 
 /** The sheet: `every` month of the forecast is what the chart draws, `months` the ones in the dates picked; `words` say what
- *  the figures are, `instead` stands in place of the table while there is none, `extra` in the tools, `bar` under them;
- *  `selling`: the department shown pays the charges, none pays it. */
-export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, rows, split, note, extra, bar, instead }: SheetProps) {
-  const { dept, label } = department;
+ *  the figures are, `about` what there is to know of them, `blocks` where the layout has the rows, `instead` stands in place of
+ *  the table while there is none; `save` in the header, `display` under Display, `extra` in the tools, `bar` under them;
+ *  `selling`: the department shown pays the charges, none pays it; `leftOut`: what Others holds while it is not ticked. */
+export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, blocks, rows, split, leftOut, note, about, save, display, extra, bar, instead }: SheetProps) {
+  const { dept, label, names } = department;
   const [arranging, setArranging] = useState(false);
   const canArrange = useAuth().can('scm.payment_voucher.post');
   const phone = useIsMobile(GRID_PHONE_WIDTH);
   const all = dept === ALL_DEPARTMENTS;
   const ready = !instead && months.length > 0;
-  const named = label ? `${title} · ${label}` : title;
+  const named = names ? `${title} · ${names}` : title;
   const span = months.length > 0 ? spanText(months) : null;
   const depth = ready ? levelsOf(rows) : 0;
   const level = depth > 1 ? levelWord(tools.level) : '';
-  useReportSubtitle(span ? `${span} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · ${words}${label ? ` · ${label}` : ''}${level}` : 'No month yet');
+  useReportSubtitle(span ? `${span} · ${months.length} ${months.length === 1 ? 'month' : 'months'} · ${words}${names ? ` · ${names}` : ''}${level}` : 'No month yet');
 
   const sheet = (): ReportSheet | null => {
     if (!ready || !span) return null;
     const made = gridSheet({ title: named, subtitle: `${span} · ${words}${level}`, period: span, nameLabel: 'Account', columns, rows, showPct: tools.showPct, fold: tools.fold });
-    return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: label ?? 'All departments' }], notes: [note] };
+    const without = leftOut ? [{ label: 'Not in these figures', value: `Others: ${othersHold(leftOut)}` }] : [];
+    return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: names ?? 'All departments' }, ...without], notes: [note] };
   };
-  const sum = (sen: (v: MonthView) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
+  const sum = (sen: (v: PrintedMonth) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
   const tiles = !all && split && label ? departmentTiles({
     name: label, hasSales: sellsIn(months.map((m) => views[m])), paidByOthers: !department.selling, salesSub, baseSub: "forecast, the charges' base",
-    salesSen: sum((v) => v.totals.tradingIncomeSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
+    salesSen: sum((v) => v.soldSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
     expensesSen: sum((v) => v.totals.expensesSen), betweenSen: sum((v) => v.totals.betweenSen), netSen: sum((v) => v.totals.netProfitSen),
   }) : null;
 
   const drag: TableDrag | null = canArrange && !phone && !arranging ? { ...DRAGGED, moves: arrange } : null;
-  const laid = drag ? laidRows('pnl', gridRows(rows, placedAs), arrange.layout, null) : NOT_LAID;
+  const places = rowPlaces(blocks);
+  const laid = drag ? laidRows('pnl', gridRows(rows, (id) => places.get(id) ?? null), arrange.layout, null) : NOT_LAID;
   const table = ready && (
     <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
       columns={columns} rows={withGrips(rows, laid)} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
-      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${label ? `, ${label}` : ''}`} drillKey={`${dept}|${months.join()}|${tools.mode}`} foot={<>{drag && <span>{drag.hint}</span>}<span>{note}</span></>} />
+      ariaLabel={`Forecast P&L, ${view ?? 'Actual'}${names ? `, ${names}` : ''}`} drillKey={`${names ?? dept}|${months.join()}|${tools.mode}`} foot={<>{drag && <span>{drag.hint}</span>}<span>{note}</span></>} />
   );
 
   return (
     <>
       <ReportHeaderActions>
-        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => { setArranging((on) => !on); arrange.settle(); } : undefined} layoutOn={arranging} />
+        {save}
+        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => setArranging((on) => !on) : undefined} layoutOn={arranging} />
       </ReportHeaderActions>
-      {every.length > 0 && (
-        <ForecastToolbar tools={tools} depth={depth} dept={dept} choices={department.choices} onDept={department.choose} hint={department.hint}>{extra}</ForecastToolbar>
-      )}
+      {every.length > 0 ? (
+        <ForecastToolbar tools={tools} depth={depth} department={department} display={display}
+          about={[...about, department.hint, ...(all || !split ? [] : ratesSay(dept, split))].filter(Boolean)}>{extra}</ForecastToolbar>
+      ) : extra}
       {arranging && <ReportLayoutEditor report="pnl" onClose={() => setArranging(false)} />}
       {bar}
       {instead}
       {!instead && every.length > 0 && months.length === 0 && <ReportMessage>The forecast has no month in these dates: pick others, or All dates.</ReportMessage>}
       {ready && all && every.length > 1 && <Chart months={every} views={views} tools={tools} />}
       {ready && tiles && <ReportTiles tiles={tiles} label={`${label} totals`} />}
-      {ready && !all && split && <Rates dept={dept} split={split} />}
+      {ready && leftOut && <ReportMessage>Others is not ticked: {othersHold(leftOut)} are not in these figures.</ReportMessage>}
       <DragRows drag={drag} laid={laid} open={(id, depth) => folderOpen({ id, depth }, tools.fold.level, tools.fold.open)} nameAt={gridNameAt}>{table}</DragRows>
     </>
   );

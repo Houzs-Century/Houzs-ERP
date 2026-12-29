@@ -32,7 +32,7 @@
        starts (owner 2026-12-16): said in the note, on hover where a fair has no cost yet, and
        line by line behind the figure. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -54,13 +54,14 @@ vi.mock('./Reports', () => ({
 
 import { DepartmentPnlTab, departmentChoices } from './DepartmentPnl';
 import type { DepartmentPlan } from '../../vendor/scm/lib/department-queries';
+import type { JournalDocument } from '../../vendor/scm/lib/journal-refs';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { estimateCells, releaseText, standInCells } from './reports/pnlEstimates';
 
-type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
+type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; doc: string | null; document: JournalDocument | null; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
 const reply = (lines: Entry[]) => ({ lines, totalSen: lines.reduce((t, l) => t + l.sen, 0) });
 const ledger = (id: string, day: string, accountCode: string, accountName: string, text: string, dept: string, sen: number, team: string | null = null): Entry =>
-  ({ id, month: day.slice(0, 7), day, accountCode, accountName, ref: `JE-${id}`, text, dept, team, sen, source: 'ledger' });
+  ({ id, month: day.slice(0, 7), day, accountCode, accountName, doc: `API-${id}`, document: { kind: 'API', id: `bill-${id}`, number: `API-${id}` }, ref: `JE-${id}`, text, dept, team, sen, source: 'ledger' });
 const LINES: Record<string, ReturnType<typeof reply>> = {
   '900-S100': reply([
     ledger('g7', '2026-09-30', '900-S100', 'STAFF SALARIES & OVERTIME', "WAREHOUSE OPERATIONS SALARY - SEPT'26", 'operation', 90_000),
@@ -72,7 +73,7 @@ const LINES: Record<string, ReturnType<typeof reply>> = {
     ledger('g26', '2026-10-31', '900-S100', 'STAFF SALARIES & OVERTIME', "FINANCE - SALARY - OCT'26", 'ga', 82_000, 'FINANCE'),
   ]),
   '900-T009': reply(['2026-09', '2026-10'].map((month, i) => ({
-    id: `rate:${month}:900-T009`, month, day: null, accountCode: '900-T009', accountName: 'TERMINAL INTEREST CHARGES', ref: null, text: null,
+    id: `rate:${month}:900-T009`, month, day: null, accountCode: '900-T009', accountName: 'TERMINAL INTEREST CHARGES', doc: null, document: null, ref: null, text: null,
     dept: 'exhibition', team: null, sen: [50_000, 36_000][i]!, source: 'rate',
   }))),
 };
@@ -83,6 +84,14 @@ fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
   if (path.startsWith('/acc-events/departments/all?dbasis=actual&')) return fixture.allActual;
   if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return fixture.all;
   if (path.startsWith('/acc-events/departments/operation?')) return fixture.sheet;
+  if (path.startsWith('/accounting/gl/refs?')) {
+    const named = (list: string | null) => (list ?? '').split(',').filter(Boolean);
+    const asked = new URLSearchParams(path.split('?')[1]);
+    return {
+      entries: Object.fromEntries(named(asked.get('je')).map((no) => [no, { doc: no.replace('JE', 'PV'), document: { kind: 'PV', id: `id-${no}`, number: no.replace('JE', 'PV') } }])),
+      bills: Object.fromEntries(named(asked.get('bill')).map((no) => [no, { kind: 'ODB', id: '6', number: no }])),
+    };
+  }
   const dept = /^\/acc-events\/departments\/dept\?d=(\w+)&/.exec(path)?.[1];
   if (dept) return (fixture as Record<string, unknown>)[dept];
   throw new Error(`unexpected ${path}`);
@@ -90,6 +99,7 @@ fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
 beforeEach(() => {
   fetchMock.mockClear();
   window.localStorage.clear();
+  window.sessionStorage.clear();
 });
 
 const draw = (search = '') => {
@@ -205,6 +215,7 @@ describe('All departments', () => {
     draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
     expect(within(table).queryByText('900-B003')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Codes' }));
     expect(within(table).getByText('900-B003')).toBeTruthy();
     const levels = screen.getByRole('group', { name: 'Levels' });
@@ -241,6 +252,8 @@ describe("a department's own P&L", () => {
     const panel = await screen.findByRole('region', { name: 'Lines of G&A — 5% of sales excluding service' });
     expect(within(panel).getByText("5% of the month's sales excluding service, 25,000.00")).toBeTruthy();
     expect(within(panel).getByText("5% of the month's sales excluding service, 18,000.00")).toBeTruthy();
+    expect(screen.queryByLabelText('Merchandise percent')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(screen.getByLabelText('Merchandise percent'), { target: { value: '2.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(putOf('/acc-events/departments/rate')).toContainEqual({ dept: 'merchandise', pct: 2.5 }));
@@ -269,6 +282,7 @@ describe("a department's own P&L", () => {
     expect(rowText(table, 'Logistics — 3% of sales excluding service, from Operation')).toContain('(1,290.00)');
     expect(rowText(table, 'Total charges between departments')).toContain('1,720.00');
     expect(rowText(table, 'OPERATION PROFIT / (LOSS)')).toContain('(6,970.00)');
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText(/Operation passes 3% of the sales excluding service on to Logistics/)).toBeTruthy();
     fireEvent.click(within(rowOf(table, 'WAREHOUSE - (BELAKONG)')).getByRole('button', { name: '5,400.00' }));
     await screen.findByRole('region', { name: 'Lines of 900-R005 · WAREHOUSE - (BELAKONG)' });
@@ -288,6 +302,8 @@ describe("a department's own P&L", () => {
     const table = await screen.findByRole('table', { name: 'Department P&L, Logistics' });
     expect(rowText(table, 'Logistics — 3% of sales excluding service, from Operation')).toContain('1,290.00');
     expect(rowText(table, 'LOGISTICS PROFIT / (LOSS)')).toContain('(820.00)');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About these figures' }));
     expect(screen.getByText(/Logistics is paid 3% of the sales excluding service by Operation/)).toBeTruthy();
     expect(screen.getByText(/The fairs could not be read — the fairs are not reachable from here/)).toBeTruthy();
   });
@@ -307,6 +323,7 @@ describe("a department's own P&L", () => {
     const table = await screen.findByRole('table', { name: 'Department P&L, G&A' });
     expect(rowText(table, 'SHOW ROOM (KELANA JAYA)')).toContain('2,200.00');
     expect(rowText(table, 'RENTAL')).toBe('RENTAL');
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
     const levels = within(screen.getByRole('group', { name: 'Levels' }));
     expect(levels.getAllByRole('button').map((b) => b.textContent)).toEqual(['L1', 'L2', 'All']);
     fireEvent.click(levels.getByRole('button', { name: 'L1' }));
@@ -331,6 +348,7 @@ describe("a department's own P&L", () => {
     expect(rowText(table, 'G&A — 5% of sales excluding service')).toContain('2,150.00');
     expect(rowText(table, 'G&A PROFIT / (LOSS)')).toContain('(5,835.00)');
     expect(within(screen.getByRole('table', { name: 'HQ payroll lines counted' })).getByText("FINANCE - SALARY - OCT'26")).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     fireEvent.change(screen.getByLabelText('G&A share percent'), { target: { value: '10' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(putOf('/acc-events/departments/rate')).toContainEqual({ dept: 'ga', pct: 10 }));
@@ -483,6 +501,78 @@ describe("Operation's sheet by DO and region", () => {
   });
 });
 
+/* Owner 2026-12-29: 「看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么，然后退回也是退回从哪里打开」. */
+describe('the document behind a line', () => {
+  const link = (panel: HTMLElement, name: string) => within(panel).getByRole('link', { name }).getAttribute('href');
+  const SALARY = 'STAFF SALARIES & OVERTIME';
+  const salaryLines = async () => {
+    draw('&dbasis=performance&dv=operation');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Operation' });
+    fireEvent.click(within(rowOf(table, SALARY)).getAllByRole('button')[0]!);
+    return screen.findByRole('region', { name: `Lines of 900-S100 · ${SALARY}` });
+  };
+
+  test("a department's own page: each line under its document, which opens, and its journal's number beside; a line with none says so", async () => {
+    const manual = { ...ledger('g28', '2026-10-31', '900-S100', SALARY, 'OCT PAY, BY JOURNAL', 'operation', 93_000), doc: null, document: null };
+    const kept = LINES['900-S100']!;
+    LINES['900-S100'] = reply([...kept.lines.slice(0, 2), manual]);
+    try {
+      const panel = await salaryLines();
+      expect(await within(panel).findByRole('link', { name: 'API-g7' })).toBeTruthy();
+      expect(link(panel, 'API-g7')).toBe('/scm/ap-invoices/bill-g7');
+      expect(within(panel).getAllByRole('columnheader').map((h) => h.textContent).slice(0, 3)).toEqual(['Date', 'Document', 'Journal']);
+      const cells = (text: string) => within(within(panel).getByText(text).closest('tr')!).getAllByRole('cell').map((td) => td.textContent);
+      expect(cells("WAREHOUSE OPERATIONS SALARY - SEPT'26").slice(1, 3)).toEqual(['API-g7', 'JE-g7']);
+      expect(cells('OCT PAY, BY JOURNAL').slice(1, 3)).toEqual(['—', 'JE-g28']);
+    } finally {
+      LINES['900-S100'] = kept;
+    }
+  });
+
+  test('the Operation sheet: its lines come with numbers alone, so their documents are read as the figure opens; a bill to another debtor opens too', async () => {
+    draw('&dbasis=performance&dv=operation&dop=sheet');
+    const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
+    fireEvent.click(within(rowOf(table, 'Rental Warehouse')).getByRole('button', { name: '5,400.00' }));
+    const rental = await screen.findByRole('region', { name: 'Lines of Rental Warehouse' });
+    expect(within(rental).getByText('JE-15')).toBeTruthy();
+    expect(await within(rental).findByRole('link', { name: 'PV-15' })).toBeTruthy();
+    expect(link(rental, 'PV-31')).toBe('/scm/payment-vouchers/id-JE-31');
+    expect(read('/accounting/gl/refs?je=JE-15%2CJE-31')).toBe(true);
+    fireEvent.click(within(rowOf(table, 'Income:- 2990 income')).getAllByRole('button')[0]!);
+    const income = await screen.findByRole('region', { name: 'Lines of Income:- 2990 income' });
+    expect((await within(income).findByRole('link', { name: 'HC-ODB-2610-001' })).getAttribute('href')).toBe('/scm/ar-invoices/bills/6');
+  });
+
+  test('documents that were not read: the lines stay, and say their numbers open nothing', async () => {
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith('/accounting/gl/refs?')) throw new Error('timeout');
+      return base(path, init);
+    });
+    try {
+      draw('&dbasis=performance&dv=operation&dop=sheet');
+      const table = await screen.findByRole('table', { name: 'Operation sheet, by DO and region' });
+      fireEvent.click(within(rowOf(table, 'Rental Warehouse')).getByRole('button', { name: '5,400.00' }));
+      expect(await screen.findByText(/The documents behind these entries were not read/)).toBeTruthy();
+      expect(within(screen.getByRole('region', { name: 'Lines of Rental Warehouse' })).getByText('JE-15')).toBeTruthy();
+    } finally {
+      fetchMock.mockImplementation(base);
+    }
+  });
+
+  test('Back from the document: the same figure open on the same page, once', async () => {
+    const panel = await salaryLines();
+    fireEvent.click(await within(panel).findByRole('link', { name: 'API-g7' }));
+    cleanup();
+    const back = draw('&dbasis=performance&dv=operation');
+    expect(await screen.findByRole('link', { name: 'API-g7' })).toBeTruthy();
+    back.unmount();
+    draw('&dbasis=performance&dv=operation');
+    await screen.findByRole('table', { name: 'Department P&L, Operation' });
+    expect(screen.queryByRole('region', { name: /^Lines of/ })).toBeNull();
+  });
+});
+
 describe("a supplier's rebate the layout places in a group (owner 2026-12-28)", () => {
   const base = fetchMock.getMockImplementation()!;
   afterEach(() => { fetchMock.mockImplementation(base); });
@@ -520,7 +610,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
   const RELEASED_OCT = 'Includes an estimate, not posted: the monthly commission release still to post, worked out from sales so far, orders of Oct 2026 at their Event Commission amounts while no commission bill is keyed for them (Oct 2026: 4,500.00).';
   const BOOTH_OCT = { '900-B003': { '2026-10': 450_000 } };
   const BOOTH_LINES = reply([{
-    id: 'est:2026-10:900-B003:', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: null,
+    id: 'est:2026-10:900-B003:', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', doc: null, document: null, ref: null, text: null,
     dept: 'exhibition', team: null, sen: 450_000, source: 'estimate',
   }]);
   const REPLIES: Array<[string, unknown]> = [
@@ -608,7 +698,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
     const before = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {
-        return { ...reply([{ id: 'standin:2026-10', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text: LINE, dept: 'exhibition', team: null, sen: 450_000, source: 'stand_in' }]), releaseEstimate: null };
+        return { ...reply([{ id: 'standin:2026-10', month: '2026-10', day: null, accountCode: '900-B003', accountName: 'BOOTH SET UP', doc: null, document: null, ref: null, text: LINE, dept: 'exhibition', team: null, sen: 450_000, source: 'stand_in' }]), releaseEstimate: null };
       }
       if (path.startsWith('/acc-events/departments/dept?d=exhibition&')) return { ...fixture.exhibition, estimated: BOOTH_OCT, commissionBills: true, commissionStandIn: standIn };
       if (path.startsWith('/acc-events/departments/all?dbasis=performance&')) return { ...fixture.all, estimated: { exhibition: BOOTH_OCT, total: BOOTH_OCT }, commissionBills: true, commissionStandIn: standIn };
@@ -638,7 +728,7 @@ describe('a figure holding an estimate (owner 2026-12-02: 如果没有amount的�
     const FAIR_EST = "Includes an estimate, not posted: a fair with no setup cost recorded yet counts at its typed Forecast, else at the last same fair's amount (Oct 2026: 4,500.00).";
     const NOTE = "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)";
     const fair = (id: number, day: string, text: string, sen: number, source: string): Entry =>
-      ({ id: `fair:${id}`, month: day.slice(0, 7), day, accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: null, text, dept: 'exhibition', team: null, sen, source });
+      ({ id: `fair:${id}`, month: day.slice(0, 7), day, accountCode: '900-B003', accountName: 'BOOTH SET UP', doc: null, document: null, ref: null, text, dept: 'exhibition', team: null, sen, source });
     const before = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
       if (path.startsWith('/acc-events/departments/lines?') && path.includes('keys=900-B003')) {

@@ -133,7 +133,7 @@ export async function resolveListMrp(
   return { result, meta: { asOf, source: 'live', fallback: reason, failed: false } };
 }
 
-/** The MRP run the SO detail coverage uses: the fresh list snapshot unless this order was saved after it. */
+/** The MRP run one document's coverage uses (SO detail; PO, GRN and PI detail): the fresh list snapshot unless this document was saved after it. */
 export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: () => number): Promise<MrpResult> {
   const companyId: number | null = activeCompanyId(c) ?? null;
   if (SO_COVERAGE_FROM_SNAPSHOT) {
@@ -146,7 +146,7 @@ export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: 
 }
 
 /** The run as the promise shape the resolvers already await (rejects when it failed). */
-export function listMrpResult(p: Promise<ListMrp>): Promise<MrpResult> {
+export function listMrpResult(p: Promise<Pick<ListMrp, 'result'>>): Promise<MrpResult> {
   return p.then((m) => {
     if (!m.result) throw new Error('mrp_unavailable');
     return m.result;

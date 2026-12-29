@@ -146,7 +146,7 @@ export const PRODUCT_COST_KEY = /(unit_?cost|cost_?price|landed_?cost|avg_?cost|
 export const ANY_COST_KEY = /cost/i;
 
 /** Salary, pay and commission fields: only for people who may see pay (owner security review 2026-12-14). */
-export const PAY_KEY = /(salary|wage|payroll|basic_?pay|net_?pay|gross_?pay|pay_?rate|hourly_?rate|ot_?rate|allowance|commission|bonus|epf|socso|eis_|pcb|bank_?acc)/i;
+export const PAY_KEY = /(salary|wage|payroll|basic_?pay|net_?pay|gross_?pay|pay_?rate|hourly_?rate|ot_?rate|allowance|commission|bonus|epf|socso|skbbk|eis_|pcb|tax_?ytd|bank_?acc)/i;
 /** Price-rule fields (PWP rules, price matrices, floors): only for people who keep the price rules. */
 export const PRICE_RULE_KEY = /(price_?rules?|pricing_?rules?|pwp_?rules?|rate_?rules?|price_?matrix|floor_?price|min(imum)?_?(sell(ing)?_?)?price)/i;
 
@@ -194,7 +194,7 @@ export function redactMoney(v: unknown, sight: MoneySight): { value: unknown; re
 }
 
 /** Money / people field names — the leak check reports where these reach a staff account. */
-export const SENSITIVE_KEY = /(cost|salary|wage|payroll|margin|profit|commission|ic_?no|nric|bank_?acc|basic_pay|allowance|epf|socso)/i;
+export const SENSITIVE_KEY = /(cost|salary|wage|payroll|margin|profit|commission|ic_?no|nric|bank_?acc|basic_pay|allowance|epf|socso|skbbk)/i;
 
 export type RouteInfo = { method: string; path: string };
 

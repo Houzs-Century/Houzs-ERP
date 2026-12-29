@@ -29,7 +29,7 @@ const ACTUAL = reportOf(1_000, 900, 400, [
   running(500),
 ], {
   receipts: [{ key: 'sales', code: 'sales', name: 'sales', cells: { BANK: 600 }, totalSen: 600 }, { key: 'other', code: 'other', name: 'other', cells: { BANK: 300 }, totalSen: 300 }],
-  entries: [{ jeNo: 'JE-1', entryDate: '2026-12-05', sourceType: 'PV', sourceDocNo: 'PV-1', narration: null, party: 'A', side: 'P', rowKey: 'sofa', column: 'BANK', sen: 300 }],
+  entries: [{ jeNo: 'JE-1', entryDate: '2026-12-05', sourceType: 'PV', sourceDocNo: 'PV-1', orderNo: null, narration: null, party: 'A', side: 'P', rowKey: 'sofa', column: 'BANK', sen: 300 }],
 });
 const UPCOMING = reportOf(1_500, 200, 700, [
   top('in', 'cash-in', [leaf('in', 'sales', 200, parts(150, 50))]),
@@ -40,7 +40,7 @@ const UPCOMING = reportOf(1_500, 200, 700, [
   columns: [{ code: 'FORECAST', name: 'Upcoming' }], opening: { FORECAST: 1_500 },
   receipts: [{ key: 'sales', code: 'sales', name: 'sales', cells: { FORECAST: 200 }, totalSen: 200 }],
   payments: [{ key: 'hall', code: 'hall', name: 'hall', cells: { FORECAST: 300 }, totalSen: 300 }],
-  entries: [{ jeNo: '', entryDate: '2026-12-01', sourceType: 'FORECAST_BILL', sourceDocNo: 'B-1', narration: 'due', party: 'A', side: 'P', rowKey: 'sofa', column: 'FORECAST', sen: 200 }],
+  entries: [{ jeNo: '', entryDate: '2026-12-01', sourceType: 'FORECAST_BILL', sourceDocNo: 'B-1', orderNo: null, narration: 'due', party: 'A', side: 'P', rowKey: 'sofa', column: 'FORECAST', sen: 200 }],
 });
 const flat = (nodes: LaidNode[]): Array<[string, number]> => nodes.flatMap((n) => [[n.id, n.amountSen] as [string, number], ...flat(n.children)]);
 const find = (nodes: LaidNode[], id: string): LaidNode => nodes.flatMap(function all(n): LaidNode[] { return [n, ...n.children.flatMap(all)]; }).find((n) => n.id === id)!;

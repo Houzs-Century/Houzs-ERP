@@ -1,12 +1,14 @@
 /* The finance table's levels, and its figures typed in place (owner 2026-12-21: 「也要可以有level，总之就是actual PNL
    有的function forecast actual ， forecast performance 都要有」), and the file each table makes (logisticsColumns gridSheet). */
 
+import { useLayoutEffect } from 'react';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 const { paper } = vi.hoisted(() => ({ paper: { rows: [] as string[] } }));
 vi.mock('../../../lib/printFrame', () => ({
   printFrameAs: (frame: HTMLIFrameElement) => { paper.rows = [...frame.contentDocument!.querySelectorAll('tr')].map((tr) => tr.textContent!.trim()); },
 }));
+import { noteReturn } from '../../../lib/returnState';
 import { sheetWithTotalsBelow } from '../../../vendor/scm/lib/report-sheet';
 import { gridSheet } from '../logisticsColumns';
 import { useReportTree, type Level } from '../ReportLayoutTree';
@@ -102,6 +104,28 @@ describe('a figure typed in place', () => {
     expect(within(rowOf('Rent')).getByTitle('The 3-month average').textContent).toBe('100.00');
     const file = gridSheet({ title: 'Test', subtitle: '', period: '', nameLabel: '', columns: COLUMNS, rows: rows(type), showPct: false, fold: null }).tables[0]!.rows;
     expect(file.map((r) => [r.depth, r.label, ...r.cells])).toEqual([[0, 'Salary', 40_000, 40_000], [1, 'A supplier', 5_000, 5_000], [0, 'Rent', '', 10_000]]);
+  });
+
+  test("what is behind a figure is drawn into a box already measured, so on the way back its columns are as wide as they were (owner 2026-12-29: 退回也是退回从哪里打开)", () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(900);
+    window.sessionStorage.clear();
+    const boxAtFirst: string[] = [];
+    function Behind() {
+      useLayoutEffect(() => {
+        boxAtFirst.push(document.querySelector<HTMLElement>('[style*="--fg-visible"]')?.style.getPropertyValue('--fg-visible') ?? 'not measured');
+      }, []);
+      return <section aria-label="Behind">behind</section>;
+    }
+    const withLines: GridRow[] = [{ id: 'rent', label: 'Rent', cells: both(10_000), detail: () => <Behind /> }];
+    const page = render(<Levelled level="all" rows={withLines} />);
+    fireEvent.click(within(rowOf('Rent')).getAllByRole('button', { name: '100.00' })[0]!);
+    noteReturn();
+    page.unmount();
+    boxAtFirst.length = 0;
+    render(<Levelled level="all" rows={withLines} />);
+    expect(screen.getByRole('region', { name: 'Behind' })).toBeTruthy();
+    expect(boxAtFirst).toEqual(['900px']);
+    width.mockRestore();
   });
 
   test('typing in a box keeps it in hand while rows come and go above it', () => {

@@ -83,8 +83,9 @@ export type RpGlLine = Omit<CashLine, 'line_id'>;
 type GlLine = RpGlLine;
 
 export type RpRow = CashFlowRow;
+/** `orderNo`: the sales order the entry is money on, where the report knows it (owner 2026-12-29: the detail opens it). */
 export type RpEntry = {
-  jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null;
+  jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null; orderNo: string | null;
   narration: string | null; party: string | null; side: 'R' | 'P'; rowKey: string; column: string; sen: number;
 };
 export type RpTotals = {
@@ -520,6 +521,7 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
   const orderFacts = byParty || !roles.AR ? { ok: true as const, facts: { orders: [], payments: [] } } : await src.orderPayments(customerPayments);
   if (!orderFacts.ok) return { ok: false, reason: orderFacts.reason };
   const kinds = paymentKinds(orderFacts.facts);
+  const orderOf = new Map(orderFacts.facts.payments.map((p) => [p.id, p.so_doc_no]));
   if (!splits.ok) return { ok: false, reason: splits.reason };
   const laid = await src.layout();
   if (!laid.ok) return { ok: false, reason: laid.reason };
@@ -529,7 +531,7 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
   const receipts = new Map<string, RpRow>();
   const payments = new Map<string, RpRow>();
   const entries: RpEntry[] = [];
-  const add = (side: 'R' | 'P', key: string, code: string | null, name: string, column: string, amount: number, e: { jeNo: string; entryDate: string; sourceType: string | null; sourceDocNo: string | null; narration: string | null; party: string | null }, group?: RpRow['group'], splitTo?: SplitTo, category?: string) => {
+  const add = (side: 'R' | 'P', key: string, code: string | null, name: string, column: string, amount: number, e: Omit<RpEntry, 'side' | 'rowKey' | 'column' | 'sen'>, group?: RpRow['group'], splitTo?: SplitTo, category?: string) => {
     if (amount === 0) return;
     const book = side === 'R' ? receipts : payments;
     const row: RpRow = book.get(key) ?? { key, code, name, cells: {}, totalSen: 0, ...(group ? { group } : {}), ...(splitTo ? { splitTo } : {}), ...(category ? { category } : {}) };
@@ -558,9 +560,12 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
     if (moneyLegs.length === 0) continue;
     if (lines.some(isOpeningJournal)) continue;
     const first = lines[0]!;
-    const meta = { jeNo, entryDate: first.entry_date, sourceType: first.source_type, sourceDocNo: first.source_doc_no, narration: first.notes, party: null as string | null };
     const others = lines.filter((l) => !colSet.has(l.account_code));
     const base = String(first.source_type ?? '').replace(/_REVERSAL$/, '');
+    const meta = {
+      jeNo, entryDate: first.entry_date, sourceType: first.source_type, sourceDocNo: first.source_doc_no, narration: first.notes, party: null as string | null,
+      orderNo: base === 'SOPAY' && first.source_doc_no ? orderOf.get(first.source_doc_no) ?? null : null,
+    };
 
     const readLeg = (leg: GlLine): void => {
       const legSen = sen(leg);
@@ -705,7 +710,7 @@ export async function buildReceiptsPayments(companyId: number, q: RpQuery, src: 
     sen: ac.payments.reduce((s, p) => s + p.amountSen, 0),
     count: ac.payments.length,
     entries: ac.payments.map((p) => ({
-      jeNo: '', entryDate: p.paidOn, sourceType: 'AUTOCOUNT', sourceDocNo: p.docNo, narration: p.note,
+      jeNo: '', entryDate: p.paidOn, sourceType: 'AUTOCOUNT', sourceDocNo: p.docNo, orderNo: p.docNo, narration: p.note,
       party: p.party, side: 'R' as const, rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: p.amountSen,
     })),
   };

@@ -61,7 +61,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "credit note",
     aliases: ["CN", "customer credit note"],
     keywords: ["credit note", "退款单", "贷项通知单", "nota kredit"],
-    definition: "A note that reduces what a customer (CN) or other debtor (OCN) owes; a supplier's credit note to us is an SCN. It goes DRAFT, POSTED, then CANCELLED only by a contra entry; a posted note is never edited. A customer credit note can answer a delivery return, priced at what the invoice billed. Deposit invoices are also closed by a credit note when the final invoice posts.",
+    definition: "A note that reduces what a customer (CN) or other debtor (OCN) owes; a supplier's credit note to us is an SCN. It goes DRAFT, POSTED, then CANCELLED only by a contra entry; editing a posted note books it again. A customer credit note can answer a delivery return, priced at what the invoice billed. Deposit invoices are also closed by a credit note when the final invoice posts.",
     seeAlso: ["debit note", "delivery return", "deposit invoice"],
     page: "/scm/credit-notes",
   },

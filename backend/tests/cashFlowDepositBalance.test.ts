@@ -141,6 +141,7 @@ type Laid = { kind: string; key?: string; label: string; amountSen: number; chil
 type Report = {
   layout: { tree: Laid[]; inSen: number; outSen: number }; totals: { openingTotalSen: number; closingTotalSen: number };
   autoCount: { sen: number; count: number; entries: unknown[] };
+  entries: Array<{ sourceType: string; sourceDocNo: string; orderNo: string | null }>;
 };
 const get = async (qs: string, more: More = {}): Promise<Report> => {
   const res = await harness(more).request(`/accounting/reports/receipts-payments?${qs}`);
@@ -193,6 +194,13 @@ describe('Cash Flow: Deposit and Settlement under CASH IN', () => {
     ]);
   });
 
+  test('an order payment names its order, so the detail opens it (owner 2026-12-29); no other entry names one', async () => {
+    const r = await get('from=2026-09-01&to=2026-10-31');
+    expect(Object.fromEntries(r.entries.map((e) => [`${e.sourceType} ${e.sourceDocNo}`, e.orderNo]))).toEqual({
+      'SOPAY p1': 'SO-1', 'SOPAY p2': 'SO-1', 'SOPAY p3': 'SO-1', 'SOPAY q1': 'SO-2', 'SIPAY si-pay-1': null, 'PV PV-R1': null,
+    });
+  });
+
   test('by debtor, the rows keep the party and are not split', async () => {
     const r = await get('from=2026-10-01&to=2026-10-31&party=1');
     const labels = JSON.stringify(debtorPlace(r));
@@ -231,7 +239,7 @@ describe('Cash Flow: AutoCount money after the books started, named in no total'
     expect(r.autoCount).toEqual({
       sen: 300000, count: 1,
       entries: [{
-        jeNo: '', entryDate: '2026-09-05', sourceType: 'AUTOCOUNT', sourceDocNo: 'SO-A', narration: 'DATE NOT OBSERVED',
+        jeNo: '', entryDate: '2026-09-05', sourceType: 'AUTOCOUNT', sourceDocNo: 'SO-A', orderNo: 'SO-A', narration: 'DATE NOT OBSERVED',
         party: 'TAN AH KOW', side: 'R', rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: 300000,
       }],
     });

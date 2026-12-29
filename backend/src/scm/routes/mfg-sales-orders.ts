@@ -54,7 +54,7 @@ import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRem
 import { linkPaymentScan } from '../lib/scan-files';
 import { enqueueSoPaymentEdit } from '../lib/ac-so-payment-edit';
 import { paymentMethodFieldRefusal } from '../lib/payment-method-fields';
-import { selfScopedSalesBlocked } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepScopeIds } from '../lib/so-self-scope';
 import { recomputeSiPaidForOrder } from '../lib/si-order-deposit';
 export { recordSoPaymentRow };
 export type { SoPaymentRowInput };
@@ -110,7 +110,7 @@ import {
   scopeToCompany, activeCompanyId, activeCompanySql, stampCompany, companyDocPrefix,
   isMirroredDocNo, mintsIntoMirroredNamespace, houzsOwns2990,
   MIRRORED_SO_READONLY, MIRRORED_SO_CREATE_BLOCKED,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, scopeToAllowedCompanies,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
 import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
@@ -909,7 +909,7 @@ mfgSalesOrders.get('/', async (c) => {
 
   const rows = (data ?? []) as Array<{ doc_no?: string } & Record<string, unknown>>;
   const prior = await buildSoListRows(sb, c, rows);
-  if (paginate) {
+  if (paginate && c.req.query('lines') !== '0') {
     const withLines = await attachSoLines(sb, c, rows, prior);
     if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
   }
@@ -7926,6 +7926,10 @@ export const soItemPhotoSignedHandler = async (c: any) => {
   const docNo = c.req.param('docNo');
   const itemId = c.req.param('itemId');
   const photoKey = decodeURIComponent(c.req.param('photoKey'));
+
+  const { data: so, error: soErr } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('doc_no').eq('doc_no', docNo), c).maybeSingle();
+  if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
+  if (!so || ((await salesRepScopeIds(c)) && (await selfScopedSalesBlocked(c, docNo)))) return c.json({ error: 'not_found' }, 404);
 
   const { data: item } = await sb
     .from('mfg_sales_order_items')

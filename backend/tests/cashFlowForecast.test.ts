@@ -290,7 +290,7 @@ describe('the P&L forecast from the books', () => {
     expect(at('2026-11').entries.find((e) => e.rowKey === '460-0001')).toMatchObject({
       sourceType: 'FORECAST_INPUT', party: 'Last 3 months’ average', narration: 'Nothing keyed for the month · a third of what the bank paid Aug 2026 to Oct 2026',
     });
-    expect(at('2026-11').entries.find((e) => e.rowKey === '400-0000:LATE')).toMatchObject({ sourceType: 'FORECAST_BILL', sourceDocNo: 'PI-1', party: 'Cedar Works' });
+    expect(at('2026-11').entries.find((e) => e.rowKey === '400-0000:LATE')).toMatchObject({ sourceType: 'FORECAST_BILL', sourceDocNo: 'PI-1', orderNo: null, party: 'Cedar Works' });
     expect(b.books).toEqual({ asAt: '2026-11-01', bills: 2, billSen: 600_000, payrollMonth: '2026-10', payrollSen: 450_000, instalments: 2, instalmentSen: 70_000 });
     const docsNov = b.docs!.months[0]!.report;
     expect(out(docsNov).filter(([key]) => ['390-0000', '410-0010', '410-0020', '460-0001'].includes(String(key)))).toEqual([
@@ -471,7 +471,7 @@ describe('the Orders & bills column', () => {
       ['FORECAST_BILL', 'API-0', 'Delta Property', 200_000, 'due 2026-11-05'],
       ['FORECAST', '2026-11', 'RENTAL', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],
     ]);
-    expect(nov.entries.find((e) => e.sourceDocNo === 'SO-10')).toMatchObject({ sourceType: 'FORECAST_ORDER', party: 'Customer SO-10', sen: 250_000, side: 'R', narration: 'delivery 2026-11-20 · balance on delivery' });
+    expect(nov.entries.find((e) => e.sourceDocNo === 'SO-10')).toMatchObject({ sourceType: 'FORECAST_ORDER', orderNo: 'SO-10', party: 'Customer SO-10', sen: 250_000, side: 'R', narration: 'delivery 2026-11-20 · balance on delivery' });
     const pnlNov = b.months.find((m) => m.month === '2026-11')!.report;
     expect(pnlNov.entries.filter((e) => e.rowKey === '900-R001').map((e) => [e.sourceType, e.sourceDocNo, e.sen, e.narration])).toEqual([
       ['FORECAST', '2026-11', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],
@@ -826,6 +826,65 @@ describe('the Orders & bills column', () => {
     expect(due(before, 'sup-b', '2026-12').forecastSen).toBe(1_000_000 + 200_000);
     expect(due(after, 'sup-c', '2026-11')).toEqual({ billSen: due(before, 'sup-c', '2026-11').billSen + 50_000, forecastSen: 150_000 });
     expect(due(after, 'sup-b', '2026-12')).toEqual({ billSen: 250_000, forecastSen: 1_000_000 });
+  });
+
+  /* Owner 2026-12-29 「根据我supplier 的term 来算trade finance， 而不是pi due date」: Alpha (NET 60) billed in October and November, both
+     bills with a due date 30 days after them, as the system fills it on a bill opened from a goods receipt. */
+  const dueDated = (over: Record<string, Row[]> = {}): Record<string, Row[]> => {
+    const base = tfTables();
+    return {
+      ...base,
+      accounts: [...base.accounts!, acc('400-0000', 'ACCOUNT PAYABLE', 'LIABILITY', 'CURRENT LIABILITIES')],
+      v_gl_entries: [
+        ...base.v_gl_entries!.filter((r) => r.je_no !== 'PI-3'),
+        ...bill('PI-3', '2026-11-02', '601-0003', '400-A001', 900_000), ...bill('PI-10', '2026-10-12', '601-0001', '400-A001', 200_000),
+      ].map((r) => ({ source_doc_no: r.je_no, ...r })),
+      purchase_invoices: [
+        ...base.purchase_invoices!.map((r) => (r.invoice_number === 'PI-3' ? { ...r, due_date: '2026-12-02' } : r)),
+        { ...base.purchase_invoices![0]!, id: 'pi-10', invoice_number: 'PI-10', due_date: '2026-11-11' },
+      ],
+      ap_invoices: base.ap_invoices!.map((r) => (r.invoice_number === 'API-1' ? { ...r, due_date: '2027-02-05' } : r)),
+      acc_bill_plans: [],
+      ...over,
+    };
+  };
+  const paidTo = (months: CashFlowForecastPayload['months'], party: string): Record<string, number> => Object.fromEntries(months.flatMap((m) => {
+    const sen = m.report.entries.filter((e) => e.side === 'P' && e.party === party).reduce((n, e) => n + e.sen, 0);
+    return sen === 0 ? [] : [[m.month, sen]];
+  }));
+
+  test("trade finance goes by the supplier's payment term, not by the due date on its bills; the Cash Flow pays the same bills in the month it draws for them", async () => {
+    const { app } = harness(undefined, [], dueDated());
+    const f = ((await (await app.request('/accounting/reports/cash-flow-forecast/tf')).json()) as TfPayload).facilities[0]!;
+    /* October's bill falls due in December and November's in January, two months after each; with them, the rest of Alpha's November
+       figure and its part of December's bedding. Delta's bill due in February is NET 30's December here. */
+    expect(f.dues['sup-a']).toEqual({ '2026-12': { billSen: 200_000, forecastSen: 0 }, '2027-01': { billSen: 900_000, forecastSen: 2_100_000 }, '2027-02': { billSen: 0, forecastSen: 100_000 } });
+    expect(f.dues['sup-d']).toEqual({ '2026-11': { billSen: 200_000, forecastSen: 0 }, '2026-12': { billSen: 120_000, forecastSen: 0 } });
+    const drawn = { '2026-12': 200_000, '2027-01': 3_000_000, '2027-02': 100_000 };
+    expect(Object.fromEntries(f.schedule.filter((m) => m.drawSen > 0).map((m) => [m.ym, m.drawSen]))).toEqual(drawn);
+
+    const b = await get(app, 'from=2026-11&to=2026-11');
+    expect(paidTo(b.months, 'Alpha Trading')).toEqual(drawn);
+    expect(paidTo(b.docs!.months, 'Alpha Trading')).toEqual({ '2026-12': 200_000, '2027-01': 900_000 });
+    expect(b.docs!.months.flatMap((m) => m.report.entries).find((e) => e.sourceDocNo === 'PI-3')).toMatchObject({ narration: '2 months after the bill' });
+    expect(b.current!.upcoming.entries.filter((e) => e.party === 'Alpha Trading')).toEqual([]);
+    /* Delta is not one of the facility's suppliers: the Cash Flow keeps to the due date on its bill. */
+    expect(b.docs!.months.flatMap((m) => m.report.entries).find((e) => e.sourceDocNo === 'API-1')).toMatchObject({ narration: 'due 2027-02-05' });
+    expect(paidTo(b.docs!.months, 'Delta Property')).toEqual({ '2026-11': 200_000, '2027-02': 120_000 });
+  });
+
+  test('without the supplier in the trade finance plan its bills are paid on their own due dates; the Forecast Balance Sheet follows the same rule', async () => {
+    const plain = harness(undefined, [], dueDated({ acc_tf_plans: [] })).app;
+    const b = await get(plain, 'from=2026-11&to=2026-11');
+    expect(paidTo(b.docs!.months, 'Alpha Trading')).toEqual({ '2026-11': 200_000, '2026-12': 900_000 });
+    expect(b.current!.upcoming.entries.filter((e) => e.party === 'Alpha Trading').map((e) => [e.sourceDocNo, e.sen, e.narration])).toEqual([['PI-10', 200_000, 'due 2026-11-11']]);
+    const owedAtNov = async (app: Hono): Promise<number> => {
+      const sheets = ((await (await app.request('/accounting/reports/balance-sheet-forecast')).json()) as BsForecastPayload).months;
+      return sheets.find((m) => m.month === '2026-11')!.report.liabilities.find((l) => l.code === '400-0000')!.amountSen;
+    };
+    const paidOnDueDate = await owedAtNov(plain);
+    clearCashFlowForecastCache();
+    expect(await owedAtNov(harness(undefined, [], dueDated()).app) - paidOnDueDate).toBe(200_000);
   });
 
   test('saving the plan: the write key; a facility of the company only, its suppliers only; the tenor and rate within reason; unticked months kept for the chosen suppliers', async () => {
