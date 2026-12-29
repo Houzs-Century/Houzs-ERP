@@ -18,7 +18,6 @@ export function occurrences(start: number, repeat: string, until: string): numbe
     if (repeat === "monthly") {
       day.setUTCMonth(first.getUTCMonth() + i, 1);
       day.setUTCDate(first.getUTCDate());
-      // A month without that day is skipped.
       if (day.getUTCDate() !== first.getUTCDate()) continue;
     } else {
       day.setUTCDate(first.getUTCDate() + (repeat === "weekly" ? 7 * i : i));

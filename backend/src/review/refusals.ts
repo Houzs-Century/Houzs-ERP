@@ -19,7 +19,6 @@ export const CLOSED = [
   "/api/public/meetings",
 ] as const;
 
-/** A guest's booking page, only for a link or a booking made in the copy: the stand-in answers it. */
 const COPY_BOOKING = /^\/api\/public\/meetings\/(links\/demo-[a-f0-9]{12}(\/(day|slots|book))?|bookings\/[a-f0-9]{64}(\/cancel)?)$/;
 
 export const isClosed = (path: string): boolean =>

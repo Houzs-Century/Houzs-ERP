@@ -1,7 +1,6 @@
 import { bodyOf, clash, holdsRoom, json, meetings, now, note, type Data, type Who } from "./diary";
 import type { Item, Store } from "./store";
 
-/** The public booking page's calls, for a link made in the copy. No mail leaves. */
 const HOUR = 3_600_000;
 const COMPANIES = [{ name: "Demo Company", departments: ["Sales", "Logistics", "IT"] }];
 

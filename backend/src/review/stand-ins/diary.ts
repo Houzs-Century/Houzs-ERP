@@ -21,7 +21,6 @@ export async function bodyOf(request: Request): Promise<Data> {
 
 export const meetingOf = (item: Item, who: Who) => {
   const person = (k: unknown) => (k === EVERYONE ? who.me : String(k));
-  // The guest's token is the guest's alone.
   const { token: _token, ...d } = item.data;
   return { ...d, id: item.id, organizer: person(d.organizer), attendees: ((d.attendees ?? []) as unknown[]).map(person) };
 };

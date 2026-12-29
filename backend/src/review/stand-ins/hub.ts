@@ -157,7 +157,6 @@ const roomFields = (b: Data) => ({
 
 const msOf = (v: unknown) => Date.parse(String(v));
 
-/** The meeting itself, plus the later ones of its series when the change is for "this and following". */
 async function inScope(store: Store, item: Item, scope: unknown): Promise<Item[]> {
   if (scope !== "following" || !item.data.seriesId) return [item];
   return (await store.list("meeting", null)).filter(
@@ -165,7 +164,6 @@ async function inScope(store: Store, item: Item, scope: unknown): Promise<Item[]
   );
 }
 
-/** One booking, or a repeating one as entries that share a series. A later entry whose room is taken is left out. */
 async function bookMeetings(store: Store, who: Who, body: Data): Promise<Response> {
   const repeating = repeats(body.repeat);
   if (repeating && !/^\d{4}-\d{2}-\d{2}$/.test(String(body.repeatUntil))) {

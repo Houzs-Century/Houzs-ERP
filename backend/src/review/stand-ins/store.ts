@@ -14,7 +14,6 @@ export type Item = { id: number; company: string; data: Record<string, unknown> 
 
 /** A file's bytes (base64) sit in their own column: no list or get reads them. */
 export type Store = {
-  /** `owner` narrows to the rows whose data names that owner; null means every row of the kind. */
   list(kind: string, owner: string | null): Promise<Item[]>;
   get(kind: string, id: number): Promise<Item | null>;
   add(kind: string, company: string, data: Record<string, unknown>, bytes: string | null): Promise<number>;

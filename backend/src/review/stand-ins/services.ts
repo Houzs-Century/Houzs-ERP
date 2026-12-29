@@ -21,7 +21,6 @@ const AC_WRITES = new Set([
   "/create-so", "/create-po", "/so-to-do", "/so-to-po", "/po-to-gr", "/do-to-iv", "/gr-to-pi", "/cancel", "/edit",
 ]);
 
-/** A line the stand-in book holds. Its key is the stored document's row id times 1000, plus its number. */
 type BookLine = { Seq: number; DtlKey: number; ItemCode: string; Desc2: string | null; FromDocDtlKey?: number };
 type Sent = { ItemCode?: unknown; Desc2?: unknown; DtlKey?: unknown; Retire?: unknown };
 
@@ -49,9 +48,8 @@ async function sourceLines(body: Record<string, unknown>, store: Store): Promise
   return held;
 }
 
-/** The document's lines after this write, as the real service reports them: every line, each with its own key. */
 async function writeBook(path: string, docNo: string, body: Record<string, unknown>, store: Store): Promise<BookLine[]> {
-  const found = (await store.list("ac-doc", docNo))[0];
+  const found = (await store.list("ac-doc", docNo)).at(0);
   const id = found?.id ?? (await store.add("ac-doc", "", { owner: docNo, next: 0, lines: [] }, null));
   let next = Number(found?.data.next ?? 0);
   const key = () => id * 1000 + ++next;
@@ -86,7 +84,6 @@ export async function accountBookAnswer(request: Request, url: URL, store: () =>
   if (!AC_WRITES.has(url.pathname)) return json({ ok: false, error: "Demo copy: there is no account book to read." }, 404);
   const body = await readJson(request);
   const sent = textOf(body.DocNo) || crypto.randomUUID().slice(0, 8);
-  // A change or a cancel names a document the book already holds.
   if (url.pathname === "/cancel") return json({ ok: true, docNo: sent });
   const docNo = url.pathname === "/edit" ? sent : `DEMO-${sent}`;
   return json({ ok: true, docNo, lines: await writeBook(url.pathname, docNo, body, store()) });

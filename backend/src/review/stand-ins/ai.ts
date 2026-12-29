@@ -18,14 +18,11 @@ function translations({ text }: Ask): unknown {
   return { en: one, ms: one, zh: one, bn: one };
 }
 
-/** The values the app's own prompt allows under one heading, in its order. */
 function allowed({ text }: Ask, heading: string): string[] {
   const block = text.split(`=== ${heading} (`)[1]?.split("\n\n")[0] ?? "";
-  // The first row is the rest of the heading line.
   return block.split("\n").slice(1).filter((row) => row.includes(" | ")).map((row) => row.split(" | ")[0]!);
 }
 
-/** The payment row has no notes box: the label goes in the approval code, which the screen shows. */
 function paymentReceipt(ask: Ask): unknown {
   const reason = `${DEMO}: nothing was read from the picture.`;
   const match = (value: string | undefined) => (value ? { value, confidence: 0.5, reason } : null);
@@ -137,7 +134,6 @@ export const AI_ANSWERS: ReadonlyArray<{ kind: string; marker: string; answer: (
   {
     kind: "floor plan size",
     marker: "BOOTH FLOOR PLAN",
-    // The screen shows the size and writes it to the project, with no place for a label: none is made up.
     answer: () => ({ total_sqm: null, method: "none", evidence: `${DEMO}: nothing was read from the plan.`, booth_count: null, confidence: "low" }),
   },
   { kind: "translation", marker: "translator for an interior/exhibition", answer: translations },

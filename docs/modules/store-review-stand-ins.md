@@ -13,7 +13,7 @@ The demo copy the app stores are told about holds invented data and calls no out
 | Meetings | Rooms, bookings, files, links and log in the same table. A repeating booking makes up to 60 entries and leaves out the dates the room is taken; a change or cancel applies to one entry or to it and the ones after. No mail, no video link. |
 | Booking links | A link made in the copy opens the booking page: see the day, book, view, cancel (`guest-booking.ts`). |
 | AI scans, translation, assistant | One fixed answer per kind of reading (`ai.ts`). Nothing is read from the file. What reaches the screen says "Demo answer" (the payment row carries it in the approval code); a reading that would only show a figure, such as a floor plan's size, returns none. |
-| AutoCount | Writes are accepted with a `DEMO-` number and a key for each line, so later edits and follow-on documents go through; reads say there is no account book. |
+| AutoCount | Writes are accepted with a `DEMO-` number and a key for each line (the stored row id times 1000, plus its number), so later edits and follow-on documents go through; reads say there is no account book. |
 | Venture Portal | "applied", on the orders address and the four lists beside it |
 
 Maps have no stand-in and no key: route screens say maps are not set up.
