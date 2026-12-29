@@ -56,6 +56,63 @@ export function adminTarget(dsn, ref, denied) {
   throw new Error('the admin database address does not belong to the project in REVIEW_PROJECT_REF');
 }
 
+/** The CLI this run uses, exactly: what `supabase@2` resolved to on 2026-12-30. */
+export const SUPABASE_CLI = 'supabase@2.122.1';
+
+/** The project named by the operator, when there is no admin address to check it against. */
+export function cliTarget(ref, denied) {
+  if (!ref) throw new Error('set REVIEW_PROJECT_REF to the project this run is for');
+  if (!REF.test(ref)) throw new Error('REVIEW_PROJECT_REF is not a project ref');
+  if (denied.includes(ref)) throw new Error('REVIEW_PROJECT_REF is a production or staging project; refusing');
+  return { ref, database: 'postgres', pooler: true, local: false };
+}
+
+/* The CLI's JSON answer, whatever it says before it. */
+function cliJson(out, what) {
+  const start = String(out).search(/^[[{]/m);
+  try {
+    return JSON.parse(String(out).slice(start < 0 ? 0 : start));
+  } catch {
+    throw new Error(`the Supabase CLI did not answer ${what} in JSON`);
+  }
+}
+
+/** The named project's own entry in the signed-in account's list. */
+export function listedProject(out, ref) {
+  const answer = cliJson(out, 'the project list');
+  const rows = Array.isArray(answer) ? answer : (answer.projects ?? []);
+  const found = rows.find((p) => (p.ref ?? p.id) === ref);
+  if (!found) throw new Error('the signed-in Supabase account does not list the project in REVIEW_PROJECT_REF; refusing');
+  return { ref, name: String(found.name ?? '(no name)') };
+}
+
+/** Rows out of `db query -o json`, with or without the CLI's wrapper for agents. */
+export function queryRows(out) {
+  const answer = cliJson(out, 'the query');
+  const rows = Array.isArray(answer) ? answer : answer.rows;
+  if (!Array.isArray(rows)) throw new Error('the Supabase CLI did not answer the query with rows');
+  return rows;
+}
+
+/**
+ * Where the copy's own login connects. A Supabase session pooler host, or (tests
+ * only) "127.0.0.1:port/database" for a throwaway cluster on this machine.
+ */
+export function poolerAddress(value) {
+  const text = String(value).trim().toLowerCase();
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.pooler\.supabase\.com$/.test(text)) return { host: text, port: '5432', database: 'postgres', local: false };
+  const local = /^(127\.0\.0\.1|localhost):(\d{1,5})\/([a-z0-9_]+)$/.exec(text);
+  if (local) return { host: local[1], port: local[2], database: local[3], local: true };
+  throw new Error('the pooler host is not a Supabase session pooler host name (as in aws-0-region.pooler.supabase.com)');
+}
+
+/** The host out of the address `supabase link` saves, only if that address is this project's. */
+export function linkedPoolerHost(saved, ref) {
+  const found = /^postgres(?:ql)?:\/\/postgres\.([a-z]{20})(?::[^@]*)?@([a-z0-9.-]+):\d+\//.exec(String(saved).trim());
+  if (!found || found[1] !== ref) throw new Error('the pooler address the CLI saved is not this project\'s; set REVIEW_POOLER_HOST');
+  return found[2];
+}
+
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
 export const newPassword = (length = 32) => Array.from({ length }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
 export const newKey = () => randomBytes(32).toString('base64');

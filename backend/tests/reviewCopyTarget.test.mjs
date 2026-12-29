@@ -98,29 +98,33 @@ test('STEP=secrets prints no password, key or address, when it works and when a 
     if (args[0] === 'projects') console.log(JSON.stringify([{ name: 'service_role', api_key: ${JSON.stringify(serviceKey)} }]));
     else if (words === 'hyperdrive list') console.log('Listing Hyperdrive configs');
     else if (words.startsWith('secret list --env')) console.log('SUPABASE_SERVICE_ROLE_KEY SESSION_SIGNING_KEY TOTP_ENCRYPTION_KEY');
-    else if (words.startsWith('secret list')) console.log('REVIEW_DATABASE_URL REVIEW_PASSWORD_HASH');
+    else if (words.startsWith('secret list')) console.log('REVIEW_DATABASE_URL REVIEW_PASSWORD_HASH' + (process.env.FAKE_NO_EMAIL ? '' : ' STORE_REVIEW_COPY_EMAIL'));
   `);
   const script = fileURLToPath(new URL('../scripts/review-copy-setup.mjs', import.meta.url));
-  const go = (fails) => spawnSync(process.execPath, [script], {
+  const address = 'reviewer@example.test';
+  const go = (fails, email = address) => spawnSync(process.execPath, [script], {
     encoding: 'utf8',
     env: {
       PATH: process.env.PATH, MODE: 'apply', STEP: 'secrets', CONFIRM: 'STORE THE REVIEW SECRETS',
-      REVIEW_PROJECT_REF: REVIEW, REVIEW_ADMIN_DATABASE_URL: pooler(REVIEW).replace(':pw@', ':admin-test-password@'),
+      REVIEW_PROJECT_REF: REVIEW, REVIEW_ACCOUNT_EMAIL: email, FAKE_NO_EMAIL: email ? '' : '1', REVIEW_ADMIN_DATABASE_URL: pooler(REVIEW).replace(':pw@', ':admin-test-password@'),
       REVIEW_PRIVATE_DIR: dir, REVIEW_WRANGLER_CLI: fake, REVIEW_GH: fake, REVIEW_SUPABASE_CLI: fake, FAKE_FAILS: fails,
     },
   });
   try {
-    for (const fails of ['', 'projects', 'hyperdrive create', 'secret put SESSION_SIGNING_KEY', 'secret put SUPABASE', 'secret set REVIEW_DATABASE_URL', 'secret set REVIEW_PASSWORD_HASH']) {
+    for (const fails of ['', 'projects', 'hyperdrive create', 'secret put SESSION_SIGNING_KEY', 'secret put SUPABASE', 'secret set REVIEW_DATABASE_URL', 'secret set REVIEW_PASSWORD_HASH', 'secret set STORE_REVIEW_COPY_EMAIL']) {
       writeFileSync(log, '');
       const done = go(fails);
       const printed = done.stdout + done.stderr;
       assert.equal(done.status, fails ? 1 : 0, printed);
       const inputs = readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line).input).filter((v) => v.length > 20);
       const reviewer = existsSync(join(dir, 'reviewer-password')) ? readFileSync(join(dir, 'reviewer-password'), 'utf8').trim() : null;
-      for (const secret of [password, 'admin-test-password', 'postgres://', reviewer, ...inputs, ...(fails === 'projects' ? [] : [serviceKey])]) {
+      for (const secret of [address, password, 'admin-test-password', 'postgres://', reviewer, ...inputs, ...(fails === 'projects' ? [] : [serviceKey])]) {
         if (secret) assert.ok(!printed.includes(secret), `${fails || 'success'} printed a secret`);
       }
     }
+    const unset = go('', '');
+    assert.equal(unset.status, 1);
+    assert.match(unset.stderr, /not listed after storing: STORE_REVIEW_COPY_EMAIL/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
