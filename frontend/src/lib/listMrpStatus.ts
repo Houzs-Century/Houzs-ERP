@@ -49,7 +49,7 @@ export function combineListMrpMeta(metas: ReadonlyArray<ListMrpMeta | null | und
 export function listMrpLabel(meta: ListMrpMeta): { text: string; warn: boolean } {
   if (meta.failed || !meta.asOf) return { text: "MRP unavailable, Assigned SO may be blank", warn: true };
   const at = fmtTime(meta.asOf);
-  if (meta.fallback === "stale") return { text: `MRP live at ${at} (stored plan over 30 min old)`, warn: true };
+  if (meta.fallback === "stale") return { text: `MRP live at ${at} (stored plan too old)`, warn: true };
   if (meta.fallback === "missing") return { text: `MRP live at ${at} (no stored plan)`, warn: true };
   return { text: `MRP as of ${at}`, warn: false };
 }

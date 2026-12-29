@@ -22,6 +22,7 @@
 // ----------------------------------------------------------------------------
 
 import { scopeToCompany, type CompanyScopeCtx } from '../lib/companyScope';
+import { eager, mapBounded } from '../lib/concurrency';
 import { paginateAll } from '../lib/paginate-all';
 
 export type Described = {
@@ -49,6 +50,13 @@ const once = (texts: readonly unknown[]): string[] => {
 };
 type Bank = { bank: string | null; accountNo: string | null; accountName: string | null };
 type Rows = Array<Record<string, unknown>>;
+
+const BATCHES_AT_ONCE = 2;
+const batchesOf = (ids: string[]): string[][] => {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += 100) out.push(ids.slice(i, i + 100));
+  return out;
+};
 
 const text = (v: unknown): string | null => {
   const s = String(v ?? '').trim();
@@ -79,19 +87,18 @@ export async function describeVouchers(
   const requests: Rows = [];
   const lines: Rows = [];
   const allocations: Rows = [];
-  for (let i = 0; i < ids.length; i += 100) {
-    const batch = ids.slice(i, i + 100);
-    const [rq, ln, al] = await Promise.all([
-      paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('acc_payment_requests')
-        .select('pv_id, request_no, purpose, bank_name, bank_account_no, bank_account_name'), c)
-        .in('pv_id', batch).order('request_no').range(f, t)),
-      paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('payment_voucher_lines')
-        .select('pv_id, line_no, description'), c)
-        .in('pv_id', batch).order('pv_id').order('line_no').range(f, t)),
-      paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('pv_allocations')
-        .select('pv_id, ap_invoice_id, pi_id, created_at'), c)
-        .in('pv_id', batch).order('created_at').range(f, t)),
-    ]);
+  const parts = await mapBounded(batchesOf(ids), BATCHES_AT_ONCE, (batch) => Promise.all([
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('acc_payment_requests')
+      .select('pv_id, request_no, purpose, bank_name, bank_account_no, bank_account_name'), c)
+      .in('pv_id', batch).order('request_no').range(f, t)),
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('payment_voucher_lines')
+      .select('pv_id, line_no, description'), c)
+      .in('pv_id', batch).order('pv_id').order('line_no').range(f, t)),
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('pv_allocations')
+      .select('pv_id, ap_invoice_id, pi_id, created_at'), c)
+      .in('pv_id', batch).order('created_at').range(f, t)),
+  ]));
+  for (const [rq, ln, al] of parts) {
     if (rq.error) return { ok: false, reason: `requests: ${rq.error.message}` };
     if (ln.error) return { ok: false, reason: `lines: ${ln.error.message}` };
     if (al.error) return { ok: false, reason: `allocations: ${al.error.message}` };
@@ -106,25 +113,24 @@ export async function describeVouchers(
   const opening = new Set<string>();
   const apLines: Rows = [];
   const piItems: Rows = [];
-  for (let i = 0; i < apIds.length; i += 100) {
-    const batch = apIds.slice(i, i + 100);
-    const [inv, il] = await Promise.all([
-      paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('ap_invoices').select('id, opening'), c)
-        .in('id', batch).order('id').range(f, t)),
-      paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('ap_invoice_lines')
-        .select('invoice_id, line_no, description'), c)
-        .in('invoice_id', batch).order('invoice_id').order('line_no').range(f, t)),
-    ]);
+  const apReads = eager(mapBounded(batchesOf(apIds), BATCHES_AT_ONCE, (batch) => Promise.all([
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('ap_invoices').select('id, opening'), c)
+      .in('id', batch).order('id').range(f, t)),
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('ap_invoice_lines')
+      .select('invoice_id, line_no, description'), c)
+      .in('invoice_id', batch).order('invoice_id').order('line_no').range(f, t)),
+  ])));
+  const piReads = eager(mapBounded(batchesOf(piIds), BATCHES_AT_ONCE, (batch) =>
+    paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('purchase_invoice_items')
+      .select('purchase_invoice_id, description, created_at'), c)
+      .in('purchase_invoice_id', batch).order('purchase_invoice_id').order('created_at').range(f, t))));
+  for (const [inv, il] of (await apReads)()) {
     if (inv.error) return { ok: false, reason: `AP invoices: ${inv.error.message}` };
     if (il.error) return { ok: false, reason: `AP invoice lines: ${il.error.message}` };
     for (const v of inv.data ?? []) if (v.opening === true) opening.add(String(v.id));
     apLines.push(...(il.data ?? []));
   }
-  for (let i = 0; i < piIds.length; i += 100) {
-    const batch = piIds.slice(i, i + 100);
-    const it = await paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('purchase_invoice_items')
-      .select('purchase_invoice_id, description, created_at'), c)
-      .in('purchase_invoice_id', batch).order('purchase_invoice_id').order('created_at').range(f, t));
+  for (const it of (await piReads)()) {
     if (it.error) return { ok: false, reason: `purchase invoice items: ${it.error.message}` };
     piItems.push(...(it.data ?? []));
   }

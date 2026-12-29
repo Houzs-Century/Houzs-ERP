@@ -78,6 +78,9 @@ suite a gate now, not its presence in this sequence.
   session, then `companyContext`, then opt-in `idempotency`. If you add a route that
   must work without a session, mount order is the control, not the handler.
   It also owns the cron `scheduled()` handler and the Queue `queue()` consumer.
+- `src/review/` — the store-review copy's Worker entry (`[env.review]`, not deployed):
+  settings allow-list, outbound fetch guard, database proof. See
+  `docs/modules/store-review-lock.md`.
 - `src/routes/` — the NATIVE Houzs modules: auth/users/roles/positions/departments,
   projects (the events ERP), ASSR (after-sales service) plus its customer/supplier
   portals, mail center, announcements, agent console, assistant, search, audit.

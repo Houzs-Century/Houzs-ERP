@@ -484,3 +484,39 @@ id = "5f33988b7dc64e96837a1d76eec615e8"
 
 [env.staging.triggers]
 crons = []
+
+# ── Store-review copy (src/review/). NOTHING DEPLOYS THIS: no workflow or npm
+# script names `--env review`. It answers 503 until it has its own Hyperdrive,
+# KV namespace, project ref and secrets, so none of those is written here yet.
+# Reached only through the Pages service binding, so no route and no
+# workers.dev address. Crons are inherited from the top level unless emptied.
+[env.review]
+name = "houzs-erp-review"
+main = "src/review/index.ts"
+workers_dev = false
+preview_urls = false
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[env.review.triggers]
+crons = []
+
+[env.review.vars]
+PUBLIC_APP_URL = "https://erp.houzscentury.com"
+
+# One bucket of its own, under all four names the app uses.
+[[env.review.r2_buckets]]
+binding = "POD_BUCKET"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "SO_ITEM_PHOTOS"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "PUBLIC_ASSETS"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "SLIPS"
+bucket_name = "houzs-erp-review"

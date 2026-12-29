@@ -50,6 +50,7 @@
 import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isServiceLine } from '../shared/service-sku';
 import { DEAD_PO_STATUSES } from './dropship-batch';
+import { eager } from './concurrency';
 import { chunkIn, UUID_CHUNK } from './paginate-all';
 import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
@@ -215,6 +216,7 @@ export type DoShipmentTrace = {
 export async function traceDoShipmentSources(
   sb: any,
   doIds: Array<string | null | undefined>,
+  companyOfDo?: ReadonlyMap<string, number | null>,
 ): Promise<DoShipmentTrace> {
   const byBucket = new Map<string, MutableTrace>();
   const batchedBuckets = new Set<string>();
@@ -230,8 +232,7 @@ export async function traceDoShipmentSources(
     traceOf(byBucket, bucketKey(doId, code, vk)).adjQty += qty;
   };
 
-  for (let i = 0; i < ids.length; i += CHUNK) {
-    const chunk = ids.slice(i, i + CHUNK);
+  const readBatches = async (chunk: string[]): Promise<void> => {
     try {
       const { data: movs } = await sb.from('inventory_movements')
         .select('source_doc_id, item_code, variant_key, batch_no')
@@ -245,6 +246,8 @@ export async function traceDoShipmentSources(
         batchedBuckets.add(bucketKey(m.source_doc_id, m.item_code, m.variant_key));
       }
     } catch { }
+  };
+  const readConsumed = async (chunk: string[]): Promise<void> => {
     try {
       const { data: cons } = await sb.from('inventory_lot_consumptions')
         .select('source_doc_id, lot_id, item_code, variant_key, qty_consumed')
@@ -260,11 +263,18 @@ export async function traceDoShipmentSources(
         else if (cls.adjustment) addAdj(r.source_doc_id, r.item_code, r.variant_key, Math.abs(Number(r.qty_consumed ?? 0)));
       }
     } catch { }
+  };
+  const boundProm = eager((async () => {
+    const lines = await doLinesForBoundPo(sb, ids, companyOfDo);
+    return { lines, received: await receivedBoundPosBySoItem(sb, lines.map((l) => l.soItemId)) };
+  })());
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK);
+    await Promise.all([readBatches(chunk), readConsumed(chunk)]);
   }
   let traced = freeze(byBucket);
   try {
-    const lines = await doLinesForBoundPo(sb, ids);
-    const received = await receivedBoundPosBySoItem(sb, lines.map((l) => l.soItemId));
+    const { lines, received } = (await boundProm)();
     traced = preferReceivedBoundPo(traced, batchedBuckets, lines, received);
   } catch { }
   return { byBucket: traced, byDo: rollUpByDo(traced) };
@@ -328,10 +338,12 @@ const rollUpByDo = (byBucket: ReadonlyMap<string, BucketTrace>): Map<string, Buc
 async function doLinesForBoundPo(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
-  doIds: string[],
+  allDoIds: string[],
+  companyOfDo?: ReadonlyMap<string, number | null>,
 ): Promise<Array<{ bucket: string; itemCode: string; soItemId: string | null }>> {
   const out: Array<{ bucket: string; itemCode: string; soItemId: string | null }> = [];
-  const boundDoIds: string[] = [];
+  const boundDoIds = allDoIds.filter((id) => Number(companyOfDo?.get(id)) === HARD_BOUND_COMPANY_ID);
+  const doIds = allDoIds.filter((id) => !companyOfDo?.has(id));
   for (let i = 0; i < doIds.length; i += CHUNK) {
     const { data, error } = await sb.from('delivery_orders')
       .select('id, company_id')
@@ -418,26 +430,37 @@ export async function resolveDoLineSources(
   return out;
 }
 
+export type ShippedDoLine = {
+  so_item_id: string | null;
+  delivery_order_id: string;
+  item_code: string;
+  item_group: string | null;
+  variants: VariantAttrs | null;
+};
+
 export async function soLineShippedSources(
   sb: any,
   soItemIds: string[],
+  prior?: { doLines: PromiseLike<ShippedDoLine[]>; companyOfDo: PromiseLike<ReadonlyMap<string, number | null>> },
 ): Promise<Map<string, BucketTrace>> {
   const out = new Map<string, MutableTrace>();
   const ids = [...new Set(soItemIds.filter((x): x is string => Boolean(x)))];
   if (ids.length === 0) return new Map();
   try {
-    const doLines: Array<{
-      so_item_id: string | null; delivery_order_id: string; item_code: string;
-      item_group: string | null; variants: VariantAttrs | null;
-    }> = [];
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const { data: doItems } = await sb.from('delivery_order_items')
-        .select('so_item_id, delivery_order_id, item_code, item_group, variants')
-        .in('so_item_id', ids.slice(i, i + CHUNK));
-      for (const r of (doItems ?? []) as typeof doLines) doLines.push(r);
+    const doLines: ShippedDoLine[] = [];
+    if (prior) {
+      const wanted = new Set(ids);
+      for (const r of await prior.doLines) if (r.so_item_id && wanted.has(r.so_item_id)) doLines.push(r);
+    } else {
+      for (let i = 0; i < ids.length; i += CHUNK) {
+        const { data: doItems } = await sb.from('delivery_order_items')
+          .select('so_item_id, delivery_order_id, item_code, item_group, variants')
+          .in('so_item_id', ids.slice(i, i + CHUNK));
+        for (const r of (doItems ?? []) as typeof doLines) doLines.push(r);
+      }
     }
     if (doLines.length === 0) return new Map();
-    const { byBucket } = await traceDoShipmentSources(sb, doLines.map((r) => r.delivery_order_id));
+    const { byBucket } = await traceDoShipmentSources(sb, doLines.map((r) => r.delivery_order_id), await prior?.companyOfDo);
     for (const dl of doLines) {
       if (!dl.so_item_id) continue;
       const vk = computeVariantKey(dl.item_group ?? null, dl.variants ?? null);
@@ -1008,6 +1031,9 @@ export async function tracePoDeliveredLedger(
     doIds.add(doId);
   };
   if (poNumbers.length === 0) return { qtyByPoDo, qtyByPoDoCode, bucketsByPo, doIds };
+  const movements = eager(chunkIn<{ source_doc_id: string | null; item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>(poNumbers, (batch, from, to) => sb.from('inventory_movements')
+    .select('source_doc_id, item_code, variant_key, batch_no, qty')
+    .eq('source_doc_type', 'DO').eq('movement_type', 'OUT').in('batch_no', batch).order('id').range(from, to)));
   try {
     const { data: lots } = await chunkIn<{ id: string; batch_no: string | null }>(poNumbers, (batch, from, to) =>
       sb.from('inventory_lots').select('id, batch_no').in('batch_no', batch).order('id').range(from, to));
@@ -1033,9 +1059,7 @@ export async function tracePoDeliveredLedger(
     }
   } catch { }
   try {
-    const { data: movs } = await chunkIn<{ source_doc_id: string | null; item_code: string | null; variant_key: string | null; batch_no: string | null; qty: number | null }>(poNumbers, (batch, from, to) => sb.from('inventory_movements')
-      .select('source_doc_id, item_code, variant_key, batch_no, qty')
-      .eq('source_doc_type', 'DO').eq('movement_type', 'OUT').in('batch_no', batch).order('id').range(from, to));
+    const { data: movs } = (await movements)();
     for (const m of movs) {
       addBucket(m.batch_no, m.source_doc_id, m.item_code, m.variant_key);
       if (m.batch_no && m.source_doc_id && m.item_code

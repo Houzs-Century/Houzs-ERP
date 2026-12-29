@@ -5,7 +5,8 @@ import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import { transferPendingSentence } from "../vendor/scm/lib/transfer-pending";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { withSavedCrew } from "../vendor/scm/lib/saved-crew";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useBandedBoard } from "../vendor/scm/lib/delivery-board-bands";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { orderLineIdentity } from "@2990s/shared";
 import { invalidateDoShared, invalidateInventoryShared, invalidateSoShared } from "./sharedInvalidate";
 import { useLiveDoStop, withLiveDo } from "../vendor/scm/lib/crew-stop-live";
@@ -266,27 +267,22 @@ export function MobileDeliveryPlanning({
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
 
-  const boardQ = useQuery({
-    queryKey: ["mobile-delivery-planning", "ALL"],
-    queryFn: () =>
-      authedFetch<BoardResponse>(`/delivery-planning?region=ALL&state=ALL`),
-    select: (d: BoardResponse) => withSavedCrew(d),
-    staleTime: 30_000,
-  });
-  const { data } = boardQ;
-  const boardRead = readStateOf(boardQ);
+  const board = useBandedBoard({ state: "ALL", first: 1 });
+  const boardStarted = board.parts.length > 0;
+  const waiting = readStateOf(...(board.firstWaiting ? [board.firstWaiting] : []));
+  const boardRows = useMemo(() => withSavedCrew<BoardRow, BoardResponse>({ orders: board.orders }).orders ?? [], [board.orders]);
 
   const progressMap = useJobProgressMap();
   // East Malaysia + Singapore ride their own freight channel, not the local
   // lorry run, so they never belong on a driver's run-sheet (owner 2026-10-25).
-  const allOrders = useMemo(() => (data?.orders ?? [])
+  const allOrders = useMemo(() => boardRows
     .filter((o) => !isEastMalaysiaOrSingaporeStop({ region: o.region, state: o.customer_state, country: o.customer_country }))
     .map((o) => {
     const ref = jobRefOf(o);
     const p = ref ? progressMap.get(jobKey(ref)) : undefined;
     return p ? { ...o, departure_at: p.departed_at ?? o.departure_at, arrival_at: p.arrived_at ?? o.arrival_at,
       customer_delivered_date: p.completed_at ?? o.customer_delivered_date } : o;
-  }), [data, progressMap]);
+  }), [boardRows, progressMap]);
 
   /* HC-0192: office staff watch one driver's day. The choices are the drivers on
      the rows the server already returned, so a driver (whose rows are only their
@@ -339,14 +335,15 @@ export function MobileDeliveryPlanning({
 
   const advancedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!completedDoNumber || !data || advancedFor.current === completedDoNumber) return;
-    advancedFor.current = completedDoNumber;
+    if (!completedDoNumber || !boardStarted || advancedFor.current === completedDoNumber) return;
     const run = buckets.today;
     const at = run.findIndex((o) => latestDo(o)?.do_number === completedDoNumber);
+    if (at < 0 && waiting.loading) return;
+    advancedFor.current = completedDoNumber;
     const next = run.slice(at + 1).find((o) => !stopFlags(o).done) ?? run.find((o) => !stopFlags(o).done);
     setDay("today");
     setOpenStop(next ? rowRefOf(next) : null);
-  }, [completedDoNumber, data, buckets]);
+  }, [completedDoNumber, boardStarted, waiting.loading, buckets]);
 
   const [advanceAfter, setAdvanceAfter] = useState<string | null>(null);
   useEffect(() => {
@@ -617,7 +614,7 @@ export function MobileDeliveryPlanning({
           delivered — the photo time becomes the completion time.
         </div>
 
-        {boardRead.loading && (
+        {!boardStarted && waiting.loading && (
           <div
             style={{
               textAlign: "center",
@@ -629,7 +626,7 @@ export function MobileDeliveryPlanning({
             Loading…
           </div>
         )}
-        {boardRead.failed && (
+        {!boardStarted && waiting.failed && (
           <div
             style={{
               textAlign: "center",
@@ -637,11 +634,11 @@ export function MobileDeliveryPlanning({
               padding: "26px 0",
             }}
           >
-            <PhoneRetry text="Couldn't load delivery planning." retrying={boardRead.retrying} onRetry={boardRead.retry} />
+            <PhoneRetry text="Couldn't load delivery planning." retrying={waiting.retrying} onRetry={waiting.retry} />
           </div>
         )}
 
-        {!boardRead.loading && !boardRead.failed && (
+        {boardStarted && (
           <>
             {list.length > 0 && (
               <MobileVirtualList
@@ -659,7 +656,7 @@ export function MobileDeliveryPlanning({
                 )}
               />
             )}
-            {!list.length && (
+            {!list.length && !board.firstWaiting && (
               <div className="empty">
                 <div className="empty-t">
                   {day === "today"
@@ -668,6 +665,13 @@ export function MobileDeliveryPlanning({
                       ? "Nothing scheduled for tomorrow."
                       : "No past deliveries."}
                 </div>
+              </div>
+            )}
+            {board.firstWaiting && (
+              <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "16px 0" }}>
+                {waiting.failed
+                  ? <PhoneRetry text="Some deliveries did not load." retrying={waiting.retrying} onRetry={waiting.retry} />
+                  : "Loading more deliveries…"}
               </div>
             )}
           </>
@@ -1281,7 +1285,7 @@ function StopDetail({
     invalidateInventoryShared(qc);
     invalidateSoShared(qc);
     return Promise.all([
-      qc.invalidateQueries({ queryKey: ["mobile-delivery-planning"] }),
+      qc.invalidateQueries({ queryKey: ["delivery-planning"] }),
       qc.invalidateQueries({ queryKey: ["mobile-so-list-paged"] }),
     ]);
   };
