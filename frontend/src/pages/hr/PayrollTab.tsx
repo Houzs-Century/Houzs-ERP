@@ -1,7 +1,7 @@
 /* Employees & Attendance > Payroll (HC-0125 phase 4), from Hookka's PayrollTab.
  * v3 design: a clean monthly run — four money cards (gross / deductions / net /
- * run status), a table (basic, allowances, trip pay, overtime, deductions, net,
- * status) with amounts masked behind a Show-amounts eye, and the run actions.
+ * run status), a table (basic, allowances, trip pay, overtime, absence / late,
+ * deductions, net, status) with amounts masked behind a Show-amounts eye, and the run actions.
  * A month with no slips shows a projection; Generate stores drafts; Finalise
  * (approve) locks the month; Back to draft reopens; Mark paid closes. Each row
  * opens its full breakdown and prints its payslip. The payroll maths, the slip
@@ -20,6 +20,7 @@ import { errText, ghostBtn, primaryBtn } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Person, Tag, mask, type HrCol, type HrStat } from "./HrTablePage";
 import { HR, usePayroll, type Payslip } from "./hrApi";
+import { absenceLateReasons, absenceLateSen } from "./absenceLate";
 import { LateDaysSection } from "./LateDaysSection";
 import { otDayHours, otDayKind, otMultiplierRows } from "./otDetail";
 import { generatePayslipPdf } from "./payslipPdf";
@@ -47,6 +48,7 @@ export function PayrollTab() {
   const gross = sum((s) => s.grossSen);
   const net = sum((s) => s.netSen);
   const deductions = gross - net;
+  const absenceLate = sum(absenceLateSen);
   const unknownPcb = slips.filter((s) => s.pcbStatus === "UNKNOWN").length;
   const negative = slips.filter((s) => s.netSen < 0).length;
   const review = unknownPcb + negative;
@@ -72,7 +74,7 @@ export function PayrollTab() {
 
   const m = (sen: number, show: boolean) => mask(fmtSen(sen), show);
   const stats: HrStat[] = [
-    { label: "Gross pay", value: (show) => m(gross, show), sub: `${slips.length} employees`, bar: "bg-primary" },
+    { label: "Gross pay", value: (show) => m(gross, show), sub: (show) => `${slips.length} employees${absenceLate > 0 ? ` · after ${m(absenceLate, show)} absence / late` : ""}`, bar: "bg-primary" },
     { label: "Deductions", value: (show) => m(deductions, show), sub: "EPF · SOCSO · SKBBK · EIS · PCB · advances · penalties", bar: "bg-err" },
     { label: "Net pay", value: (show) => m(net, show), sub: "take-home", bar: "bg-synced" },
     { label: "Run status", value: () => (d?.projected ? "Estimate" : d?.status && d.status !== "MIXED" ? d.status.charAt(0) + d.status.slice(1).toLowerCase() : "Mixed"), sub: review > 0 ? `${review} items need review` : "all good", bar: "bg-time" },
@@ -84,6 +86,22 @@ export function PayrollTab() {
     { key: "allow", label: "Allowances", align: "right", filterType: "number", getValue: (s) => s.allowancesSen / 100, render: (s, show) => (s.allowancesSen ? m(s.allowancesSen, show) : <span className="text-ink-muted">—</span>) },
     { key: "trip", label: "Trip pay", align: "right", filterType: "number", getValue: (s) => (s.tripAllowanceSen + s.commissionSen) / 100, render: (s, show) => (s.tripAllowanceSen + s.commissionSen ? m(s.tripAllowanceSen + s.commissionSen, show) : <span className="text-ink-muted">—</span>) },
     { key: "ot", label: "Overtime", align: "right", filterType: "number", getValue: (s) => s.otPaySen / 100, render: (s, show) => (s.otPaySen ? m(s.otPaySen, show) : <span className="text-ink-muted">—</span>) },
+    {
+      key: "absence",
+      label: "Absence / late",
+      align: "right",
+      filterType: "number",
+      getValue: (s) => absenceLateSen(s) / 100,
+      render: (s, show) =>
+        absenceLateSen(s) > 0 ? (
+          <div>
+            <span className="text-err">{show ? `-${fmtSen(absenceLateSen(s))}` : "RM ••••••"}</span>
+            {absenceLateReasons(s).map((r) => <div key={r} className="text-[10.5px] leading-tight text-ink-muted">{r}</div>)}
+          </div>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
+    },
     { key: "ded", label: "Deductions", align: "right", filterType: "number", getValue: (s) => (s.grossSen - s.netSen) / 100, render: (s, show) => { const dd = s.grossSen - s.netSen; return dd > 0 ? <span className="text-err">{show ? `-${fmtSen(dd)}` : "RM ••••••"}</span> : <span className="text-ink-muted">—</span>; } },
     { key: "net", label: "Net pay", align: "right", filterType: "number", getValue: (s) => s.netSen / 100, render: (s, show) => <span className={"font-semibold " + (s.netSen < 0 ? "text-err" : "text-ink")}>{m(s.netSen, show)}</span> },
     { key: "status", label: "Status", align: "center", getValue: (s) => (d?.projected ? "ESTIMATE" : s.status), render: (s) => statusTag(d?.projected ? "ESTIMATE" : s.status) },
