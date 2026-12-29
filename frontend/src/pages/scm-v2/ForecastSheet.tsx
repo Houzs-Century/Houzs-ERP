@@ -66,10 +66,10 @@ function Chart({ months, views, tools }: { months: readonly string[]; views: Mon
       span={spanText(months)}
       series={PNL_SERIES}
       months={months.map((m) => {
-        const t = views[m]?.totals;
+        const v = views[m];
         return {
           month: `${m}-01`,
-          ...(t ? pnlBars({ salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, expensesSen: t.expensesSen, netProfitSen: t.netProfitSen }) : { values: {}, bottom: [], under: null }),
+          ...(v ? pnlBars({ ...v.totals, salesSen: v.totals.tradingIncomeSen }, v.soldSen) : { values: {}, bottom: [], under: null }),
         };
       })}
       loading={false}

@@ -77,13 +77,13 @@ import {
   PNL_SERIES, ReportBarChart, chartMonths, pnlBars, useChartMonths, useChartPeriods, type ChartMonth,
 } from './reports/ReportBarChart';
 import type { ChartWindow } from './reports/chartWindow';
-import type { DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
+import { pctBaseOf, type DashboardChartPeriod } from '../../vendor/scm/lib/dashboard-queries';
 import s from './reports/Statement.module.css';
 
 type Line = { code: string; name: string; amountSen: number };
 
 /** A month of the P&L chart: the dashboard's own figures. */
-export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual) : null);
+export const pnlChartMonth = (p: DashboardChartPeriod): Omit<ChartMonth, 'month'> | null => (p.actual ? pnlBars(p.actual, pctBaseOf(p.actual)) : null);
 
 function PnlChart({ win }: { win: ChartWindow }) {
   const periods = useChartPeriods(win, 'pnl');
