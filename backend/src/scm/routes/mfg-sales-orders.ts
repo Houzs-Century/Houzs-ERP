@@ -54,7 +54,7 @@ import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRem
 import { linkPaymentScan } from '../lib/scan-files';
 import { enqueueSoPaymentEdit } from '../lib/ac-so-payment-edit';
 import { paymentMethodFieldRefusal } from '../lib/payment-method-fields';
-import { selfScopedSalesBlocked } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, completePhone, salesRepScopeIds, salesRepSoScopeIds } from '../lib/so-self-scope';
 import { recomputeSiPaidForOrder } from '../lib/si-order-deposit';
 export { recordSoPaymentRow };
 export type { SoPaymentRowInput };
@@ -110,7 +110,7 @@ import {
   scopeToCompany, activeCompanyId, activeCompanySql, stampCompany, companyDocPrefix,
   isMirroredDocNo, mintsIntoMirroredNamespace, houzsOwns2990,
   MIRRORED_SO_READONLY, MIRRORED_SO_CREATE_BLOCKED,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, scopeToAllowedCompanies,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
 import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
@@ -1040,16 +1040,18 @@ mfgSalesOrders.get('/:docNo/convert-sources', guarded(soConvertSourcesHandler));
 mfgSalesOrders.get('/customer-search', async (c) => {
   const sb = c.get('supabase');
   const q = (c.req.query('name') ?? '').trim();
-  if (q.length < 2) return c.json({ customers: [] });
+  const phone = completePhone(c.req.query('phone'));
+  if (q.length < 2 && !phone) return c.json({ customers: [] });
   const esc = q.replace(/[\\%_]/g, (m) => `\\${m}`);
-  const { data, error } = await scopeToCompany(
-    sb
-      .from('mfg_sales_orders')
-      .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
-      .ilike('debtor_name', `%${esc}%`)
-      .not('status', 'in', '("CANCELLED","DRAFT")'),
-    c,
-  )
+  const repIds = await salesRepSoScopeIds(c);
+  let found = sb
+    .from('mfg_sales_orders')
+    .select('doc_no, debtor_name, phone, email, customer_type, address1, address2, city, postcode, customer_state, building_type, emergency_contact_name, emergency_contact_phone, emergency_contact_relationship, customer_id, customer_race, customer_birthday, customer_gender, created_at')
+    .not('status', 'in', '("CANCELLED","DRAFT")');
+  if (q.length >= 2) found = found.ilike('debtor_name', `%${esc}%`);
+  if (phone) found = found.eq('phone', phone);
+  else found = applySoScope(found, repIds);
+  const { data, error } = await scopeToCompany(found, c)
     .order('created_at', { ascending: false })
     .limit(60);
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -1114,7 +1116,9 @@ mfgSalesOrders.get('/customer-search', async (c) => {
       lastOrderAt:   r.created_at,
     });
   }
-  return c.json({ customers: [...byKey.values()].slice(0, 8) });
+  const customers = [...byKey.values()].slice(0, 8);
+  if (phone && repIds) for (const e of customers) for (const k of ['race', 'birthday', 'gender', 'emergencyContactName', 'emergencyContactPhone', 'emergencyContactRelationship']) delete e[k];
+  return c.json({ customers });
 });
 
 mfgSalesOrders.get('/:docNo', async (c) => {
@@ -7926,6 +7930,10 @@ export const soItemPhotoSignedHandler = async (c: any) => {
   const docNo = c.req.param('docNo');
   const itemId = c.req.param('itemId');
   const photoKey = decodeURIComponent(c.req.param('photoKey'));
+
+  const { data: so, error: soErr } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders').select('doc_no').eq('doc_no', docNo), c).maybeSingle();
+  if (soErr) return c.json({ error: 'load_failed', reason: soErr.message }, 500);
+  if (!so || ((await salesRepScopeIds(c)) && (await selfScopedSalesBlocked(c, docNo)))) return c.json({ error: 'not_found' }, 404);
 
   const { data: item } = await sb
     .from('mfg_sales_order_items')

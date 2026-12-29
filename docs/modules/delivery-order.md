@@ -28,6 +28,7 @@ Money is integer sen; dates are stored UTC and shown DD/MM/YYYY.
 ## Permissions
 
 - Area `scm.sales.delivery` on `/delivery-orders-mfg/*`, reads inheriting from `scm.sales.orders`: sales staff see DOs of their own / downline SOs (`resolveSalesScopeIds`); `scm.so.view_all` or a director sees all; writes need `scm.sales.delivery` edit.
+- A salesperson's pickers and by-id reads (proof photos, earlier attempts, line photos, scan token, delivery issues, consignment source) answer only for their own / downline deliveries (`scm/lib/so-self-scope.ts`). The pickers send cost only to finance viewers; a DO line's cost then comes from its SO line.
 - `canOperateDeliveryOrders` (`frontend/src/auth/salesAccess.ts`) gates operate controls on desktop and phone alike; sales staff get view + Print; controls they cannot use are absent, not disabled.
 - `scm.do.load` (position capability) — reach `PATCH /:id/status` → LOADED without delivery edit.
 - `scm.do.dispatch` — → DISPATCHED and the POD chain (IN_TRANSIT / SIGNED / DELIVERED). A driver let in this way completes only a DO already shipped and assigned to their own crew (`not_your_job`); any other target is 403 `capability_required`.

@@ -1,6 +1,8 @@
-import { scopeToCompany } from './companyScope';
+import { normalizePhone } from '../shared/phone';
+import { chunkIn } from './paginate-all';
+import { scopeToAllowedCompanies, scopeToCompany } from './companyScope';
 import { canViewAllSales, canViewAllSalesOrders, isSalesCaller } from './houzs-perms';
-import { resolveSalesScopeIds, soDocOutOfScope } from './salesScope';
+import { applySoScope, resolveSalesScopeIds, soDocOutOfScope } from './salesScope';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
 export async function selfScopedSalesBlocked(c: any, docNo: string): Promise<boolean> {
@@ -33,4 +35,64 @@ export async function selfScopedSalesBlocked(c: any, docNo: string): Promise<boo
 export async function salesRepScopeIds(c: any): Promise<string[] | null> {
   if (canViewAllSales(c) || !isSalesCaller(c)) return null;
   return resolveSalesScopeIds(c.get('supabase'), c.env, c.get('houzsUser')?.id, false);
+}
+
+/** `salesRepScopeIds` for Sales Orders: the order list's rule, so a member ticked
+ *  to see every salesperson's orders is not narrowed either. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepSoScopeIds(c: any): Promise<string[] | null> {
+  if (canViewAllSalesOrders(c)) return null;
+  return salesRepScopeIds(c);
+}
+
+type InSight = { ok: true; ids: string[] } | { ok: false; reason: string };
+
+/** The asked-for order numbers that sit in the caller's companies and, for a
+ *  salesperson, among the orders their order list shows. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function soDocNosInSight(c: any, docNos: string[]): Promise<InSight> {
+  const repIds = await salesRepSoScopeIds(c);
+  const { data, error } = await chunkIn<{ doc_no: string }>(docNos, (batch, from, to) =>
+    applySoScope(scopeToAllowedCompanies(c.get('supabase').from('mfg_sales_orders').select('doc_no').in('doc_no', batch), c), repIds)
+      .order('doc_no').range(from, to));
+  if (error) return { ok: false, reason: error.message };
+  const seen = new Set(data.map((r) => r.doc_no));
+  return { ok: true, ids: docNos.filter((d) => seen.has(d)) };
+}
+
+/** The same for delivery order ids: the active company, and a salesperson's own
+ *  and downline deliveries, as the delivery order list shows them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function doIdsInSight(c: any, doIds: string[]): Promise<InSight> {
+  const repIds = await salesRepScopeIds(c);
+  const { data, error } = await chunkIn<{ id: string }>(doIds, (batch, from, to) => {
+    const q = scopeToCompany(c.get('supabase').from('delivery_orders').select('id').in('id', batch), c);
+    return (repIds ? q.in('salesperson_id', repIds) : q).order('id').range(from, to);
+  });
+  if (error) return { ok: false, reason: error.message };
+  const seen = new Set(data.map((r) => r.id));
+  return { ok: true, ids: doIds.filter((d) => seen.has(d)) };
+}
+
+/** True when a salesperson asks for something on a delivery order that is not
+ *  their own or their downline's. Office, drivers and see-all callers: never;
+ *  the route's own company predicate still applies to them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepDoBlocked(c: any, doId: string): Promise<boolean> {
+  const repIds = await salesRepScopeIds(c);
+  if (!repIds) return false;
+  const { data, error } = await scopeToAllowedCompanies(
+    c.get('supabase').from('delivery_orders').select('salesperson_id').eq('id', doId), c,
+  ).maybeSingle();
+  if (error || !data) return true;
+  return !repIds.includes(String((data as { salesperson_id?: string | null }).salesperson_id));
+}
+
+/** The stored form of a COMPLETE phone number, else null. A salesperson's
+ *  customer lookup crosses salespeople only on one of these, matched exactly. */
+export function completePhone(raw: string | null | undefined): string | null {
+  const s = String(raw ?? '').trim();
+  if (!/^\+?[\d\s().-]+$/.test(s)) return null;
+  const n = normalizePhone(s);
+  return n && n.length >= 11 ? n : null;
 }

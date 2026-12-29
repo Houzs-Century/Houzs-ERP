@@ -3,7 +3,7 @@ import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment } from '../lib/deliveryScope';
-import { selfScopedSalesBlocked } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepDoBlocked } from '../lib/so-self-scope';
 import { fetchDoCrewAssignment } from './delivery-pod-context';
 import { parseJob, loadJob } from './delivery-job-progress';
 import {
@@ -106,6 +106,7 @@ doDeliveryIssues.get('/:id/problem-flow', async (c) => {
 });
 
 doDeliveryIssues.get('/:id/delivery-issues', async (c) => {
+  if (await salesRepDoBlocked(c, c.req.param('id'))) return c.json({ error: 'not_found' }, 404);
   try {
     return c.json({ issues: await listDeliveryIssues(c, { deliveryOrderIds: [c.req.param('id')] }) });
   } catch (e) {
