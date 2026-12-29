@@ -166,7 +166,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/so-list-rows.ts": {
-      "reads": 2,
+      "reads": 1,
       "catches": 0
     },
     "backend/src/scm/lib/so-location-gate.ts": {

@@ -98,7 +98,7 @@ export async function buildSoListRows(
        every other enrichment above, so it rides the same concurrent wave.
        Since 2026-08-02 this is the TOOLTIP-only legacy raise-link — the visible
        chips come from source_po_union below. */
-    const poLinksProm = soPoLineLinks(sb, [...new Set(docNos)], activeCompanyId(c) ?? null).catch(() => null);
+    const poLinksProm = soPoLineLinks(sb, [...new Set(docNos)], activeCompanyId(c) ?? null);
     const acExpiryProm = eager(baseRowsProm.then((base) => {
       const acDocNos = [...new Set((base as Array<{ linked_ac_docno?: string | null }>).map((b) => (b.linked_ac_docno ?? '').trim()).filter(Boolean))];
       return chunkIn<{ doc_no: string | null; expiry_date: string | null }>(acDocNos, (batch, from, to) => scopeToCompany(

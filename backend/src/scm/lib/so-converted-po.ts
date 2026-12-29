@@ -228,13 +228,18 @@ export async function soPoLinks(
 export type SoPoLineLink = SoPoLink & { so_item_id: string | null; delivery_date: string | null };
 
 /** soPoLinks without cancelled POs, each with the SO line it was raised for and its delivery date. */
-export function soPoLineLinks(
+export async function soPoLineLinks(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
   sb: any,
   docs: string[],
   companyId: number | null,
 ): Promise<SoPoLineLink[] | null> {
-  return readSoPoLinks<SoPoLineLink>(sb, docs, companyId, 'drop', 'so_item_id, delivery_date, ');
+  try {
+    return await readSoPoLinks<SoPoLineLink>(sb, docs, companyId, 'drop', 'so_item_id, delivery_date, ');
+  } catch (e) {
+    console.error('[so-converted-po] purchase order links not read:', (e as Error).message);
+    return null;
+  }
 }
 
 async function readSoPoLinks<T>(
