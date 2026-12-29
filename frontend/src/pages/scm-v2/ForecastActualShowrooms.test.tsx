@@ -13,7 +13,8 @@
      • a figure opens each showroom's part and the lines booked for those ticked;
      • sales typed for a showroom on Performance are its new orders here;
      • beside it, each showroom's Actual, its forecast kept (told apart here where it was kept as one, and said) and the
-       difference.
+       difference;
+     • the Excel: the showrooms in its title and under the lines that stand open, and what is left out.
    Half of an order is paid when taken and the rest a month later: December's sales are half its 100,000.00 of orders, January's
    all of it. The arithmetic is backend/tests/forecastActualPlaces.test.ts. */
 
@@ -26,12 +27,15 @@ import { unitMonth, type DepartmentView, type DeptNode } from '../../vendor/scm/
 import {
   withTyping, type ActualPnl, type ForecastActualDepartmentsResponse, type ForecastKeptResponse, type ForecastResponse, type ForecastSave, type ForecastTyping,
 } from '../../vendor/scm/lib/forecast-queries';
+import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { effectiveForecast, type AutoInputs } from '../../vendor/shared/forecast-auto';
 import type { DepartmentShares } from '../../vendor/shared/forecast-departments';
 import { FORECAST_BLOCKS, NO_PURCHASES, typedOn, type DepartmentMonth, type TypedGrid } from '../../vendor/shared/forecast-pnl';
 
 const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
+const xlsx = vi.fn();
+vi.mock('../../vendor/scm/lib/report-sheet-xlsx', () => ({ downloadReportXlsx: (...a: unknown[]) => xlsx(...a) }));
 vi.mock('../../lib/activeCompany', async (importOriginal) => ({ ...(await importOriginal<object>()), getActiveCompanyId: () => 2 }));
 const auth = { write: true };
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: (p: string) => p !== 'scm.payment_voucher.write' || auth.write, pageAccess: () => 'full' }) }));
@@ -129,6 +133,7 @@ beforeEach(() => {
   asked = [];
   kept = keptWith(SPLIT);
   window.localStorage.clear();
+  xlsx.mockReset();
   fetched.mockReset();
   fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) => {
     asked.push(path);
@@ -375,6 +380,18 @@ test('sales typed for a showroom on Performance are its new orders here', async 
   await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
   await waitFor(() => expect(senOf(dec('acc:500-0003:12')!)).toBeGreaterThan(0));
   expect(asked.filter((p) => p === '/accounting/forecast/actual-departments')).toHaveLength(2);
+});
+
+test('the Excel: the showrooms in its title, each under the lines that stand open with its own figures, and what is left out', async () => {
+  await draw('&fdept=showroom');
+  press('Excel');
+  await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(1));
+  const [sheet, file] = xlsx.mock.calls[0] as [ReportSheet, string];
+  expect([file, sheet.title]).toEqual(['forecast-pnl-2026-12-to-2027-01-showroom.xlsx', 'Forecast P&L · Showroom: North, South']);
+  expect(sheet.meta).toContainEqual({ label: 'Not in these figures', value: 'Others: RM 12,000.00 of expenses with no showroom written on them' });
+  const labels = sheet.tables[0]!.rows.map((r) => r.label);
+  expect(labels.slice(labels.indexOf('SOFA'), labels.indexOf('SOFA') + 3)).toEqual(['SOFA', 'North', 'South']);
+  expect(labels.slice(labels.indexOf('RENTAL NORTH')).includes('North')).toBe(false);
 });
 
 describe('beside the forecast', () => {
