@@ -18,6 +18,7 @@ export function buildSteps({ fast, apps }) {
     node("new markdown", "check-new-markdown.mjs"),
     node("docs size", "check-docs-size.mjs"),
     node("file size", "check-file-size.mjs"),
+    node("egress doors", "check-egress-doors.mjs"),
   ];
   if (!fast) for (const app of apps) steps.push({ name: `lint ${app}`, cmd: "npm", args: ["--prefix", app, "run", "lint"], shell: true });
   return steps;

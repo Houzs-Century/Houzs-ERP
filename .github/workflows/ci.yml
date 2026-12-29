@@ -198,6 +198,7 @@ jobs:
           cache: npm
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
+      - run: node ../scripts/check-egress-doors.mjs
       - run: npm run audit:routes
       # Does the rate card still price every job we can dispatch? Reads the
       # migrations, so a stale copy of scm.trip_stop_type in the code cannot
@@ -1256,7 +1257,7 @@ jobs:
         run: git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
       - run: npm ci --prefix backend
       - name: Guardrail tests
-        run: node --test scripts/check-layout.test.mjs scripts/check-new-markdown.test.mjs scripts/agent-check.test.mjs scripts/verify-probe.test.mjs scripts/run-tla.test.mjs scripts/eslint/houzs-plugin.test.mjs scripts/lib/oxlint-rule-names.test.mjs
+        run: node --test scripts/check-layout.test.mjs scripts/check-new-markdown.test.mjs scripts/check-egress-doors.test.mjs scripts/agent-check.test.mjs scripts/verify-probe.test.mjs scripts/run-tla.test.mjs scripts/eslint/houzs-plugin.test.mjs scripts/lib/oxlint-rule-names.test.mjs
       - name: Layout
         run: node scripts/check-layout.mjs
       - name: No unsolicited markdown

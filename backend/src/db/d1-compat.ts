@@ -1,5 +1,6 @@
 import type { Sql } from "postgres";
 import { recordStep } from "../lib/step-timing";
+import { isPackingOn, readPacked } from "./packed";
 
 /**
  * Rewrite SQLite positional placeholders to Postgres `$n`.
@@ -352,6 +353,12 @@ class PreparedStatement {
     };
   }
 
+  /** all() for a list SELECT that Postgres compresses. Values are JSON values, see readPacked. */
+  async allPacked<T = Record<string, unknown>>(): Promise<{ results: T[] }> {
+    const text = toPgPlaceholders(rewriteDialect(this.query));
+    return { results: await readPacked<T>(text, true, (sqlText) => this.exec(sqlText)) };
+  }
+
   async first<T = Record<string, unknown>>(
     column?: string,
   ): Promise<T | null> {
@@ -380,6 +387,15 @@ class PreparedStatement {
       },
     };
   }
+}
+
+/** A list read on env.DB, compressed when DB_PACKED is on. The test D1 always answers plain. */
+export function packedAll<T = Record<string, unknown>>(
+  env: { DB_PACKED?: string },
+  statement: D1PreparedStatement,
+): Promise<{ results: T[] }> {
+  const packs = isPackingOn(env) && (statement as unknown) instanceof PreparedStatement;
+  return packs ? (statement as unknown as PreparedStatement).allPacked<T>() : statement.all<T>();
 }
 
 export interface D1Like {
