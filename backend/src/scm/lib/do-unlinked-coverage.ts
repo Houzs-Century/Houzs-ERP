@@ -179,26 +179,28 @@ export async function loadUnlinkedDoCoverage(
  * lines whose DO header names one of `soDocNos`, in read order (attribution
  * fills in that order). [] on any read failure, logged. Split out so
  * soDeliverableRemaining can START it beside its own reads — it needs only the
- * doc numbers, not the linked sum it is later attributed against.
+ * doc numbers, not the linked sum it is later attributed against. `headerRead`
+ * is a read of those DO headers the caller already started.
  */
 export async function readUnlinkedDoLinesUnder(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   sb: any,
   soDocNos: string[],
+  headerRead?: PromiseLike<{ data: DoHeaderRow[]; error: { message: string } | null }>,
 ): Promise<UnlinkedDoLine[]> {
   const docs = [...new Set(soDocNos.filter(Boolean))];
   if (docs.length === 0) return [];
   try {
-    const { data: headers, error: hErr } = await chunkIn<DoHeaderRow>(docs, (batch, from, to) => sb
+    const { data: headers, error: hErr } = await (headerRead ?? chunkIn<DoHeaderRow>(docs, (batch, from, to) => sb
       .from('delivery_orders')
       .select('id, so_doc_no, status')
       .in('so_doc_no', batch)
       .order('id')
-      .range(from, to));
+      .range(from, to)));
     if (hErr) throw hErr;
 
     const docByDoId = new Map<string, string>();
-    for (const h of headers ?? []) {
+    for (const h of headerRead ? [...headers].sort((a, b) => (a.id < b.id ? -1 : 1)) : headers ?? []) {
       if (!h.so_doc_no) continue;
       if (!doCountsAsDelivered(h.status)) continue;
       docByDoId.set(h.id, h.so_doc_no);
