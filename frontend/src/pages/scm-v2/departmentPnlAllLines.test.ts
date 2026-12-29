@@ -6,6 +6,8 @@
      • the Total's figure alone in each line, no department's; the charges between departments come
        out even in the Total, so they are no line of it;
      • PROFIT BEFORE TAX and Taxation only when something is taxed;
+     • a line the layout has in another block says whose it is, and every % stays of the company's own sales (owner
+       2026-12-29: 「PNL 大组拖着大组分类可以做了」);
      • by month (owner 2026-12-08: 「为什么all department 没有by month?」): each read's Total in a column of
        its own, each % of its own column's sales, a line only some months hold placed where they put it. */
 
@@ -56,6 +58,20 @@ describe('allLines', () => {
     const { lines } = allLines({ ...actual, blocks: { ...actual.blocks, taxation: [tax] } });
     expect(lines.filter((l) => l.depth === 0).map((l) => l.id).slice(-5)).toEqual(['tot:expenses', 'net:pbt', 'blk:taxation', 'tot:taxation', 'net:net']);
     expect(allLines(actual).lines.some((l) => l.id === 'net:pbt')).toBe(false);
+  });
+
+  test("a line the layout has in another block stands there and says whose it is, and every % stays of the company's own sales; a tax among the expenses keeps Taxation shown, to take it back", () => {
+    const [bedframe, ...others] = performance.blocks.tradingIncome;
+    const cost: DeptNode = { kind: 'account', id: 'acc:900-Z001', label: '900-Z001 · MOVED', code: '900-Z001', key: '900-Z001', amountSen: -43_000, pct: null, cells: { total: -43_000 }, children: [], home: 'expenses' };
+    const { lines, of } = allLines({
+      ...performance, blocks: { ...performance.blocks, tradingIncome: others, otherIncome: [...performance.blocks.otherIncome, cost, { ...bedframe!, home: 'tradingIncome' }] },
+    });
+    expect(lines.find((l) => l.id === 'otherIncome|acc:900-Z001')).toMatchObject({ home: 'expenses', cells: { total: { amountSen: -43_000, pct: -1 } } });
+    expect(of.get('tot:otherIncome')!.keys.slice(-2)).toEqual(['900-Z001', 'order:bedframe']);
+    expect(lines.find((l) => l.id === 'net:net')).toEqual(allLines(performance).lines.find((l) => l.id === 'net:net'));
+    const tax: DeptNode = { ...cost, id: 'acc:950-0000', code: '950-0000', key: '950-0000', home: 'taxation' };
+    const taxed = allLines({ ...actual, blocks: { ...actual.blocks, expenses: [...actual.blocks.expenses, tax] } });
+    expect(taxed.lines.filter((l) => l.depth === 0).map((l) => l.id).slice(-5)).toEqual(['tot:expenses', 'net:pbt', 'blk:taxation', 'tot:taxation', 'net:net']);
   });
 
   test("owner 2026-12-16 (fairs told apart from the showrooms): departments' parts that come to nothing are no row of the Total, nor a category left with none", () => {
