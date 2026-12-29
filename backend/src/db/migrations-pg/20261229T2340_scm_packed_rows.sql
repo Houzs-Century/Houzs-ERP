@@ -1,4 +1,4 @@
--- 20261229T1000_scm_packed_rows.sql
+-- 20261229T2340_scm_packed_rows.sql
 --
 -- Lets PostgREST send a list answer compressed. A request that accepts
 -- application/vnd.houzs.packed gets its rows through scm.packed_rows; every other
