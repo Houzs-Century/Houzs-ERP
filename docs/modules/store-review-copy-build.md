@@ -17,12 +17,23 @@ Run by the workflow `.github/workflows/review-copy.yml`
    materialized views.
 4. Reads the shape back on a fresh connection.
 
+## The rehearsal
+
+The workflow runs `backend/scripts/review-copy/rehearse.mjs` in both modes,
+before anything is dropped. It builds the copy on the job's own Postgres 17 from
+production's structure, starts the app over it (`run-app.mjs`: PostgREST and
+`wrangler dev`), signs in as a reviewer and runs `screens.mjs`: every list call
+of every phone menu row with the screen's default filters (200 and something to
+show), one record per list that has one, the defect photos, the New Sales Order,
+New Project, leave and service case forms, and one AI approval and one rejection.
+A failure stops the job.
+
 ## Modes
 
 | mode | copy is empty | copy already built |
 | --- | --- | --- |
-| `plan` (default) | whole build in one transaction, rolled back | read-only checks only |
-| `apply` | builds | empties the two schemas, then builds |
+| `plan` (default) | rehearsal, then the whole build in one transaction, rolled back | rehearsal, then read-only checks |
+| `apply` | rehearsal, then builds | rehearsal, then empties the two schemas and builds |
 
 `apply` needs the phrase `REBUILD THE REVIEW COPY`. The marker is written in the
 last transaction, so a build that stops half way is refused by the Worker; run
@@ -31,7 +42,9 @@ it again.
 ## Settings
 
 GitHub secrets `DATABASE_URL`, `REVIEW_DATABASE_URL`, `REVIEW_PASSWORD_HASH`
-and `STORE_REVIEW_COPY_EMAIL`.
+and `STORE_REVIEW_COPY_EMAIL`. `apply` also uses `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` to put the invented pictures in the copy's bucket
+(`upload-pictures.mjs`).
 
 ## The invented records
 
@@ -40,15 +53,27 @@ Malaysia. Rebuild shortly before a submission: the Change Log shows the last
 seven days and the reviewer's delivery run covers the build day and the thirteen
 after it.
 
-A new phone menu row needs a `MENU_CHECKS` entry and the rows its screen reads;
-`backend/tests/reviewSeedMenu.test.mjs` fails until it has one. The check counts
-rows in tables; it does not open the screen. IT Support and Meetings are not
-served from this database.
+It also loads the lists a required form field is picked from (addresses, product
+options, categories, currencies, delivery fee settings, brands, event types,
+organisers), and, when `backend/src/review/stand-ins/seed.ts` [planned] is present, that
+file's rows.
+
+A new phone menu row needs a `MENU_CHECKS` entry, its screen's calls in
+`SCREENS` (`screens.mjs`) and the rows they read;
+`backend/tests/reviewSeedMenu.test.mjs` fails until it has both. `MENU_CHECKS`
+counts rows at the end of a build; the rehearsal is what opens the screens. IT
+Support and Meetings are not served from this database.
 
 ## Running it locally
 
-`backend/tests-pg/reviewCopyBuild.pg.test.ts` (with `TEST_DATABASE_URL`, and
-`PG_DUMP` if `pg_dump` is not on the path) runs the build between two local
-databases. Its source schema is rebuilt from the repository by
-`backend/scripts/review-copy/local-schema.mjs`, which does not reproduce the
-whole hosted schema.
+With `TEST_DATABASE_URL` (a local Postgres), from `backend/`:
+
+- `tests-pg/reviewCopyBuild.pg.test.ts` runs the build between two local
+  databases.
+- `tests-pg/reviewCopyScreens.pg.test.ts` runs the rehearsal. It also needs
+  `postgrest` on the path, `POSTGREST_BIN` or `POSTGREST_IMAGE`, and is skipped
+  without one.
+
+`PG_DUMP` names the `pg_dump` to use. The source schema of both is rebuilt from
+the repository by `backend/scripts/review-copy/local-schema.mjs`, which does not
+reproduce the whole hosted schema.

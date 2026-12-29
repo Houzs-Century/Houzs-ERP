@@ -1,7 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { cleanDump, endsTransaction, extensionsUsed, reviewTarget } from "../scripts/lib/review-copy-dump.mjs";
+import { SCREENS } from "../scripts/review-copy/screens.mjs";
 import { MENU_CHECKS, addDays, mytToday, phoneMenuPaths } from "../scripts/review-copy/seed.mjs";
+import { FIXED_SWITCHES } from "../scripts/review-copy/switches.mjs";
+import { FIXED } from "../src/review/env";
 
 // The store review copy's seed against the phone menu, and the pure half of its build.
 const app = readFileSync(new URL("../../frontend/src/mobile/MobileApp.tsx", import.meta.url), "utf8");
@@ -29,6 +32,15 @@ describe("every phone menu row has seeded data in the review copy", () => {
       if (Array.isArray(checks)) expect(checks.length, path).toBeGreaterThan(0);
       else expect(checks.outside, path).toBeTruthy();
     }
+  });
+
+  test("each row the copy's database serves has its screen's calls in the rehearsal", () => {
+    const counted = Object.keys(MENU_CHECKS).filter((path) => Array.isArray(MENU_CHECKS[path]));
+    expect(Object.keys(SCREENS).sort()).toEqual(counted.sort());
+  });
+
+  test("the rehearsal runs the app with the switches the review Worker fixes", () => {
+    expect(FIXED_SWITCHES).toEqual(FIXED);
   });
 
   test("days are Malaysian", () => {

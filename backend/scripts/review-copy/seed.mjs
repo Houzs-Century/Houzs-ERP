@@ -13,6 +13,11 @@
 // Adding a phone menu row: add its path to MENU_CHECKS below and the rows its
 // screen reads. backend/tests/reviewSeedMenu.test.mjs fails until you do.
 
+import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { splitSqlStatements } from "../lib/split-sql.mjs";
+import { PICTURES } from "./pictures.mjs";
+
 export const REVIEWER_NAME = "Store Reviewer";
 export const DRIVER_DAYS = 14;
 
@@ -55,6 +60,38 @@ const PRODUCTS = [
   ["DEMO-PROT", "Mattress Protector", "ACCESSORY", 8900, 3100],
 ];
 
+/** Which of an order's per-category money columns a product belongs to; the Sales Report adds these up. */
+const MONEY_GROUP = { SOFA: "mattress_sofa", MATTRESS: "mattress_sofa", BEDFRAME: "bedframe", ACCESSORY: "accessories" };
+function orderMoney(category, price, cost, qty) {
+  const group = MONEY_GROUP[category];
+  return {
+    [`${group}_sen`]: price * qty, [`${group}_cost_sen`]: cost * qty,
+    local_total_sen: price * qty, total_revenue_sen: price * qty, total_cost_sen: cost * qty, total_margin_sen: (price - cost) * qty,
+  };
+}
+
+const migration = (name) => splitSqlStatements(readFileSync(new URL(`../../src/db/migrations-pg/${name}`, import.meta.url), "utf8"));
+/** A statement's text with its leading comment lines taken off. */
+const bare = (statement) => statement.replace(/^(\s*--[^\n]*\n)+/, "").trim();
+
+/**
+ * Runs `work` with every listed table that has a company_id and no default for it
+ * filling in the demo company, then takes the default off again. For statements
+ * written before the column existed.
+ */
+async function inCompany(tx, tables, companyId, work) {
+  const set = [];
+  for (const table of tables) {
+    const [schema, name] = table.split(".");
+    const [column] = await tx`SELECT column_default AS d FROM information_schema.columns
+      WHERE table_schema = ${schema} AND table_name = ${name} AND column_name = 'company_id'`;
+    if (column && column.d === null) set.push(table);
+  }
+  for (const table of set) await tx.unsafe(`ALTER TABLE ${table} ALTER COLUMN company_id SET DEFAULT ${Number(companyId)}`);
+  await work();
+  for (const table of set) await tx.unsafe(`ALTER TABLE ${table} ALTER COLUMN company_id DROP DEFAULT`);
+}
+
 /** One row in, its values back. Objects and arrays that are not SQL arrays go in with tx.json by the caller. */
 async function put(tx, table, row) {
   const [made] = await tx`INSERT INTO ${tx(table)} ${tx(row)} RETURNING *`;
@@ -96,7 +133,11 @@ export const SECTIONS = [
       for (const company of [1, 2]) await put(tx, "public.user_companies", { user_id: u.id, company_id: company });
       return u.id;
     };
-    ctx.reviewer = await person(ctx.reviewerEmail, REVIEWER_NAME, "Super Admin", "Management", adminRole, { password_hash: ctx.passwordHash });
+    ctx.reviewer = await person(ctx.reviewerEmail, REVIEWER_NAME, "Super Admin", "Management", adminRole, { password_hash: ctx.passwordHash, can_create_projects: 1 });
+    // The stock screens file what they create under this one system account.
+    await tx`INSERT INTO scm.staff (id, staff_code, name, role, initials, color, active)
+      VALUES ('00000000-0000-4000-8000-000000000001', 'SYSTEM', 'System', 'super_admin', 'SY', '#64748b', true)
+      ON CONFLICT DO NOTHING`;
     ctx.colleagues = [];
     for (const [name, position, department] of COLLEAGUES) {
       const email = `${name.toLowerCase().replace(/ /g, ".")}@example.invalid`;
@@ -118,14 +159,22 @@ export const SECTIONS = [
   }],
 
   ["attendance, leave, overtime and pay", async (tx, ctx) => {
-    // Past days only: the reviewer's clock for today is theirs to use.
-    for (let back = 1; back <= 14; back += 1) {
+    // Past days only: the reviewer's clock for today is theirs to use. Punches sit on the shift's start and
+    // end (08:00 to 18:00 Malaysia). Pay reads the reviewer's approved hours over the whole cycle, which
+    // starts inside the month before, so theirs go back to its first day.
+    const cycleStart = `${addDays(`${ctx.today.slice(0, 7)}-01`, -1).slice(0, 7)}-01`;
+    for (let back = 1; back <= 70; back += 1) {
       const day = addDays(ctx.today, -back);
+      if (day < cycleStart) break;
       if (new Date(`${day}T00:00:00Z`).getUTCDay() === 0) continue;
-      for (const employee of ctx.employees.slice(0, 3)) {
-        await put(tx, "public.hr_attendance", {
+      for (const [i, employee] of ctx.employees.slice(0, 3).entries()) {
+        if (i && back > 14) continue;
+        const punch = await put(tx, "public.hr_attendance", {
           company_id: ctx.co, employee_id: employee, work_date: day,
-          clock_in_at: `${day}T01:00:00Z`, clock_out_at: `${day}T10:00:00Z`, status: "PRESENT", in_source: "PHONE", out_source: "PHONE",
+          clock_in_at: `${day}T00:00:00Z`, clock_out_at: `${day}T10:00:00Z`, status: "PRESENT", in_source: "PHONE", out_source: "PHONE",
+        });
+        await put(tx, "public.hr_working_hours", {
+          company_id: ctx.co, attendance_id: punch.id, employee_id: employee, work_date: day, hours: 9, source: "AUTO",
         });
       }
     }
@@ -199,6 +248,44 @@ export const SECTIONS = [
     }
   }],
 
+  ["reference lists", async (tx, ctx) => {
+    // The addresses a New Sales Order picks from, and the product options pools: the repository's own
+    // reference rows. Only their INSERT and UPDATE statements are run, never a DELETE.
+    for (const file of ["0022_scm_seed_reference_data.sql", "0181_scm_seed_cn_sg_localities.sql", "20260911T1745_scm_seed_melaka_postcodes.sql"]) {
+      for (const statement of migration(file).map(bare).filter((t) => /^INSERT INTO scm\.my_localities/i.test(t))) {
+        await tx.unsafe(statement.replace(/ON CONFLICT\s*\([^)]*\)/i, "ON CONFLICT"));
+      }
+    }
+    await inCompany(tx, ["scm.maintenance_config_history"], ctx.co, async () => {
+      const pools = [
+        ...migration("0022_scm_seed_reference_data.sql").map(bare).filter((t) => /^INSERT INTO scm\.maintenance_config_history/i.test(t)),
+        ...["0027_scm_seed_maintenance_pools.sql", "0029_scm_seed_full_maintenance_config.sql"]
+          .flatMap((f) => migration(f).map(bare).filter((t) => /^UPDATE scm\.maintenance_config_history/i.test(t))),
+      ];
+      for (const statement of pools) await tx.unsafe(statement.replace(/Centi"/g, 'Sen"').replace(/ON CONFLICT\s*\([^)]*\)/i, "ON CONFLICT"));
+    });
+    for (const [code, name, symbol, rate] of [["MYR", "Ringgit", "RM", 1], ["USD", "US Dollar", "US$", 4.5], ["RMB", "Renminbi", "RMB", 0.62]]) {
+      await put(tx, "scm.currencies", { company_id: ctx.co, code, name, symbol, rate_to_myr: rate, is_active: true });
+    }
+    for (const [code, name] of [["SOFA", "Sofa"], ["BEDFRAME", "Bedframe"], ["MATTRESS", "Mattress"], ["ACCESSORY", "Accessory"], ["SERVICE", "Service"]]) {
+      await put(tx, "scm.acc_item_groups", { code, name, is_active: true });
+    }
+    await put(tx, "scm.addons", { company_id: ctx.co, id: "demo-assembly", label: "Assembly", icon: "tool", kind: "flat", price: 50, enabled: true });
+    await put(tx, "scm.delivery_fee_config", { company_id: ctx.co, id: 1, base_fee: 0, cross_category_fee: 0, mattress_bedframe_lead_days: 7, sofa_lead_days: 21 });
+    for (const [code, label] of [["SOP", "Procedure"], ["NOTICE", "Notice"]]) {
+      await put(tx, "public.document_types", { code, label, attachment_required: 0, is_active: 1, created_at: `${ctx.today} 01:00:00` });
+    }
+    for (const [i, name] of ["Demo Living", "Demo Sleep"].entries()) {
+      await put(tx, "public.project_brands", { company_id: ctx.co, name, color: ["0f766e", "1d4ed8"][i], sort_order: i + 1, active: 1 });
+    }
+    for (const [i, [slug, name]] of [["fair", "Fair"], ["roadshow", "Roadshow"]].entries()) {
+      await put(tx, "public.project_event_types", { slug, name, sort_order: i + 1, active: 1 });
+    }
+    await put(tx, "public.project_organizers", { name: "Demo Expo Organiser", active: 1 });
+    await put(tx, "public.project_contractors", { name: "Demo Booth Builder", active: 1 });
+    await put(tx, "public.assr_product_categories", { slug: "sofa", name: "Sofa", sort_order: 1, active: 1 });
+  }],
+
   ["projects and fairs", async (tx, ctx) => {
     const venue = await put(tx, "public.project_venues", { company_id: ctx.co, name: "Demo Exhibition Hall", state: "Selangor", active: 1 });
     ctx.projects = [];
@@ -221,10 +308,16 @@ export const SECTIONS = [
       }
       await put(tx, "public.project_activity", { project_id: p.id, action: "created", user_id: ctx.colleagues[0], note: "Fair added" });
     }
-    for (const [item, reason] of [["DEMO-SIDE", "Scratched table top"], ["DEMO-CUSHION", "Loose stitching"]]) {
-      await put(tx, "public.project_defects", {
-        project_id: ctx.projects[1], phase: "setup", reported_by_role: "Helper", item_code: item,
-        item_description: item, quantity: 1, reason, reported_by: ctx.colleagues[3], resolved: 0,
+    // The phone's Defect List reads the photos on a fair's "Defect List" checklist item; the pictures
+    // themselves go into the copy's bucket (pictures.mjs).
+    for (const [i, caption] of ["Scratched table top", "Loose stitching on a cushion"].entries()) {
+      const project = ctx.projects[i];
+      const item = await put(tx, "public.project_checklist", {
+        id: PICTURES[i].itemId, company_id: ctx.co, project_id: project, seq: 9, title: "Defect List (setup)", status: "pending",
+      });
+      await put(tx, "public.project_checklist_attachments", {
+        company_id: ctx.co, item_id: item.id, r2_key: PICTURES[i].key, file_name: PICTURES[i].key.split("/").pop(),
+        content_type: "image/png", caption, uploaded_by: ctx.colleagues[3], uploaded_at: `${addDays(ctx.today, -1)} 03:00:00`,
       });
     }
   }],
@@ -241,18 +334,22 @@ export const SECTIONS = [
       const docNo = `DEMO-SO-${n(i + 1)}`;
       const customer = ctx.customers[i % ctx.customers.length];
       const [code, name, category, price, cost] = PRODUCTS[i % 6];
+      // MRP counts an open order only once it has a processing date. One order asks for more than is in
+      // stock, so the screen shows short items beside covered ones.
+      const open = status === "CONFIRMED" || status === "IN_PRODUCTION";
+      const qty = i === 1 ? 20 : 2;
       await put(tx, "scm.mfg_sales_orders", {
         company_id: ctx.co, doc_no: docNo, so_date: addDays(ctx.today, -ago), debtor_name: customer.name, customer_id: customer.id,
         status, address1: `${i + 1} Example Street`, city: "Demo Town", customer_state: "Selangor", currency: "MYR",
-        local_total_sen: price * 2, total_revenue_sen: price * 2, total_cost_sen: cost * 2, total_margin_sen: (price - cost) * 2,
-        balance_sen: price * 2 - 50000, paid_sen: 50000, line_count: 1, customer_delivery_date: addDays(ctx.today, due),
+        ...orderMoney(category, price, cost, qty), processing_date: open ? addDays(ctx.today, -ago) : null,
+        balance_sen: price * qty - 50000, paid_sen: 50000, line_count: 1, customer_delivery_date: addDays(ctx.today, due),
         salesperson_id: ctx.me, created_by: ctx.me, open_to_all: true, project_id: ctx.projects[i < 5 ? 1 : 0],
         venue: "Demo Exhibition Hall", created_at: `${addDays(ctx.today, -ago)}T02:00:00Z`,
       });
       const line = await put(tx, "scm.mfg_sales_order_items", {
         company_id: ctx.co, doc_no: docNo, line_no: 0, item_code: code, item_group: category.toLowerCase(), description: name,
-        uom: "UNIT", qty: 2, unit_price_sen: price, total_sen: price * 2, total_inc_sen: price * 2, balance_sen: price * 2,
-        unit_cost_sen: cost, line_cost_sen: cost * 2, line_margin_sen: (price - cost) * 2, warehouse_id: ctx.warehouses[0],
+        uom: "UNIT", qty, unit_price_sen: price, total_sen: price * qty, total_inc_sen: price * qty, balance_sen: price * qty,
+        unit_cost_sen: cost, line_cost_sen: cost * qty, line_margin_sen: (price - cost) * qty, warehouse_id: ctx.warehouses[0],
         debtor_name: customer.name, line_date: addDays(ctx.today, -ago),
       });
       await put(tx, "scm.mfg_sales_order_payments", {
@@ -295,11 +392,11 @@ export const SECTIONS = [
     ctx.runOrder = async (tx, stopNo, day) => {
       const docNo = `DEMO-SO-${n(100 + stopNo)}`;
       const customer = ctx.customers[stopNo % ctx.customers.length];
-      const [code, name, category, price] = PRODUCTS[stopNo % 6];
+      const [code, name, category, price, cost] = PRODUCTS[stopNo % 6];
       await put(tx, "scm.mfg_sales_orders", {
         company_id: ctx.co, doc_no: docNo, so_date: addDays(ctx.today, -3), debtor_name: customer.name, customer_id: customer.id,
         status: "READY_TO_SHIP", address1: `${stopNo} Example Street`, city: "Demo Town", customer_state: "Selangor", currency: "MYR",
-        local_total_sen: price, total_revenue_sen: price, balance_sen: price, line_count: 1, customer_delivery_date: day,
+        ...orderMoney(category, price, cost, 1), balance_sen: price, line_count: 1, customer_delivery_date: day,
         salesperson_id: ctx.me, created_by: ctx.me, open_to_all: true,
       });
       const line = await put(tx, "scm.mfg_sales_order_items", {
@@ -356,13 +453,6 @@ export const SECTIONS = [
         application: "SHOWROOM", requested_by: ctx.colleagues[1], requested_by_name: "Bina Rao",
         special_remarks: "Sample for the showroom floor", expected_delivery_date: addDays(ctx.today, 20 + i), status: "REQUESTED",
         supplier_id: ctx.suppliers[0],
-      });
-    }
-    for (const i of range(4)) {
-      await put(tx, "public.mcp_pending_actions", {
-        id: `demo-approval-${i}`, token_id: "demo", user_id: ctx.reviewer, kind: "note",
-        payload_json: JSON.stringify({ note: "Sample note" }), summary: `Sample AI approval ${i}: add a note to a demo order`,
-        expires_at: `${addDays(ctx.today, 60)}T00:00:00Z`,
       });
     }
   }],
@@ -537,6 +627,35 @@ export const SECTIONS = [
         item_code: order.code, created_by: ctx.reviewer, assigned_to: ctx.reviewer,
       });
       await put(tx, "public.assr_activity", { assr_id: made.id, action: "created", user_id: ctx.colleagues[0], note: "Case opened" });
+      (ctx.cases ??= []).push({ id: made.id, number: made.assr_no });
+    }
+  }],
+
+  ["AI approvals waiting for the reviewer", async (tx, ctx) => {
+    // Approve runs a change only for a connection that is still on, with the action switched on. The
+    // connection's keys are random and kept nowhere, so nothing can sign in with it, and the copy
+    // answers no AI app at all. Approving adds the note to the case, inside the copy.
+    const later = `${addDays(ctx.today, 60)}T00:00:00.000Z`;
+    await put(tx, "public.mcp_oauth_clients", {
+      client_id: "demo-assistant", client_name: "Demo assistant", redirect_uris: "[]", created_at: `${ctx.today}T00:00:00.000Z`,
+    });
+    await put(tx, "public.mcp_tokens", {
+      id: "demo-connection", user_id: ctx.reviewer, client_id: "demo-assistant", access_hash: randomBytes(32).toString("hex"),
+      access_expires_at: `${addDays(ctx.today, -1)}T00:00:00.000Z`, refresh_hash: randomBytes(32).toString("hex"),
+      refresh_expires_at: later, created_at: `${ctx.today}T00:00:00.000Z`,
+    });
+    for (const key of ["mcp_actions_enabled", "mcp_action_note_enabled"]) {
+      await tx`INSERT INTO public.app_settings (key, value, updated_at) VALUES (${key}, 'true', ${`${ctx.today}T00:00:00.000Z`})
+        ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+    }
+    for (const [i, note] of ["Customer confirmed the visit date", "Replacement part has been ordered", "Photos received from the customer", "Customer asked for a call back"].entries()) {
+      const kase = ctx.cases[i];
+      const summary = `Add a note to service case ${kase.number}\nCategory: service\n\n${note}`;
+      await put(tx, "public.mcp_pending_actions", {
+        id: `demo-approval-${i + 1}`, token_id: "demo-connection", user_id: ctx.reviewer, kind: "note", summary,
+        payload_json: JSON.stringify({ company: "HOUZS", id: String(kase.id), body: { note, category: "service" }, summary, entity: { type: "service_case", id: String(kase.id) } }),
+        expires_at: later, outcome: "awaiting_approval",
+      });
     }
   }],
 
@@ -640,10 +759,16 @@ export const MENU_CHECKS = {
   "/scm/payment-requests": [mine("scm.acc_payment_requests", "status = 'SUBMITTED'")],
   "/scm/product-requests": [mine("scm.product_requests", "status = 'REQUESTED'")],
   "/projects": [mine("public.projects"), mine("public.project_checklist")],
-  "/projects?view=defects": [count("public.project_defects", "resolved = 0")],
+  "/projects?view=defects": [count(
+    "public.project_checklist_attachments a JOIN public.project_checklist i ON i.id = a.item_id JOIN public.projects p ON p.id = i.project_id",
+    "a.archived_at IS NULL AND p.archived_at IS NULL AND (i.title LIKE 'Defect List%' OR i.title LIKE 'Defect Item%')",
+  )],
   "/assr": [mine("public.assr_cases", "archived_at IS NULL")],
   "/scm/procurement-overview": [mine("scm.purchase_orders")],
-  "/scm/mrp": [mine("scm.mfg_sales_order_items"), mine("scm.mfg_products"), count("scm.inventory_balances")],
+  "/scm/mrp": [
+    mine("scm.mfg_sales_orders", "processing_date IS NOT NULL AND status::text IN ('CONFIRMED', 'IN_PRODUCTION')"),
+    mine("scm.mfg_products"), count("scm.inventory_balances"),
+  ],
   "/scm/purchase-orders": [mine("scm.purchase_orders")],
   "/scm/po-amendments": [mine("scm.po_amendments", "status::text = 'REQUESTED'")],
   "/scm/grns": [mine("scm.grns")],
@@ -682,11 +807,25 @@ export const MENU_CHECKS = {
   "/announcements": [mine("public.announcements", "is_active = 1")],
   "/it-support": { outside: "the IT desk answers this screen, not this database; the review Worker stands in for it" },
   "/meetings": { outside: "the IT desk answers this screen, not this database; the review Worker stands in for it" },
-  "/ai-connector": [count("public.mcp_pending_actions", "used_at IS NULL AND expires_at > now()")],
+  "/ai-connector": [count(
+    "public.mcp_pending_actions a JOIN public.mcp_tokens t ON t.id = a.token_id AND t.user_id = a.user_id",
+    "a.used_at IS NULL AND a.expires_at > now() AND a.outcome = 'awaiting_approval' AND t.revoked_at IS NULL",
+  )],
   "/team?tab=directory": [count("public.users", "status = 'active'")],
   "/team?tab=departments2": [count("public.departments")],
   "/roles": [count("public.roles")],
   "/titles": [count("public.positions")],
+};
+
+/** Lists a required form field is picked from. */
+export const REFERENCE_CHECKS = {
+  "New Sales Order state, city and postcode": count("scm.my_localities"),
+  "New Project brand": "SELECT count(*)::int AS n FROM public.project_brands WHERE active = 1 AND company_id = $1",
+  "New Project venue with a state": "SELECT count(*)::int AS n FROM public.project_venues WHERE state IS NOT NULL AND company_id = $1",
+  "New Project event type": count("public.project_event_types", "active = 1"),
+  "product categories": count("scm.acc_item_groups", "is_active"),
+  "currencies": count("scm.currencies", "is_active"),
+  "delivery fee settings": count("scm.delivery_fee_config"),
 };
 
 /** The paths of every phone menu and Profile row, read off MobileApp.tsx. */
@@ -730,6 +869,10 @@ export async function emptyScreens(sql, companyId = 1) {
       const [row] = await sql.unsafe(check, check.includes("$1") ? [companyId] : []);
       if (!row.n) empty.push(`${path}: ${check}`);
     }
+  }
+  for (const [name, check] of Object.entries(REFERENCE_CHECKS)) {
+    const [row] = await sql.unsafe(check, check.includes("$1") ? [companyId] : []);
+    if (!row.n) empty.push(`${name}: ${check}`);
   }
   return empty;
 }

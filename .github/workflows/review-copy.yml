@@ -4,17 +4,23 @@ name: Store review copy (rebuild)
 # scm as structure only, loaded as review_app, then invented records.
 # backend/scripts/review-copy/build.mjs says what each mode does.
 #
+# Both modes first rehearse on the job's own throwaway Postgres
+# (backend/scripts/review-copy/rehearse.mjs): the copy is built there, the app is
+# started over it and every phone menu screen is opened. The step that drops
+# anything runs only after that passes.
+#
 # Production is only read. No artifact is kept, and the log carries no address,
 # key or row.
 #
 # Secrets: DATABASE_URL (production, read), REVIEW_DATABASE_URL,
 # REVIEW_PASSWORD_HASH, STORE_REVIEW_COPY_EMAIL (the same address as the Pages
-# setting of that name).
+# setting of that name), and for apply the deploy's CLOUDFLARE_API_TOKEN and
+# CLOUDFLARE_ACCOUNT_ID, to put the invented pictures in the copy's bucket.
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "plan checks and changes nothing; apply rebuilds the copy"
+        description: "plan rehearses and changes nothing; apply rebuilds the copy"
         required: true
         default: plan
         type: choice
@@ -37,6 +43,18 @@ jobs:
   rebuild:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -59,6 +77,21 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y postgresql-client-17
+
+      - name: Rehearse on a throwaway database
+        env:
+          PG_DUMP: /usr/lib/postgresql/17/bin/pg_dump
+          POSTGREST_IMAGE: postgrest/postgrest:v16.5
+          PRODUCTION_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          REHEARSAL_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+        run: node scripts/review-copy/rehearse.mjs
+
+      - name: Put the invented pictures in the copy's bucket
+        if: inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/review-copy/upload-pictures.mjs
 
       - name: Rebuild the review copy
         env:

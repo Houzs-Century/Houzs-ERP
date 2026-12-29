@@ -26,6 +26,7 @@
 import "../lib/public-log-guard.mjs";
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import postgres from "postgres";
 import { pgSslMode } from "../lib/pg-ssl-mode.mjs";
@@ -44,6 +45,7 @@ const CONFIRM_PHRASE = "REBUILD THE REVIEW COPY";
 const ARCHIVES = ["archive_houzs_20260612", "archive_houzs_20260612_scm"];
 const MARKER_ARCHIVE = ARCHIVES[0];
 const GUARD = new URL("./guard.sql", import.meta.url);
+const STAND_INS = new URL("../../src/review/stand-ins/seed.ts", import.meta.url);
 const ROLLBACK = Symbol("plan only");
 const say = (m) => console.log(m);
 
@@ -177,6 +179,15 @@ async function load(run, dump, members) {
   say("schema loaded");
 }
 
+/** The rows the Worker's stand-in services show, when this checkout has them. */
+async function standInSeed() {
+  if (!existsSync(STAND_INS)) return [];
+  const { build } = await import("esbuild");
+  const out = await build({ entryPoints: [fileURLToPath(STAND_INS)], bundle: true, write: false, format: "esm", platform: "node", logLevel: "silent" });
+  const module = await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString("base64")}`);
+  return module.STAND_IN_SEED;
+}
+
 /** Everything after the structure, in one transaction, the marker with it. */
 async function fill(tx, source) {
   // pg_dump's preamble empties search_path and turns row_security off for the whole session.
@@ -205,7 +216,9 @@ async function fill(tx, source) {
   const failed = await runSeed(tx, { reviewerEmail: EMAIL, passwordHash: HASH });
   for (const line of failed) console.error(`SEED ${clean(line)}`);
   if (failed.length) throw new Error(`${failed.length} part(s) of the seed did not fit the schema`);
-  say("seeded");
+  const standIns = await standInSeed();
+  for (const { sql } of standIns) await tx.unsafe(sql);
+  say(`seeded${standIns.length ? `, with ${standIns.length} statement(s) for the stand-ins` : ""}`);
 
   // After the seed and the grants: it looks the reviewer up and then holds that account still.
   if (existsSync(GUARD)) {
@@ -321,7 +334,7 @@ async function main() {
     await fresh.unsafe(`SET search_path = pg_catalog, public, ${EXTENSION_SCHEMA}`);
     const wrong = await verify(fresh, source);
     if (wrong.length) throw new Error(`committed, but the read-back is wrong: ${wrong.join(" | ")}`);
-    say("verified on a fresh connection");
+    say("verified on a fresh connection: the shape, the reviewer, and rows behind the phone's lists (rehearse.mjs is what opens the screens)");
   } finally {
     await fresh.end({ timeout: 5 });
   }
