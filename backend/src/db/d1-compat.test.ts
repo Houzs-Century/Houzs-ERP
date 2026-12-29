@@ -162,22 +162,24 @@ describe("a save whose answer is lost", () => {
     },
   );
 
-  function databaseAnsweringAfter(ms: number) {
+  function databaseThatTakesItsTime() {
     const sent: string[] = [];
+    let answer = (_rows: unknown): void => {};
     const db = d1Compat(() => ({
       unsafe: (text: string) => {
         sent.push(text);
-        return new Promise((resolve) => { setTimeout(() => resolve(Object.assign([{ id: 7 }], { count: 1 })), ms); });
+        return new Promise((resolve) => { answer = resolve; });
       },
     }) as unknown as Sql);
-    return { db, sent };
+    return { db, sent, finish: () => answer(Object.assign([{ id: 7 }], { count: 1 })) };
   }
 
   it("waits for a slow save instead of sending it again", async () => {
     vi.useFakeTimers();
-    const { db, sent } = databaseAnsweringAfter(20_000);
+    const { db, sent, finish } = databaseThatTakesItsTime();
     const saved = db.prepare("INSERT INTO payments (amount) VALUES (1)").run();
     await vi.advanceTimersByTimeAsync(20_000);
+    finish();
     expect((await saved).meta.last_row_id).toBe(7);
     expect(sent).toHaveLength(1);
   });
