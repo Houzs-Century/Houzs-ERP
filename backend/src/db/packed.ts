@@ -52,8 +52,7 @@ function openMessage(message: Buffer): Buffer {
   return literal.subarray(6 + literal[1]!);
 }
 
-/** One or many frames: [4-byte length][message]. Length 0 means the rest is plain text. No answer is ever empty. */
-function openFrames(input: Uint8Array): [Buffer, ...Buffer[]] {
+function openFrames(input: Uint8Array): Buffer[] {
   const buf = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   const out: Buffer[] = [];
   for (let i = 0; i < buf.length; ) {
@@ -65,17 +64,19 @@ function openFrames(input: Uint8Array): [Buffer, ...Buffer[]] {
     out.push(openMessage(buf.subarray(i, i + len)));
     i += len;
   }
-  const [first, ...rest] = out;
-  if (!first) throw new Error("packed: empty");
-  return [first, ...rest];
+  if (out.length === 0) throw new Error("packed: empty");
+  return out;
 }
 
+/** Text from one or many frames: [4-byte length][message]. Length 0 means the rest is plain text. No answer is ever empty. */
 export const unseal = (input: Uint8Array): string => Buffer.concat(openFrames(input)).toString("utf8");
 
 /** The rows scm.packed_rows sent, as the bytes of one JSON array. Each row arrives with a comma in front. */
 export function unsealRows(input: Uint8Array): Buffer {
-  const [first, ...rest] = openFrames(input);
-  return Buffer.concat([Uint8Array.of(0x5b), first.subarray(1), ...rest, Uint8Array.of(0x5d)]);
+  const answer = Buffer.concat([...openFrames(input), Uint8Array.of(0x5d)]);
+  if (answer.length === 1) return Buffer.concat([Uint8Array.of(0x5b), answer]);
+  answer[0] = 0x5b;
+  return answer;
 }
 
 /** A SELECT whose whole result Postgres compresses into one text value. */
