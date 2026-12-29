@@ -208,12 +208,21 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const batchSettled = batch.data !== undefined || batch.isError;
   const ownPoll = batch.isError ? BADGE_POLL_MS : false;
 
-  const counts = {} as Record<ApprovalBadgeSource, number>;
-  for (const s of SOURCE_ORDER) {
-    // eslint-disable-next-line react-hooks/rules-of-hooks -- SOURCE_ORDER is a constant list, so the hooks run in the same order every time
-    counts[s] = usePendingCount(s, wanted[s] && batchSettled, ownPoll);
-  }
-  return counts;
+  const useCount = (s: ApprovalBadgeSource) => usePendingCount(s, wanted[s] && batchSettled, ownPoll);
+  return {
+    "amendment-approvals": useCount("amendment-approvals"),
+    "po-amendment-approvals": useCount("po-amendment-approvals"),
+    "payment-backdate-approvals": useCount("payment-backdate-approvals"),
+    "payment-requests-waiting": useCount("payment-requests-waiting"),
+    "it-support-replies": useCount("it-support-replies"),
+    "fair-links-to-settle": useCount("fair-links-to-settle"),
+    "product-request-approvals": useCount("product-request-approvals"),
+    "finance-todo": useCount("finance-todo"),
+    "mail-waiting": useCount("mail-waiting"),
+    "meetings-unread": useCount("meetings-unread"),
+    "stock-take-approvals": useCount("stock-take-approvals"),
+    "transfer-acknowledgements": useCount("transfer-acknowledgements"),
+  };
 }
 
 /** The IT Support count alone, for the phone, which has no sidebar. Shares the sidebar's query. */
