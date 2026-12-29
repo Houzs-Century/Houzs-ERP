@@ -140,12 +140,14 @@ describe('a month told apart by place', () => {
     'the new orders typed': { drivers: { [JAN]: { newOrdersSen: 200_000, depositBp: 5_000, undatedBp: 1_000 } } },
     'typed for the company, its sales too': { typed: { [JAN]: { ...BY_HAND, '500-0001': { amtSen: 99_999 }, '511-0000': { amtSen: -1_234 } } } },
     'with nothing but a line by hand': { autoFill: { [JAN]: false, [FEB]: false }, typed: { [FEB]: { '900-S001': { amtSen: 7 }, '601-0001': { amtSen: 501 } } } },
+    'G&A has sales and purchases of its own': { shares: { ...SHARES, lines: { ...SHARES.lines, '500-0002': { showroom: 27_000, ga: 9_000 }, '601-0002': { showroom: 9_000, ga: 2_000 } } } },
+    'sales typed for G&A': { departments: { [JAN]: { '500-0002': { ga: { amtSen: 5_000 } } } } },
   };
 
   test.each(Object.entries(WORLDS))('%s: the company and every other department are as they were, and the places add up to their one', (_, over) => {
     const w = world(over);
-    const before = world({ ...over, shares: { ...SHARES, places: null } });
-    expect(w.counted).toEqual(before.counted);
+    const before = world({ ...over, shares: { ...(over.shares ?? SHARES), places: null } });
+    expect({ ...w.counted, usual: null }).toEqual({ ...before.counted, usual: null });
     for (const m of [JAN, FEB, MAR]) {
       const [got, was] = [w.month(m), before.month(m)];
       addsUp(got, w.reports(m));

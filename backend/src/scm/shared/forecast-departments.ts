@@ -40,7 +40,7 @@ const soldOf = (a: Line, sold: Sold): PartsSen => added((a.basis ?? []).map((cod
 
 function averagesAt(places: ActualPlaces, a: Line, sold: Sold): PartsSen | undefined {
   const own = ownOf(places.lines, a.code);
-  const now = soldOf(a, sold);
+  const now = only(soldOf(a, sold), (key) => insideOf(places).includes(key));
   if (!anyIn(now)) return own;
   if (!own || !anyIn(own)) return now;
   const before = added((a.basis ?? []).map((code) => ownOf(places.lines, code) ?? {}));
