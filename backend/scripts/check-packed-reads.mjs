@@ -11,7 +11,7 @@ import { BOARD_DATA_SQL, BOARD_HEAD_SQL } from "../src/scm/lib/delivery-board-sq
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("DATABASE_URL is not set"); process.exit(2); }
-const sql = postgres(url, { max: 1, prepare: false, onnotice: () => undefined, connection: { default_transaction_read_only: "on" } });
+const sql = postgres(url, { max: 1, prepare: false, fetch_types: false, types: { bigint: { to: 20, from: [20], parse: Number, serialize: String } }, onnotice: () => undefined, connection: { default_transaction_read_only: "on" } });
 const kb = (n) => `${Math.round(n / 1000)} kB`;
 let differing = 0;
 
