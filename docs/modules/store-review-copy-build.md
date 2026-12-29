@@ -13,7 +13,7 @@ Run by the workflow `.github/workflows/review-copy.yml`
    `extensions`, and has the archived content shut to it.
 3. Loads the structure, records the migrations, writes the marker
    `public.review_copy_marker`, grants `service_role`, seeds invented records,
-   installs `backend/scripts/review-copy/guard.sql` [planned] when present and refreshes
+   installs `backend/scripts/review-copy/guard.sql` when present and refreshes
    materialized views.
 4. Reads the shape back on a fresh connection.
 
@@ -22,11 +22,21 @@ Run by the workflow `.github/workflows/review-copy.yml`
 The workflow runs `backend/scripts/review-copy/rehearse.mjs` in both modes,
 before anything is dropped. It builds the copy on the job's own Postgres 17 from
 production's structure, starts the app over it (`run-app.mjs`: PostgREST and
-`wrangler dev`), signs in as a reviewer and runs `screens.mjs`: every list call
-of every phone menu row with the screen's default filters (200 and something to
-show), one record per list that has one, the defect photos, the New Sales Order,
-New Project, leave and service case forms, and one AI approval and one rejection.
-A failure stops the job.
+`wrangler dev`, entered through `local-entry.ts`, which adds the review Worker's
+stand-ins to the app), signs in as a reviewer and runs `screens.mjs` once for each
+demo company:
+
+- every list call of every phone menu row with the screen's default filters (200
+  and something to show);
+- for a list that opens a record, every call that record's page makes (200);
+- the defect photos;
+- the New Sales Order, New Project, leave and service case forms. The order is a
+  confirmed one, with the fair the form offers that day, sent after the same
+  dry run the form makes.
+
+It then makes one AI approval and one rejection. A failure stops the job. The
+rehearsal does not load the Worker's outbound guard, which accepts only a hosted
+database address.
 
 ## Modes
 
@@ -48,21 +58,25 @@ and `STORE_REVIEW_COPY_EMAIL`. `apply` also uses `CLOUDFLARE_API_TOKEN` and
 
 ## The invented records
 
-`backend/scripts/review-copy/seed.mjs`. Dates are relative to the build day in
+`backend/scripts/review-copy/seed.mjs`, for two demo companies (`COMPANIES`).
+Each company's fairs carry an organiser and a brand, and the reviewer is on Sales
+Attending for the running one, so the phone's order form fills its fair in the
+first company. Dates are relative to the build day in
 Malaysia. Rebuild shortly before a submission: the Change Log shows the last
 seven days and the reviewer's delivery run covers the build day and the thirteen
 after it.
 
 It also loads the lists a required form field is picked from (addresses, product
 options, categories, currencies, delivery fee settings, brands, event types,
-organisers), and, when `backend/src/review/stand-ins/seed.ts` [planned] is present, that
+organisers), and, when `backend/src/review/stand-ins/seed.ts` is present, that
 file's rows.
 
 A new phone menu row needs a `MENU_CHECKS` entry, its screen's calls in
 `SCREENS` (`screens.mjs`) and the rows they read;
 `backend/tests/reviewSeedMenu.test.mjs` fails until it has both. `MENU_CHECKS`
 counts rows at the end of a build; the rehearsal is what opens the screens. IT
-Support and Meetings are not served from this database.
+Support and Meetings are not served from this database: their `MENU_CHECKS`
+entries are marked `standIn`, and the rehearsal reads them through the stand-ins.
 
 ## Running it locally
 

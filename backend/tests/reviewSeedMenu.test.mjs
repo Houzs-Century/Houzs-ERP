@@ -34,8 +34,8 @@ describe("every phone menu row has seeded data in the review copy", () => {
     }
   });
 
-  test("each row the copy's database serves has its screen's calls in the rehearsal", () => {
-    const counted = Object.keys(MENU_CHECKS).filter((path) => Array.isArray(MENU_CHECKS[path]));
+  test("each row the copy's database or a stand-in serves has its screen's calls in the rehearsal", () => {
+    const counted = Object.keys(MENU_CHECKS).filter((path) => Array.isArray(MENU_CHECKS[path]) || MENU_CHECKS[path].standIn);
     expect(Object.keys(SCREENS).sort()).toEqual(counted.sort());
   });
 

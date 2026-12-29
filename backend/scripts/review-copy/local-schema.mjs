@@ -75,6 +75,9 @@ const HAND_COLUMNS = {
   delivery_returns: `${SNAPSHOT} ${address} venue_id do_doc_no salesperson_id warehouse_id ${split.join(" ")} ${totals.join(" ")} currency`,
   grns: "warehouse_id",
   mfg_sales_orders: "priority_rank priority_set_at priority_set_by priority_reason allocation_warehouse_id",
+  // Text, as consignment/0178 gives its copy of the column and 20261007T1100 its copy of the reason.
+  mfg_sales_order_payments: "online_type",
+  inventory_movements: "reason_code",
   mfg_sales_order_items: "allocated_batch_no stock_qty_ready line_delivery_date line_delivery_date_overridden",
   delivery_order_items: `unit_cost${MONEY} line_cost${MONEY} line_margin${MONEY} line_delivery_date line_delivery_date_overridden`,
   delivery_return_items: `item_group description2 uom discount${MONEY} line_total${MONEY} unit_cost${MONEY} line_cost${MONEY} line_margin${MONEY} variants`,
@@ -114,6 +117,10 @@ const HAND_MADE_LAST = [
 
 const REBUILT_VIEWS = ["suppliers_with_derived_category"];
 
+/** The public tables the files after the baseline create. */
+const tablesMadeBy = (files) => new Set(files.flatMap((f) =>
+  [...read(`src/db/migrations-pg/${f}`).matchAll(/^\s*CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?"?(\w+)"?\s*\(/gim)].map((m) => m[1])));
+
 /** A statement written with names a later migration changed, in today's names. */
 function todaysNames(stmt) {
   let out = stmt.replace(new RegExp(`${OLD_MONEY}\\b`, "g"), MONEY);
@@ -143,9 +150,14 @@ export async function buildLocalSchema(sql) {
 
   await sql.unsafe("CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA extensions; CREATE SCHEMA IF NOT EXISTS scm");
   await all("0000_baseline", chunks("src/db/migrations-pg/0000_baseline.sql"), "public, extensions");
+  const files = readdirSync(backend("src/db/migrations-pg")).filter((f) => f.endsWith(".sql") && f !== "0000_baseline.sql").sort();
+  // A table a later Postgres migration makes is left to that file, which has its real column types.
+  const inTree = tablesMadeBy(files);
+  const tree = [];
   for (const t of d1Tables()) {
     const [there] = await sql`SELECT to_regclass(format('public.%I', ${t.name}::text)) AS r`;
-    if (!there.r) await attempt("d1-snapshot", t.ddl, "public, extensions");
+    if (!there.r && inTree.has(t.name)) tree.push(t);
+    else if (!there.r) await attempt("d1-snapshot", t.ddl, "public, extensions");
     else await all("d1-snapshot", t.adds, "public, extensions");
   }
   // The export was later swept to today's money suffix. The tree renames it itself (0305), so the
@@ -160,7 +172,6 @@ export async function buildLocalSchema(sql) {
   // and status values no file adds).
   for (const stmt of HAND_MADE) await attempt("hand-made", stmt, "scm, public, extensions");
 
-  const files = readdirSync(backend("src/db/migrations-pg")).filter((f) => f.endsWith(".sql") && f !== "0000_baseline.sql").sort();
   const runFile = async (f) => {
     const stmts = splitSqlStatements(read(`src/db/migrations-pg/${f}`)).filter(notTx);
     try {
@@ -225,6 +236,9 @@ export async function buildLocalSchema(sql) {
     }
     left = still;
   }
+
+  // What the snapshot knows of those tables and no migration added.
+  for (const t of tree) await all("d1-snapshot", t.adds, "public, extensions");
 
   for (const stmt of HAND_MADE_LAST) await attempt("hand-made-last", stmt, "public, extensions");
 

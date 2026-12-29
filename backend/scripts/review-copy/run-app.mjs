@@ -1,7 +1,7 @@
 // Runs the ERP on this machine over a built review copy: PostgREST, a small
 // /rest/v1 front for it, and `wrangler dev` of the app itself, with the switches
-// the review Worker fixes. Nothing of it can reach a hosted service: every
-// address in its settings is local and no key is given.
+// the review Worker fixes and its stand-ins for outside services (local-entry.ts).
+// Every address in its settings is local and no key is given.
 // No shebang: a test imports it.
 //
 // Needs `postgrest` on the path (or POSTGREST_BIN), or POSTGREST_IMAGE to run it
@@ -122,7 +122,7 @@ export async function startApp({ restDatabaseUrl, appDatabaseUrl, onLog = null }
     const state = path.join(dir, "state");
     writeFileSync(config, JSON.stringify({
       name: "review-copy-local",
-      main: path.join(BACKEND, "src/index.ts"),
+      main: path.join(BACKEND, "scripts/review-copy/local-entry.ts"),
       compatibility_date: "2024-12-01",
       compatibility_flags: ["nodejs_compat"],
       alias: aliases(),

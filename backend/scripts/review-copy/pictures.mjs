@@ -6,10 +6,12 @@ import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 
 // The app serves a file only when its key names the record it hangs on, so each key carries the id of its
-// checklist item, and the seed makes the item with that id.
+// checklist item, and the seed makes the item with that id. Each demo company has its own two.
 export const PICTURES = [
-  { itemId: 900001, key: "task-attach/900001/defect-table-top.png", colour: [176, 141, 96] },
-  { itemId: 900002, key: "task-attach/900002/defect-cushion.png", colour: [108, 130, 150] },
+  { co: 1, itemId: 900001, key: "task-attach/900001/defect-table-top.png", colour: [176, 141, 96] },
+  { co: 1, itemId: 900002, key: "task-attach/900002/defect-cushion.png", colour: [108, 130, 150] },
+  { co: 2, itemId: 900003, key: "task-attach/900003/defect-table-top.png", colour: [164, 128, 104] },
+  { co: 2, itemId: 900004, key: "task-attach/900004/defect-cushion.png", colour: [124, 142, 120] },
 ];
 
 function chunk(type, data) {
