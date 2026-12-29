@@ -220,6 +220,8 @@ BEGIN
              WHEN 'pg_class'::regclass THEN (SELECT relnamespace FROM pg_class WHERE oid = d.refobjid)
              WHEN 'pg_proc'::regclass THEN (SELECT p.pronamespace FROM pg_proc p WHERE p.oid = d.refobjid
                     AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e'))
+             WHEN 'pg_operator'::regclass THEN (SELECT o.oprnamespace FROM pg_operator o WHERE o.oid = d.refobjid
+                    AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_operator'::regclass AND e.objid = o.oid AND e.deptype = 'e'))
            END
      WHERE v.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
      LIMIT 1
@@ -270,12 +272,34 @@ BEGIN
                     WHEN 'pg_class'::regclass THEN (SELECT relnamespace FROM pg_class WHERE oid = d.refobjid)
                     WHEN 'pg_proc'::regclass THEN (SELECT pronamespace FROM pg_proc WHERE oid = d.refobjid)
                     WHEN 'pg_type'::regclass THEN (SELECT typnamespace FROM pg_type WHERE oid = d.refobjid)
+                    WHEN 'pg_operator'::regclass THEN (SELECT oprnamespace FROM pg_operator WHERE oid = d.refobjid)
                     WHEN 'pg_namespace'::regclass THEN d.refobjid
                   END))
      LIMIT 1
   LOOP
     RAISE EXCEPTION '% % reaches the earlier content; nothing was changed', r.kind, r.name;
   END LOOP;
+  -- A column default (or generated column) elsewhere bound to a moved object
+  -- follows it, and runs for whoever inserts into that table.
+  FOR r IN
+    SELECT format('%s.%I', c.oid::regclass, t.attname) AS name
+      FROM pg_attrdef a
+      JOIN pg_class c ON c.oid = a.adrelid
+      JOIN pg_attribute t ON t.attrelid = a.adrelid AND t.attnum = a.adnum
+      JOIN pg_depend d ON d.classid = 'pg_attrdef'::regclass AND d.objid = a.oid
+      JOIN review_copy.moved_schema m ON to_regnamespace(m.archived) = CASE d.refclassid
+             WHEN 'pg_class'::regclass THEN (SELECT relnamespace FROM pg_class WHERE oid = d.refobjid)
+             WHEN 'pg_proc'::regclass THEN (SELECT p.pronamespace FROM pg_proc p WHERE p.oid = d.refobjid
+                    AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_proc'::regclass AND e.objid = p.oid AND e.deptype = 'e'))
+             WHEN 'pg_operator'::regclass THEN (SELECT o.oprnamespace FROM pg_operator o WHERE o.oid = d.refobjid
+                    AND NOT EXISTS (SELECT 1 FROM pg_depend e WHERE e.classid = 'pg_operator'::regclass AND e.objid = o.oid AND e.deptype = 'e'))
+           END
+     WHERE c.relnamespace NOT IN (SELECT to_regnamespace(archived) FROM review_copy.moved_schema)
+     LIMIT 1
+  LOOP
+    RAISE EXCEPTION 'column default on % reaches the earlier content; nothing was changed', r.name;
+  END LOOP;
+
   -- No login of its own may still hold a way in (superusers and this admin aside).
   FOR r IN
     SELECT DISTINCT pg_get_userbyid(a.grantee) AS other, n.nspname

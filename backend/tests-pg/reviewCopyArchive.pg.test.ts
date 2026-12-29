@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -328,6 +330,23 @@ describePg('the review database archive', () => {
     ['a routine whose search path names the archive', `
       CREATE FUNCTION other.peek() RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = ${ARCHIVE}
         AS 'BEGIN RETURN (SELECT count(*) FROM users); END'`, /SECURITY DEFINER routine other\.peek/],
+    ['a view using an operator of the content', `
+      CREATE FUNCTION public.same(int, int) RETURNS boolean LANGUAGE sql AS 'SELECT $1 = $2';
+      CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, PROCEDURE = public.same);
+      CREATE VIEW other.matched AS SELECT 1 OPERATOR(public.===) 1 AS x`, /view or rule on other\.matched/],
+    ['a routine using an operator of the content', `
+      CREATE FUNCTION public.same(int, int) RETURNS boolean LANGUAGE sql AS 'SELECT $1 = $2';
+      CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, PROCEDURE = public.same);
+      CREATE FUNCTION other.matched() RETURNS boolean LANGUAGE sql SECURITY DEFINER
+        BEGIN ATOMIC SELECT 1 OPERATOR(public.===) 1; END`, /SECURITY DEFINER routine other\.matched/],
+    ['a column default that calls a routine of the content', `
+      CREATE TABLE other.log (n bigint DEFAULT public.user_count())`, /column default on other\.log\.n/],
+    ['a column default that reads a relation of the content', `
+      CREATE TABLE other.log (n bigint DEFAULT nextval('public.users_id_seq'))`, /column default on other\.log\.n/],
+    ['a column default that uses an operator of the content', `
+      CREATE FUNCTION public.same(int, int) RETURNS boolean LANGUAGE sql AS 'SELECT $1 = $2';
+      CREATE OPERATOR public.=== (LEFTARG = int, RIGHTARG = int, PROCEDURE = public.same);
+      CREATE TABLE other.log (hit boolean DEFAULT (1 OPERATOR(public.===) 1))`, /column default on other\.log\.hit/],
   ])('%s stops the file', async (_name, build, refusal) => {
     await admin.unsafe(`CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO service_role; ${build}`);
     try {
@@ -335,7 +354,8 @@ describePg('the review database archive', () => {
       const [left] = await admin`SELECT to_regnamespace(${ARCHIVE}) IS NULL AS untouched`;
       expect(left.untouched).toBe(true);
     } finally {
-      await admin.unsafe('DROP TABLE IF EXISTS public.child; DROP SCHEMA other CASCADE');
+      await admin.unsafe(`DROP TABLE IF EXISTS public.child; DROP SCHEMA other CASCADE;
+        DROP OPERATOR IF EXISTS public.=== (int, int); DROP FUNCTION IF EXISTS public.same(int, int)`);
     }
   }, 60_000);
 
@@ -383,4 +403,70 @@ describePg('the review database archive', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+
+  /* The API path: a stand-in Management API that runs each query it is sent on this server. */
+  test('the same script over the API plans, rehearses, applies and reverses', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-api-'));
+    const script = new URL('../scripts/review-copy-setup.mjs', import.meta.url).pathname;
+    const fake = join(dir, 'api.mjs');
+    const ref = 'abcdefghijklmnopqrst';
+    writeFileSync(fake, `
+      import postgres from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('postgres')).href)};
+      globalThis.fetch = async (address, init) => {
+        if (new URL(address).pathname === '/v1/projects') return new Response(JSON.stringify([{ id: '${ref}', name: 'demo' }]));
+        const db = postgres(process.env.FAKE_DSN, { max: 1, prepare: false, onnotice: () => {} });
+        try {
+          const result = await db.unsafe(JSON.parse(init.body).query);
+          const sets = Array.isArray(result[0]) ? result : [result];
+          return new Response(JSON.stringify([...(sets.filter((r) => r.length).pop() ?? [])]), { status: 201 });
+        } catch (error) {
+          return new Response(JSON.stringify({ message: 'Failed to run sql query: ERROR: ' + error.message }), { status: 400 });
+        } finally {
+          await db.end();
+        }
+      };
+    `);
+    const port = new URL(url).port || '5432';
+    const go = async (env: Record<string, string>) => {
+      const done = await promisify(execFile)(process.execPath, ['--import', pathToFileURL(fake).href, script], {
+        env: {
+          PATH: process.env.PATH, REVIEW_PROJECT_REF: ref, SUPABASE_ACCESS_TOKEN: 'sbp_local-test-token', FAKE_DSN: address(ADMIN, adminPassword),
+          REVIEW_POOLER_HOST: `127.0.0.1:${port}/${DB}`, REVIEW_PRIVATE_DIR: dir, ...env,
+        },
+      });
+      return done.stdout + done.stderr;
+    };
+    const untouched = async () => {
+      expect(await grants(admin)).toEqual(grantsBefore);
+      const [left] = await admin`SELECT to_regnamespace(${ARCHIVE}) IS NULL AS a, to_regnamespace('review_copy') IS NULL AS b,
+        (SELECT rolcanlogin FROM pg_roles WHERE rolname = 'review_app') AS login,
+        (SELECT count(*)::int FROM pg_namespace WHERE nspname LIKE 'review\\_probe%') AS probes`;
+      expect(left).toEqual({ a: true, b: true, login: false, probes: 0 });
+    };
+    try {
+      const plan = await go({});
+      expect(plan).toContain('project "demo"');
+      expect(plan).toContain(`${READER} (public)`);
+      await untouched();
+
+      const rehearsed = await go({ MODE: 'rehearse' });
+      expect(rehearsed).toContain('Rehearsed and rolled back');
+      await untouched();
+
+      const applied = await go({ MODE: 'apply', CONFIRM: 'MOVE EARLIER CONTENT ASIDE' });
+      expect(applied).toContain('review_app signs in');
+      expect(await go({ STEP: 'check' })).toContain('Checked:');
+      expect(await counts(admin, ARCHIVE, `${ARCHIVE}_scm`)).toEqual(countsBefore);
+
+      const reversed = await go({ STEP: 'reverse', MODE: 'apply', CONFIRM: 'PUT EARLIER CONTENT BACK' });
+      expect(reversed).toContain('back under its own names');
+      const stored = readFileSync(join(dir, 'database-password'), 'utf8').trim();
+      for (const out of [plan, rehearsed, applied, reversed]) {
+        for (const secret of [stored, adminPassword, 'SCRAM-SHA', 'postgres://']) expect(out).not.toContain(secret);
+      }
+      await untouched();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 180_000);
 });
