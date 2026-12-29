@@ -88,6 +88,46 @@ export async function salesRepDoBlocked(c: any, doId: string): Promise<boolean> 
   return !repIds.includes(String((data as { salesperson_id?: string | null }).salesperson_id));
 }
 
+/** True when a salesperson asks for something on a Sales Order their order
+ *  list does not show. Never for the other callers: the route's own company
+ *  predicate still applies to them. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepSoBlocked(c: any, docNo: string): Promise<boolean> {
+  return (await salesRepSoScopeIds(c)) !== null && selfScopedSalesBlocked(c, docNo);
+}
+
+/** `salesRepSoBlocked` ahead of a `/:docNo/...` read, answering 404. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepSoGate(c: any, next: () => Promise<void>): Promise<Response | void> {
+  if (await salesRepSoBlocked(c, c.req.param('docNo'))) return c.json({ error: 'not_found' }, 404);
+  return next();
+}
+
+/** The original scan of an order, or of a payment on one, opens for a
+ *  salesperson only when their order list shows that order. Other callers and
+ *  other kinds of document: their own route guards decide. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepScanBlocked(c: any, kind: string, documentId: string | null): Promise<boolean> {
+  if ((kind !== 'so' && kind !== 'payment') || !(await salesRepSoScopeIds(c))) return false;
+  if (!documentId) return true;
+  if (kind === 'so') return salesRepSoBlocked(c, documentId);
+  const { data, error } = await scopeToCompany(
+    c.get('supabase').from('mfg_sales_order_payments').select('so_doc_no').eq('id', documentId), c,
+  ).maybeSingle();
+  if (error || !data) return true;
+  return salesRepSoBlocked(c, String((data as { so_doc_no: string }).so_doc_no));
+}
+
+/** The filter for a salesperson's scan jobs: scanned by them or their
+ *  downline. Null for every caller whose order list is not narrowed. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM routers share one loosely-typed Hono context
+export async function salesRepScanJobFilter(c: any): Promise<string | null> {
+  const repIds = await salesRepSoScopeIds(c);
+  if (!repIds) return null;
+  const me = Number(c.get('houzsUser')?.id);
+  return [`salesperson_id.in.(${repIds.join(',')})`, ...(Number.isInteger(me) ? [`houzs_user_id.eq.${me}`] : [])].join(',');
+}
+
 type ConvertInto = { customerId?: string | null; phone?: string | null; debtorCode?: string | null; debtorName?: string | null };
 
 /** Money moves off an order a salesperson's list shows, or off the same
