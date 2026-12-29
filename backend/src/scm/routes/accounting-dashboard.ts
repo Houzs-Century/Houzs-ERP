@@ -373,7 +373,6 @@ const nodeAmount = (nodes: LaidNode[], id: string): number | null => {
   return null;
 };
 
-/* The P&L's own figures: staff cost is the "Salary & related" group as it stands among the expenses. */
 const figuresOf = ({ layout, totals: t }: Pick<PnlViewSide, 'layout' | 'totals'>): Figures => {
   const staffCostSen = nodeAmount(layout.expenses, STAFF_COST_CATEGORY_ID) ?? 0;
   return {

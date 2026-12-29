@@ -271,7 +271,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   );
   const linesAt = useMemo(() => linesOf(Object.keys(table), (k) => table[k]?.lines ?? []), [table]);
   const companyAt = useMemo(() => {
-    const monthAt = (m: string): Pick<DepartmentMonth['total'], 'lines'> | undefined => (byDept ? (beside.forecasts.get(m)?.now ?? byDept.months[m])?.total : beside.views[m] ?? views[m]);
+    const monthAt = (m: string): Pick<DepartmentMonth['total'], 'lines'> | undefined => (byDept ? (beside.forecasts.get(m)?.now ?? ownOf(byDept.months, m))?.total : beside.views[m] ?? views[m]);
     return linesOf([...new Set([...held, ...beside.forecasts.keys()])], (m) => monthAt(m)?.lines ?? []);
   }, [held, byDept, views, beside.views, beside.forecasts]);
   const backAt = useMemo(() => new Map([...beside.forecasts].flatMap(([m, { now, kept }]) => (now && kept ? [[m, keptAt(kept, now.total.salesSen, split)] as const] : []))), [beside.forecasts, split]);

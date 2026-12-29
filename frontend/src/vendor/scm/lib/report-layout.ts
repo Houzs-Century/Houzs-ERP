@@ -176,18 +176,18 @@ export class LayoutChangedMeanwhile extends Error {
 const READS_LAID_ON: Record<ReportKey, ReadonlyArray<readonly string[]>> = {
   pnl: [['report-pnl'], ['report-pnl-views'], DEPARTMENT_READS], balance_sheet: [['report-bs'], ['report-bs-forecast']], performance: [], rp: [['report-rp'], ['report-rp-forecast']],
 };
-/** A whole block takes the accounts the chart files under it and no page has printed yet, too. */
 const withSpares = (move: LayoutMove, { report, layout, blocks, accounts }: ReportLayoutResponse): LayoutMove => {
   const { item } = move;
   const block = item.kind === 'block' ? blocks.find((b) => b.key === item.key) : undefined;
   if (item.kind !== 'block' || !block) return move;
   return { ...move, item: { ...item, loose: [...new Set([...item.loose, ...unplacedAccounts(report, layout, block, accounts).map((a) => a.code)])] } };
 };
-/** The moves made, in their order, on a report's layout as the server gave it. `still`: the ones that can be made on it. */
+/** The moves made, in their order, on a report's layout as the server gave it, a whole block with the accounts the chart files
+    under it and no page has printed yet. `still`: the ones that can be made on it. */
 export const movesOn = (now: ReportLayoutResponse, moves: readonly LayoutMove[]): { layout: Layout; still: LayoutMove[] } => {
   let { layout } = now;
   const still = moves.filter((move) => {
-    const next = moved(layout, withSpares(move, { ...now, layout }));
+    const next = madeOn(layout, withSpares(move, { ...now, layout }));
     layout = next ?? layout;
     return next !== null;
   });
@@ -236,7 +236,8 @@ export const fmtPct = (pct: number | null): string => (pct === null ? '—' : `$
 export const accountKey = (code: string, flow?: Flow): string => (flow ? `a:${flow}:${code}` : `a:${code}`);
 export const itemKey = (it: LayoutItem): string => (it.kind === 'account' ? accountKey(it.code, it.flow) : it.id);
 
-/** A whole block of the P&L, dragged into another: what its tree holds, and the lines of it no place has (`loose`). */
+/** A whole block of the P&L, dragged into another: what its tree holds, and the lines of it no place has (`loose`). There it is
+    a group of its own; back at the top of its own block it is its rows again. */
 export type WholeBlock = { kind: 'block'; key: string; label: string; loose: readonly string[] };
 const wholeId = (block: string): string => `block:${block}`;
 const isWhole = (it: LayoutItem, block: string): boolean =>
@@ -396,7 +397,6 @@ export function placeBehind(layout: Layout, block: string, key: string): DropTar
   return walk(layout.blocks[block] ?? [], { kind: 'end' });
 }
 
-/** A whole block as a group of its own, and the layout without what it held; null for a block with nothing in it. */
 function wholeAsGroup(layout: Layout, { key, label, loose }: WholeBlock): { group: LayoutCategory; rest: Layout } | null {
   const placed = placedCodes(Object.values(layout.blocks).flat());
   const spares = loose.filter((code) => !placed.has(code)).map((code): LayoutItem => ({ kind: 'account', code }));
@@ -407,7 +407,6 @@ function wholeAsGroup(layout: Layout, { key, label, loose }: WholeBlock): { grou
   for (let n = 2; taken.has(id); n += 1) id = `${wholeId(key)}:${n}`;
   return { group: { kind: 'category', id, label, children }, rest: { ...layout, blocks: { ...layout.blocks, [key]: [] } } };
 }
-/** A whole block back at the top of its own is its rows again. */
 const unwrapped = (layout: Layout, block: string): Layout => {
   const items = layout.blocks[block] ?? [];
   return items.some((it) => isWhole(it, block))
@@ -418,9 +417,7 @@ const depthOf = (items: readonly LayoutItem[]): number =>
 
 /** An item dragged into a block: to a place in its tree, or, an account, out of the tree to Unassigned. */
 export type LayoutMove = { block: string; item: LayoutItem | WholeBlock; to: DropTarget | 'unassigned' };
-/** The layout with the move made, the same one where it stands so already; null for a move that cannot be made: a group under
-    itself, a place that is gone, a tree deeper than a layout may be. */
-function moved(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
+function madeOn(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
   if (to === 'unassigned') return item.kind === 'account' ? unplaceAccount(layout, item.code, item.flow) : null;
   const whole = item.kind === 'block' ? block !== item.key && wholeAsGroup(layout, item) : { group: item, rest: layout };
   if (!whole) return null;
@@ -430,9 +427,10 @@ function moved(layout: Layout, { block, item, to }: LayoutMove): Layout | null {
   if (sameTree(next, layout)) return layout;
   return depthOf(next.blocks[block] ?? []) > LAYOUT_MAX_DEPTH ? null : next;
 }
-/** The layout with the move made; null where it changes nothing or cannot be made. */
+/** The layout with the move made; null where it changes nothing or cannot be made: a group under itself, a place that is gone, a
+    tree deeper than a layout may be. */
 export const withMove = (layout: Layout, move: LayoutMove): Layout | null => {
-  const next = moved(layout, move);
+  const next = madeOn(layout, move);
   return next === layout ? null : next;
 };
 

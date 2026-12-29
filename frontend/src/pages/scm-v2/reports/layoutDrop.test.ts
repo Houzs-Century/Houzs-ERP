@@ -65,7 +65,6 @@ const laidRows = (rows: readonly GridRow[], layout: Layout): ReadonlyMap<string,
 };
 const laid = laidRows(rowsOf(LAYOUT), LAYOUT);
 type Where = Omit<DropSpot, 'block'> & { block?: string };
-/** Where it lands; the block only where that is another than the one it is held in. */
 const where = (from: MovableRow, at: DropSpot | null): Where | null => { if (at?.block !== from.block) return at; const { block: _own, ...there } = at; return there; };
 const spotOn = (there: ReadonlyMap<string, LaidRow>, layout: Layout, held: string, over: string, part: number, open = true): Where | null => {
   const from = heldRow(there, held)!;

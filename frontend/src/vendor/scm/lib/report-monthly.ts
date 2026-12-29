@@ -34,7 +34,6 @@ export type FlatLine = {
   caption?: string;
   totalLabel?: string;
   sd?: SettleDeposit;
-  /** The P&L: the block the line is of, where the layout has it in another. */
   home?: PnlBlock;
 };
 

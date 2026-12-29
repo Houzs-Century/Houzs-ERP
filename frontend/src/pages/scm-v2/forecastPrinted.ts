@@ -20,8 +20,8 @@ import type { MonthView } from './forecastPerformanceView';
 import type { ForecastBlock } from './forecastRows';
 
 type Own = Pick<MonthView, 'fairs' | 'lines' | 'figures'>;
-/** A line as it prints: `block` where it stands, `home` the block it is of. */
 type Printed<T> = T & { home: ForecastBlockKey };
+/** Lines as they print: `block` where each stands, `home` the block it is of. */
 export type PrintedLines = { [K in keyof Own]: Array<Printed<Own[K][number]>> };
 export type PrintedLine = PrintedLines['lines'][number];
 /** `soldSen`: the month's own sales, whatever stands among the income. */
@@ -46,12 +46,12 @@ export type Printing = {
   month: (own: MonthView) => PrintedMonth;
 };
 
-/** The accounts each fairs' line stands in for, and what each account comes to lately (`profile`): the line goes with them. */
+/** The accounts each fairs' line stands in for, and what each account comes to lately (`profile`): a cost of the fairs stands in
+    the block the layout has most of what its accounts come to; the sales and the cost of goods, the orders' own, are on no
+    layout. */
 export type FairsPlaced = { standIns: FairStandIns; profile: LineProfile | null };
 /** What the forecast's accounts come to lately; null where the last months could not be read. */
 export const profileOf = ({ auto }: Pick<ForecastResponse, 'auto'>): LineProfile | null => (auto?.ok === true ? auto.inputs.profile : null);
-/** The block a fairs' line stands in: a cost of the fairs goes where the layout has most of what its accounts come to; the sales
-    and the cost of goods, the orders' own, are on no layout. */
 function fairLineAt(line: FairLineDef, { standIns, profile }: FairsPlaced, at: (id: string) => ForecastBlockKey | undefined): ForecastBlockKey {
   if (line.block !== 'expenses') return line.block;
   const comesTo = (code: string): number => Math.abs(ownOf(profile?.averageSen, code) ?? ownOf(profile?.bp, code) ?? 0);

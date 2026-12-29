@@ -279,21 +279,15 @@ export const codesUnder = (items: LayoutItem[], id: string, inside = false): str
     section's comes off it, to wait under Unassigned in its new block. Null when none does, or the section is not on the P&L. */
 export function pnlLayoutOnChartMove(layout: Layout, codes: readonly string[], section: string): Layout | null {
   const to = REPORT_BLOCKS.pnl.find((b) => b.sections.includes(section))?.key;
-  if (!to) return null;
-  let taken = false;
-  const isMoved = (code: string | undefined): boolean => {
-    const moved = code !== undefined && codes.includes(code);
-    taken ||= moved;
-    return moved;
-  };
+  const inOthers = Object.entries(layout.blocks).filter(([key]) => key !== to).flatMap(([, items]) => codesUnder(items, '', true));
+  if (!to || !inOthers.some((code) => codes.includes(code))) return null;
   const without = (items: readonly LayoutItem[]): LayoutItem[] => items.flatMap((it): LayoutItem[] => {
     if (it.kind === 'subtotal') return [it];
-    if (it.kind === 'account') return isMoved(it.code) ? [] : [it];
+    if (it.kind === 'account') return codes.includes(it.code) ? [] : [it];
     const { code, ...rest } = it;
-    return [{ ...rest, ...(code !== undefined && !isMoved(code) ? { code } : {}), children: without(it.children) }];
+    return [{ ...rest, ...(code !== undefined && !codes.includes(code) ? { code } : {}), children: without(it.children) }];
   });
-  const blocks = Object.fromEntries(Object.entries(layout.blocks).map(([key, items]) => [key, key === to ? items : without(items)]));
-  return taken ? { version: 1, blocks } : null;
+  return { version: 1, blocks: Object.fromEntries(Object.entries(layout.blocks).map(([key, items]) => [key, key === to ? items : without(items)])) };
 }
 
 /* ── The Cash Flow tree (owner 2026-09-18) ──────────────────────────────── */

@@ -107,15 +107,13 @@ export type TableSide = { fairs: Partial<Record<FairLineKey, number>>; rest: Map
 
 const restKey = (block: ForecastBlockKey, codeOrId: string): string => `${block}|${codeOrId}`;
 
-/** A figure of a side, on the block it is of (`home`): on a fairs' line, else an account's or one with an id alone; `stands`:
-    where it prints when the forecast's rows have no line for it. */
-type Figure = { fair: FairLineKey | null; code: string | null; id: string; label: string; home: ForecastBlockKey; stands: ForecastBlockKey; sen: number };
+type Figure = { fair: FairLineKey | null; code: string | null; id: string; label: string; home: ForecastBlockKey; blockWithNoRow: ForecastBlockKey; sen: number };
 function sideOf(own: PnlTotals, figures: readonly Figure[], printing: Printing): TableSide {
   const fairs: TableSide['fairs'] = {};
   const rest: TableSide['rest'] = new Map();
-  const printed = figures.map(({ fair, code, id, label, home, stands, sen }) => {
+  const printed = figures.map(({ fair, code, id, label, home, blockWithNoRow, sen }) => {
     const line = fair ? LINE_ID.fair(fair) : code !== null ? LINE_ID.account(code) : LINE_ID.figure(id);
-    const block = printing.at(line) ?? stands;
+    const block = printing.at(line) ?? blockWithNoRow;
     const amountSen = senIn(sen, home, block);
     if (fair) fairs[fair] = (fairs[fair] ?? 0) + amountSen;
     else {
@@ -143,13 +141,13 @@ export function perfSideOf(p: DepartmentsAll, standIns: FairStandIns, places: Fo
     const group = key.startsWith('order:') ? key.slice('order:'.length) : null;
     const fair = places ? null : group !== null ? fairLineOfGroup(home, group) : n.code ? accountLine(n.code, home, standIns) : null;
     const code = (places && group !== null ? accountOfGroup(places, home, group) : n.code) ?? null;
-    return [{ fair, code, id: n.id, label: n.label, home, stands: at, sen }];
+    return [{ fair, code, id: n.id, label: n.label, home, blockWithNoRow: at, sen }];
   }));
   return sideOf(pnlTotals((b) => ownSum(p.blocks, b, ALL_TOTAL)), figures, printing);
 }
 
 const forecastPrinted = (f: ForecastSide, printing: Printing): TableSide => {
-  const line = (code: string | null, id: string, { block, sen }: InBlock): Figure => ({ fair: null, code, id, label: id, home: block, stands: block, sen });
+  const line = (code: string | null, id: string, { block, sen }: InBlock): Figure => ({ fair: null, code, id, label: id, home: block, blockWithNoRow: block, sen });
   return sideOf(f.totals, [
     ...FAIR_LINES.flatMap((l): Figure[] => (f.fairs[l.key] === undefined ? [] : [{ ...line(null, l.key, { block: l.block, sen: f.fairs[l.key]! }), fair: l.key }])),
     ...Object.entries(f.lines).flatMap(([code, x]) => (x ? [line(code, code, x)] : [])),

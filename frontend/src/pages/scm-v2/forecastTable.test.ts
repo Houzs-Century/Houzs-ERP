@@ -5,7 +5,7 @@
    that is no account's stands where the layout puts it, in its group's total (owner 2026-12-28); a line the layout has in
    another block is in that one's total, its own shown while it holds nothing (owner 2026-12-29: 「PNL 大组拖着大组分类可以做了」). */
 import { describe, expect, test } from 'vitest';
-import type { ForecastAccount, ForecastTeam } from '../../vendor/shared/forecast-pnl';
+import { ownOf, type ForecastAccount, type ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import type { MonthView } from './forecastPerformanceView';
 import { printingOf } from './forecastPrinted';
 import { forecastBlocks, type ForecastBlock } from './forecastRows';
@@ -51,7 +51,7 @@ const rowsOf = ({ views: months, ...at }: Partial<Omit<ForecastTablePart, 'views
   const views = Object.fromEntries(Object.entries(months).map(([m, v]) => [m, printed(v, at.blocks)]));
   const { scopes } = forecastColumns({ months: Object.keys(views), mode: 'months', showPct: true, typing: false, tools: () => null });
   const has = (code: string) => Object.values(views).some((v) => v.lines.some((l) => l.code === code));
-  const sen = (code: string) => (m: string) => views[m]?.lines.find((l) => l.code === code)?.amountSen ?? 0;
+  const sen = (code: string) => (m: string) => ownOf(views, m)?.lines.find((l) => l.code === code)?.amountSen ?? 0;
   return forecastTableRows({
     dept: null, scopes, views, blocks: BLOCKS, showCodes: false, shows: has, line: (a) => figuresOver(scopes, sen(a.code), () => 100_000), figure: () => null, apart: () => ({ first: [], last: [] }),
     teams: { list: [], usual: () => 0, detail: () => () => null, parts: () => ({}) }, source: { id: 'source', label: 'Where the sales come from', cells: {} }, averaged: 'an average',

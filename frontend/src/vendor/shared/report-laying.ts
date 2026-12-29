@@ -76,7 +76,6 @@ export type LaidNode = {
   flow?: Flow;
   totalLabel?: string;
   sd?: SettleDeposit;
-  /** The P&L: the block the line is of by its chart section, where the layout has it in another. */
   home?: PnlBlock;
   children: LaidNode[];
 };
@@ -199,7 +198,6 @@ const linesUnder = (n: LaidNode): LaidNode[] => (n.kind === 'account' ? [n] : n.
 const byCode = (a: LaidNode, b: LaidNode): number =>
   Number(a.code === undefined) - Number(b.code === undefined) || (a.code ?? '').localeCompare(b.code ?? '');
 
-/** A laid block taken apart: what no layout places (`foot`), its unplaced lines in their order (`loose`), the lines on its tree. */
 function takenApart(nodes: readonly LaidNode[]): { foot: LaidNode[]; loose: LaidNode[]; placed: LaidNode[] } {
   const foot = nodes.filter((n) => n.kind === 'account' && placedBy(n) === null);
   return {
@@ -249,7 +247,6 @@ export function pnlPlaces(blocks: LayoutBlocks, companyId: number | null): Reado
   return out;
 }
 
-/** A line in another block than its own (`home`), or back in its own (null): its figure as that block prints it. */
 function standing(n: LaidNode, from: PnlBlock, to: PnlBlock, home: PnlBlock | null, baseSen: number | null): LaidNode {
   const at: LaidNode = { ...n };
   if (home === null) delete at.home; else at.home = home;
@@ -273,8 +270,9 @@ function housed(own: Record<PnlBlock, { leaves: readonly Leaf[]; foot: readonly 
 }
 
 /** The P&L on its layout. `own`: each block's lines by their chart section, and its figures that are no account's. A line
-    stands in the block the layout has it in, turned where that one reads the other way; one the layout does not place is
-    under Unassigned in its own block. What no layout places (the orders' product groups) is at its block's foot. */
+    stands in the block the layout has it in, saying its own (`home`) there, turned where that one reads the other way; one the
+    layout does not place is under Unassigned in its own block. What no layout places (the orders' product groups) is at its
+    block's foot. */
 export const layOutPnl = (
   own: Record<PnlBlock, { lines: readonly LaidLine[]; figures: readonly LaidNode[] }>, blocks: LayoutBlocks, companyId: number, baseSen: number | null,
 ): PnlLaid => housed(eachPnlBlock((b) => ({

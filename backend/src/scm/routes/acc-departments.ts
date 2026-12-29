@@ -1074,12 +1074,10 @@ const legJournals = (legs: readonly Leg[]): JournalRefSource[] => legs.flatMap((
   ? { jeNo: l.docNo, sourceType: l.sourceType ?? null, sourceDocNo: l.sourceDocNo ?? null, notes: l.notes } : []));
 const entrySource = (lineId: string): 'ledger' | 'estimate' => (isEstimateLine(lineId) ? 'estimate' : 'ledger');
 
-/** What the lines behind a figure are read by. */
 type LinesAsk = {
   companyId: number; setup: Setup; r: Range; basis: DeptBasis; est: Est; onFairs: string[]; show: Showrooms | null;
   view: 'dept' | 'ga' | 'all'; dept: DeptColumn | 'all'; units: readonly string[] | null;
 };
-/** One block's lines, for accounts of its own (`keys`), as that block signs them, and the journals they are filed under. */
 async function linesOfBlock(
   c: any, ask: LinesAsk, { block, sign }: (typeof PNL_BLOCKS)[number], keys: readonly string[],
 ): Promise<Response | { lines: LineRead[]; journals: JournalRefSource[] }> {
@@ -1263,7 +1261,6 @@ async function linesOfBlock(
   return { lines, journals: [...legJournals(legsRes.legs), ...billJournals] };
 }
 
-/** The block a figure's line is of, wherever the layout has it: an account's by its chart section. */
 const ownBlockOf = (key: string, byCode: ReadonlyMap<string, DeptAccount>): PnlBlock | null => {
   if (key.startsWith('team:')) return 'expenses';
   if (isRebateKey(key)) return 'otherIncome';

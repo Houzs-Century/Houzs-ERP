@@ -356,8 +356,7 @@ const notified = () => notify.mock.calls.map(([o]) => o as { title: string; body
 const HINT = /^Drag .* Nothing is saved until you press Save, then for /;
 const NOT_SAVED = / moved, not saved yet\.$/;
 const SAVED = /^Saved for every company/;
-/** Read again, saved, and read again, the table stays to the letter as it was dragged. */
-const staysSo = async () => {
+const staysSoReadAgain = async () => {
   const there = printed();
   await readAgain();
   expect(printed()).toEqual(there);
@@ -519,7 +518,7 @@ describe.each(Object.entries(PAGES))('%s', (_name, page) => {
     expect(printed()).toEqual(there);
     await drag(page.line, page.above, 0.2);
     expect(rowIds()[rowIds().indexOf(page.above) - 1]).toBe(page.line);
-    await staysSo();
+    await staysSoReadAgain();
   });
 });
 
@@ -545,7 +544,7 @@ describe('from block to block of the P&L', () => {
     expect(rowIds().slice(rowIds().indexOf(title('otherIncome')) + 1).slice(0, 2)).toEqual([there, idOf('acc:599-0000')]);
     expect(sen(there)).toEqual(less(nought(line), line));
     expect([comesTo(title('otherIncome')), comesTo(title('expenses')), profits()]).toEqual([less(income, line), less(expenses, line), kept]);
-    await staysSo();
+    await staysSoReadAgain();
     const { blocks } = server.layouts.pnl!.tree;
     expect([shape(blocks.otherIncome!), JSON.stringify(blocks.expenses).includes('900-P001')]).toEqual([['900-P001', '599-0000'], false]);
   });
@@ -557,7 +556,7 @@ describe('from block to block of the P&L', () => {
     await drag(page.group, title('costOfSales'), 0.5);
     expect(firstUnder(title('costOfSales'))).toBe(idOf('staff'));
     expect([comesTo(idOf('staff')), comesTo(title('costOfSales')), comesTo(title('expenses')), profits()]).toEqual([staff, plus(cost, staff), less(expenses, staff), [less(gross!, staff), net]]);
-    await staysSo();
+    await staysSoReadAgain();
   });
 
   test.each(P_AND_L)('%s: a whole block into another is a group there; what it left stays to take it back, and then there is nothing to save', async (_name, page) => {
@@ -661,7 +660,7 @@ describe('the Cash Flow', () => {
     await drag('out:acc:900-A004', 'total:blk:out', 0.2);
     expect(totalThenEachMonth('out:acc:900-A004').filter(Boolean)).toEqual(['0.15', 'both 0.04', 'both 0.05', 'both 0.06']);
     expect(rowIds().slice(rowIds().indexOf('out:acc:900-S100'), rowIds().indexOf('total:blk:out') + 1)).toEqual(['out:acc:900-S100', 'total:office', 'out:acc:900-T005', 'out:acc:900-A004', 'total:blk:out']);
-    await staysSo();
+    await staysSoReadAgain();
   });
 
   test('a section goes above another with its total, the running subtotal between them counting what is now before it', async () => {
@@ -674,7 +673,7 @@ describe('the Cash Flow', () => {
     expect(totalThenEachMonth('net:surplus')).toEqual(surplus);
     await drag('net', 'blk:out', 0.1);
     expect(totalThenEachMonth('net')[0]).toBe('22.67');
-    await staysSo();
+    await staysSoReadAgain();
     expect(outline('rp')).toEqual([{ in: [{ customers: ['300-0000'] }, '590-0000'] }, { funding: ['350-0000'] }, 'net', { out: [{ purchases: ['601-0001'] }, { office: ['900-A004', '900-S100'] }, '900-P001', '900-T005'] }]);
   });
 
@@ -692,7 +691,7 @@ describe('the Cash Flow', () => {
     ]);
     for (const id of ['out:acc:900-T005', 'out:acc:601-0001', 'net:surplus', 'bal:closing']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
     expect(asked.filter((a) => a.includes('cash-flow-forecast'))).toHaveLength(1);
-    await staysSo();
+    await staysSoReadAgain();
     await reset('rp');
     expect(new Map(printed())).toEqual(before);
   });
@@ -706,7 +705,7 @@ describe('the Cash Flow', () => {
     expect(draggable()).toContain('in:acc:590-0000');
     await drag('in:acc:590-0000', 'in:acc:300-0000:C1', 0.9);
     expect(rowIds().slice(1, 7)).toEqual(['blk:in', 'customers', 'in:acc:300-0000:C1', 'in:acc:300-0000:C2', 'in:acc:590-0000', 'total:customers']);
-    await staysSo();
+    await staysSoReadAgain();
     expect(outline('rp')[0]).toEqual({ in: [{ customers: ['300-0000', '590-0000'] }] });
   });
 
@@ -773,7 +772,7 @@ describe('the Balance Sheet', () => {
     expect(await screen.findByText(NONE)).toBeTruthy();
     await drag('acc:340-0000', 'owed', 0.1);
     expect(screen.getByText(NONE)).toBeTruthy();
-    await staysSo();
+    await staysSoReadAgain();
     expect(outline('balance_sheet')).toEqual([{ bank: ['310-0010', '310-0020'] }, '340-0000', { owed: ['330-0000'] }, '320-0000', '325-0000']);
     expect(screen.queryByText(NONE)).toBeNull();
     expect(screen.getByText(HINT)).toBeTruthy();
@@ -789,7 +788,7 @@ describe('the Balance Sheet', () => {
     await drag('acc:320-0000', 'acc:310-0020', 0.2);
     expect(rowIds().slice(0, 6)).toEqual(['blk:assets', 'bank', 'acc:310-0010', 'acc:320-0000', 'acc:310-0020', 'total:bank']);
     expect(asked.filter((a) => a.includes('balance-sheet-forecast'))).toHaveLength(1);
-    await staysSo();
+    await staysSoReadAgain();
     await reset('balance_sheet');
     expect(printed()).toEqual(before);
   });
@@ -805,5 +804,5 @@ test("a department's showrooms: the ticked ones' figures go with the line", asyn
   expect(rowIds().slice(rowIds().indexOf('expenses:rental')).slice(0, 4)).toEqual(['expenses:rental', 'expenses:acc:900-R001', 'expenses:acc:900-U001', 'total:expenses:rental']);
   expect(rowIds()).not.toContain('expenses:unassigned');
   for (const id of ['expenses:acc:900-U001', 'expenses:acc:900-R001', 'total:expenses', 'net']) expect(printed().find(([x]) => x === id)![1]).toBe(before.get(id));
-  await staysSo();
+  await staysSoReadAgain();
 });

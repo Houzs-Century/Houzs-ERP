@@ -64,7 +64,6 @@ export interface ChooseOptions<A extends string> {
 interface DialogContextValue {
   confirm: (opts: ConfirmOptions | string) => Promise<boolean>;
   prompt: (opts: PromptOptions | string) => Promise<string | null>;
-  /** Null where it was closed without an answer. */
   choose: <A extends string>(opts: ChooseOptions<A>) => Promise<A | null>;
 }
 

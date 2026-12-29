@@ -18,7 +18,6 @@ const NEW = '2026-12-15T04:00:00.000Z';
 const at = (code: string): LayoutItem => ({ kind: 'account', code });
 const line = (code: string, perColumn: readonly [number, number], columns: readonly [string, string]): LaidLine =>
   ({ code, name: `Name ${code}`, amountSen: perColumn[0] + perColumn[1], cells: { [columns[0]]: perColumn[0], [columns[1]]: perColumn[1] } });
-/** The books of two columns, by the chart: departments, months, or a showroom's months. */
 const booked = (columns: readonly [string, string]): Partial<Record<PnlBlock, LaidLine[]>> => ({
   tradingIncome: [line('500-0001', [700, 300], columns)], costOfSales: [line('601-0001', [200, 100], columns)], otherIncome: [line('599-0001', [50, 0], columns)],
   expenses: [line('900-A001', [40, 10], columns), line('900-R001', [0, 60], columns)], taxation: [line('950-0000', [5, 5], columns)],

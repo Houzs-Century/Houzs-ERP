@@ -443,7 +443,7 @@ describe('leaving with changes not saved (owner 2026-12-29)', () => {
   test('rows dragged on the report come along as unsaved changes: Save sends the layout with them, and the report holds none', async () => {
     holdMove('pnl', { move: FEE_LAST, label: 'ACCOUNTING FEE' }, vi.fn());
     draw();
-    expect([screen.getByText('Unsaved changes') !== null, heldMovesOf('pnl'), leaveGuardActive()]).toEqual([true, [], true]);
+    expect([screen.queryByText('Unsaved changes') !== null, heldMovesOf('pnl'), leaveGuardActive()]).toEqual([true, [], true]);
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(saveAsync).toHaveBeenCalledTimes(1));
     expect(shape(saved().blocks.expenses!)).toEqual([{ 'acc:900-0000': [{ 'acc:900-A002': ['900-A014'] }] }, '900-A001']);

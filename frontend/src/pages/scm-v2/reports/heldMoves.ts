@@ -12,7 +12,6 @@ import { holdUnsavedWork } from '../../../lib/unsavedWork';
 import { LayoutChangedMeanwhile, type LayoutMove, type ReportKey } from '../../../vendor/scm/lib/report-layout';
 
 export type HeldMove = { move: LayoutMove; label: string };
-/** `saved`: what was held is saved, and nobody has closed the words that say so. */
 type State = { moves: readonly HeldMove[]; saving: boolean; saved: boolean };
 type Save = (moves: readonly LayoutMove[]) => Promise<unknown>;
 

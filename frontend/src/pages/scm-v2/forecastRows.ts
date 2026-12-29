@@ -11,7 +11,7 @@ export type ForecastRow =
   | { kind: 'category'; id: string; depth: number; label: string; codes: string[] }
   | { kind: 'account'; id: string; depth: number; account: ForecastAccount; home: ForecastBlockKey }
   | { kind: 'figure'; id: string; depth: number; label: string; home: ForecastBlockKey };
-/** The group of what the layout does not place, as `layBlock` names it. */
+/** The group of what the layout does not place. */
 export const UNASSIGNED = 'unassigned';
 export type ForecastBlock = { key: ForecastBlockKey; title: string; rows: ForecastRow[]; codes: string[] };
 
@@ -25,9 +25,6 @@ export const COMPANY_BLOCKS: Readonly<Record<ForecastBlockKey, { key: ForecastBl
 };
 
 type Line = { code: string; row: (depth: number) => ForecastRow };
-/** The Forecast P&L's rows: a block's lines laid on the P&L's layout tree as the statement
-    prints them, each category with what it holds; what the layout does not place goes under
-    Unassigned, in the order given. The grid and its Performance view lay the same rows. */
 function layBlock(items: readonly LayoutItem[], lines: readonly Line[], companyId: number | null): ForecastRow[] {
   const byCode = new Map(lines.map((l) => [l.code, l]));
   const placed = new Set<string>();
@@ -56,8 +53,9 @@ function layBlock(items: readonly LayoutItem[], lines: readonly Line[], companyI
   return rows;
 }
 
-/** Each block of the P&L with the forecast's accounts, and a view's figures, laid on it, a line in the block the layout has it
-    in: the grid's, its Performance view's and the side-by-side table's rows. */
+/** Each block of the P&L with the forecast's accounts, and a view's figures, laid on the P&L's layout tree as the statement
+    prints them, a line in the block the layout has it in, each category with what it holds; what the layout does not place goes
+    under Unassigned, in the order given. The grid's, its Performance view's and the side-by-side table's rows. */
 export function forecastBlocks(
   accounts: readonly ForecastAccount[], figures: readonly ForecastFigure[], layout: Readonly<Record<string, LayoutItem[]>>, companyId: number | null,
 ): ForecastBlock[] {

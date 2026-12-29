@@ -106,12 +106,11 @@ describe('the figures', () => {
       ...n, amountSen: senIn(n.amountSen, from, to), cells: Object.fromEntries(Object.entries(n.cells ?? {}).map(([k, sen]) => [k, senIn(sen, from, to)])),
       ...(n.children.length > 0 ? { children: n.children.map((k) => into(k, from, to)) } : { home: from }),
     });
-    /** Every line of the sales among the other income, and of the expenses under Cost of sales. */
-    const moved = (tree: PnlLaid): PnlLaid => eachPnlBlock((b) => (b === 'tradingIncome' || b === 'expenses' ? []
+    const salesAndExpensesMoved = (tree: PnlLaid): PnlLaid => eachPnlBlock((b) => (b === 'tradingIncome' || b === 'expenses' ? []
       : [...tree[b], ...(b === 'otherIncome' ? tree.tradingIncome.map((n) => into(n, 'tradingIncome', b)) : b === 'costOfSales' ? tree.expenses.map((n) => into(n, 'expenses', b)) : [])]));
-    const there = { ...rooms, tree: moved(rooms.tree) };
+    const there = { ...rooms, tree: salesAndExpensesMoved(rooms.tree) };
     expect([PNL_READS.tradingIncome, PNL_READS.expenses]).toEqual([PNL_READS.otherIncome, PNL_READS.costOfSales]);
-    expect(pageFigures({ ...page, tree: moved(page.tree) }, null, []).sales).toEqual(pageFigures(page, null, []).sales);
+    expect(pageFigures({ ...page, tree: salesAndExpensesMoved(page.tree) }, null, []).sales).toEqual(pageFigures(page, null, []).sales);
     expect(pageFigures(page, there, [WEST]).sales).toEqual(pageFigures(page, rooms, [WEST]).sales);
     expect(leaves(pageFigures(page, there, [WEST]).tree.costOfSales).map((n) => n.code ?? n.key).filter((k) => k?.startsWith('900-'))).toEqual(['900-A001', '900-T009', '900-U001']);
     expect(othersLeftOut(there, [EAST])).toEqual(othersLeftOut(rooms, [EAST]));

@@ -147,7 +147,6 @@ const TABLES: Record<string, Table> = {
   'the Cash Flow by debtor / creditor': { report: 'rp', layout: CASH, chart: names(true), read: cashRead(BY_PARTY) },
 };
 
-/** What a row is in the layout: a whole block, once it is moved, the group it became. */
 const keyOfItem = (item: MovableRow['item']): string => (item.kind === 'block' ? `block:${item.key}` : itemKey(item));
 type Unit = { key: string; depth: number; parent: string | null; known: boolean };
 function eachItemOnce({ report, chart }: Table, rows: readonly TableRow[], layout: Layout): { units: Unit[]; keyOf: (id: string) => string } {
