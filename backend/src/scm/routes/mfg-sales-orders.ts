@@ -110,7 +110,7 @@ import {
   scopeToCompany, activeCompanyId, activeCompanySql, stampCompany, companyDocPrefix,
   isMirroredDocNo, mintsIntoMirroredNamespace, houzsOwns2990,
   MIRRORED_SO_READONLY, MIRRORED_SO_CREATE_BLOCKED,
-  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, scopeToAllowedCompanies,
+  requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY, scopeToAllowedCompanies, MIRRORED_COMPANY_CODE,
 } from '../lib/companyScope';
 import { releasePoAllocationsForSoLines } from '../lib/release-so-po-allocations';
 import { relinkOpenPoOfCancelledLines } from '../lib/relink-cancelled-po';
@@ -1050,7 +1050,8 @@ mfgSalesOrders.get('/customer-search', async (c) => {
     .not('status', 'in', '("CANCELLED","DRAFT")');
   if (q.length >= 2) found = found.ilike('debtor_name', `%${esc}%`);
   if (phone) found = found.eq('phone', phone);
-  else found = applySoScope(found, repIds);
+  // The 2990 POS offers returning customers by name whoever sold to them (Loo, 2026-06-06); its shops share walk-ins.
+  else if (c.get('companyCode' as never) !== MIRRORED_COMPANY_CODE) found = applySoScope(found, repIds);
   const { data, error } = await scopeToCompany(found, c)
     .order('created_at', { ascending: false })
     .limit(60);

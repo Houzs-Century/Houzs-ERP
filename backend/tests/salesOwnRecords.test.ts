@@ -91,11 +91,12 @@ function context(houzsUser: Row, db = tables()) {
   return { env: {}, get: (k: string) => vars[k] };
 }
 
-function app(houzsUser: Row) {
+function app(houzsUser: Row, companyCode = 'HOUZS') {
   const a = new Hono();
   a.use('*', async (c, next) => {
     const ctx = context(houzsUser);
     for (const k of ['supabase', 'companyId', 'allowedCompanyIds', 'houzsUser', 'user']) c.set(k as never, ctx.get(k) as never);
+    c.set('companyCode' as never, companyCode as never);
     await next();
   });
   registerDebtorSearchRoutes(a as never);
@@ -160,6 +161,10 @@ describe('the routes themselves', () => {
     for (const k of ['race', 'birthday', 'gender', 'emergencyContactName']) expect(other).not.toHaveProperty(k);
     const [office] = (await json(OFFICE, '/sos/customer-search?phone=0120000009')).customers as Row[];
     expect(office).toHaveProperty('race', 'R');
+  });
+  test('the 2990 POS still offers returning customers by name, whoever sold to them', async () => {
+    const pos = (await (await app(REP, '2990').request('/sos/customer-search?name=ZZTEST', {}, {})).json()) as Row;
+    expect(pos.customers.map((x: Row) => x.lastDocNo)).toEqual(['SO-7', 'SO-8', 'SO-9']);
   });
   test('order line photo link: 404 for another salesperson and another company', async () => {
     const link = (doc: string) => `/sos/${doc}/items/x/photos/k/signed`;
