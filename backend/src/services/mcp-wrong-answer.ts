@@ -88,6 +88,23 @@ export function questionOf(args: Record<string, unknown>): string {
   return "";
 }
 
+/**
+ * The reason mcp_calls keeps for a refused call: the tool's own note, else the sentence the person was told, without
+ * contact details, figures or quoted values (a name somebody typed); field names stay.
+ */
+export function noteOrRefusal(note: string, ok: boolean, reply: { type: string; text?: string } | undefined): string {
+  if (note || ok) return note;
+  const answered = reply?.text ?? "";
+  let said: unknown = answered;
+  try {
+    const v = JSON.parse(answered) as { refused?: unknown; error?: unknown; message?: unknown } | null;
+    said = v?.refused ?? v?.error ?? v?.message ?? answered;
+  } catch {
+    said = answered;
+  }
+  return redactQuestion(said).replace(/"([^"]*)"/g, (whole, v: string) => (/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(v) ? whole : '"[value]"')).slice(0, 160);
+}
+
 /** The kind of failure a call ended in, for mcp_calls.error_class; null when it answered. */
 export function errorClassOf(status: number, ok: boolean, note = ""): string | null {
   if (note === "no-guide") return "no_guide";
