@@ -4,6 +4,7 @@ import type { Env } from "../types";
 import { requirePermission } from "../middleware/auth";
 import { checkRateLimit } from "../middleware/rateLimit";
 import { captureError } from "../services/errorTracking";
+import { IS_SCREEN_CRASH } from "../services/clientErrors";
 import { hideLinkKeys } from "../lib/link-keys";
 
 
@@ -177,7 +178,7 @@ app.get("/summary", requirePermission("*"), async (c) => {
          FROM client_errors
         WHERE last_seen_at >= ?
         GROUP BY dedup_hash
-        ORDER BY n DESC
+        ORDER BY MAX(CASE WHEN ${IS_SCREEN_CRASH} THEN 1 ELSE 0 END) DESC, n DESC
         LIMIT 50`,
     )
       .bind(cutoff)
