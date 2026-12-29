@@ -9,6 +9,7 @@ vi.mock('../src/scm/lib/so-stock-allocation', () => ({ recomputeSoStockAllocatio
 
 import { withAfterResponse } from '../src/lib/after-response';
 import { drainCoalesced, drainStockAllocationRecomputeWithClient, recomputeAllocationAfterSave } from '../src/scm/lib/stock-allocation-job';
+import { enqueueStockAllocationRecompute } from '../src/scm/lib/stock-allocation-queue';
 import { fakeSb } from '../src/scm/lib/fake-postgrest';
 
 const DONE = { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
@@ -78,7 +79,15 @@ describe('a sweep that Cloudflare stops halfway', () => {
     void recomputeAllocationAfterSave(sb, 'stopped');
     await untilSweeping();
     expect(sb.tables[QUEUE]).toHaveLength(1);
-    expect(await drainStockAllocationRecomputeWithClient(sb, (db) => recompute(db))).toMatchObject({ completed: true });
+    const job = () => drainStockAllocationRecomputeWithClient(sb, (db) => recompute(db));
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 50_000 });
+    try {
+      expect(await job()).toMatchObject({ processed: false, reason: 'backoff_not_due' });
+      expect(recompute).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(20_000);
+      expect(await job()).toMatchObject({ completed: true });
+    } finally { vi.useRealTimers(); }
     expect(recompute).toHaveBeenCalledTimes(2);
     expect(sb.tables[QUEUE]).toEqual([]);
   });
@@ -95,7 +104,7 @@ describe('a sweep that Cloudflare stops halfway', () => {
   it('a save that queued during the sweep is swept too', async () => {
     recompute.mockReset();
     const sb = fakeSb({ [QUEUE]: [] });
-    recompute.mockImplementationOnce(async () => { sb.tables[QUEUE]![0]!.request_token = 'newer-save'; return DONE; }).mockResolvedValue(DONE);
+    recompute.mockImplementationOnce(async () => { await enqueueStockAllocationRecompute(sb, 'newer-save'); return DONE; }).mockResolvedValue(DONE);
     await recomputeAllocationAfterSave(sb, 'overtaken');
     expect(recompute).toHaveBeenCalledTimes(2);
     expect(sb.tables[QUEUE]).toEqual([]);

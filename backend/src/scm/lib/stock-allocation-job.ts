@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env } from '../env';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
-import { clearStockAllocationRecompute, enqueueStockAllocationRecompute } from './stock-allocation-queue';
+import { clearStockAllocationRecompute, enqueueStockAllocationRecompute, queueRetryOfStartingSweep } from './stock-allocation-queue';
 import { deferScmAfterCommit } from './pg-supabase-transaction';
 import { afterResponse } from '../../lib/after-response';
 
@@ -263,7 +263,7 @@ export async function recomputeAllocationAfterSave(sb: QueueDb, where: string): 
 }
 
 async function queueBeforeSweep(sb: QueueDb): Promise<string | null> {
-  try { return await enqueueStockAllocationRecompute(sb, 'sweep-started'); }
+  try { return await queueRetryOfStartingSweep(sb); }
   catch (error) {
     // eslint-disable-next-line no-console -- the sweep still runs, only without a retry behind it
     console.error('[so-allocation] retry row could not be written before the sweep:', error);
