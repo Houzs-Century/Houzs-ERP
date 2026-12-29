@@ -271,6 +271,12 @@ test('flags a stringified param bound through packedRows(sql, text, params), typ
   }
 });
 
+test('flags a stringified param bound through .unsafe<T>(text, params)', () => {
+  const src = (cast) => `await sql.unsafe<{ id: string }[]>('UPDATE t SET v = $1${cast}', [JSON.stringify(v)]);`;
+  assert.equal(scan(src('::jsonb')).length, 1);
+  assert.deepEqual(scan(src('::text::jsonb')), []);
+});
+
 test('flags a param stringified by a one-line helper of the same file (delivery-board-sql.ts jsonOrNull)', () => {
   const src = (cast) => `
     const jsonOrNull = (v: unknown): string | null => (v == null ? null : JSON.stringify(v));
