@@ -8,8 +8,7 @@ const LOCK = 'stock_allocation_recompute_lock';
 const QUEUE = 'stock_allocation_recompute_queue';
 const SO = 'TEST-SO-0001';
 
-/** One SO line that waits for goods which are in stock. `onRead` runs at each read of a table that is not the lock. */
-function world(onRead: (table: string) => void = () => undefined) {
+function lineWaitingForGoodsInStock(onReadBesidesLock: (table: string) => void = () => undefined) {
   const tables: Record<string, Row[]> = {
     [LOCK]: [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }],
     mfg_sales_orders: [{ doc_no: SO, status: 'CONFIRMED', created_at: '2026-08-01T00:00:00Z', customer_delivery_date: '2026-09-01', processing_date: '2026-08-15', company_id: 2, version: 1 }],
@@ -27,7 +26,7 @@ function world(onRead: (table: string) => void = () => undefined) {
       if (added) { all.push(...added); return { data: added, error: null }; }
       const hit = all.filter((row) => filters.every((f) => f(row)));
       if (change) for (const row of hit) Object.assign(row, change);
-      else if (table !== LOCK) onRead(table);
+      else if (table !== LOCK) onReadBesidesLock(table);
       return { data: hit, error: null };
     };
     const query: Record<string, unknown> = {
@@ -57,7 +56,7 @@ afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('the stock allocation lock', () => {
   test('a run that Cloudflare stopped halfway holds up the next one for a minute, not longer', async () => {
-    const { sb, tables } = world();
+    const { sb, tables } = lineWaitingForGoodsInStock();
     expect(await claimAllocationLock(sb)).not.toBeNull();
 
     vi.advanceTimersByTime(59_000);
@@ -73,7 +72,7 @@ describe('the stock allocation lock', () => {
   test('a slow run keeps its lock for as long as it works', async () => {
     const started = Date.now();
     const left: number[] = [];
-    const { sb, tables } = world(() => {
+    const { sb, tables } = lineWaitingForGoodsInStock(() => {
       left.push(Date.parse(String(tables[LOCK]![0]!.locked_until)) - Date.now());
       vi.advanceTimersByTime(9_000);
     });
@@ -83,7 +82,7 @@ describe('the stock allocation lock', () => {
   });
 
   test('a run that lost its lock writes nothing and is queued again', async () => {
-    const { sb, tables } = world((table) => {
+    const { sb, tables } = lineWaitingForGoodsInStock((table) => {
       if (table !== 'inventory_balances') return;
       vi.advanceTimersByTime(61_000);
       Object.assign(tables[LOCK]![0]!, { locked_by: 'other-run', locked_until: new Date(Date.now() + 60_000).toISOString() });

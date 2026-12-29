@@ -2,9 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 
 const LOCK_TABLE = 'stock_allocation_recompute_lock';
 const LOCK_ROW = 'GLOBAL';
-/** Cloudflare can stop a run halfway, and then nothing releases its lock. This is how long the next run waits for it. */
+/** Cloudflare can stop a run halfway, and then nothing releases its lock. This is how long the next run waits for it. A run renews its lock before that, so the lock lives as long as the run does. */
 export const ALLOCATION_LOCK_MS = 60_000;
-/** A run renews its lock once it is this old, so the lock lives as long as the run does. */
 const RENEW_AFTER_MS = 20_000;
 
 type LockDb = Pick<SupabaseClient, 'from'>;
@@ -12,11 +11,13 @@ type LockDb = Pick<SupabaseClient, 'from'>;
 /** Another run took the lock, because this one was too slow to renew it. */
 export class AllocationLockLost extends Error {}
 
-/** The one lock that lets a single stock allocation run at a time, over all companies. */
+/**
+ * The one lock that lets a single stock allocation run at a time, over all companies.
+ * `keep` goes between steps and before a write: it throws `AllocationLockLost` when another run has the lock, so this one stops writing.
+ * `release` never throws: a lock that cannot be released runs out by itself.
+ */
 export type AllocationLock = {
-  /** Call between steps, and before a write. Throws `AllocationLockLost` when another run has the lock, so this one stops writing. */
   keep: () => Promise<void>;
-  /** Never throws: a lock that cannot be released runs out by itself. */
   release: () => Promise<void>;
 };
 
