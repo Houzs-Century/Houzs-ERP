@@ -191,6 +191,18 @@ export const noteEditValues = (n: CreditNote, lines: CreditNoteLine[], allocatio
   knockOff: Object.fromEntries(allocations.map((a) => [a.docId, { kind: a.kind, id: a.docId, amountSen: a.amountSen }])),
 });
 
+/** Why a note is not edited; null when it is (owner 2026-12-29: a posted one is, as a posted bill is). */
+export const noteEditBlock = (n: CreditNote, answersDeposit: boolean): string | null => {
+  if (n.status === 'CANCELLED') return `${n.note_number} is cancelled — raise it again instead.`;
+  if (n.opening) return `${n.note_number} is part of the books' opening balance — change it on Finance › Opening Balance.`;
+  return n.status === 'POSTED' && answersDeposit ? `${n.note_number} answers a deposit — its date and amount are the deposit's, so it is not edited.` : null;
+};
+
+/** What the form needs of a note already on the books: how much it has knocked off. */
+export type PostedNote = { appliedSen: number };
+export const postedNoteOf = (n: CreditNote, allocations: CreditAllocation[]): PostedNote | null =>
+  (n.status === 'POSTED' ? { appliedSen: allocations.reduce((s, a) => s + a.appliedSen, 0) } : null);
+
 const scanKnockOff = (r: ScnScan): KnockOffPick => {
   const named = r.suggested ? r.invoices.find((i) => i.id === r.suggested?.id) : undefined;
   const credit = r.lines.reduce((sum, l) => sum + l.amountSen, 0);
@@ -256,7 +268,7 @@ export const CreditNotes = ({ side = 'AR' }: { side?: NoteSide }) => {
   const [view, setView] = useState<View>('notes');
   const opening: OpeningFilter = side === 'AP' ? (view === 'opening' ? 'only' : 'exclude') : 'all';
   const [openId, setOpenId] = useState<string | null>(null);
-  const [form, setForm] = useState<{ mode: 'new' | 'edit'; id?: string; values: FormValues; scan?: ScnScan; files?: File[] } | null>(null);
+  const [form, setForm] = useState<{ mode: 'new' | 'edit'; id?: string; posted: PostedNote | null; values: FormValues; scan?: ScnScan; files?: File[] } | null>(null);
   const scanRef = useRef<HTMLInputElement>(null);
   const [scanStage, setScanStage] = useState<AiReadStage | null>(null);
   const scan = useScanSupplierCreditNote(setScanStage);
@@ -267,7 +279,7 @@ export const CreditNotes = ({ side = 'AR' }: { side?: NoteSide }) => {
     try {
       const pages: PvFilePayload[] = await Promise.all(picked.map(async (f) => ({ name: f.name, mime: docFileMime(f), dataBase64: await fileToBase64(f) })));
       const r = await scan.mutateAsync(pages);
-      setForm({ mode: 'new', values: fromScan(r), scan: r, files: picked });
+      setForm({ mode: 'new', posted: null, values: fromScan(r), scan: r, files: picked });
     } catch (e) { setScanError(errText(e)); } finally { setScanStage(null); }
   };
   const listQ = useCreditNotes(side, kind, status, opening);
@@ -307,7 +319,7 @@ export const CreditNotes = ({ side = 'AR' }: { side?: NoteSide }) => {
             </Button>
           </>
         ) : undefined}
-        primaryAction={view === 'debit' ? undefined : <Button size="sm" onClick={() => setForm({ mode: 'new', values: emptyForm(page.kinds[0]) })}><Plus size={16} strokeWidth={1.75} /> New note</Button>} />
+        primaryAction={view === 'debit' ? undefined : <Button size="sm" onClick={() => setForm({ mode: 'new', posted: null, values: emptyForm(page.kinds[0]) })}><Plus size={16} strokeWidth={1.75} /> New note</Button>} />
       {scanError && <div role="alert" style={{ fontSize: 'var(--fs-13)', color: danger }}>The credit note was not read — {scanError}</div>}
       <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
         <SegTabs label="Notes, debit notes or opening credits" value={view} onChange={(v) => { setView(v); setTicked(new Set()); }} tabs={VIEW_TABS[side]} />
@@ -364,11 +376,11 @@ export const CreditNotes = ({ side = 'AR' }: { side?: NoteSide }) => {
       {openId && (
         <NoteDetail id={openId} onClose={() => setOpenId(null)}
           onEdit={(n, lines, allocations) => {
-            setForm({ mode: 'edit', id: n.id, values: noteEditValues(n, lines, allocations) });
+            setForm({ mode: 'edit', id: n.id, posted: postedNoteOf(n, allocations), values: noteEditValues(n, lines, allocations) });
             setOpenId(null);
           }} />
       )}
-      {form && <NoteForm mode={form.mode} id={form.id} kinds={page.kinds} initial={form.values} scan={form.scan} scanFiles={form.files} onClose={() => setForm(null)} onSaved={(id) => { setForm(null); setOpenId(id); }} />}
+      {form && <NoteForm mode={form.mode} id={form.id} posted={form.posted} kinds={page.kinds} initial={form.values} scan={form.scan} scanFiles={form.files} onClose={() => setForm(null)} onSaved={(id) => { setForm(null); setOpenId(id); }} />}
     </div>
   );
 };
@@ -440,14 +452,14 @@ export function useNoteDoc(id: string) {
 }
 export type NoteDoc = ReturnType<typeof useNoteDoc>;
 
-/** The note's buttons: Print, Edit (draft), Post to ledger (draft), Cancel note. */
+/** The note's buttons: Print, Edit, Post to ledger (draft), Cancel note. */
 export function NoteActions({ doc, onEdit }: { doc: NoteDoc; onEdit: (n: CreditNote, lines: CreditNoteLine[], allocations: CreditAllocation[]) => void }) {
   const { n, busy } = doc;
   if (!n) return null;
   return (
     <>
       <Button variant="ghost" size="sm" onClick={() => void doc.printOne()} disabled={busy || doc.printing}>{doc.printing ? 'Preparing…' : 'Print'}</Button>
-      {n.status === 'DRAFT' && <Button variant="ghost" size="sm" onClick={() => onEdit(n, doc.lines, doc.allocations)} disabled={busy}>Edit</Button>}
+      {noteEditBlock(n, !!doc.q.data?.depositPaper) === null && <Button variant="ghost" size="sm" onClick={() => onEdit(n, doc.lines, doc.allocations)} disabled={busy}>Edit</Button>}
       {n.status === 'DRAFT' && <Button size="sm" onClick={() => doc.post.mutate(n.id)} disabled={busy}>{doc.post.isPending ? 'Posting…' : 'Post to ledger'}</Button>}
       {n.status !== 'CANCELLED' && !n.opening && (
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void doc.cancelNote()}>
@@ -548,11 +560,13 @@ const DebtorField = ({ value, onChange, disabled }: { value: string; onChange: (
 
 /** The note form — the pop-out by default; `inline` renders it in place of a
  *  page (Money in's Credit / debit notes, batch 5 step 7), where the page's own
- *  switch picks the kind. `onSaved` hears the note's id, its number when it
- *  was raised here, and whether it was posted. */
-export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = false, onClose, onSaved }: {
-  mode: 'new' | 'edit'; id?: string; kinds: NoteKind[]; initial: FormValues; scan?: ScnScan; scanFiles?: File[]; inline?: boolean;
-  onClose: () => void; onSaved: (id: string, done?: { number: string | null; posted: boolean }) => void;
+ *  switch picks the kind. `posted` is the note already on the books: saving
+ *  books it again, and its knock-off is changed on the note, not here.
+ *  `onSaved` hears the note's id, its number when it was raised here, whether
+ *  it was posted, and the entry a posted one is booked under now. */
+export const NoteForm = ({ mode, id, posted, kinds, initial, scan, scanFiles, inline = false, onClose, onSaved }: {
+  mode: 'new' | 'edit'; id?: string; posted: PostedNote | null; kinds: NoteKind[]; initial: FormValues; scan?: ScnScan; scanFiles?: File[]; inline?: boolean;
+  onClose: () => void; onSaved: (id: string, done?: { number: string | null; posted: boolean; rebookedAs: string | null }) => void;
 }) => {
   const [v, setV] = useState<FormValues>(initial);
   const uploadFile = useUploadCreditNoteFile();
@@ -580,9 +594,9 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
   };
   const accountsNamed = v.kind !== 'OCN' || v.lines.every((l) => l.amountRm.trim() === '' || l.accountCode !== '');
   const partyId = v.kind === 'OCN' ? v.debtorId ?? '' : v.supplierId;
-  const canSave = badAmount === null && totalSen > 0 && v.noteDate !== '' && accountsNamed && (knocksOff(v.kind)
-    ? partyId !== '' && pickSen(v.knockOff ?? {}) <= totalSen
-    : (v.soDocNo.trim() !== '' || v.partyName.trim() !== '') && pickSen(v.knockOff ?? {}) <= totalSen);
+  const knockedOffSen = posted ? posted.appliedSen : pickSen(v.knockOff ?? {});
+  const canSave = badAmount === null && totalSen > 0 && v.noteDate !== '' && accountsNamed && knockedOffSen <= totalSen
+    && (knocksOff(v.kind) ? partyId !== '' : v.soDocNo.trim() !== '' || v.partyName.trim() !== '');
   const withEvents = knocksOff(v.kind);
   const blankAccount = (() => {
     if (v.kind === 'OCN') return '— pick the account —';
@@ -599,6 +613,7 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
       const body = bodyOf(v);
       let noteId = id ?? createdId ?? '';
       let number: string | null = null;
+      let rebookedAs: string | null = null;
       if (mode === 'new' && !createdId) {
         const r = await create.mutateAsync({ ...body, idempotencyKey: idemKey });
         noteId = r.note.id;
@@ -610,16 +625,26 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
           } catch (e) { setAttachError(`${f.name} did not attach — ${errText(e)}`); }
         }
       } else if (noteId) {
-        await update.mutateAsync({ id: noteId, noteDate: body.noteDate, reason: body.reason, sourceDocNo: body.sourceDocNo, lines: body.lines, ...(body.allocations ? { allocations: body.allocations } : {}) });
+        const r = await update.mutateAsync({
+          id: noteId, noteDate: body.noteDate, reason: body.reason, sourceDocNo: body.sourceDocNo, lines: body.lines,
+          ...(body.allocations && !posted ? { allocations: body.allocations } : {}),
+        });
+        rebookedAs = r.reposted ? r.jeNo ?? null : null;
       }
       if (postAfter && noteId) await post.mutateAsync(noteId);
-      onSaved(noteId, { number, posted: postAfter });
+      onSaved(noteId, { number, posted: postAfter, rebookedAs });
     } catch { } finally { setSaving(false); }
   };
 
   const body = (
       <div className="space-y-3" aria-label={inline ? 'Note form' : undefined}>
         {scan && <ScanPanel scan={scan} />}
+        {posted && (
+          <div role="note" aria-label="Already on the books" style={{ fontSize: 'var(--fs-12)', color: 'var(--c-orange)' }}>
+            This note is on the books — saving re-posts it: the old journal gets a contra, a fresh one books what you save.
+            {posted.appliedSen > 0 ? ` ${fmtSen(posted.appliedSen)} of it is already knocked off, so the total cannot fall below that; what it knocks off is changed on the note itself.` : ''}
+          </div>
+        )}
         {fromReturn && (
           <div role="note" aria-label="From a delivery return" style={{ border: '1px solid var(--border-weak, #e3e1da)', borderRadius: 8, padding: 'var(--space-3)', fontSize: 'var(--fs-13)' }}>
             From delivery return <strong>{v.returnNumber ?? ''}</strong>
@@ -670,7 +695,7 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
                 {withEvents && (
                   <td style={{ ...td, minWidth: 220 }} data-label="Event">
                     <EventSelect value={l.projectId} around={v.noteDate || null} onChange={(id) => setLine(l.rid, { projectId: id })}
-                      placeholder={v.creditedDoc?.kind === 'API' ? '— the AP invoice’s event —' : '— No event —'} aria-label={`Line ${l.rid} event`} />
+                      placeholder={v.creditedDoc?.kind === 'API' || Object.values(v.knockOff ?? {}).some((k) => k?.kind === 'API') ? '— the AP invoice’s event —' : '— No event —'} aria-label={`Line ${l.rid} event`} />
                   </td>
                 )}
                 {fromReturn && (
@@ -702,11 +727,11 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
         </table>
         {badAmount && <div role="alert" style={{ color: danger, fontSize: 'var(--fs-13)' }}>{badAmount}</div>}
 
-        {knocksOff(v.kind) && (
+        {knocksOff(v.kind) && !posted && (
           <FormKnockOff who={whoOf(v.kind)} partyId={partyId} noteId={savedId} totalSen={totalSen}
             pick={v.knockOff ?? {}} onChange={(knockOff) => setV((p) => ({ ...p, knockOff }))} />
         )}
-        {v.kind === 'CN' && (
+        {v.kind === 'CN' && !posted && (
           <FormKnockOff who="customer" partyId={v.soDocNo.trim() || v.partyName.trim()} by={v.soDocNo.trim() ? 'so' : 'name'}
             partyName={v.soDocNo.trim() && mode !== 'edit' ? null : v.partyName} noteId={savedId} totalSen={totalSen}
             pick={v.knockOff ?? {}} onChange={(knockOff) => setV((p) => ({ ...p, knockOff }))} />
@@ -716,8 +741,14 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
         <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: 1 }} />
           <Button variant="ghost" size="sm" onClick={onClose} disabled={busy}>{inline ? 'Cancel' : 'Close'}</Button>
-          <Button variant="secondary" size="sm" onClick={() => void save()} disabled={!canSave || busy}>{busy ? 'Saving…' : mode === 'new' ? 'Save as draft' : 'Save changes'}</Button>
-          <Button size="sm" onClick={() => void save(true)} disabled={!canSave || busy}>Save & post</Button>
+          {posted
+            ? <Button size="sm" onClick={() => void save()} disabled={!canSave || busy}>{busy ? 'Saving…' : 'Save & re-post'}</Button>
+            : (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => void save()} disabled={!canSave || busy}>{busy ? 'Saving…' : mode === 'new' ? 'Save as draft' : 'Save changes'}</Button>
+                <Button size="sm" onClick={() => void save(true)} disabled={!canSave || busy}>Save & post</Button>
+              </>
+            )}
         </div>
         {failed != null && <div style={{ fontSize: 'var(--fs-13)', color: danger }}>{errText(failed)}</div>}
         {attachError && <div style={{ fontSize: 'var(--fs-13)', color: danger }}>{attachError}</div>}
@@ -726,7 +757,7 @@ export const NoteForm = ({ mode, id, kinds, initial, scan, scanFiles, inline = f
   );
   if (inline) return body;
   return (
-    <Modal title={mode === 'new' ? (scan ? 'New note — from the scanned credit note' : 'New note') : `Edit ${initial.kind}`} onClose={onClose} width="min(900px, 100%)" ariaLabel="Note form">
+    <Modal title={mode === 'new' ? (scan ? 'New note — from the scanned credit note' : 'New note') : `Edit ${initial.kind}`} onClose={onClose} width="min(1000px, 100%)" ariaLabel="Note form">
       {body}
     </Modal>
   );

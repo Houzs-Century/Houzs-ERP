@@ -8,8 +8,8 @@
      • post books CN: Dr lines / Cr AR (party); DN: Dr AR / Cr lines; SCN: Dr
        the supplier's AP control (405 for a 405-x supplier) / Cr lines —
        through the ONE gate, once (a second post echoes);
-     • cancel writes the contra for a posted note, nothing for a draft; a
-       posted note is not edited;
+     • cancel writes the contra for a posted note, nothing for a draft (a
+       posted note's edit: tests/creditNotePostedEdit.test.ts);
      • a control account on a line is refused by name; the permission gate
        answers at this end.
    Same fake-PostgREST harness as tests/apInvoices.test.ts. */
@@ -191,13 +191,10 @@ describe('posting and cancelling', () => {
     expect(linesOf(sb, tradePost.jeNo)[0]).toEqual({ code: '400-0000', dr: 7_000, cr: 0, party: '400-F001' });
   });
 
-  test('cancel writes the contra for a posted note and nothing for a draft; a posted note is not edited', async () => {
+  test('cancel writes the contra for a posted note and nothing for a draft; a draft\'s edit books nothing', async () => {
     const { app, sb } = harness();
     const posted = await raise(app, CN);
     await json(app, `/credit-notes/${posted.id}/post`, 'POST');
-    const edit = await json(app, `/credit-notes/${posted.id}`, 'PATCH', { reason: 'changed my mind' });
-    expect(edit.status).toBe(409);
-    expect((await edit.json() as { error: string }).error).toBe('not_editable');
     expect((await json(app, `/credit-notes/${posted.id}/cancel`, 'POST')).status).toBe(200);
     expect(sb.tables.journal_entries).toHaveLength(2);
     const original = (sb.tables.journal_entries as Row[]).find((j) => j.source_type === 'CN')!;
