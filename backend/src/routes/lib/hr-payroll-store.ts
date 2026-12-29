@@ -11,7 +11,6 @@ import {
   hr_employee_salary_history,
   hr_employees,
   hr_attendance,
-  hr_hour_deductions,
   hr_leave_requests,
   hr_ot_claims,
   hr_payslips,
@@ -26,6 +25,7 @@ import { PAID_LEAVE_STATUSES, computeAttendanceDay, isPaidLeaveStatus, minutesFr
 import { isClaimKind, leaveOptionLabel } from "./hr-leave";
 import type { PcbCategory } from "../../scm/shared/hr-pcb";
 import { payRulesResolver } from "./hr-attendance-store";
+import { dockedHours } from "./hr-labor-store";
 import { shiftRulesResolver } from "./hr-shift-store";
 import { attendanceAllowance, attendanceDayFraction, type AttendanceAllowanceDay } from "./hr-attendance-allowance";
 import { advancePayrollMonth, buildPayslip, onPayroll, type AllowanceKind, type PayslipFigures } from "./hr-payslip";
@@ -70,10 +70,7 @@ export async function computePeriod(db: Db, companyId: number, period: string, t
       .select({ employee_id: hr_working_hours.employee_id, date: hr_working_hours.work_date, hours: hr_working_hours.hours })
       .from(hr_working_hours)
       .where(and(eq(hr_working_hours.company_id, companyId), gte(hr_working_hours.work_date, from), lte(hr_working_hours.work_date, last))),
-    db
-      .select({ employee_id: hr_hour_deductions.employee_id, date: hr_hour_deductions.work_date, hours: hr_hour_deductions.hours })
-      .from(hr_hour_deductions)
-      .where(and(eq(hr_hour_deductions.company_id, companyId), gte(hr_hour_deductions.work_date, from), lte(hr_hour_deductions.work_date, last))),
+    dockedHours(db, companyId, from, last),
     db
       .select({ employee_id: hr_advances.employee_id, date: hr_advances.advance_date, amount: hr_advances.amount_sen, installment: hr_advances.installment_sen })
       .from(hr_advances)
