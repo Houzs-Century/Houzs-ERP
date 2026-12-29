@@ -99,9 +99,10 @@ export type ForecastTablePart = {
 const lineSen = (v: PrintedMonth | undefined, code: string): number =>
   (v?.lines.find((l) => l.code === code) ?? v?.figures.find((x) => x.id === code))?.amountSen ?? 0;
 
+const hasSales = (views: ReadonlyArray<PrintedMonth | undefined>, at: 'home' | 'block'): boolean =>
+  views.some((v) => [...(v?.lines ?? []), ...(v?.fairs ?? []), ...(v?.figures ?? [])].some((x) => (x[at] === 'tradingIncome' || x[at] === 'costOfSales') && (x.amountSen !== 0 || x.typed !== null)));
 /** Whether a department sells: it has a figure of its sales or its cost of sales in some month, wherever that stands. */
-export const sellsIn = (views: ReadonlyArray<PrintedMonth | undefined>): boolean =>
-  views.some((v) => [...(v?.lines ?? []), ...(v?.fairs ?? [])].some((x) => (x.home === 'tradingIncome' || x.home === 'costOfSales') && (x.amountSen !== 0 || x.typed !== null)));
+export const sellsIn = (views: ReadonlyArray<PrintedMonth | undefined>): boolean => hasSales(views, 'home');
 
 /** The HQ teams' part of a month's payroll in G&A, by team: every payroll account's figure shared by the teams' averages, what
     no team is named on left out (`''`; a sen a team is the averages' own rounding, and no part). */
@@ -199,7 +200,7 @@ export function forecastTableRows(p: ForecastTablePart): GridRow[] {
   const page = departmentRows({
     tradingIncome: block('tradingIncome', words.tradingIncome),
     costOfSales: block('costOfSales', words.costOfSales),
-    gross: sells ? profit('gross', 'GROSS PROFIT', 'grossProfitSen', 'strong') : null,
+    gross: sells || hasSales(views, 'block') ? profit('gross', 'GROSS PROFIT', 'grossProfitSen', 'strong') : null,
     between: charges.length > 0 ? { id: 'between', ...CHARGES_WORDS, kind: 'block', ...total('betweenSen'), kids: charges } : null,
     otherIncome: block('otherIncome', words.otherIncome),
     expenses: block('expenses', words.expenses),
