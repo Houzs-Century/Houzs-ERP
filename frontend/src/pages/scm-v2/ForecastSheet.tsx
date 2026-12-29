@@ -11,7 +11,7 @@ import { useState, type ReactNode } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useIsMobile } from '../../mobile/useIsMobile';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { lineOfId, type ForecastDepartments } from '../../vendor/shared/forecast-pnl';
+import type { ForecastDepartments } from '../../vendor/shared/forecast-pnl';
 import { folderOpen } from '../../vendor/scm/lib/report-layout';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { ReportLayoutEditor } from './ReportLayoutEditor';
@@ -22,23 +22,20 @@ import { MonthBars, PNL_SERIES, pnlBars } from './reports/ReportBarChart';
 import { ReportExports, ReportHeaderActions, ReportMessage, ReportTiles, useReportSubtitle } from './reports/reportParts';
 import { levelWord } from './reports/statementTools';
 import { gridRows, withGrips } from './reports/tableRows';
-import { IN_ITS_BLOCK, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
+import { ACROSS_BLOCKS, dragHint, type LayoutMoves, type TableDrag } from './reports/useLayoutMoves';
 import { ForecastToolbar, type ForecastDepartment, type ForecastTools } from './ForecastTools';
 import { othersHold, type LeftOut } from './departmentPnlPage';
 import { datesOf, departmentTiles, rateText, spanText } from './departmentPnlParts';
-import { ALL_DEPARTMENTS, type MonthView } from './forecastPerformanceView';
+import { ALL_DEPARTMENTS } from './forecastPerformanceView';
+import type { PrintedMonth } from './forecastPrinted';
+import { rowPlaces, type ForecastBlock } from './forecastRows';
 import { levelsOf, sellsIn, type MonthViews } from './forecastTable';
 import { gridSheet } from './logisticsColumns';
 
 const NAME_WIDTH = 380;
-const placedAs = (id: string): string | null => {
-  const line = lineOfId(id);
-  if (line?.kind === 'account') return line.code;
-  return line?.kind === 'figure' ? line.id : null;
-};
 const DRAGGED = {
   report: 'pnl', chart: null, shownBy: 'the Department P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every company and the Department P&L', 'New groups, names and what each company shows are under Layout, on All departments.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every company and the Department P&L', 'New groups, names and what each company shows are under Layout, on All departments.'),
 } as const;
 
 function ratesSay(dept: string, split: Pick<ForecastDepartments, 'columns' | 'between'>): string[] {
@@ -64,10 +61,10 @@ function Chart({ months, views, tools }: { months: readonly string[]; views: Mon
       span={spanText(months)}
       series={PNL_SERIES}
       months={months.map((m) => {
-        const t = views[m]?.totals;
+        const v = views[m];
         return {
           month: `${m}-01`,
-          ...(t ? pnlBars({ salesSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, expensesSen: t.expensesSen, netProfitSen: t.netProfitSen }) : { values: {}, bottom: [], under: null }),
+          ...(v ? pnlBars({ ...v.totals, salesSen: v.totals.tradingIncomeSen }, v.soldSen) : { values: {}, bottom: [], under: null }),
         };
       })}
       loading={false}
@@ -97,6 +94,7 @@ type SheetProps = {
   months: readonly string[];
   views: MonthViews;
   columns: GridColumn[];
+  blocks: readonly ForecastBlock[];
   rows: GridRow[];
   split: Pick<ForecastDepartments, 'columns' | 'between'> | null;
   leftOut: LeftOut | null;
@@ -110,10 +108,10 @@ type SheetProps = {
 };
 
 /** The sheet: `every` month of the forecast is what the chart draws, `months` the ones in the dates picked; `words` say what
- *  the figures are, `about` what there is to know of them, `instead` stands in place of the table while there is none; `save`
- *  in the header, `display` under Display, `extra` in the tools, `bar` under them; `selling`: the department shown pays the
- *  charges, none pays it; `leftOut`: what Others holds while it is not ticked. */
-export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, rows, split, leftOut, note, about, save, display, extra, bar, instead }: SheetProps) {
+ *  the figures are, `about` what there is to know of them, `blocks` where the layout has the rows, `instead` stands in place of
+ *  the table while there is none; `save` in the header, `display` under Display, `extra` in the tools, `bar` under them;
+ *  `selling`: the department shown pays the charges, none pays it; `leftOut`: what Others holds while it is not ticked. */
+export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, arrange, department, every, months, views, columns, blocks, rows, split, leftOut, note, about, save, display, extra, bar, instead }: SheetProps) {
   const { dept, label, names } = department;
   const [arranging, setArranging] = useState(false);
   const canArrange = useAuth().can('scm.payment_voucher.post');
@@ -132,15 +130,16 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
     const without = leftOut ? [{ label: 'Not in these figures', value: `Others: ${othersHold(leftOut)}` }] : [];
     return { ...made, meta: [...made.meta, ...(view ? [{ label: 'View', value: view }] : []), { label: 'Department', value: names ?? 'All departments' }, ...without], notes: [note] };
   };
-  const sum = (sen: (v: MonthView) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
+  const sum = (sen: (v: PrintedMonth) => number): number => months.reduce((x, m) => { const v = views[m]; return v ? x + sen(v) : x; }, 0);
   const tiles = !all && split && label ? departmentTiles({
     name: label, hasSales: sellsIn(months.map((m) => views[m])), paidByOthers: !department.selling, salesSub, baseSub: "forecast, the charges' base",
-    salesSen: sum((v) => v.totals.tradingIncomeSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
+    salesSen: sum((v) => v.soldSen), grossSen: sum((v) => v.totals.grossProfitSen), baseSen: sum((v) => v.baseSen),
     expensesSen: sum((v) => v.totals.expensesSen), betweenSen: sum((v) => v.totals.betweenSen), netSen: sum((v) => v.totals.netProfitSen),
   }) : null;
 
   const drag: TableDrag | null = canArrange && !phone && !arranging ? { ...DRAGGED, moves: arrange } : null;
-  const laid = drag ? laidRows('pnl', gridRows(rows, placedAs), arrange.layout, null) : NOT_LAID;
+  const places = rowPlaces(blocks);
+  const laid = drag ? laidRows('pnl', gridRows(rows, (id) => places.get(id) ?? null), arrange.layout, null) : NOT_LAID;
   const table = ready && (
     <FinanceGrid layoutKey={`${fileBase}|${tools.mode}|${tools.showPct ? 1 : 0}`} nameColumn={{ label: 'Account', width: Math.min(NAME_WIDTH, Math.round(window.innerWidth * 0.45)) }}
       columns={columns} rows={withGrips(rows, laid)} fold={tools.fold} showPct={tools.showPct} title={named} subtitle={`${span} · ${words}${level}`}
@@ -151,7 +150,7 @@ export function ForecastSheet({ title, view, words, fileBase, salesSub, tools, a
     <>
       <ReportHeaderActions>
         {save}
-        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => { setArranging((on) => !on); arrange.settle(); } : undefined} layoutOn={arranging} />
+        <ReportExports sheet={sheet} fileBase={`${fileBase}${span ? `-${months[0]}-to-${months.at(-1)}` : ''}${all ? '' : `-${fileNameOf(dept, label)}`}`} onLayout={canArrange && all ? () => setArranging((on) => !on) : undefined} layoutOn={arranging} />
       </ReportHeaderActions>
       {every.length > 0 ? (
         <ForecastToolbar tools={tools} depth={depth} department={department} display={display}

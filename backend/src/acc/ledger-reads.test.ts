@@ -71,7 +71,15 @@ describe('cashLines', () => {
     const r = await cashLines(sb, CO, ['310'], '2026-10-01', '2026-12-31');
     if (!r.ok) throw new Error(r.reason);
     expect(r.lines.map((l) => l.line_id)).toEqual(['l-003', 'l-009', 'l-011']);
-    expect(sb.rpcCalls).toHaveLength(12);
+    expect(sb.rpcCalls).toHaveLength(3);
+  });
+
+  test('a month is one read and a year twelve, so eight months opened at once are eight reads', async () => {
+    for (const [from, to, reads] of [['2026-10-01', '2026-10-31', 1], ['2028-02-01', '2028-02-29', 1], ['2026-01-01', '2026-12-31', 12], ['2024-01-01', '2026-12-31', 12]] as const) {
+      const sb = world();
+      expect((await cashLines(sb, CO, ['310'], from, to)).ok).toBe(true);
+      expect(sb.rpcCalls, `${from} to ${to}`).toHaveLength(reads);
+    }
   });
 
   test('an account code with a quote or a comma reaches the database as one value', async () => {
@@ -93,6 +101,9 @@ describe('stretchesOf', () => {
       const got = stretchesOf(from, to);
       expect(got.length).toBeLessThanOrEqual(12);
       expect(got.flatMap(daysOf), `${from} to ${to}`).toEqual(daysOf({ from, to }));
+      const months = stretchesOf(from, to, 31);
+      expect(months.length).toBeLessThanOrEqual(12);
+      expect(months.flatMap(daysOf), `${from} to ${to}, by month`).toEqual(daysOf({ from, to }));
     }
     expect(stretchesOf('2026-10-02', '2026-10-01')).toEqual([]);
   });

@@ -21,6 +21,7 @@ import {
   type ForecastDepartments, type SupplierPurchases, type TypedGrid, type TypedLine, type TypedMark,
 } from '../../vendor/shared/forecast-pnl';
 import type { ForecastDraft } from './forecastDraft';
+import { unsigned } from './forecastPrinted';
 import type { ForecastFigure } from './forecastRows';
 import { fmtPctBeside } from './reports/FinanceGrid';
 
@@ -185,15 +186,19 @@ export function readBox(kind: BoxKind, text: string): ForecastCell | null | 'bad
 }
 
 /** What leaving a box saves: the amount or the % typed, null to take the typed figure off (the box emptied), undefined
-    when nothing changed, 'bad' when it is no number. An income line (`income`) takes an amount only, never below zero. */
+    when nothing changed, 'bad' when it is no number. An income line (`income`) takes an amount only, never below zero; on one
+    that prints turned round (`turned`, forecastPrinted.ts) what is typed is its amount, in brackets or not. */
 export function typedCell(
-  kind: BoxKind, text: string, rest: string, x: Pick<ShownFigure, 'amountSen' | 'typed' | 'bp'>, income: boolean,
+  kind: BoxKind, text: string, rest: string, x: Pick<ShownFigure, 'amountSen' | 'typed' | 'bp'>, { income, turned }: { income: boolean; turned: boolean },
 ): ForecastCell | null | undefined | 'bad' {
-  const cell = readBox(kind, text);
-  if (cell === null) return x.typed ? null : undefined;
+  const read = readBox(kind, text);
+  if (read === null) return x.typed ? null : undefined;
   if (text.trim() === rest) return undefined;
-  if (cell === 'bad' || (income && (!isAmountCell(cell) || cell.amtSen < 0))) return 'bad';
-  const same = isAmountCell(cell) ? x.typed === 'amount' && cell.amtSen === x.amountSen : x.typed === 'percent' && cell.bp === x.bp;
+  if (read === 'bad') return 'bad';
+  const cell = turned ? unsigned(read) : read;
+  if (income && (!isAmountCell(cell) || cell.amtSen < 0)) return 'bad';
+  const was = (n: number | null): number | null => (n !== null && turned ? 0 - n : n);
+  const same = isAmountCell(cell) ? x.typed === 'amount' && cell.amtSen === was(x.amountSen) : x.typed === 'percent' && cell.bp === was(x.bp);
   return same ? undefined : cell;
 }
 

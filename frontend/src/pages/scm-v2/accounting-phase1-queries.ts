@@ -4,6 +4,7 @@ import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { retryUnlessClientError } from '../../lib/retryPolicy';
 import type { Account, JeLineIn, JournalEntry, JournalEntryLine } from '../../vendor/scm/lib/accounting-queries';
+import type { JournalDocument } from '../../vendor/scm/lib/journal-refs';
 
 export const useCreateAccount = () => {
   const qc = useQueryClient();
@@ -66,9 +67,7 @@ export const useEditJournalEntry = () => {
   });
 };
 
-/** The document an entry was written from, read back to the id its page opens
-    by (backend acc/journal-document) — the card's "Open <document>". */
-export type JournalDocument = { kind: 'SI' | 'SO' | 'PI' | 'API' | 'PV' | 'NOTE' | 'SUPPLIER_NOTE'; id: string; number: string };
+/** `document`: the one the entry was written from, the card's "Open <document>". */
 export type JournalEntryCardData = {
   journalEntry: JournalEntry;
   lines: JournalEntryLine[];

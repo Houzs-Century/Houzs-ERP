@@ -2,7 +2,9 @@
  * pipeline of Hookka's POST /api/payslips for a single worker, minus the
  * production pieces (efficiency allowance). Tested without a database.
  * Phase 5 adds the trip month's commission and trip allowances, the monthly
- * allowances and the backpay deduction. */
+ * allowances and the backpay deduction.
+ * Statutory wages (owner 2026-12-29, as the outside payroll system): the whole
+ * gross less reimbursed claims; EPF also leaves overtime out. */
 import { computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type MonthlyPay, type PayWindow } from "../../scm/shared/hr-payroll";
 import { resolvePcb, type PcbCategory, type PcbStatus } from "../../scm/shared/hr-pcb";
 import type { PayRulesConfig } from "../../scm/shared/hr-pay-rules";
@@ -46,6 +48,12 @@ export type PayslipEmployee = {
   taxCategory: PcbCategory | null;
   taxChildReliefSen: number | null;
 };
+
+/** The tax year before a payroll month. `complete` is false when a month of it is on record nowhere. */
+export type TaxYearSoFar = { remunerationSen: number; epfSen: number; pcbSen: number; otherReliefSen: number; complete: boolean };
+/** Totals another payroll paid from 1 January to the end of `through` (YYYY-MM). */
+export type TaxYtdOpening = { through: string; remunerationSen: number; epfSen: number; pcbSen: number; otherReliefSen: number };
+export type TaxYtdSlip = { period: string; status: string; remunerationSen: number; epfSen: number; pcbSen: number; pcbStatus: string };
 
 export type PayslipFigures = {
   employeeId: number;
@@ -96,6 +104,21 @@ export function advancePayrollMonth(advanceDate: string, e: Pick<PayslipEmployee
   return first && first > own ? first : own;
 }
 
+/** What the tax year already holds before `period`: the entered opening up to its month, then the finalised slips. A draft was never paid, so it does not count. */
+export function taxYearSoFar(period: string, firstPeriod: string | null, opening: TaxYtdOpening | null, slips: readonly TaxYtdSlip[]): TaxYearSoFar {
+  const january = `${period.slice(0, 4)}-01`;
+  const used = opening && opening.through >= january && opening.through < period ? opening : null;
+  const paid = slips.filter((s) => s.period >= january && s.period < period && s.status !== "DRAFT" && s.period > (used?.through ?? ""));
+  const onRecord = new Set(paid.filter((s) => s.pcbStatus !== "UNKNOWN").map((s) => s.period));
+  let complete = true;
+  for (let m = 1; m < Number(period.slice(5, 7)); m++) {
+    const p = `${period.slice(0, 4)}-${String(m).padStart(2, "0")}`;
+    if ((firstPeriod === null || p >= firstPeriod) && p > (used?.through ?? "") && !onRecord.has(p)) complete = false;
+  }
+  const sum = (f: (s: TaxYtdSlip | TaxYtdOpening) => number) => paid.reduce((a, s) => a + f(s), used ? f(used) : 0);
+  return { remunerationSen: sum((s) => s.remunerationSen), epfSen: sum((s) => s.epfSen), pcbSen: sum((s) => s.pcbSen), otherReliefSen: used?.otherReliefSen ?? 0, complete };
+}
+
 const PRO_RATED_ON_LEAVING: ReadonlySet<AllowanceKind> = new Set<AllowanceKind>(["LEADERSHIP", "TRANSPORT", "OVERNIGHT", "KPI", "OTHER"]);
 
 /** A leaver's share of a fixed monthly allowance: calendar days employed in the cycle over the days of a full cycle. Null when nothing is pro-rated. */
@@ -119,6 +142,9 @@ export function payrollPeople(
   });
 }
 
+/** The reimbursed claims in a slip's allowances: paid out, but not wages for EPF, SOCSO or tax. */
+export const claimsSen = (lines: ReadonlyArray<Pick<AllowanceLine, "kind" | "amountSen">>): number => lines.filter((l) => l.kind === "CLAIM").reduce((s, l) => s + l.amountSen, 0);
+
 export function buildPayslip(input: {
   employee: PayslipEmployee;
   period: string;
@@ -137,7 +163,7 @@ export function buildPayslip(input: {
   claims: ReadonlyArray<{ label: string; amountSen: number; note: string | null }>;
   trip?: TripPay | null;
   allowances?: ReadonlyArray<{ kind: AllowanceKind; amountSen: number; note: string | null }>;
-  ytd: { remunerationSen: number; epfSen: number; pcbSen: number };
+  ytd: TaxYearSoFar;
   /** Confirmed overtime hours per date (HC-0125); null keeps punch-derived weekday OT. */
   confirmedOtHoursByDate: ReadonlyMap<string, number> | null;
 }): PayslipFigures {
@@ -175,7 +201,9 @@ export function buildPayslip(input: {
   const allowanceLines: AllowanceLine[] = [...monthlyAllowances, ...input.claims.map((c) => ({ kind: "CLAIM" as const, label: c.label, amountSen: c.amountSen, note: c.note }))];
   const allowancesSen = allowanceLines.filter((a) => a.kind !== "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
   const backpaySen = allowanceLines.filter((a) => a.kind === "BACKPAY").reduce((s, a) => s + a.amountSen, 0);
-  const statutory = statutoryFor((monthly ? pay.basicEarnedSen : 0) + commissionSen, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);
+  const grossSen = pay.grossSen + commissionSen + tripAllowanceSen + allowancesSen;
+  const taxableSen = grossSen - claimsSen(allowanceLines);
+  const statutory = statutoryFor({ epfSen: taxableSen - pay.otPaySen, socsoSen: taxableSen }, { epf: e.epf, socso: e.socso, eis: e.eis }, cfgEnd);
   const pcb = resolvePcb({
     pcbEnabled: e.pcb,
     year,
@@ -183,14 +211,15 @@ export function buildPayslip(input: {
     residency: e.taxResidency,
     category: e.taxCategory,
     childReliefSen: e.taxChildReliefSen,
-    currentRemunerationSen: pay.grossSen + commissionSen,
+    currentRemunerationSen: taxableSen,
     currentEpfSen: statutory.epfEmployeeSen,
     ytdRemunerationSen: input.ytd.remunerationSen,
     ytdEpfSen: input.ytd.epfSen,
     ytdPcbSen: input.ytd.pcbSen,
+    otherReliefSen: input.ytd.otherReliefSen,
+    ytdComplete: input.ytd.complete,
   });
-  const grossSen = pay.grossSen + commissionSen + tripAllowanceSen + allowancesSen;
-  const statutoryEmployeeSen = statutory.epfEmployeeSen + statutory.socsoEmployeeSen + statutory.eisEmployeeSen + pcb.pcbSen;
+  const statutoryEmployeeSen = statutory.epfEmployeeSen + statutory.socsoEmployeeSen + statutory.skbbkEmployeeSen + statutory.eisEmployeeSen + pcb.pcbSen;
   const advanceSen = input.advances.reduce((s, a) => s + a.amountSen, 0);
   const cash = e.paymentMethod === "CASH";
   return {

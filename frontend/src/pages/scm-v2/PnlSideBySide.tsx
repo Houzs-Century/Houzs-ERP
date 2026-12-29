@@ -26,9 +26,10 @@
 // P&L's one layout (owner 2026-12-28; reports/useLayoutMoves).
 // ----------------------------------------------------------------------------
 
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { monthEnd, monthStart } from '../../lib/dateRangePresets';
+import { useReturnState } from '../../lib/returnState';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { mergeColumns, monthlyDepth, pnlLines } from '../../vendor/scm/lib/report-monthly';
 import { linesVisible } from '../../vendor/scm/lib/report-layout';
@@ -53,7 +54,7 @@ import type { LegendItem } from './reports/ColumnLegend';
 import { viewsOn } from './reports/laidAgain';
 import { CodesSwitch, LevelTool, linesWithCodes, useShowCodes } from './reports/statementTools';
 import { AboutFigures, DisplayTools } from './reports/ToolbarPop';
-import { IN_ITS_BLOCK, dragHint, useReportDrag } from './reports/useLayoutMoves';
+import { ACROSS_BLOCKS, dragHint, useReportDrag } from './reports/useLayoutMoves';
 import { useReportRange } from './reports/useReportRange';
 
 type ColumnLook = { label: string; sub: string; mark: NonNullable<StatementColumn['mark']>; tint: ColumnTint | null };
@@ -178,7 +179,7 @@ const PERF_NOTE: Record<PerformanceOn, string> = {
 const MONTH_NOTE = ' By month: the Total over the months, then each month, newest first.';
 const DRAG = {
   parties: false, paused: false, shownBy: 'the Forecast P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on Actual alone.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on Actual alone.'),
 };
 
 export const PnlSideBySideTab = () => {
@@ -195,8 +196,8 @@ export const PnlSideBySideTab = () => {
     if (v === 'month') next.set(PNL_BY_MONTH.param, PNL_BY_MONTH.value); else next.delete(PNL_BY_MONTH.param);
     return next;
   }, { replace: true });
-  const [level, setLevel] = useState<Level>('all');
-  const [showPct, setShowPct] = useState(true);
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [showPct, setShowPct] = useReturnState('showPct', true);
   const [showCodes, setShowCodes] = useShowCodes();
   const tree = useReportTree(level);
 

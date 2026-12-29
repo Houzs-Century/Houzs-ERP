@@ -40,10 +40,13 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   brokenPunchCreditsFullDay: c.brokenPunchCreditsFullDay ? "true" : "false",
   epfEmployeePct: String(c.epfEmployeePct),
   epfEmployerPct: String(c.epfEmployerPct),
-  socsoEmployee: (c.socsoEmployeeSen / 100).toFixed(2),
-  socsoEmployer: (c.socsoEmployerSen / 100).toFixed(2),
-  eisEmployee: (c.eisEmployeeSen / 100).toFixed(2),
-  eisEmployer: (c.eisEmployerSen / 100).toFixed(2),
+  epfEmployerHighPct: String(c.epfEmployerHighPct),
+  socsoEmployeePct: String(c.socsoEmployeePct),
+  socsoEmployerPct: String(c.socsoEmployerPct),
+  skbbkEmployeePct: String(c.skbbkEmployeePct),
+  eisEmployeePct: String(c.eisEmployeePct),
+  eisEmployerPct: String(c.eisEmployerPct),
+  socsoWageCeiling: (c.socsoWageCeilingSen / 100).toFixed(2),
   note: "",
 });
 
@@ -74,10 +77,13 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     brokenPunchCreditsFullDay: d.brokenPunchCreditsFullDay !== "false",
     epfEmployeePct: d.epfEmployeePct,
     epfEmployerPct: d.epfEmployerPct,
-    socsoEmployeeSen: Math.round(Number(d.socsoEmployee) * 100),
-    socsoEmployerSen: Math.round(Number(d.socsoEmployer) * 100),
-    eisEmployeeSen: Math.round(Number(d.eisEmployee) * 100),
-    eisEmployerSen: Math.round(Number(d.eisEmployer) * 100),
+    epfEmployerHighPct: d.epfEmployerHighPct,
+    socsoEmployeePct: d.socsoEmployeePct,
+    socsoEmployerPct: d.socsoEmployerPct,
+    skbbkEmployeePct: d.skbbkEmployeePct,
+    eisEmployeePct: d.eisEmployeePct,
+    eisEmployerPct: d.eisEmployerPct,
+    socsoWageCeilingSen: Math.round(Number(d.socsoWageCeiling) * 100),
   });
 
 const dayLabel = (r: PayRulesConfig) => (r.dayRateDivisorMode === "calendarDays" ? "calendar days (28 to 31)" : r.dayRateDivisorMode === "workingDays" ? "the month's working days" : "26 (Days / month)");
@@ -173,8 +179,9 @@ function Summary({ r }: { r: PayRulesConfig }) {
       {box(
         "Statutory",
         <>
-          EPF {r.epfEmployeePct}% / {r.epfEmployerPct}%, SOCSO {fmtSen(r.socsoEmployeeSen)} / {fmtSen(r.socsoEmployerSen)}, EIS 
-          {fmtSen(r.eisEmployeeSen)} / {fmtSen(r.eisEmployerSen)} (employee / employer), for employees with the switch on.
+          Worked out on the KWSP and PERKESO wage bands of the month's pay: EPF {r.epfEmployeePct}% / {r.epfEmployerPct}% ({r.epfEmployerHighPct}% above RM 5,000), SOCSO{" "}
+          {r.socsoEmployeePct}% / {r.socsoEmployerPct}%, EIS {r.eisEmployeePct}% / {r.eisEmployerPct}% (employee / employer), SKBBK {r.skbbkEmployeePct}% (employee only). SOCSO, SKBBK and EIS
+          stop at {fmtSen(r.socsoWageCeilingSen)}. For employees with the switch on.
         </>,
       )}
     </div>
@@ -363,14 +370,17 @@ export function PayRulesTab() {
                 />
               </div>
               <details className="rounded-md border border-border bg-bg/50 px-2 py-1.5">
-                <summary className="cursor-pointer text-[11px] font-semibold text-ink-secondary">4 · Statutory (EPF / SOCSO / EIS): follows the law, usually leave as is</summary>
+                <summary className="cursor-pointer text-[11px] font-semibold text-ink-secondary">4 · Statutory (EPF / SOCSO / SKBBK / EIS): follows the law, usually leave as is</summary>
                 <div className="mt-2 grid grid-cols-3 gap-2 max-md:grid-cols-1">
                   {num("epfEmployeePct", "EPF employee %")}
-                  {num("epfEmployerPct", "EPF employer %")}
-                  {num("socsoEmployee", "SOCSO employee (RM)")}
-                  {num("socsoEmployer", "SOCSO employer (RM)")}
-                  {num("eisEmployee", "EIS employee (RM)")}
-                  {num("eisEmployer", "EIS employer (RM)")}
+                  {num("epfEmployerPct", "EPF employer %, wages to RM 5,000")}
+                  {num("epfEmployerHighPct", "EPF employer %, wages above RM 5,000")}
+                  {num("socsoEmployeePct", "SOCSO employee %")}
+                  {num("socsoEmployerPct", "SOCSO employer %")}
+                  {num("skbbkEmployeePct", "SKBBK (Lindung 24 Jam) employee %")}
+                  {num("eisEmployeePct", "EIS employee %")}
+                  {num("eisEmployerPct", "EIS employer %")}
+                  {num("socsoWageCeiling", "SOCSO / SKBBK / EIS wage ceiling (RM)")}
                 </div>
               </details>
               <Field label="Note (optional)">

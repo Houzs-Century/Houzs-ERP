@@ -45,6 +45,22 @@ describe("parseEmployeeInput", () => {
     expect(e.taxChildReliefSen).toBeNull();
   });
 
+  test("the year to date paid outside the ERP goes with PCB and with its month", () => {
+    const ytd = { taxYtdThrough: "2026-11", taxYtdWagesSen: 4500000, taxYtdEpfSen: 495000, taxYtdPcbSen: 0, taxYtdReliefSen: "" };
+    const kept = parseEmployeeInput({ ...valid(), pcbEnabled: true, ...ytd }, TODAY);
+    expect(kept).toMatchObject({ taxYtdThrough: "2026-11", taxYtdWagesSen: 4500000, taxYtdEpfSen: 495000, taxYtdPcbSen: 0, taxYtdReliefSen: null });
+    expect(employeeInputProblem(kept)).toBeNull();
+    expect(parseEmployeeInput({ ...valid(), pcbEnabled: false, ...ytd }, TODAY)).toMatchObject({ taxYtdThrough: null, taxYtdWagesSen: null, taxYtdPcbSen: null });
+    expect(parseEmployeeInput({ ...valid(), pcbEnabled: true, ...ytd, taxYtdThrough: "" }, TODAY)).toMatchObject({ taxYtdThrough: null, taxYtdWagesSen: null });
+  });
+
+  test("a year to date with a figure missing is refused: a blank PCB is not RM0", () => {
+    const e = { ...valid(), pcbEnabled: true, taxYtdThrough: "2026-11", taxYtdWagesSen: 4500000, taxYtdEpfSen: 495000, taxYtdPcbSen: null };
+    expect(employeeInputProblem(e)).toMatch(/Year to date: enter/);
+    expect(employeeInputProblem({ ...e, taxYtdPcbSen: -1 })).toMatch(/RM 0.00 or more/);
+    expect(employeeInputProblem({ ...e, taxYtdPcbSen: 0, taxYtdThrough: "2026-13" })).toMatch(/last month/);
+  });
+
   test("a non-numeric amount is kept as NaN so the check refuses it", () => {
     const e = parseEmployeeInput({ empNo: "EMP-1", name: "A", basicSalarySen: "abc" }, TODAY);
     expect(employeeInputProblem(e)).toMatch(/Salary/);

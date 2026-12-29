@@ -21,6 +21,7 @@ import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Person, Tag, mask, type HrCol, type HrStat } from "./HrTablePage";
 import { HR, usePayroll, type Payslip } from "./hrApi";
 import { LateDaysSection } from "./LateDaysSection";
+import { otDayHours, otDayKind, otMultiplierRows } from "./otDetail";
 import { generatePayslipPdf } from "./payslipPdf";
 
 const h2 = (n: number) => String(Math.round(n * 100) / 100);
@@ -72,7 +73,7 @@ export function PayrollTab() {
   const m = (sen: number, show: boolean) => mask(fmtSen(sen), show);
   const stats: HrStat[] = [
     { label: "Gross pay", value: (show) => m(gross, show), sub: `${slips.length} employees`, bar: "bg-primary" },
-    { label: "Deductions", value: (show) => m(deductions, show), sub: "EPF · SOCSO · EIS · advances · penalties", bar: "bg-err" },
+    { label: "Deductions", value: (show) => m(deductions, show), sub: "EPF · SOCSO · SKBBK · EIS · PCB · advances · penalties", bar: "bg-err" },
     { label: "Net pay", value: (show) => m(net, show), sub: "take-home", bar: "bg-synced" },
     { label: "Run status", value: () => (d?.projected ? "Estimate" : d?.status && d.status !== "MIXED" ? d.status.charAt(0) + d.status.slice(1).toLowerCase() : "Mixed"), sub: review > 0 ? `${review} items need review` : "all good", bar: "bg-time" },
   ];
@@ -124,6 +125,7 @@ export function PayrollTab() {
 }
 
 function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip; projected: boolean; onClose: () => void; onAdjusted: () => void }) {
+  const otRows = otMultiplierRows(s.detail.otDays);
   const line = (label: string, value: string, tone?: "neg" | "bold") => (
     <div className={`flex justify-between py-0.5 text-[12px] ${tone === "bold" ? "font-semibold" : ""}`}>
       <span className="text-ink-secondary">{label}</span>
@@ -151,9 +153,13 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           {(s.detail.daysAfterCyclePaySen ?? 0) > 0 && line(`${s.detail.daysAfterCycle} day(s) after the monthly cycle x ${fmtSen(s.dayRateSen)}`, fmtSen(s.detail.daysAfterCyclePaySen ?? 0))}
           {s.absenceDeductionSen > 0 && line(`Absence ${s.absentDays} day(s) x ${fmtSen(s.dayRateSen)}`, `-${fmtSen(s.absenceDeductionSen)}`, "neg")}
           {s.shortHourDeductionSen > 0 && line(`Late / short ${h2(s.shortHours)} h x ${fmtSen(s.hourRateSen)}`, `-${fmtSen(s.shortHourDeductionSen)}`, "neg")}
-          {s.otWeekdayPaySen > 0 && line(`OT weekday ${h2(s.otWeekdayHours)} h`, fmtSen(s.otWeekdayPaySen))}
-          {s.otSundayPaySen > 0 && line(`OT Sunday ${h2(s.otSundayHours)} h`, fmtSen(s.otSundayPaySen))}
-          {s.otHolidayPaySen > 0 && line(`OT public holiday ${h2(s.otHolidayHours)} h`, fmtSen(s.otHolidayPaySen))}
+          {otRows
+            ? otRows.map((o) => <div key={o.label}>{line(`OT ${o.label}`, fmtSen(o.paySen))}</div>)
+            : [
+                ["OT weekday", s.otWeekdayHours, s.otWeekdayPaySen] as const,
+                ["OT Sunday", s.otSundayHours, s.otSundayPaySen] as const,
+                ["OT public holiday", s.otHolidayHours, s.otHolidayPaySen] as const,
+              ].map(([label, hours, sen]) => sen > 0 && <div key={label}>{line(`${label} ${h2(hours)} h`, fmtSen(sen))}</div>)}
           {s.detail.trip?.commission.setByHr
             ? line("Commission (set by HR)", fmtSen(s.detail.trip.commission.amountSen))
             : s.detail.trip?.commission.lines.map((l) => line(`Commission ${fmtSen(l.baseSen)} x ${(l.rateBps / 100).toFixed(2)}%`, fmtSen(l.amountSen)))}
@@ -167,6 +173,7 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Deductions</h3>
           {line("EPF", fmtSen(s.epfEmployeeSen))}
           {line("SOCSO", fmtSen(s.socsoEmployeeSen))}
+          {line("SKBBK (Lindung 24 Jam)", fmtSen(s.skbbkEmployeeSen))}
           {line("EIS", fmtSen(s.eisEmployeeSen))}
           {line("PCB", s.pcbStatus === "DISABLED" ? "not registered" : pcbHasFigure(s.pcbStatus) ? fmtSen(s.pcbSen) : "not computed")}
           {s.advanceSen > 0 && line(`Advance (${s.detail.advanceDates.map(formatDate).join(", ")})`, fmtSen(s.advanceSen))}
@@ -174,6 +181,20 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           {s.penaltySen > 0 && line("Penalty", fmtSen(s.penaltySen))}
           {line("Net pay", fmtSen(s.netSen), "bold")}
         </section>
+        {s.detail.otDays.length > 0 && (
+          <section aria-label="Overtime days">
+            <h3 className="mb-1 text-[10.5px] font-bold uppercase tracking-brand text-ink-muted">Overtime by day</h3>
+            {s.detail.otDays.map((o) => (
+              <div key={o.date} className="flex items-center justify-between gap-2 border-t border-border py-1.5 text-[12px]">
+                <span className="text-ink-secondary">
+                  {formatDate(o.date)} {otDayKind(o)} <span className="font-mono">{otDayHours(o)}</span>
+                </span>
+                {o.paySen !== undefined && <span className="shrink-0 font-mono">{fmtSen(o.paySen)}</span>}
+              </div>
+            ))}
+            {!otRows && <p className="mt-1 text-[11px] text-ink-muted">This payslip was made before the hours were split by multiplier.{s.status === "DRAFT" ? " Regenerate the month to see the split." : ""}</p>}
+          </section>
+        )}
         <LateDaysSection period={s.period} employeeId={s.employeeId} onAdjusted={onAdjusted} />
         <section className="text-[11px] text-ink-muted">
           {s.detail.payPeriod && <div>Pay period {formatDate(s.detail.payPeriod.from)} to {formatDate(s.detail.payPeriod.to)}</div>}
@@ -184,7 +205,6 @@ function SlipDrawer({ slip: s, projected, onClose, onAdjusted }: { slip: Payslip
           {s.detail.trip && s.detail.trip.commission.cutBps > 0 && !s.detail.trip.commission.setByHr && (
             <div>Commission rate cut {(s.detail.trip.commission.cutBps / 100).toFixed(2)}% for {s.detail.trip.commission.missedDays} missed day(s)</div>
           )}
-          {s.detail.otDays.length > 0 && <div>OT: {s.detail.otDays.map((o) => `${formatDate(o.date)} ${o.hours}h${o.kind === "WEEKDAY" ? "" : o.kind === "SUNDAY" ? " Sun" : " PH"}`).join(", ")}</div>}
           {!pcbHasFigure(s.pcbStatus) && s.pcbStatus !== "DISABLED" && <div className="text-amber-800 dark:text-amber-300">{s.detail.pcbNote}</div>}
           <div>Paid by {s.paymentMethod === "CASH" ? "cash" : `${s.bankName ?? "bank"} ${s.bankAccount ?? ""}`}</div>
         </section>

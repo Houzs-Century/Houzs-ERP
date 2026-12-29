@@ -94,6 +94,7 @@ const OCT = '/scm/accounting?tab=pnl&from=2026-10-01&to=2026-10-31';
 type Sheet = { title: string; subtitle: string; tables: Array<{ columns: Array<{ label: string }>; rows: Array<{ label: string; kind: string; depth: number; cells: unknown[] }> }> };
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   window.localStorage.removeItem('fin-statement-codes');
   reads.keys = [];
   reads.fail = false;
@@ -175,6 +176,21 @@ describe('the P&L', () => {
     const [href, opts] = navigateSpy.mock.calls[0]! as [string, { state: { back: { to: string; label: string } } }];
     expect(href).toBe('/scm/accounting?tab=gl&accounts=900-A001%2C900-A014&from=2026-10-01&to=2026-10-31&in=reports');
     expect(opts.state.back).toEqual({ to: OCT, label: 'P&L' });
+  });
+
+  test("Back from the General ledger a category's figure opened finds the page as it stood; opened anew, it is on its defaults (owner 2026-12-29: 退回也是退回从哪里打开)", () => {
+    const page = at(OCT, <PnLTab departmentPicker={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
+    fireEvent.click(screen.getByRole('button', { name: /^501-0000 · SALES · / }));
+    fireEvent.click(screen.getByRole('button', { name: /^Total Operating Expense · / }));
+    page.unmount();
+    const shown = () => [screen.getAllByRole('columnheader')[1]!.textContent, screen.queryByRole('region', { name: 'Lines of 501-0000 SALES' }) !== null];
+    const back = at(OCT, <PnLTab departmentPicker={null} />);
+    expect(shown()).toEqual(['October 2026', true]);
+    back.unmount();
+    at(OCT, <PnLTab departmentPicker={null} />);
+    expect(shown()).toEqual(['October 2026%', false]);
   });
 
   test('% beside switches off: amounts alone on screen and in the export', async () => {

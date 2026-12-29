@@ -6,17 +6,17 @@
  *                   + a leaver's days after the cycle - docked hours x hour rate
  *                   (daily-paid: days worked x day rate - docked hours)
  *   OT            = per day, on that day's pay rules: Sunday and public holiday
- *                   hours in the rules' bands (restDayOtUnits), weekday hours
+ *                   hours in the rules' bands (restDayOtBands), weekday hours
  *                   above the standard day x the employee's multiplier (15 min
  *                   minimum)
  *   gross         = basic earned + OT
- *   statutory     = EPF % of the basic actually paid, SOCSO / EIS flat (Pay Rules),
- *                   each only when the employee's toggle is on
+ *   statutory     = the KWSP / PERKESO wage bands at the Pay Rules rates, each only
+ *                   when the employee's toggle is on
  *   net           = gross - statutory - PCB - advances - penalties (may go below 0)
  *
- * Hookka's choices kept on purpose (the owner: "migrate first, then adjust";
- * Samuel 2026-10-22: statutory as Hookka for now):
- *   - EPF / SOCSO / EIS are flat rates, not the KWSP / PERKESO wage bands.
+ * Statutory follows the outside payroll system (owner 2026-12-29), replacing
+ * Hookka's flat rates. Hookka's choices kept on purpose (the owner: "migrate
+ * first, then adjust"):
  *   - No proration on joining: the cycle's working days before the join date
  *     count as absent (the unified salary / 26 rule). Days after a resignation
  *     dock too.
@@ -27,7 +27,7 @@
  * (check-shared-mirrors.mjs).
  */
 import type { PayRulesConfig } from "./hr-pay-rules";
-import { payrollDayRateSen, payrollHourRateSen, restDayOtUnits } from "./hr-pay-rules";
+import { payrollDayRateSen, payrollHourRateSen, restDayOtBands } from "./hr-pay-rules";
 import { isWorkingDay } from "./hr-labor";
 
 /** Weekday OT shorter than this earns nothing. */
@@ -118,13 +118,26 @@ export type PayEmployee = {
   resignedOn: string;
 };
 
+export type OtBand = { hours: number; multiplier: number; paySen: number };
+export type OtDay = { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY"; paySen: number; bands: OtBand[] };
+
+/** The month's overtime by multiplier, lowest first: how many hours were paid at x1, at x1.5 and so on. Adds up to the overtime pay. */
+export function otByMultiplier(days: ReadonlyArray<{ bands: readonly OtBand[] }>): OtBand[] {
+  const by = new Map<number, OtBand>();
+  for (const b of days.flatMap((d) => d.bands)) {
+    const at = by.get(b.multiplier) ?? { hours: 0, multiplier: b.multiplier, paySen: 0 };
+    by.set(b.multiplier, { ...at, hours: round2(at.hours + b.hours), paySen: at.paySen + b.paySen });
+  }
+  return [...by.values()].sort((a, b) => a.multiplier - b.multiplier);
+}
+
 export type MonthlyPay = {
   daysWorked: number;
   absentDays: number;
   absentDates: string[];
   paidLeaveDates: string[];
   halfAbsentDates: string[];
-  otDays: { date: string; hours: number; kind: "WEEKDAY" | "SUNDAY" | "HOLIDAY" }[];
+  otDays: OtDay[];
   otWeekdayHours: number;
   otSundayHours: number;
   otHolidayHours: number;
@@ -190,10 +203,17 @@ export function computeMonthlyPay(input: {
   let otWeekdayHours = 0;
   let otSundayHours = 0;
   let otHolidayHours = 0;
-  let wk = 0;
-  let sun = 0;
-  let hol = 0;
-  const otDays: MonthlyPay["otDays"] = [];
+  const exactSen = new Map<OtDay["kind"], number>();
+  const otPaidSen = (kind: OtDay["kind"]) => Math.round(exactSen.get(kind) ?? 0);
+  const otDays: OtDay[] = [];
+  const addOtDay = (date: string, kind: OtDay["kind"], baseSen: number, bands: ReadonlyArray<{ hours: number; multiplier: number }>) => {
+    const paid = bands.map((b) => {
+      const before = otPaidSen(kind);
+      exactSen.set(kind, (exactSen.get(kind) ?? 0) + b.hours * b.multiplier * baseSen);
+      return { hours: round2(b.hours), multiplier: b.multiplier, paySen: otPaidSen(kind) - before };
+    });
+    otDays.push({ date, hours: round2(bands.reduce((s, b) => s + b.hours, 0)), kind, paySen: paid.reduce((s, b) => s + b.paySen, 0), bands: paid });
+  };
   // A confirmed-OT map (HC-0125) makes weekday OT the worker-reported, supervisor-
   // confirmed hours, so a punch that merely ran past the shift end no longer pays
   // OT. Its dates join the logged days so an OT claim still pays on a day with no
@@ -210,21 +230,15 @@ export function computeMonthlyPay(input: {
     if (sunday || holiday) {
       const rh = cfg.restDayOtNeedsApproval && input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : h;
       if (rh <= 0) continue;
-      const pay = restDayOtUnits(rh, sunday ? "SUNDAY" : "HOLIDAY", cfg) * base;
-      if (sunday) {
-        otSundayHours += rh;
-        sun += pay;
-      } else {
-        otHolidayHours += rh;
-        hol += pay;
-      }
-      otDays.push({ date, hours: round2(rh), kind: sunday ? "SUNDAY" : "HOLIDAY" });
+      const kind = sunday ? "SUNDAY" : "HOLIDAY";
+      if (sunday) otSundayHours += rh;
+      else otHolidayHours += rh;
+      addOtDay(date, kind, base, restDayOtBands(rh, kind, cfg));
     } else if (std > 0) {
       const ot = input.confirmedOtHoursByDate ? round2(input.confirmedOtHoursByDate.get(date) ?? 0) : countableOt(h - std);
       if (ot > 0) {
         otWeekdayHours += ot;
-        wk += ot * base * mult;
-        otDays.push({ date, hours: ot, kind: "WEEKDAY" });
+        addOtDay(date, "WEEKDAY", base, [{ hours: ot, multiplier: mult }]);
       }
     }
   }
@@ -254,9 +268,9 @@ export function computeMonthlyPay(input: {
   const basicEarnedSen = daily
     ? Math.max(0, Math.round(daysWorked * e.dailyRateSen) - shortHourDeductionSen)
     : Math.max(0, Math.max(0, e.salarySen + daysAfterCyclePaySen - absenceDeductionSen) - shortHourDeductionSen);
-  const otWeekdayPaySen = Math.round(wk);
-  const otSundayPaySen = Math.round(sun);
-  const otHolidayPaySen = Math.round(hol);
+  const otWeekdayPaySen = otPaidSen("WEEKDAY");
+  const otSundayPaySen = otPaidSen("SUNDAY");
+  const otHolidayPaySen = otPaidSen("HOLIDAY");
   const otPaySen = otWeekdayPaySen + otSundayPaySen + otHolidayPaySen;
   return {
     daysWorked,
@@ -285,15 +299,53 @@ export function computeMonthlyPay(input: {
   };
 }
 
-export type Statutory = { epfEmployeeSen: number; epfEmployerSen: number; socsoEmployeeSen: number; socsoEmployerSen: number; eisEmployeeSen: number; eisEmployerSen: number };
+export type Statutory = {
+  epfEmployeeSen: number;
+  epfEmployerSen: number;
+  socsoEmployeeSen: number;
+  socsoEmployerSen: number;
+  skbbkEmployeeSen: number;
+  eisEmployeeSen: number;
+  eisEmployerSen: number;
+};
 
-export function statutoryFor(epfWagesSen: number, flags: { epf: boolean; socso: boolean; eis: boolean }, cfg: PayRulesConfig): Statutory {
+export const EPF_HIGH_WAGE_SEN = 500_000;
+const EPF_BAND_TOP_SEN = 2_000_000;
+const EPF_NIL_SEN = 1_000;
+const SOCSO_LOW_BANDS_SEN = [0, 3_000, 5_000, 7_000, 10_000, 14_000, 20_000] as const;
+const bps = (pct: number): number => Math.round(pct * 100);
+
+/** EPF Third Schedule: the rate on the top of the wage band (RM 20 wide to RM 5,000, RM 100 wide to RM 20,000, the exact wage above), up to the next ringgit. */
+export function epfContributionSen(wagesSen: number, pct: number): number {
+  if (wagesSen <= EPF_NIL_SEN) return 0;
+  const width = wagesSen <= EPF_HIGH_WAGE_SEN ? 2_000 : 10_000;
+  const top = wagesSen > EPF_BAND_TOP_SEN ? wagesSen : Math.ceil(wagesSen / width) * width;
+  return Math.ceil((top * bps(pct)) / 1_000_000) * 100;
+}
+
+/** PERKESO schedule (SOCSO, SKBBK, EIS): the rate on the middle of the wage band (RM 100 wide, narrower under RM 200, the last band at the ceiling), to 5 sen; a half goes to the figure ending in 5 sen, as the printed table does. */
+export function perkesoContributionSen(wagesSen: number, pct: number, ceilingSen: number): number {
+  if (wagesSen <= 0) return 0;
+  const w = Math.min(wagesSen, ceilingSen);
+  const low = SOCSO_LOW_BANDS_SEN.findIndex((top) => w <= top);
+  const mid = low > 0 ? (SOCSO_LOW_BANDS_SEN[low - 1] + SOCSO_LOW_BANDS_SEN[low]) / 2 : Math.ceil(w / 10_000) * 10_000 - 5_000;
+  const steps = (mid * bps(pct)) / 50_000;
+  const down = Math.floor(steps);
+  if (steps - down === 0.5) return (down % 2 === 1 ? down : down + 1) * 5;
+  return Math.round(steps) * 5;
+}
+
+/** SKBBK (Lindung 24 Jam) is the employee's alone and goes with the SOCSO switch. */
+export function statutoryFor(wages: { epfSen: number; socsoSen: number }, flags: { epf: boolean; socso: boolean; eis: boolean }, cfg: PayRulesConfig): Statutory {
+  const epf = (pct: number) => (flags.epf ? epfContributionSen(wages.epfSen, pct) : 0);
+  const perkeso = (on: boolean, pct: number) => (on ? perkesoContributionSen(wages.socsoSen, pct, cfg.socsoWageCeilingSen) : 0);
   return {
-    epfEmployeeSen: flags.epf ? Math.round((epfWagesSen * cfg.epfEmployeePct) / 100) : 0,
-    epfEmployerSen: flags.epf ? Math.round((epfWagesSen * cfg.epfEmployerPct) / 100) : 0,
-    socsoEmployeeSen: flags.socso ? cfg.socsoEmployeeSen : 0,
-    socsoEmployerSen: flags.socso ? cfg.socsoEmployerSen : 0,
-    eisEmployeeSen: flags.eis ? cfg.eisEmployeeSen : 0,
-    eisEmployerSen: flags.eis ? cfg.eisEmployerSen : 0,
+    epfEmployeeSen: epf(cfg.epfEmployeePct),
+    epfEmployerSen: epf(wages.epfSen > EPF_HIGH_WAGE_SEN ? cfg.epfEmployerHighPct : cfg.epfEmployerPct),
+    socsoEmployeeSen: perkeso(flags.socso, cfg.socsoEmployeePct),
+    socsoEmployerSen: perkeso(flags.socso, cfg.socsoEmployerPct),
+    skbbkEmployeeSen: perkeso(flags.socso, cfg.skbbkEmployeePct),
+    eisEmployeeSen: perkeso(flags.eis, cfg.eisEmployeePct),
+    eisEmployerSen: perkeso(flags.eis, cfg.eisEmployerPct),
   };
 }

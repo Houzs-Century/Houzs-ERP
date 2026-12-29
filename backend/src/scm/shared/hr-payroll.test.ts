@@ -2,8 +2,8 @@ import { describe, expect, test } from "vitest";
 import { DEFAULT_PAY_RULES, normalizePayRules } from "./hr-pay-rules";
 
 const FLAT_PRE_BANDS_RULES = normalizePayRules({});
-import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
-import { residentPcbSen, resolvePcb } from "./hr-pcb";
+import { absenceCutoffYmd, computeMonthlyPay, daysInclusive, effectiveSalaryBetween, epfContributionSen, otByMultiplier, perkesoContributionSen, statutoryFor, variablePayWindow, type PayEmployee } from "./hr-payroll";
+import { residentPcbSen, residentTaxSen, resolvePcb } from "./hr-pcb";
 
 const deepavali = new Set(["2026-10-20"]);
 const monthly: PayEmployee = { payMode: "MONTHLY", salarySen: 260000, dailyRateSen: 0, workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, joinDate: "", resignedOn: "" };
@@ -68,7 +68,7 @@ describe("computeMonthlyPay on the 23rd-to-22nd cycle", () => {
     });
     expect(p.daysWorked).toBe(25);
     expect(p.absentDates).toEqual(["2026-11-24"]);
-    expect(p.otDays).toEqual([{ date: "2026-11-25", hours: 2, kind: "WEEKDAY" }]);
+    expect(p.otDays).toMatchObject([{ date: "2026-11-25", hours: 2, kind: "WEEKDAY", paySen: p.otPaySen }]);
     expect(p.basicEarnedSen).toBe(260000 - p.dayRateSen);
   });
 
@@ -196,7 +196,7 @@ describe("computeMonthlyPay", () => {
     expect(clean.daysWorked).toBe(13);
     expect(clean.absentDates).toEqual(after);
     expect(clean.basicEarnedSen).toBe(260000 - 13 * clean.dayRateSen);
-    expect(clean.otDays).toEqual([{ date: "2026-10-15", hours: 2, kind: "WEEKDAY" }]);
+    expect(clean.otDays).toMatchObject([{ date: "2026-10-15", hours: 2, kind: "WEEKDAY", paySen: clean.otPaySen }]);
     expect(stray).toEqual(clean);
     const daily = computeMonthlyPay({ ...base, employee: { ...leaver, payMode: "DAILY", dailyRateSen: 8000 }, days: october([], {}), confirmedOtHoursByDate: null });
     expect(daily.daysWorked).toBe(13);
@@ -302,28 +302,94 @@ describe("effectiveSalaryBetween", () => {
   });
 });
 
-describe("statutoryFor (Hookka flat rates)", () => {
-  test("EPF 11% / 13% of salary, SOCSO and EIS flat, only when on", () => {
-    expect(statutoryFor(260000, { epf: true, socso: true, eis: true }, DEFAULT_PAY_RULES)).toEqual({
-      epfEmployeeSen: 28600,
-      epfEmployerSen: 33800,
-      socsoEmployeeSen: 745,
-      socsoEmployerSen: 2615,
-      eisEmployeeSen: 390,
-      eisEmployerSen: 390,
+describe("statutoryFor (KWSP / PERKESO wage bands)", () => {
+  const ON = { epf: true, socso: true, eis: true };
+  const all = (sen: number) => statutoryFor({ epfSen: sen, socsoSen: sen }, ON, DEFAULT_PAY_RULES);
+
+  test("two December 2026 payslips of the outside payroll system, to the sen", () => {
+    expect(all(508954)).toEqual({
+      epfEmployeeSen: 56100,
+      epfEmployerSen: 61200,
+      socsoEmployeeSen: 2525,
+      socsoEmployerSen: 8835,
+      skbbkEmployeeSen: 3785,
+      eisEmployeeSen: 1010,
+      eisEmployerSen: 1010,
     });
-    expect(statutoryFor(260000, { epf: false, socso: false, eis: false }, DEFAULT_PAY_RULES).epfEmployeeSen).toBe(0);
+    expect(all(412541)).toEqual({
+      epfEmployeeSen: 45600,
+      epfEmployerSen: 53900,
+      socsoEmployeeSen: 2075,
+      socsoEmployerSen: 7265,
+      skbbkEmployeeSen: 3115,
+      eisEmployeeSen: 830,
+      eisEmployerSen: 830,
+    });
+  });
+
+  test("published PERKESO bands: RM2,900 to RM3,000, and the RM6,000 ceiling", () => {
+    expect(all(300000)).toMatchObject({ socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215, eisEmployeeSen: 590 });
+    expect(all(600000)).toMatchObject({ socsoEmployeeSen: 2975, socsoEmployerSen: 10415, skbbkEmployeeSen: 4465, eisEmployeeSen: 1190 });
+    expect(all(2500000)).toMatchObject({ socsoEmployeeSen: 2975, socsoEmployerSen: 10415, skbbkEmployeeSen: 4465, eisEmployeeSen: 1190 });
+  });
+
+  test("the bands under RM200 are narrower", () => {
+    const socso = (sen: number) => [1.75, 0.5].map((pct) => perkesoContributionSen(sen, pct, 600000));
+    expect([5000, 14000, 20000, 20001].map(socso)).toEqual([[70, 20], [210, 60], [295, 85], [435, 125]]);
+    expect(perkesoContributionSen(0, 0.5, 600000)).toBe(0);
+  });
+
+  test("EPF: RM20 bands to RM5,000, RM100 bands to RM20,000, the exact wage above; the employer rate drops above RM5,000", () => {
+    expect(epfContributionSen(1000, 11)).toBe(0);
+    expect(epfContributionSen(1001, 11)).toBe(300);
+    expect(epfContributionSen(260000, 11)).toBe(28600);
+    expect(epfContributionSen(260001, 11)).toBe(28900);
+    expect(all(500000)).toMatchObject({ epfEmployeeSen: 55000, epfEmployerSen: 65000 });
+    expect(all(500001)).toMatchObject({ epfEmployeeSen: 56100, epfEmployerSen: 61200 });
+    expect(epfContributionSen(2000001, 11)).toBe(220100);
+  });
+
+  test("each switch turns off its own deduction; SKBBK goes with SOCSO", () => {
+    const none = { epfEmployeeSen: 0, epfEmployerSen: 0, socsoEmployeeSen: 0, socsoEmployerSen: 0, skbbkEmployeeSen: 0, eisEmployeeSen: 0, eisEmployerSen: 0 };
+    const wages = { epfSen: 300000, socsoSen: 300000 };
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: false }, DEFAULT_PAY_RULES)).toEqual(none);
+    expect(statutoryFor(wages, { epf: false, socso: true, eis: false }, DEFAULT_PAY_RULES)).toEqual({ ...none, socsoEmployeeSen: 1475, socsoEmployerSen: 5165, skbbkEmployeeSen: 2215 });
+    expect(statutoryFor(wages, { epf: false, socso: false, eis: true }, DEFAULT_PAY_RULES)).toEqual({ ...none, eisEmployeeSen: 590, eisEmployerSen: 590 });
   });
 });
 
 describe("PCB", () => {
-  test("resident single RM6,000 in January: RM207.50", () => {
-    expect(residentPcbSen({ monthIndex: 1, currentRemunerationSen: 600000, currentEpfSen: 66000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, category: "SINGLE", childReliefSen: 0 })).toBe(20750);
+  const january = { year: 2026, monthIndex: 1, currentRemunerationSen: 600000, currentEpfSen: 66000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, otherReliefSen: 0, category: "SINGLE" as const, childReliefSen: 0 };
+  test("resident single RM6,000 in January: RM207.50 in 2026, RM180.00 with the YA 2027 relief", () => {
+    expect(residentPcbSen(january)).toBe(20750);
+    expect(residentPcbSen({ ...january, year: 2027 })).toBe(18000);
   });
   test("RM3,000 owes nothing once the rebate is applied", () => {
-    expect(residentPcbSen({ monthIndex: 1, currentRemunerationSen: 300000, currentEpfSen: 33000, ytdRemunerationSen: 0, ytdEpfSen: 0, ytdPcbSen: 0, category: "SINGLE", childReliefSen: 0 })).toBe(0);
+    expect(residentPcbSen({ ...january, currentRemunerationSen: 300000, currentEpfSen: 33000 })).toBe(0);
   });
-  const base = { year: 2026, monthIndex: 10, currentEpfSen: 66000, ytdRemunerationSen: 5400000, ytdEpfSen: 594000, ytdPcbSen: 186750 };
+  const december = { ...january, monthIndex: 12, currentRemunerationSen: 500000, currentEpfSen: 55000, ytdRemunerationSen: 4800000, ytdEpfSen: 418000, ytdPcbSen: 10000 };
+  test("December settles the year: tax on the whole year less the PCB already paid; the rebate goes above RM35,000", () => {
+    expect(residentPcbSen(december)).toBe(90000 - 10000);
+    expect(residentPcbSen({ ...december, ytdRemunerationSen: 4300000 })).toBe(60000 - 40000 - 10000);
+  });
+  test("under RM10 nothing is deducted; other declared reliefs lower the tax", () => {
+    expect(residentPcbSen({ ...december, ytdPcbSen: 89001 })).toBe(0);
+    expect(residentPcbSen({ ...december, ytdPcbSen: 89000 })).toBe(1000);
+    expect(residentPcbSen({ ...december, ytdPcbSen: 88998 })).toBe(1005);
+    expect(residentPcbSen({ ...december, otherReliefSen: 100000 })).toBe(residentPcbSen(december) - 6000);
+  });
+  test("YA 2027 tax at the top of each band, as LHDN Table 1 prints it", () => {
+    expect([100, 150, 400, 600, 1000].map((k) => residentTaxSen(k * 100000, 2027))).toEqual([910000, 2110000, 8360000, 13560000, 24760000]);
+    expect(residentTaxSen(10000000, 2026)).toBe(940000);
+  });
+  const base = { year: 2026, monthIndex: 10, currentEpfSen: 66000, ytdRemunerationSen: 5400000, ytdEpfSen: 594000, ytdPcbSen: 186750, otherReliefSen: 0, ytdComplete: true };
+  test("a gap in the earlier months is UNKNOWN, never a guess; a non-resident does not need them", () => {
+    const resident = { ...base, ytdComplete: false, pcbEnabled: true, residency: "RESIDENT" as const, category: "SINGLE" as const, childReliefSen: 0 };
+    expect(resolvePcb({ ...resident, currentRemunerationSen: 600000 })).toMatchObject({ status: "UNKNOWN", pcbSen: 0, missing: ["yearToDate"] });
+    expect(resolvePcb({ ...resident, category: null, currentRemunerationSen: 100000 }).missing).toEqual(["taxCategory", "yearToDate"]);
+    expect(resolvePcb({ ...resident, residency: "NON_RESIDENT", currentRemunerationSen: 200000 }).status).toBe("COMPUTED");
+    expect(resolvePcb({ ...resident, year: 2028, currentRemunerationSen: 600000 }).missing).toEqual(["taxSchedule"]);
+  });
   test("a missing profile is UNKNOWN, not RM0, unless nil under every profile", () => {
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: null, category: null, childReliefSen: null, currentRemunerationSen: 600000 }).status).toBe("UNKNOWN");
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: "RESIDENT", category: null, childReliefSen: null, currentRemunerationSen: 600000 }).status).toBe("UNKNOWN");
@@ -332,5 +398,43 @@ describe("PCB", () => {
   test("off is DISABLED; non-resident is a flat 30%", () => {
     expect(resolvePcb({ ...base, pcbEnabled: false, residency: "RESIDENT", category: "SINGLE", childReliefSen: 0, currentRemunerationSen: 600000 }).status).toBe("DISABLED");
     expect(resolvePcb({ ...base, pcbEnabled: true, residency: "NON_RESIDENT", category: null, childReliefSen: null, currentRemunerationSen: 200000 })).toMatchObject({ status: "COMPUTED", pcbSen: 60000 });
+  });
+});
+
+describe("overtime by multiplier and by day", () => {
+  const rules = normalizePayRules({ ...DEFAULT_PAY_RULES, restDayOtNeedsApproval: true, sundayOtTier1Hours: 4, sundayOtTier1Multiplier: 0.5, sundayOtTier2Hours: 8, sundayOtTier2Multiplier: 1, sundayOtMultiplier: 2 });
+  const pay = (confirmed: [string, number][], over: Partial<PayEmployee> = {}, holidays = new Set<string>()) =>
+    computeMonthlyPay({
+      employee: { ...monthly, salarySen: 205000, workingHoursPerDay: 7.5, ...over },
+      year: 2026, month: 12, cycle: DEC, window: DEC, days: [], holidays, shortHours: 0, rulesOn: () => rules, absenceThrough: "2026-11-22", halfPaidLeave: null,
+      confirmedOtHoursByDate: new Map(confirmed),
+    });
+
+  test("the month's hours are split by the multiplier they were paid at, and add up to the overtime pay", () => {
+    const p = pay([["2026-11-24", 2.5], ["2026-11-28", 2.5], ["2026-12-01", 4.5], ["2026-12-04", 1.5], ["2026-12-08", 3], ["2026-12-09", 2.25], ["2026-12-13", 22], ["2026-12-15", 1.5], ["2026-12-16", 2.75], ["2026-12-21", 2], ["2026-12-22", 2]]);
+    expect(otByMultiplier(p.otDays)).toEqual([
+      { multiplier: 0.5, hours: 4, paySen: 1856 },
+      { multiplier: 1, hours: 4, paySen: 3712 },
+      { multiplier: 1.5, hours: 24.5, paySen: 34104 },
+      { multiplier: 2, hours: 14, paySen: 25984 },
+    ]);
+    expect(p.otPaySen).toBe(65656);
+    expect(p.otDays.find((d) => d.date === "2026-12-13")).toEqual({
+      date: "2026-12-13", hours: 22, kind: "SUNDAY", paySen: 31552,
+      bands: [{ hours: 4, multiplier: 0.5, paySen: 1856 }, { hours: 4, multiplier: 1, paySen: 3712 }, { hours: 14, multiplier: 2, paySen: 25984 }],
+    });
+  });
+
+  test("odd hours still add up to the sen, day by day and band by band", () => {
+    const p = pay([["2026-11-24", 1.33], ["2026-11-25", 0.77], ["2026-11-26", 2.41], ["2026-11-29", 5.67], ["2026-12-02", 9.13], ["2026-12-06", 8.29]], { salarySen: 213700, workingHoursPerDay: 9 }, new Set(["2026-12-02"]));
+    const total = (rows: readonly { paySen: number }[]) => rows.reduce((s, r) => s + r.paySen, 0);
+    expect(total(p.otDays)).toBe(p.otPaySen);
+    expect(total(otByMultiplier(p.otDays))).toBe(p.otPaySen);
+    expect(p.otDays.every((d) => total(d.bands) === d.paySen)).toBe(true);
+    expect(total(p.otDays.filter((d) => d.kind === "WEEKDAY"))).toBe(p.otWeekdayPaySen);
+  });
+
+  test("no overtime, no rows", () => {
+    expect(otByMultiplier(pay([]).otDays)).toEqual([]);
   });
 });

@@ -171,7 +171,7 @@ describe('typing over the Performance view', () => {
     expect(box(`${SALARY} amount`).title).toBe("Dec 2026. Typed for Operation, G&A. The system's figure is 20,000.00. Empty the box to go back to it.");
     expect(decOf('total:expenses')).toBe('65,000.00');
     await waitFor(() => expect(sent).toEqual([{ month: '2026-12', line: 'acc:900-S001', cells: { operation: { amtSen: 2_250_000 }, ga: { amtSen: 750_000 } } }]));
-    expect(screen.queryByText(/saved/)).toBeNull();
+    expect(screen.queryByText(/: saved/)).toBeNull();
     back();
     expect(await screen.findByText('900-S001 · SALARY, Dec 2026: saved')).toBeTruthy();
     expect(pair(SALARY)).toEqual(['30,000.00', '15.0%']);

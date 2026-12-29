@@ -145,7 +145,10 @@ function ReportStrip({ current, entries, range, pinned, onPinned }: ReportListPr
   const onEnter = (e: ReactPointerEvent) => {
     if (e.pointerType !== 'mouse' || pinned) return;
     window.clearTimeout(closeTimer.current);
-    if (open) return;
+    /* Back on a document stands where this strip is, so on the way back (owner 2026-12-29) the page
+       comes up under a pointer that never moved: the list stays shut over the figures. */
+    const still = e.nativeEvent.movementX === 0 && e.nativeEvent.movementY === 0;
+    if (open || still) return;
     window.clearTimeout(openTimer.current);
     openTimer.current = window.setTimeout(() => setOpen(true), OPEN_DELAY_MS);
   };

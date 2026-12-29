@@ -260,6 +260,23 @@ describe('the Showroom', () => {
     await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=performance&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11%2C12&keys=900-R048'));
   });
 
+  test('lines the layout has in blocks that read the other way: each showroom’s row turned round, its % still of its sales, what is typed its amount', async () => {
+    const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account' as const, code }));
+    forecast = { ...forecast, layout: { stored: true, blocks: { ...LAYOUT.blocks, otherIncome: placed('900-R048'), costOfSales: placed('500-0003') } } };
+    await draw('&fdept=showroom');
+    fireEvent.click(screen.getByRole('button', { name: 'Show the showrooms of 900-R048' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the showrooms of 601-0003' }));
+    expect([dec('acc:900-R048'), pair(`2026-12 ${RENT}, North`), dec('acc:500-0003:11'), pair(`2026-12 ${GOODS}, North`)]).toEqual(['(8,000.00)', ['(8,000.00)', '(6.5%)'], '(100,000.00)', ['45,000.00', '45.0%']]);
+    const net = dec('net');
+    type(`2026-12 ${RENT}, South amount`, '1000');
+    type(`2026-12 ${SOFA}, South amount`, '40000');
+    expect([dec('acc:900-R048:12'), dec('acc:900-R048'), dec('acc:500-0003'), pair(`2026-12 ${GOODS}, South`)]).toEqual(['(1,000.00)', '(9,000.00)', '(140,000.00)', ['20,000.00', '50.0%']]);
+    expect([net, dec('net')]).toEqual(['49,400.00', '65,200.00']);
+    await waitFor(() => expect(sent).toEqual([
+      { month: '2026-12', line: 'acc:900-R048', cells: { 12: { amtSen: 100_000 } } }, { month: '2026-12', line: 'acc:500-0003', cells: { 12: { amtSen: 4_000_000 } } },
+    ]));
+  });
+
   test('someone who may not write: each showroom with a figure, no box', async () => {
     auth.write = false;
     await draw('&fdept=showroom');

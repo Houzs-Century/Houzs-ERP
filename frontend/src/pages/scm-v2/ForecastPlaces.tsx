@@ -19,9 +19,10 @@
 // forecastPlacesView.ts. Actual's new orders are the sales typed here
 // (vendor/shared/forecast-auto.ts).
 // ----------------------------------------------------------------------------
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
+import { useReturnState } from '../../lib/returnState';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useForecastDepartments, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import { placeSalesCodes, typedPlaces } from '../../vendor/shared/forecast-places';
@@ -31,9 +32,10 @@ import { ForecastSheet } from './ForecastSheet';
 import { SourcePanel, linesBehind, sourceRow, tableSources } from './ForecastSource';
 import { useForecastDepartment } from './ForecastTools';
 import { hasFigure, typedRow, useTypeOver, type TypedTable } from './ForecastTypedRow';
-import { windowName, type ActualLine } from './forecastActualView';
-import { ALL_DEPARTMENTS, departmentChoices, departmentMonths, performanceRange, placeMonths, viewOf, type MonthView } from './forecastPerformanceView';
+import { windowName } from './forecastActualView';
+import { ALL_DEPARTMENTS, departmentChoices, departmentMonths, performanceRange, placeMonths, viewOf } from './forecastPerformanceView';
 import { isAveraged, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
+import { printingOf, type PrintedLine, type PrintedMonth } from './forecastPrinted';
 import { chargesAsOne, othersNotTicked, showroomChoices, showroomParts, withShowroomsAdded } from './forecastShowrooms';
 import { forecastColumns, forecastTableRows, monthsWithin } from './forecastTable';
 import type { GridRow } from './reports/FinanceGrid';
@@ -59,13 +61,14 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const tq = useForecastTyped(true);
   const { typed, type } = useTypeForecast(tq.data?.months);
   const canType = useAuth().can('scm.payment_voucher.write');
-  const [showEmpty, setShowEmpty] = useState(false);
-  const [closed, setClosed] = useState<ReadonlySet<string>>(NONE);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(NONE);
+  const [showEmpty, setShowEmpty] = useReturnState('showEmpty', false);
+  const [closed, setClosed] = useReturnState<ReadonlySet<string>>('closed', NONE);
+  const [opened, setOpened] = useReturnState<ReadonlySet<string>>('opened', NONE);
   const depts = dq.data?.departments ?? null;
   const places = depts?.places ?? null;
   const blocks = useMemo(() => blocksWith([]), [blocksWith]);
-  const onType = useTypeOver(depts, typed, type, say);
+  const printing = useMemo(() => printingOf(blocks, null), [blocks]);
+  const onType = useTypeOver(depts, typed, printing, type, say);
   const months = useMemo(() => {
     const keyed = [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort();
     return placeMonths([...keyed, ...Object.keys(typed ?? {})], today, performanceRange(keyed, today));
@@ -85,12 +88,15 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
     () => (parts && several ? Object.fromEntries(Object.entries(byMonth).map(([m, x]) => [m, withShowroomsAdded(x, parts, several.map((u) => u.key))])) : byMonth),
     [byMonth, parts, several],
   );
-  const views = useMemo<Record<string, MonthView | undefined>>(() => Object.fromEntries(Object.entries(atMonth).map(([m, x]) => [m, viewOf(x, dept)])), [atMonth, dept]);
+  const views = useMemo<Record<string, PrintedMonth | undefined>>(
+    () => Object.fromEntries(Object.entries(atMonth).map(([m, x]) => [m, printing.month(viewOf(x, dept))])),
+    [atMonth, dept, printing],
+  );
   const linesAt = useMemo(
     () => new Map(Object.entries(atMonth).map(([m, x]) => [
-      m, new Map([[ALL_DEPARTMENTS, x.total.lines] as const, ...x.departments.map((d) => [d.key, d.lines] as const)].map(([key, lines]) => [key, new Map(lines.map((l) => [l.code, l]))])),
+      m, new Map([[ALL_DEPARTMENTS, x.total] as const, ...x.departments.map((d) => [d.key, d] as const)].map(([key, own]) => [key, new Map(printing.lines(own).lines.map((l) => [l.code, l]))])),
     ])),
-    [atMonth],
+    [atMonth, printing],
   );
   const shown = useMemo(() => monthsWithin(months, tools.from, tools.to), [months, tools.from, tools.to]);
 
@@ -103,13 +109,14 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const over = windowName(depts.months);
   const products = placeSalesCodes(places);
   const typedAt = new Map(months.map((m) => [m, typedPlaces(ownOf(typed, m), accounts)] as const));
-  const lineOf = (m: string, on: string, code: string): ActualLine | undefined => linesAt.get(m)?.get(on)?.get(code);
+  const lineOf = (m: string, on: string, code: string): PrintedLine | undefined => linesAt.get(m)?.get(on)?.get(code);
   const anyIn = (on: string, code: string): boolean => shown.some((m) => lineOf(m, on, code) !== undefined);
   const salesAt = (m: string, on: string): number => { const x = ownOf(atMonth, m); return ownOf(x?.ownSales, on)?.salesSen ?? x?.total.salesSen ?? 0; };
+  const soldAt = (m: string, on: string, code: string): number => printing.sen(LINE_ID.account(code), lineOf(m, onItsSales(on, places) ? on : ALL_DEPARTMENTS, code)?.amountSen ?? 0);
   const baseOf = (a: ForecastAccount, on: string) => (m: string): number =>
-    (a.basis && a.basis.length > 0 ? a.basis.reduce((s, code) => s + (lineOf(m, onItsSales(on, places) ? on : ALL_DEPARTMENTS, code)?.amountSen ?? 0), 0) : salesAt(m, on));
+    (a.basis && a.basis.length > 0 ? a.basis.reduce((s, code) => s + soldAt(m, on, code), 0) : salesAt(m, on));
   const cellsOn = (m: string, a: ForecastAccount) => typedOn(typed, m, LINE_ID.account(a.code));
-  const saysOf = (m: string, on: string, a: ForecastAccount, line: ActualLine, typing: boolean): string =>
+  const saysOf = (m: string, on: string, a: ForecastAccount, line: PrintedLine, typing: boolean): string =>
     (several && on === dept ? showroomsSay({ account: a, of: several, cells: cellsOn(m, a), typedAt: typedAt.get(m) ?? NONE, over }) : placeSays({
       line, account: a, on, cells: cellsOn(m, a), onActual: ownOf(ownOf(actual.departments, m), a.code) ?? {}, typedAt: typedAt.get(m) ?? NONE, auto: actual.autoFill[m] !== false,
       over, columns: depts.columns, canType: typing,
@@ -129,11 +136,11 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
     const usual = from.find(({ m, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)));
     return (
       <SourcePanel title={name} sub={sources.sub(key)} onClose={close}
-        ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, key: a.code, months: depts.months, parts, ticked: ticked ?? [] }) : null}
+        ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, home: usual.line.home, key: a.code, months: depts.months, parts, ticked: ticked ?? [] }) : null}
         rows={() => from.map(({ m, d, line }) => sourceRow({ id: `${m}:${d.key}`, month: m, row: d.label, sen: line.amountSen, account: name, how: saysOf(m, d.key, a, line, false) }))} />
     );
   };
-  const table: TypedTable = { scopes, shown, showPct: tools.showPct, unread, onType };
+  const table: TypedTable = { scopes, shown, showPct: tools.showPct, printing, unread, onType };
   const rowAt = (a: ForecastAccount, on: string, name: string, of: string): Omit<GridRow, 'id' | 'label'> => typedRow(table, {
     id: LINE_ID.account(a.code), name, on, typing: canType && mayType(a, on, places, products), income: isSalesAccount(a),
     at: (m) => lineOf(m, on, a.code), base: baseOf(a, of), averaged: (m) => isAveraged(lineOf(m, on, a.code), cellsOn(m, a)),
@@ -173,7 +180,7 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   });
   return (
     <ForecastSheet
-      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange}
+      title="Forecast P&L · Performance" view="Performance" words={WORDS} fileBase="forecast-pnl-performance" salesSub="forecast, by sales orders" tools={tools} arrange={arrange} blocks={blocks}
       department={{ ...chosen, selling, choices, hint: placeHint(dept, places, canType) }} leftOut={ticked ? othersNotTicked(shown.map((m) => ownOf(byMonth, m)), ticked) : null}
       every={months} months={shown} views={views} columns={columns} rows={rows} split={chargesAsOne(depts, parts, dept)} note={noteOf(over)}
       about={off ? [ABOUT, off] : [ABOUT]} save={null} extra={null}

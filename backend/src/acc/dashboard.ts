@@ -117,24 +117,19 @@ export function periodsFor(w: PeriodWindow): DashboardPeriod[] {
 
 /** The P&L's totals as the Dashboard's Income Statement card reads them —
     the same eight the statement prints, with staff cost split out of the
-    expenses (the P&L layout's "Salary & related" group). */
+    expenses (the P&L layout's "Salary & related" group) — and the sales every
+    % is of (`baseSen`), whatever else stands among the income. */
 export type Figures = {
+  baseSen: number;
   salesSen: number; costOfSalesSen: number; grossProfitSen: number; otherIncomeSen: number;
   expensesSen: number; staffCostSen: number; otherExpensesSen: number;
   profitBeforeTaxSen: number; taxationSen: number; netProfitSen: number;
 };
 
 export const emptyFigures = (): Figures => ({
-  salesSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, staffCostSen: 0, otherExpensesSen: 0,
+  baseSen: 0, salesSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, staffCostSen: 0, otherExpensesSen: 0,
   profitBeforeTaxSen: 0, taxationSen: 0, netProfitSen: 0,
 });
-
-/** Months of a period added up — the forecast side of a quarter. */
-export function addFigures(list: Figures[]): Figures {
-  const out = emptyFigures();
-  for (const f of list) for (const k of Object.keys(out) as Array<keyof Figures>) out[k] += f[k];
-  return out;
-}
 
 /** The P&L layout's staff-cost category — the seed's own id (backend/scripts/lib/pnl-tree.mjs). */
 export const STAFF_COST_CATEGORY_ID = 'pl:general:salary';
@@ -211,8 +206,8 @@ export type Ratios = {
     and returns off the balance sheet at the period's end. */
 export function ratiosOf(actual: Figures | null, bs: BalanceSummary | null): Ratios {
   return {
-    grossMarginPct: actual ? pct1(actual.grossProfitSen, actual.salesSen) : null,
-    netMarginPct: actual ? pct1(actual.netProfitSen, actual.salesSen) : null,
+    grossMarginPct: actual ? pct1(actual.grossProfitSen, actual.baseSen) : null,
+    netMarginPct: actual ? pct1(actual.netProfitSen, actual.baseSen) : null,
     currentRatio: bs ? ratio2(bs.currentAssetsSen, bs.currentLiabilitiesSen) : null,
     quickRatio: bs ? ratio2(bs.currentAssetsSen - bs.inventorySen, bs.currentLiabilitiesSen) : null,
     roePct: actual && bs ? pct1(actual.netProfitSen, bs.equitySen + bs.earningsSen) : null,

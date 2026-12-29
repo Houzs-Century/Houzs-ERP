@@ -30,6 +30,7 @@ import { ACCOUNT_SECTIONS, defaultSectionFor, isAccountSection, sectionType } fr
 import { PMS_ROWS, PMS_ROW_LABELS, isPmsRow } from '../lib/event-accounts';
 import { LOGISTICS_ROWS, isLogisticsRow, logisticsRowLabel, logisticsRowType } from '../lib/logistics-rows';
 import { DEPARTMENT_ROWS, departmentRowLabel, isDepartmentRow, isIncomeDepartmentRow } from '../lib/department-rows';
+import { chartMoveOnPnl } from './accounting-report-layouts';
 import {
   assertAuditWritable, auditUnavailableBody, compactChanges, fieldChange, recordEntityAudit,
   type AuditAction, type FieldChange,
@@ -733,15 +734,16 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
      the tree, not the row, is the unit (子户跟着 header 走). Every company
      carrying the code moves at once: the section is part of the definition. */
   let sectionCodes: string[] | null = null;
+  let leavingSection: string[] = [];
   if (body.section !== undefined) {
     const section = String(body.section ?? '').trim().toUpperCase();
     const shown = section || '(empty)';
     if (!isAccountSection(section)) {
       return c.json({ error: 'bad_section', message: `${shown} is not a section of the chart — pick one of ${ACCOUNT_SECTIONS.map((s) => s.section).join(' / ')}.` }, 400);
     }
-    const { data: allRows, error: allErr } = await sb.from('accounts').select('account_code, parent_code, section');
+    const { data: allRows, error: allErr } = await sb.from('accounts').select('account_code, account_type, parent_code, section');
     if (allErr) return c.json({ error: 'load_failed', reason: allErr.message }, 500);
-    const rows = (allRows ?? []) as Array<{ account_code: string; parent_code: string | null; section: string | null }>;
+    const rows = (allRows ?? []) as Array<{ account_code: string; account_type: string; parent_code: string | null; section: string | null }>;
     const self = rows.find((r) => r.account_code === code);
     if (!self) return c.json({ error: 'code_unknown', message: `${code} exists in no company's chart.` }, 404);
     if (self.parent_code && (body.parentCode === undefined || body.parentCode)) {
@@ -759,6 +761,7 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
       for (const k of kidsOf.get(subtree[i]!) ?? []) if (!subtree.includes(k)) subtree.push(k);
     }
     sectionCodes = subtree;
+    leavingSection = rows.filter((r) => subtree.includes(r.account_code) && (r.section ?? defaultSectionFor(r.account_type, r.account_code)) !== section).map((r) => r.account_code);
     patch.section = section;
     patch.account_type = sectionType(section);
   }
@@ -845,6 +848,10 @@ export const chartUpdateHandler = async (c: any): Promise<Response> => {
     }
   }
 
+  if (leavingSection.length > 0) {
+    const layout = await chartMoveOnPnl(sb, leavingSection, String(patch.section), (c.get('houzsUser') as { name?: string } | undefined)?.name ?? null);
+    if (!layout.ok) return c.json({ error: 'save_failed', reason: layout.reason }, 500);
+  }
   if (sectionCodes && sectionCodes.length > 1) {
     const { error: subErr } = await sb
       .from('accounts')

@@ -341,6 +341,24 @@ describe('the Showroom', () => {
     await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=actual&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11%2C12&keys=900-R048'));
   });
 
+  test('lines the layout has in blocks that read the other way: each showroom’s row turned round, its % still of its sales, what is typed its amount', async () => {
+    const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account' as const, code }));
+    stored = { ...stored, layout: { stored: true, blocks: { ...stored.layout.blocks, otherIncome: placed(RENT), costOfSales: placed(SOFA) } } };
+    await draw('&fdept=showroom');
+    press(`Show the showrooms of ${RENT}`);
+    press('Show the showrooms of 601-0003');
+    expect([months(`acc:${RENT}`), months(`acc:${RENT}:11`), pair(`2026-12 ${RENT} North`)]).toEqual([['(5,000.00)', '(5,000.00)'], ['(5,000.00)', '(5,000.00)'], ['(5,000.00)', '(12.5%)']]);
+    expect([dec(`acc:${SOFA}`), dec(`acc:${SOFA}:11`), pair('2026-12 601-0003 North')]).toEqual(['(30,000.00)', '(30,000.00)', ['15,000.00', '50.0%']]);
+    expect([dec('total:tradingIncome'), dec('gross'), dec('total:otherIncome'), dec('net')]).toEqual(['10,000.00', '20,000.00', '(5,000.00)', '11,800.00']);
+    type(`2026-12 ${RENT} South amount`, '1000');
+    type(`2026-12 ${SOFA} South amount`, '10000');
+    expect([dec(`acc:${RENT}:12`), dec(`acc:${RENT}`), dec(`acc:${SOFA}:12`), pair('2026-12 601-0003 South')]).toEqual(['(1,000.00)', '(6,000.00)', '(10,000.00)', ['4,666.67', '46.7%']]);
+    expect((await save()).departments).toEqual({ '2026-12': { [RENT]: { 12: { amtSen: 100_000 } }, [SOFA]: { 12: { amtSen: 1_000_000 } } } });
+    fireEvent.click(within(cellAt(`acc:${RENT}`, '2026-12')).getByRole('button'));
+    press('Show the lines booked over Sep 2026 – Nov 2026');
+    await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=actual&from=2026-09-01&to=2026-11-30&block=otherIncome&d=showroom&showrooms=11%2C12&keys=900-R048'));
+  });
+
   test('someone who may not write: the showrooms with a figure, no box', async () => {
     auth.write = false;
     await draw('&fdept=showroom');

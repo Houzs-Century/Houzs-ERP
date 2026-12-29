@@ -219,8 +219,15 @@ describe('Actual, the showrooms told apart', () => {
     expect([fair.selling, fair.between[0].cells, ga.between[0].cells]).toEqual(['exhibition', { '2026-10': -40_000 }, { '2026-09': 24_560, '2026-10': 115_212 }]);
   });
 
-  test('every figure opens to lines adding up to it: a showroom, several, the Showroom, Exhibition, G&A, the Total', async () => {
-    const get = harness(world());
+  const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account', code }));
+  const MOVED: Row[] = [{ report: 'pnl', updated_at: '2026-10-01T00:00:00Z', updated_by: 'T', tree: { version: 1, blocks: {
+    tradingIncome: placed('599-0000'), costOfSales: placed('900-A001', '509-0000'), otherIncome: placed('601-0003', '900-R001'), expenses: placed('603-0000'), taxation: [],
+  } } }];
+  test.each([
+    ['as the chart has them', [] as Row[]],
+    ['with sales, costs and income the layout has in other blocks', MOVED],
+  ])('every figure opens to lines adding up to it: a showroom, several, the Showroom, Exhibition, G&A, the Total; %s', async (_, layouts) => {
+    const get = harness(world({ acc_report_layouts: layouts }));
     let checked = 0;
     const opened = async (view: string, block: string, n: any, from: string, to: string, want: number) => {
       const { body } = await get(`/lines?dbasis=actual&view=${view}&block=${block}&keys=${n.code}&from=${from}&to=${to}`);
@@ -252,10 +259,13 @@ describe('Actual, the showrooms told apart', () => {
     const entries = async (q: string) => (await get(`/lines?dbasis=actual&block=costOfSales&${q}`)).body.lines as any[];
     const lines = async (q: string) => (await entries(q)).map((l: any) => [l.ref, l.dept, l.sen, l.source]);
     expect(await entries('view=dept&d=showroom&showrooms=10,11&keys=601-0003&from=2026-09-01&to=2026-09-30')).toEqual([{
-      id: 'pi1-sofa@showroom', month: '2026-09', day: '2026-09-12', accountCode: '601-0003', accountName: 'PURCHASES OF SOFA', ref: 'JE-pi1-sofa', text: null,
+      id: 'pi1-sofa@showroom', month: '2026-09', day: '2026-09-12', accountCode: '601-0003', accountName: 'PURCHASES OF SOFA', ref: 'JE-pi1-sofa', doc: 'PI-1', document: null, text: null,
       dept: 'showroom', team: null, sen: 400_001, source: 'ledger',
     }]);
-    expect((await entries('view=dept&d=showroom&showrooms=11&keys=601-0003&from=2026-09-01&to=2026-09-30')).map((l) => [l.ref, l.sen, l.wholeSen])).toEqual([['JE-pi1-sofa', 100_000, 400_001]]);
+    const west = 'view=dept&d=showroom&showrooms=11&keys=601-0003&from=2026-09-01&to=2026-09-30';
+    expect((await entries(west)).map((l) => [l.ref, l.sen, l.wholeSen])).toEqual([['JE-pi1-sofa', 100_000, 400_001]]);
+    const amongIncome = (await get(`/lines?dbasis=actual&block=otherIncome&${west}`)).body;
+    expect([amongIncome.totalSen, amongIncome.lines.map((l: any) => [l.ref, l.sen, l.wholeSen])]).toEqual([-100_000, [['JE-pi1-sofa', -100_000, -400_001]]]);
     expect(await lines('view=all&d=all&keys=620-0001&from=2026-10-01&to=2026-10-31')).toEqual([[null, 'exhibition', -260_000, 'stock_closing'], [null, 'showroom', -201_001, 'stock_closing']]);
     expect(await lines('view=dept&d=showroom&showrooms=11&keys=600-0001,620-0001&from=2026-10-01&to=2026-10-31')).toEqual([[null, 'showroom', 100_000, 'stock_opening'], [null, 'showroom', -100_000, 'stock_closing']]);
   });

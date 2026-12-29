@@ -290,7 +290,7 @@ describe('the P&L forecast from the books', () => {
     expect(at('2026-11').entries.find((e) => e.rowKey === '460-0001')).toMatchObject({
       sourceType: 'FORECAST_INPUT', party: 'Last 3 months’ average', narration: 'Nothing keyed for the month · a third of what the bank paid Aug 2026 to Oct 2026',
     });
-    expect(at('2026-11').entries.find((e) => e.rowKey === '400-0000:LATE')).toMatchObject({ sourceType: 'FORECAST_BILL', sourceDocNo: 'PI-1', party: 'Cedar Works' });
+    expect(at('2026-11').entries.find((e) => e.rowKey === '400-0000:LATE')).toMatchObject({ sourceType: 'FORECAST_BILL', sourceDocNo: 'PI-1', orderNo: null, party: 'Cedar Works' });
     expect(b.books).toEqual({ asAt: '2026-11-01', bills: 2, billSen: 600_000, payrollMonth: '2026-10', payrollSen: 450_000, instalments: 2, instalmentSen: 70_000 });
     const docsNov = b.docs!.months[0]!.report;
     expect(out(docsNov).filter(([key]) => ['390-0000', '410-0010', '410-0020', '460-0001'].includes(String(key)))).toEqual([
@@ -471,7 +471,7 @@ describe('the Orders & bills column', () => {
       ['FORECAST_BILL', 'API-0', 'Delta Property', 200_000, 'due 2026-11-05'],
       ['FORECAST', '2026-11', 'RENTAL', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],
     ]);
-    expect(nov.entries.find((e) => e.sourceDocNo === 'SO-10')).toMatchObject({ sourceType: 'FORECAST_ORDER', party: 'Customer SO-10', sen: 250_000, side: 'R', narration: 'delivery 2026-11-20 · balance on delivery' });
+    expect(nov.entries.find((e) => e.sourceDocNo === 'SO-10')).toMatchObject({ sourceType: 'FORECAST_ORDER', orderNo: 'SO-10', party: 'Customer SO-10', sen: 250_000, side: 'R', narration: 'delivery 2026-11-20 · balance on delivery' });
     const pnlNov = b.months.find((m) => m.month === '2026-11')!.report;
     expect(pnlNov.entries.filter((e) => e.rowKey === '900-R001').map((e) => [e.sourceType, e.sourceDocNo, e.sen, e.narration])).toEqual([
       ['FORECAST', '2026-11', 300_000, 'Nov 2026 Forecast P&L · less the bills already counted'],

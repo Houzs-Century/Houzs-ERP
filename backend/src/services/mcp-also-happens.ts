@@ -77,6 +77,7 @@ const EFFECTS: Record<string, Effect> = {
   "POST /api/scm/payment-vouchers/:id/cancel": ({ status }) => (status === "POSTED" ? [UNBOOKED] : []),
   "POST /api/scm/ap-invoices/:id/post": ["The bill is booked into the accounts."],
   "POST /api/scm/ap-invoices/:id/cancel": whenBooked([UNBOOKED]),
+  "PATCH /api/scm/credit-notes/:id": whenBooked(["Its entry in the accounts is reversed and booked again as saved."]),
   "POST /api/scm/credit-notes/:id/post": ["The note is booked into the accounts, and what is owed on the invoices ticked on it goes down."],
   "POST /api/scm/credit-notes/:id/cancel": whenBooked([UNBOOKED, "The invoices it was used on owe that money again."]),
   "POST /api/scm/receipts/:id/void": [UNBOOKED],

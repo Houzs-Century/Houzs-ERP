@@ -10,17 +10,19 @@
 // Actual is the P&L's, or on a department its page on the Department P&L; a purchase line
 // goes by supplier as billed. Each figure is a column of its own, `A:<month>` and
 // `D:<month>` beside the forecast's `<month>`, so the table adds them up as any month.
-// Pure.
+// Every line is on its own block here, as the forecast's months are: where the layout has
+// it is the table's to say (forecastPrinted.ts). Pure.
 // ----------------------------------------------------------------------------
 
 import type { ReactNode } from 'react';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
-import type { DepartmentView, DeptMonth, DeptNode } from '../../vendor/scm/lib/department-queries';
+import type { DepartmentView, DeptNode } from '../../vendor/scm/lib/department-queries';
 import type { ActualPnl, ForecastKeptMonth } from '../../vendor/scm/lib/forecast-queries';
 import {
   FORECAST_BLOCKS, OTHER_SUPPLIER, isPurchaseAccount, splitByWeights,
   type DepartmentTotals, type ForecastAccount, type ForecastBlockKey, type SupplierFigure, type SupplierPurchases,
 } from '../../vendor/shared/forecast-pnl';
+import { pnlTotals, senIn, withCharges } from '../../vendor/shared/report-laying';
 import { spanText } from './departmentPnlParts';
 import type { MonthView } from './forecastPerformanceView';
 import { TOTAL, type Scopes } from './forecastTable';
@@ -127,12 +129,12 @@ type Line = MonthView['lines'][number];
     the books hold on no line of the forecast (an account it does not list), by block, and G&A's HQ teams' pay, by team. */
 export type ActualMonth = { view: MonthView; says: Readonly<Record<string, string>>; others: Partial<Record<ForecastBlockKey, number>>; teams: Readonly<Record<string, number>> };
 
-const ZERO: DepartmentTotals = {
-  tradingIncomeSen: 0, costOfSalesSen: 0, grossProfitSen: 0, otherIncomeSen: 0, expensesSen: 0, betweenSen: 0, profitBeforeTaxSen: 0, taxationSen: 0, netProfitSen: 0,
-};
 const BLOCKS: readonly ForecastBlockKey[] = FORECAST_BLOCKS.map((b) => b.key);
 const monthView = (salesSen: number, baseSen: number, lines: Line[], between: MonthView['between'], totals: DepartmentTotals): MonthView =>
   ({ salesSen, baseSen, events: 0, estimated: 0, fairs: [], figures: [], lines, between, totals });
+type Booked = Map<string, { block: ForecastBlockKey; sen: number }>;
+const totalsOf = (booked: Booked, others: ActualMonth['others'], chargesSen: number): DepartmentTotals =>
+  withCharges(pnlTotals((b) => [...booked.values()].reduce((s, x) => (x.block === b ? s + x.sen : s), others[b] ?? 0)), chargesSen);
 const lineOf = (a: ForecastAccount, block: ForecastBlockKey, amountSen: number, basisSen: number, bySupplier: SupplierFigure[]): Line =>
   ({ code: a.code, name: a.name, section: a.section, block, amountSen, bp: null, basisSen, keyed: 'amount', bySupplier, typed: null, systemSen: amountSen });
 const basisOf = (a: ForecastAccount, sen: (code: string) => number, salesSen: number): number =>
@@ -155,7 +157,7 @@ export const sharedBy = (company: readonly SupplierFigure[], lineSen: number): S
 /** A month of the company's Actual from its P&L: each account the forecast lists a line, a purchase line by supplier. */
 export function companyActual(month: string, pnl: ActualPnl, accounts: readonly ForecastAccount[], bought: SupplierPurchases | null): ActualMonth {
   const listed = new Map(accounts.map((a) => [a.code, a] as const));
-  const booked = new Map<string, { block: ForecastBlockKey; sen: number }>();
+  const booked: Booked = new Map();
   const others: ActualMonth['others'] = {};
   for (const block of BLOCKS) {
     for (const l of pnl[block] ?? []) {
@@ -163,27 +165,19 @@ export function companyActual(month: string, pnl: ActualPnl, accounts: readonly 
       booked.set(l.code, { block, sen: (booked.get(l.code)?.sen ?? 0) + l.amountSen });
     }
   }
-  const t = pnl.totals;
+  const totals = totalsOf(booked, others, 0);
+  const salesSen = totals.tradingIncomeSen;
   const sen = (code: string): number => booked.get(code)?.sen ?? 0;
   const lines = [...booked].filter(([, x]) => x.sen !== 0).map(([code, x]) => {
     const a = listed.get(code)!;
-    return lineOf(a, x.block, x.sen, basisOf(a, sen, t.tradingIncomeSen), isPurchaseAccount(a) ? boughtBy(bought, code, month, x.sen) : []);
+    return lineOf(a, x.block, x.sen, basisOf(a, sen, salesSen), isPurchaseAccount(a) ? boughtBy(bought, code, month, x.sen) : []);
   });
   const says = Object.fromEntries(lines.flatMap((l) => { const text = accountEstimateText(pnl.estimates, l.code); return text ? [[l.code, text] as const] : []; }));
-  const taxationSen = t.taxationSen ?? 0;
-  const totals: DepartmentTotals = {
-    tradingIncomeSen: t.tradingIncomeSen, costOfSalesSen: t.costOfSalesSen, grossProfitSen: t.grossProfitSen, otherIncomeSen: t.otherIncomeSen, expensesSen: t.expensesSen,
-    betweenSen: 0, profitBeforeTaxSen: t.profitBeforeTaxSen ?? t.netProfitSen + taxationSen, taxationSen, netProfitSen: t.netProfitSen,
-  };
-  return { view: monthView(t.tradingIncomeSen, 0, lines, [], totals), says, others, teams: {} };
+  return { view: monthView(salesSen, 0, lines, [], totals), says, others, teams: {} };
 }
 
 const TEAM = 'team:';
 const leaves = (nodes: readonly DeptNode[]): DeptNode[] => nodes.flatMap((n) => (n.kind === 'subtotal' ? [] : n.children.length > 0 ? leaves(n.children) : [n]));
-const deptTotals = (d: DeptMonth | undefined): DepartmentTotals => (d ? {
-  tradingIncomeSen: d.salesSen, costOfSalesSen: d.costOfSalesSen, grossProfitSen: d.grossSen, otherIncomeSen: d.otherIncomeSen, expensesSen: d.expensesSen,
-  betweenSen: d.betweenSen, profitBeforeTaxSen: d.netSen + d.taxationSen, taxationSen: d.taxationSen, netProfitSen: d.netSen,
-} : ZERO);
 
 type DeptRead = Pick<DepartmentView, 'tree' | 'between' | 'perMonth' | 'estimated' | 'teams' | 'releaseEstimate' | 'commissionStandIn' | 'boothSetup'>;
 const deptSays = (view: DeptRead, code: string, parts: ReadonlyArray<{ ym: string; sen: number }>): string | null => {
@@ -192,24 +186,25 @@ const deptSays = (view: DeptRead, code: string, parts: ReadonlyArray<{ ym: strin
   return view.releaseEstimate?.code === code ? releaseText(parts, view.releaseEstimate.standIn) : deptEstimateText(parts);
 };
 
-/** A department's Actual month by month from its page on the Department P&L (`view`): each account's part a line, the HQ
-    teams' pay back on the accounts it was booked on (what of it is an estimate on the account the page shows the teams
-    under), the charges between departments, its totals; its % of the company's sales (`company`) or, for a showroom or fairs told
-    apart as places (`own`), of its own; a purchase line by supplier at the company's shares. */
+/** A department's Actual month by month from its page on the Department P&L (`view`): each account's part a line, back in
+    its own block, the HQ teams' pay back on the accounts it was booked on (what of it is an estimate on the account the page
+    shows the teams under), the charges between departments, its totals; its % of the company's sales (`company`) or, for a
+    showroom or fairs told apart as places (`own`), of its own; a purchase line by supplier at the company's shares. */
 export function departmentActual(
   view: DeptRead, months: readonly string[], accounts: readonly ForecastAccount[], company: (month: string) => ActualMonth | undefined, own: boolean,
 ): Record<string, ActualMonth> {
   const listed = new Map(accounts.map((a) => [a.code, a] as const));
   const out: Record<string, ActualMonth> = {};
   for (const m of months) {
-    const booked = new Map<string, { block: ForecastBlockKey; sen: number }>();
+    const booked: Booked = new Map();
     const add = (code: string, block: ForecastBlockKey, sen: number) => { if (sen !== 0) booked.set(code, { block, sen: (booked.get(code)?.sen ?? 0) + sen }); };
     const others: ActualMonth['others'] = {};
     const teams: Record<string, number> = {};
     const estimate: Record<string, number> = {};
-    for (const block of BLOCKS) {
-      for (const n of leaves(view.tree[block])) {
-        const sen = n.cells?.[m] ?? 0;
+    for (const at of BLOCKS) {
+      for (const n of leaves(view.tree[at])) {
+        const block = n.home ?? at;
+        const sen = senIn(n.cells?.[m] ?? 0, at, block);
         if (n.key?.startsWith(TEAM)) {
           teams[n.key] = (teams[n.key] ?? 0) + sen;
           let rest = sen;
@@ -226,7 +221,7 @@ export function departmentActual(
       }
     }
     for (const [key, byMonth] of Object.entries(view.estimated)) {
-      const code = key.startsWith(TEAM) ? leaves(view.tree.expenses).find((n) => n.key === key)?.code : key;
+      const code = key.startsWith(TEAM) ? BLOCKS.flatMap((b) => leaves(view.tree[b])).find((n) => n.key === key)?.code : key;
       if (code) estimate[code] = (estimate[code] ?? 0) + (byMonth?.[m] ?? 0);
     }
     const says = Object.fromEntries(Object.entries(estimate).flatMap(([code, sen]) => {
@@ -236,7 +231,8 @@ export function departmentActual(
     const whole = company(m);
     const month = view.perMonth.find((x) => x.month === m);
     const companyLine = (code: string) => whole?.view.lines.find((l) => l.code === code);
-    const salesSen = (own ? month?.salesSen : whole?.view.salesSen) ?? 0;
+    const totals = totalsOf(booked, others, month?.betweenSen ?? 0);
+    const salesSen = own ? totals.tradingIncomeSen : whole?.view.salesSen ?? 0;
     const soldSen = (code: string): number => (own ? booked.get(code)?.sen : companyLine(code)?.amountSen) ?? 0;
     const lines = [...booked].filter(([, x]) => x.sen !== 0).map(([code, x]) => {
       const a = listed.get(code)!;
@@ -244,7 +240,7 @@ export function departmentActual(
       return lineOf(a, x.block, x.sen, basisOf(a, soldSen, salesSen), bySupplier);
     });
     const between = view.between.flatMap((n) => { const sen = n.cells?.[m] ?? 0; return sen !== 0 ? [{ id: n.id, label: n.label, amountSen: sen, averaged: false }] : []; });
-    out[m] = { view: monthView(salesSen, month?.baseSen ?? 0, lines, between, deptTotals(month)), says, others, teams };
+    out[m] = { view: monthView(salesSen, month?.baseSen ?? 0, lines, between, totals), says, others, teams };
   }
   return out;
 }
@@ -275,9 +271,6 @@ export function differenceView(actual: MonthView, forecast: MonthView): MonthVie
     const sen = a.reduce((s, x) => s + x.amountSen, 0) - f.reduce((s, x) => s + x.amountSen, 0);
     return sen === 0 ? [] : [{ id, label: (a[0] ?? f[0])!.label, amountSen: sen, averaged: false }];
   });
-  const totals = Object.fromEntries(Object.keys(ZERO).map((k) => {
-    const key = k as keyof DepartmentTotals;
-    return [key, actual.totals[key] - forecast.totals[key]] as const;
-  })) as DepartmentTotals;
+  const totals = Object.fromEntries((Object.keys(actual.totals) as Array<keyof DepartmentTotals>).map((key) => [key, actual.totals[key] - forecast.totals[key]] as const)) as DepartmentTotals;
   return monthView(0, 0, lines, between, totals);
 }

@@ -207,7 +207,7 @@ export function forecastMonthReport(month: string, legs: readonly CashLeg[], lai
     row.totalSen += l.sen;
     book.set(l.key, row);
     entries.push({
-      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, narration: l.note,
+      jeNo: '', entryDate: `${month}-01`, sourceType: SOURCE_TYPE[l.source], sourceDocNo: l.ref ?? l.fromYm, orderNo: l.source === 'order' ? l.ref : null, narration: l.note,
       party: l.party, side: l.flow === 'in' ? 'R' : 'P', rowKey: l.key, column: FORECAST_COLUMN, sen: l.sen,
     });
   }
@@ -681,7 +681,7 @@ async function forecastBasis(env: Env | null, sb: Sb, companyId: number, src: Re
   const byId = new Map(master.rows.map((s) => [String(s.id), s]));
   const byCode = new Map(master.rows.map((s) => [String(s.code), s]));
   const termOf = (s: SupplierMasterRow | undefined): TermInfo => parseTermMonths(s?.payment_terms ?? null);
-  const salaryCodes = new Set(codesUnder(blockOf(pnlLayout.layout.blocks, 'expenses'), STAFF_COST_CATEGORY_ID));
+  const salaryCodes = new Set(codesUnder(Object.values(pnlLayout.layout.blocks).flat(), STAFF_COST_CATEGORY_ID));
   const costAccrual = depositCostAccruals(roles);
   const built = buildPnlCashLegs({
     grid: grid.grid, suppliers: grid.suppliers, purchases: grid.purchases, timedSales: grid.timedSales, rebates: grid.rebates, accounts: accs.accounts, arCode: roles.AR,

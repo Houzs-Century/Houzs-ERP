@@ -2,7 +2,9 @@
 // DepartmentPnlLines — what a figure of the Department P&L opens under its line
 // (owner 2026-11-20: 「我希望这里点开也能看」), in the P&L's own lines dress: a head
 // with the row, the column and its period, "Open in General ledger ›" (Back
-// returns here) and ×, then the lines, totalled — the total IS the figure.
+// returns here) and ×, then the lines, totalled — the total IS the figure. A line's
+// document — the bill, the voucher, the note — opens its own page (owner 2026-12-29:
+// 「点开看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么」).
 // The Operation sheet's lines come with the report (its rows are them added up);
 // a department's own P&L and G&A read theirs when a figure is opened
 // (GET /acc-events/departments/lines), split by the rules that made the figure.
@@ -13,21 +15,26 @@ import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, ChevronRight, X } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
+import { noteReturn } from '../../lib/returnState';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
 import { useDepartmentLines, type DeptEntry, type DeptLinesAsk, type ReleaseEstimate } from '../../vendor/scm/lib/department-queries';
+import type { JournalDocument } from '../../vendor/scm/lib/journal-refs';
+import { JournalDocLink } from './finance/JournalDocLink';
 import { fmtMoney } from './reports/FinanceGrid';
 import { estimateLineText, releaseLineText } from './reports/pnlEstimates';
 import { monthName } from './reports/statementColumns';
 import st from './reports/Statement.module.css';
 import s from './DepartmentPnlLines.module.css';
 
-/** One line as the panel prints it. */
+/** One line as the panel prints it: under its document (`doc`, its number or its words), beside the journal it is in (`ref`). */
 export type DrillRow = {
   id: string;
   day: string | null;
   month: string;
   row: string | null;
   region: string | null;
+  doc: string | null;
+  document: JournalDocument | null;
   ref: string | null;
   account: string | null;
   text: string | null;
@@ -46,7 +53,10 @@ function columnsOf(rows: readonly DrillRow[]): Column<DrillRow>[] {
   ];
   if (shown(rows, 'row')) cols.push({ key: 'row', label: 'Row', width: '150px', getValue: (r) => r.row ?? '', render: (r) => r.row ?? '—' });
   if (shown(rows, 'region')) cols.push({ key: 'region', label: 'Region', width: '92px', getValue: (r) => r.region ?? '', render: (r) => r.region ?? '—' });
-  if (shown(rows, 'ref')) cols.push({ key: 'ref', label: 'Ref.', width: '104px', getValue: (r) => r.ref ?? '', render: (r) => r.ref ?? '—' });
+  if (shown(rows, 'doc') || shown(rows, 'document')) cols.push({
+    key: 'document', label: 'Document', width: '150px', getValue: (r) => r.document?.number ?? r.doc ?? '', render: (r) => (r.document ? <JournalDocLink doc={r.document} /> : r.doc ?? '—'),
+  });
+  if (shown(rows, 'ref')) cols.push({ key: 'ref', label: 'Journal', width: '116px', getValue: (r) => r.ref ?? '', render: (r) => r.ref ?? '—' });
   if (shown(rows, 'account')) cols.push({ key: 'account', label: 'Account', width: '180px', getValue: (r) => r.account ?? '', render: (r) => r.account ?? '—' });
   if (rows.length === 0 || shown(rows, 'text') || shown(rows, 'how')) cols.push({
     key: 'text', label: 'Description', width: '220px', getValue: (r) => [r.text, r.how].filter(Boolean).join(' — '),
@@ -73,7 +83,7 @@ function Head({ title, sub, count, ledger, onClose }: { title: string; sub: stri
         <span className={st.linesSub}> · {sub}{lines}</span>
       </span>
       {ledger && ledger.codes.length > 0 && (
-        <Link to={`${ledgerHref(ledger.codes, ledger.from, ledger.to)}&in=reports`} state={{ back }} className={st.linesGl}>
+        <Link to={`${ledgerHref(ledger.codes, ledger.from, ledger.to)}&in=reports`} state={{ back }} className={st.linesGl} onClick={noteReturn}>
           Open in General ledger<ChevronRight size={13} strokeWidth={2} aria-hidden />
         </Link>
       )}
@@ -107,7 +117,7 @@ const HOW_FAIR: Partial<Record<DeptEntry['source'], string>> = {
 const estimateTextOf = (e: DeptEntry, release: ReleaseEstimate | null): string =>
   (release && release.code === e.accountCode ? releaseLineText(e.month, release.standIn) : estimateLineText(e.month));
 const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow => ({
-  id: e.id, day: e.day, month: e.month, row: null, region: null, ref: e.ref,
+  id: e.id, day: e.day, month: e.month, row: null, region: null, doc: e.doc, document: e.document, ref: e.ref,
   account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'stand_in' ? `${monthName(`${e.month}-01`)}'s orders at their Event Commission amounts, in place of the commission bill not keyed yet`

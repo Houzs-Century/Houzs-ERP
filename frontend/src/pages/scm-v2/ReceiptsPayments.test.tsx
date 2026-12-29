@@ -40,9 +40,9 @@ const report: RpReport = {
   },
   card: { takingsSen: 12345, transitSen: 67890, codes: ['326-0000', '326-0010'] },
   entries: [
-    { jeNo: 'JE-1', entryDate: '2026-07-05', sourceType: 'SOPAY', sourceDocNo: 'pay-1', narration: null, party: 'Ah Meng', side: 'R', rowKey: '300-0000', column: '310-0010', sen: 50000 },
-    { jeNo: 'JE-3', entryDate: '2026-07-15', sourceType: 'PV', sourceDocNo: 'PV-3', narration: null, party: 'FOSHAN CHAIRS', side: 'P', rowKey: '601-0003', column: '310-0010', sen: 40000 },
-    { jeNo: 'JE-3', entryDate: '2026-07-15', sourceType: 'PV', sourceDocNo: 'PV-3', narration: null, party: 'FOSHAN CHAIRS', side: 'P', rowKey: 'ADV', column: '310-0010', sen: 30000 },
+    { jeNo: 'JE-1', entryDate: '2026-07-05', sourceType: 'SOPAY', sourceDocNo: 'pay-1', orderNo: 'SO-0007', narration: null, party: 'Ah Meng', side: 'R', rowKey: '300-0000', column: '310-0010', sen: 50000 },
+    { jeNo: 'JE-3', entryDate: '2026-07-15', sourceType: 'PV', sourceDocNo: 'PV-3', orderNo: null, narration: null, party: 'FOSHAN CHAIRS', side: 'P', rowKey: '601-0003', column: '310-0010', sen: 40000 },
+    { jeNo: 'JE-3', entryDate: '2026-07-15', sourceType: 'PV', sourceDocNo: 'PV-3', orderNo: null, narration: null, party: 'FOSHAN CHAIRS', side: 'P', rowKey: 'ADV', column: '310-0010', sen: 30000 },
   ],
   /* The rows on the Cash Flow tree (docs/bugs/0912): RECEIPTS (In) and
      PAYMENTS (Out) with their own subtotal names; the owner's "Purchases"
@@ -85,10 +85,20 @@ const columnPaths = vi.hoisted(() => [] as string[]);
 const chartSeries = vi.hoisted(() => [] as string[]);
 const forecastAnswer = vi.hoisted(() => ({ value: null as unknown }));
 const forecastRefused = vi.hoisted(() => ({ value: null as Error | null }));
+const refsRefused = vi.hoisted(() => ({ value: null as Error | null }));
 const docTotalsByFrom = vi.hoisted(() => ({ value: null as Record<string, { siSen: number; siCount: number; soSen: number; soCount: number }> | null }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({
   authedFetch: async (path: string) => {
     columnPaths.push(path);
+    if (path.startsWith('/accounting/gl/refs?')) {
+      if (refsRefused.value) throw refsRefused.value;
+      const asked = new URLSearchParams(path.split('?')[1]);
+      const named = (list: string | null) => (list ?? '').split(',');
+      return {
+        entries: named(asked.get('je')).includes('JE-3') ? { 'JE-3': { doc: 'PV-3', document: { kind: 'PV', id: 'pv-id-3', number: 'PV-3' } } } : {},
+        bills: named(asked.get('bill')).includes('API-0009') ? { 'API-0009': { kind: 'API', id: 'api-id-9', number: 'API-0009' } } : {},
+      };
+    }
     if (refused.value && path.includes('/receipts-payments')) throw refused.value;
     if (path.includes('/cash-flow-forecast/tf')) {
       return { currentMonth: '2026-07', shown: ['2026-07'], suppliers: [], facilities: [{
@@ -155,11 +165,64 @@ type Sheet = { title: string; tables: Array<{ columns: Array<{ label: string }>;
 beforeEach(() => {
   refused.value = null;
   forecastRefused.value = null;
+  refsRefused.value = null;
+  window.sessionStorage.clear();
   window.localStorage.removeItem('fin-statement-codes');
   columnPaths.length = 0;
   xlsx.mockClear();
   pdf.mockClear();
   window.localStorage.removeItem('fin-reports-colw-v2');
+});
+
+/* Owner 2026-12-29: 「看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么，然后退回也是退回从哪里打开」. */
+describe('the document behind an entry', () => {
+  const linkIn = (region: HTMLElement, name: string) => within(region).getByRole('link', { name }).getAttribute('href');
+  const refsAsked = () => columnPaths.filter((p) => p.startsWith('/accounting/gl/refs?'));
+
+  test("a customer's payment stands under its order and opens it; a voucher opens its own page, its number there before it is read", async () => {
+    atTotal();
+    fireEvent.click(screen.getByRole('button', { name: '300-0000 · ACCOUNT RECEIVEABLE · Total' }));
+    const received = screen.getByRole('region', { name: 'Entries of 300-0000 · ACCOUNT RECEIVEABLE' });
+    expect(received.textContent).toContain('Customer payment SO-0007');
+    expect(received.textContent).not.toContain('pay-1');
+    expect(linkIn(received, 'SO-0007')).toBe('/scm/sales-orders/SO-0007');
+    expect(refsAsked()).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Total' }));
+    const sofa = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
+    expect(sofa.textContent).toContain('Payment voucher PV-3');
+    await waitFor(() => expect(linkIn(sofa, 'PV-3')).toBe('/scm/payment-vouchers/pv-id-3'));
+    expect(refsAsked()).toEqual(['/accounting/gl/refs?je=JE-3']);
+  });
+
+  test('documents that were not read say so: the numbers print and open nothing', async () => {
+    refsRefused.value = new Error('timeout');
+    atTotal();
+    fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Total' }));
+    expect(await screen.findByText(/The documents behind these entries were not read, so their numbers do not open/)).toBeTruthy();
+    const sofa = screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' });
+    expect(sofa.textContent).toContain('Payment voucher PV-3');
+    expect(within(sofa).queryByRole('link', { name: 'PV-3' })).toBeNull();
+  });
+
+  test('Back from the document finds the report as it stood: its view, what was closed, the figure open; opened anew, it is on its defaults', async () => {
+    const page = at();
+    showView('Total');
+    fireEvent.click(screen.getByRole('switch', { name: '% beside' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse CURRENT ASSETS' }));
+    fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Total' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'PV-3' }));
+    page.unmount();
+
+    const back = at();
+    expect(heads().slice(0, 3)).toEqual(['Account', 'TotalEvery bank and cash account', 'Date']);
+    expect(screen.getByRole('button', { name: 'Expand CURRENT ASSETS' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Entries of 601-0003 · PURCHASE OF SOFA' })).toBeTruthy();
+    back.unmount();
+
+    at();
+    await waitFor(() => expect(heads().slice(0, 2)).toEqual(['Account', 'Total6 months%']));
+    expect(screen.queryByRole('region', { name: /^Entries of/ })).toBeNull();
+  });
 });
 
 describe('the Cash Flow tab', () => {
@@ -480,8 +543,8 @@ describe('AutoCount money on the Cash Flow', () => {
     autoCount: {
       sen: 54608600, count: 2,
       entries: [
-        { jeNo: '', entryDate: '2026-07-01', sourceType: 'AUTOCOUNT', sourceDocNo: 'HC-SO-013406', narration: 'DATE NOT OBSERVED', party: 'TAN AH KOW', side: 'R', rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: 204000 },
-        { jeNo: '', entryDate: '2026-07-02', sourceType: 'AUTOCOUNT', sourceDocNo: 'HC-SO-013410', narration: null, party: 'LIM AH BENG', side: 'R', rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: 54404600 },
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'AUTOCOUNT', sourceDocNo: 'HC-SO-013406', orderNo: 'HC-SO-013406', narration: 'DATE NOT OBSERVED', party: 'TAN AH KOW', side: 'R', rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: 204000 },
+        { jeNo: '', entryDate: '2026-07-02', sourceType: 'AUTOCOUNT', sourceDocNo: 'HC-SO-013410', orderNo: 'HC-SO-013410', narration: null, party: 'LIM AH BENG', side: 'R', rowKey: 'AUTOCOUNT', column: 'AUTOCOUNT', sen: 54404600 },
       ],
     },
     layout: {
@@ -519,7 +582,8 @@ describe('AutoCount money on the Cash Flow', () => {
     fireEvent.click(screen.getByRole('button', { name: `${memoText} · Total` }));
     const region = screen.getByRole('region', { name: `Entries of ${memoText}` });
     expect(region.textContent).toContain('Total · 2 entries');
-    expect(within(region).getByText(/AutoCount HC-SO-013406/)).toBeTruthy();
+    expect(region.textContent).toContain('AutoCount HC-SO-013406');
+    expect(within(region).getByRole('link', { name: 'HC-SO-013406' }).getAttribute('href')).toBe('/scm/sales-orders/HC-SO-013406');
     expect(within(region).getByText('TAN AH KOW')).toBeTruthy();
     shownReport.value = null;
   });
@@ -580,7 +644,7 @@ describe('the P&L forecast', () => {
     months: [
       fc('2026-05', [], 0, 0), fc('2026-06', [], 0, 0),
       fc('2026-07', tree(30000, 25000), 30000, 25000, [
-        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', narration: 'Jun 2026 Forecast P&L · paid a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-06', orderNo: null, narration: 'Jun 2026 Forecast P&L · paid a month later (no payment term set)', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 25000 },
       ]),
       fc('2026-08', tree(10000, 5000), 10000, 5000),
     ],
@@ -675,8 +739,8 @@ describe('the P&L forecast', () => {
     ] },
     tree(0, 15000)[1]!,
   ], 20000, 15000, [
-    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_ORDER', sourceDocNo: 'SO-0001', narration: 'delivery 2026-07-28 · balance on delivery', party: 'Customer One', side: 'R', rowKey: '300-0000:BAL:ORD', column: 'FORECAST', sen: 20000 },
-    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_BILL', sourceDocNo: 'API-0009', narration: 'due 2026-07-30', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 15000 },
+    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_ORDER', sourceDocNo: 'SO-0001', orderNo: 'SO-0001', narration: 'delivery 2026-07-28 · balance on delivery', party: 'Customer One', side: 'R', rowKey: '300-0000:BAL:ORD', column: 'FORECAST', sen: 20000 },
+    { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_BILL', sourceDocNo: 'API-0009', orderNo: null, narration: 'due 2026-07-30', party: 'Sample Sofa Works', side: 'P', rowKey: '601-0003', column: 'FORECAST', sen: 15000 },
   ]).report;
   const withDocs = () => ({
     ...ANSWER,
@@ -684,7 +748,7 @@ describe('the P&L forecast', () => {
     docs: {
       months: [
         fc('2026-07', docsTree(20000), 20000, 0, [
-          { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_ORDER', sourceDocNo: 'SO-0001', narration: 'delivery 2026-07-20 · balance on delivery', party: 'Customer One', side: 'R', rowKey: '300-0000:BAL:ORD', column: 'FORECAST', sen: 20000 },
+          { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST_ORDER', sourceDocNo: 'SO-0001', orderNo: 'SO-0001', narration: 'delivery 2026-07-20 · balance on delivery', party: 'Customer One', side: 'R', rowKey: '300-0000:BAL:ORD', column: 'FORECAST', sen: 20000 },
         ]),
         fc('2026-08', docsTree(5000), 5000, 0),
       ],
@@ -730,6 +794,7 @@ describe('the P&L forecast', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open orders (balance on delivery) · Jul 2026 Upcoming' }));
     const order = screen.getByRole('region', { name: 'Entries of Open orders (balance on delivery)' });
     expect(order.textContent).toContain('Order SO-0001');
+    expect(within(order).getByRole('link', { name: 'SO-0001' }).getAttribute('href')).toBe('/scm/sales-orders/SO-0001');
     expect(order.textContent).toContain('Customer One');
     expect(order.textContent).toContain('delivery 2026-07-28');
     fireEvent.click(screen.getByRole('button', { name: '601-0003 · PURCHASE OF SOFA · Jul 2026 Month total' }));
@@ -738,6 +803,8 @@ describe('the P&L forecast', () => {
     const rows = within(both).getAllByRole('row').map((tr) => tr.textContent);
     expect(rows.some((t) => t.includes('2026/07/15') && t.includes('PV-3') && t.includes('FOSHAN CHAIRS') && t.includes('400.00'))).toBe(true);
     expect(rows.some((t) => t.includes('Still to come') && t.includes('API-0009') && t.includes('Sample Sofa Works') && t.includes('due 2026-07-30') && t.includes('150.00'))).toBe(true);
+    await waitFor(() => expect(within(both).getByRole('link', { name: 'API-0009' }).getAttribute('href')).toBe('/scm/ap-invoices/api-id-9'));
+    expect(within(both).getByRole('link', { name: 'PV-3' }).getAttribute('href')).toBe('/scm/payment-vouchers/pv-id-3');
   });
 
   /* Owner 2026-12-28 「我记得我原本这里有数额的，为什么不见了」: the column came out blank and nothing said why. */
@@ -780,7 +847,7 @@ describe('the P&L forecast', () => {
     forecastAnswer.value = { ...ANSWER, months: [
       ...ANSWER.months.slice(0, 2),
       fc('2026-07', [side('side:in', 'in', [party('d', 'Delta', 500), party('b', 'Bravo', 700)])], 1200, 0, [
-        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-07', narration: 'n', party: 'Bravo', side: 'R', rowKey: '300-0000:b', column: 'FORECAST', sen: 700 },
+        { jeNo: '', entryDate: '2026-07-01', sourceType: 'FORECAST', sourceDocNo: '2026-07', orderNo: null, narration: 'n', party: 'Bravo', side: 'R', rowKey: '300-0000:b', column: 'FORECAST', sen: 700 },
       ]),
     ] };
     at();

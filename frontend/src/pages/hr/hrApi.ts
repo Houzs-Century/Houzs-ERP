@@ -5,6 +5,7 @@ import { useQuery, type QueryState } from "../../hooks/useQuery";
 import type { EmployeeInput } from "../../vendor/shared/hr-employee";
 import type { PayRuleVersion, PayRulesConfig } from "../../vendor/shared/hr-pay-rules";
 import type { AttendanceStatus } from "../../vendor/shared/hr-attendance";
+import type { OtDayDetail } from "./otDetail";
 import type { TripAmounts, TripCommission, TripEventType, TripJobType, TripKind, TripPay, TripPayLine, TripRates, TripRowPay } from "../../vendor/shared/hr-trip-pay";
 import type { KpiRating, KpiRole } from "../../vendor/shared/hr-kpi";
 
@@ -231,6 +232,7 @@ export type Payslip = {
   epfEmployerSen: number;
   socsoEmployeeSen: number;
   socsoEmployerSen: number;
+  skbbkEmployeeSen: number;
   eisEmployeeSen: number;
   eisEmployerSen: number;
   pcbSen: number;
@@ -248,7 +250,7 @@ export type Payslip = {
     daysAfterCycle?: number;
     daysAfterCyclePaySen?: number;
     paidLeaveDates?: string[];
-    otDays: { date: string; hours: number; kind: string }[];
+    otDays: OtDayDetail[];
     advanceDates: string[];
     pcbNote: string;
     allowances?: { kind: AllowanceKind; label: string; amountSen: number; note: string | null }[];

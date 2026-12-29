@@ -109,6 +109,22 @@ describe('the Performance P&L on the P&L’s tree', () => {
   });
 });
 
+describe('a line the P&L’s layout has in another block (owner 2026-12-28: 「P&L 也要能随便拖」)', () => {
+  const { expenses, otherIncome, ...rest } = LAYOUT.blocks;
+  const moved: Layout = { version: 1, blocks: { ...rest, costOfSales: [...LAYOUT.blocks.costOfSales!, expenses![0]!, ...otherIncome!], expenses: [expenses![1]!], otherIncome: [] } };
+
+  test('Performance: it stands beside the cost of the goods, the block’s total has it, the net profit is the report’s', () => {
+    const [own, side] = [LAYOUT, moved].map((l) => performanceOnPnl(PERF, l, 1, salesAccountOfGroup(BINDINGS), nameOf));
+    expect(side!.layout.costOfSales.map((n) => [n.id, n.amountSen, n.home])).toEqual([
+      ['pl:exhibition', 12_000_00, undefined], ['acc:599-0000', -1_000_00, 'otherIncome'], [ORDERS_COST_ID, 75_000_00, undefined],
+    ]);
+    expect(side!.totals).toEqual({
+      ...own!.totals, costOfSalesSen: 86_000_00, grossProfitSen: 89_000_00, otherIncomeSen: 0, expensesSen: 35_250_00,
+    });
+    expect(side!.totals.netProfitSen).toBe(PERF.netSen);
+  });
+});
+
 describe('the Forecast P&L on the P&L’s tree', () => {
   const line = (code: string, name: string, block: ForecastLine['block'], amountSen: number): ForecastLine =>
     ({ code, name, section: '', block, amountSen, bp: null, basisSen: 0, keyed: 'amount', bySupplier: [] });

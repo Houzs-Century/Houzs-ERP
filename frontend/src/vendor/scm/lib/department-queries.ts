@@ -12,7 +12,9 @@
 
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import type { LaidNode, PnlBlock, PnlLaid } from '../../shared/report-laying';
 import { authedFetch } from './authed-fetch';
+import type { JournalDocument } from './journal-refs';
 import { writeFailedAs } from './mutation-error';
 
 /** A department a company can have, or — an expense account no department claims yet — none. */
@@ -41,16 +43,8 @@ export type DeptColumnKey = Department | 'setupDismantle';
 export type ChargeRates = { gaBp: number; operationBp: number; logisticsBp: number; setupDismantleBp: number; merchandiseBp: number };
 
 /** A node of the P&L's own tree: each figure by column (All) or by month (a department's page). */
-export type DeptNode = {
-  kind: 'category' | 'account' | 'unassigned' | 'subtotal';
-  id: string; label: string; code?: string; key?: string;
-  amountSen: number; pct: number | null;
-  cells?: Record<string, number>;
-  totalLabel?: string;
-  children: DeptNode[];
-};
-
-export type DeptBlock = 'tradingIncome' | 'costOfSales' | 'otherIncome' | 'expenses' | 'taxation';
+export type DeptNode = LaidNode;
+export type DeptBlock = PnlBlock;
 /** Per figure (an account, a team, a row) and month, the part that is an estimate, never posted: a monthly
     cost nothing is recorded for yet, at last month's amount (owner 2026-12-02), or the booth setup of a fair
     with no cost recorded yet (BoothSetup). */
@@ -86,7 +80,7 @@ export type DepartmentsAll = DepartmentPlan & {
   layoutAsOf?: string;
   rates: ChargeRates;
   columns: Array<{ key: AllColumnKey; label: string }>;
-  blocks: Record<DeptBlock, DeptNode[]>;
+  blocks: PnlLaid;
   between: DeptNode[];
   totals: Partial<Record<string, AllTotals>>;
   estimated: Partial<Record<string, Estimated>>;
@@ -152,7 +146,7 @@ export type ShowroomAccount = { code: string; name: string; showroom: string };
     one tree, every figure keyed `unitMonth`, so a page adds up the showrooms it is asked for. */
 export type ShowroomsView = {
   units: ShowroomUnit[];
-  tree: Record<DeptBlock, DeptNode[]>;
+  tree: PnlLaid;
   between: DeptNode[];
   perMonth: Array<DeptMonth & { unit: string }>;
   orders: Partial<Record<string, OrdersCounted>>;
@@ -172,7 +166,7 @@ export type DepartmentView = {
   selling: Department;
   orders: OrdersCounted | null;
   perMonth: DeptMonth[];
-  tree: Record<DeptBlock, DeptNode[]>;
+  tree: PnlLaid;
   between: DeptNode[];
   betweenRows: BetweenRow[];
   merchandiseAccounts: string[];
@@ -204,10 +198,12 @@ export type SupplierRebateRule = {
     for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
     booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
     `sen` in the figure's sign; `wholeSen` the whole ledger line's, there when only part of it is
-    this figure's. */
+    this figure's. `ref`: the journal it is in; `doc`: the document it is filed under, by its
+    number or its words, and `document` the page that opens. */
 export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
-  ref: string | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null; sen: number; wholeSen?: number;
+  ref: string | null; doc: string | null; document: JournalDocument | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null;
+  sen: number; wholeSen?: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };

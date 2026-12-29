@@ -11,7 +11,7 @@ const columns = [
 
 describe('a finance table on a phone', () => {
   it('shows the name and the total, and the months one press down', () => {
-    render(<FinanceGridPhone columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
+    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
       rows={[{ id: 'rent', label: 'Rent', cells: { jan: 1000, all: 2500 } }]} />);
     expect(screen.getByText('25.00')).toBeTruthy();
     expect(screen.queryByText('10.00')).toBeNull();
@@ -21,7 +21,7 @@ describe('a finance table on a phone', () => {
 
   it('sets the rows under a line in from its name, further where an arrow stands before it', () => {
     const under = (id: string) => [{ id, label: `Under ${id}`, cells: { all: 100 } }];
-    const { container } = render(<FinanceGridPhone columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
+    const { container } = render(<FinanceGridPhone layoutKey="t" columns={columns} showPct={false} isOpen={() => false} toggle={() => {}}
       rows={[{ id: 'a', label: 'A', cells: { all: 100 }, under: under('a1') }, { id: 'b', label: 'B', cells: { all: 100 }, lead: <button type="button">open</button>, under: under('b1') }]} />);
     expect([...container.querySelectorAll('li')].map((li) => [li.dataset.row, li.style.paddingLeft, li.querySelector('div')!.classList.contains('pl-9')]))
       .toEqual([['a', '0px', false], ['a1', '12px', false], ['b', '0px', false], ['b1', '12px', true]]);
@@ -29,7 +29,7 @@ describe('a finance table on a phone', () => {
   });
 
   it('keeps a typed box, its % its own and not said again', () => {
-    render(<FinanceGridPhone columns={columns} showPct isOpen={() => false} toggle={() => {}}
+    render(<FinanceGridPhone layoutKey="t" columns={columns} showPct isOpen={() => false} toggle={() => {}}
       rows={[{ id: 'fc', label: 'Forecast', pct: { jan: 12.5, all: 20 }, cells: { jan: { sen: 100, look: 'typed', title: null, boxes: <input aria-label="January forecast" /> }, all: 100 } }]} />);
     fireEvent.click(screen.getByRole('button', { name: /Forecast/ }));
     expect(screen.getByLabelText('January forecast')).toBeTruthy();
