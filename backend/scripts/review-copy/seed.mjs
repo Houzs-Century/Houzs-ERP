@@ -104,6 +104,13 @@ async function put(tx, table, row) {
   return made;
 }
 
+/** The form the connector gives its ids: Approve all and Reject all accept no other. */
+export const approvalId = (tag, i) => `mcpx_${tag}_approval_${i}`.toLowerCase();
+
+/** A sales report as staff paste it into a fair's chat. */
+export const salesReport = (company, fair) =>
+  [1, 2].map((line) => `${line}. DEMO${company}${fair + 1}${line} RM${1500 * line} Demo Sales`).join("\n");
+
 /**
  * One change of one field, stored as the AI connector stores a proposal (src/services/mcp-route-writes.ts;
  * tests/reviewSeedMenu.test.mjs holds the two equal). `stamp` is the record's updated_at as JSON: Approve
@@ -336,6 +343,9 @@ export const SECTIONS = [
         });
       }
       await put(tx, "public.project_activity", { project_id: p.id, action: "created", user_id: ctx.colleagues[0], note: "Fair added" });
+      // The evening sales report, read from the fair's chat: one bill per line. Without one, the fair's
+      // Sales report box is empty and says whose messages count.
+      await put(tx, "public.project_activity", { project_id: p.id, action: "note", user_id: ctx.reviewer, note: salesReport(ctx.co, i) });
     }
     // Staff reports lists the chat messages staff reported; it never shows a person the reports about themselves.
     for (const [i, [note, reason, comment]] of [
@@ -750,7 +760,7 @@ export const SECTIONS = [
     }));
     for (const [i, payload] of changes.entries()) {
       await put(tx, "public.mcp_pending_actions", {
-        id: `${ctx.tag}-approval-${i + 1}`.toLowerCase(), token_id: "demo-connection", user_id: ctx.reviewer, kind: "route",
+        id: approvalId(ctx.tag, i + 1), token_id: "demo-connection", user_id: ctx.reviewer, kind: "route",
         summary: `${payload.method} ${payload.path}`, payload_json: JSON.stringify(payload), expires_at: later, outcome: "awaiting_approval",
       });
     }

@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { cleanDump, endsTransaction, extensionsUsed, reviewTarget } from "../scripts/lib/review-copy-dump.mjs";
 import { SCREENS } from "../scripts/review-copy/screens.mjs";
-import { MENU_CHECKS, addDays, mytToday, phoneMenuPaths, proposedChange } from "../scripts/review-copy/seed.mjs";
+import { MENU_CHECKS, addDays, approvalId, mytToday, phoneMenuPaths, proposedChange, salesReport } from "../scripts/review-copy/seed.mjs";
 import { FIXED_SWITCHES } from "../scripts/review-copy/switches.mjs";
 import { FIXED } from "../src/review/env";
+import { parseSalesReport } from "../src/scm/shared/sales-report-parse";
+import { bulkIds } from "../src/services/mcp-approvals";
 import { proposeRouteChange } from "../src/services/mcp-route-writes";
 
 // The store review copy's seed against the phone menu, and the pure half of its build.
@@ -76,6 +78,15 @@ describe("a seeded AI approval is stored as the AI connector stores a proposal",
     const real = JSON.parse(JSON.stringify(stored[0]));
     expect(proposedChange({ ...change, company: "DEMO", stamp: JSON.stringify(stamp), expiresAt: real.expiresAt })).toEqual(real);
   });
+});
+
+test("a seeded AI approval's id is one Approve all accepts", () => {
+  const ids = ["DEMO", "DEMO2"].map((tag) => approvalId(tag, 1));
+  expect(bulkIds(ids)).toEqual(ids);
+});
+
+test("a seeded sales report reads as bills", () => {
+  for (const company of [1, 2]) expect(parseSalesReport(salesReport(company, 1)).bills.map((b) => b.amount_sen)).toEqual([150000, 300000]);
 });
 
 describe("which database the build may load", () => {

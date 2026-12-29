@@ -70,7 +70,9 @@ second company's running fair starts a day later than the first's.
 
 Each company has three AI changes waiting (two product prices, one fair rental),
 the shape the connector stores, with the Products and Projects switches on.
-Approve saves the change in the copy; nothing is sent. The phone lists a
+Their ids have the connector's form, which Approve all requires.
+Approve saves the change in the copy; nothing is sent.
+Each fair's chat holds one evening sales report by the reviewer. The phone lists a
 change for 30 days after the build. The phone lists both
 companies' changes together, each with its company's code. Dates are relative to the build day in
 Malaysia. Rebuild shortly before a submission: the Change Log shows the last

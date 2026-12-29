@@ -156,8 +156,14 @@ async function decideApprovals(get, d, call, fail) {
     // The phone's Done also holds an approved change that did not go through.
     if (after?.state !== state) fail(`AI approvals: after ${decision} the change is ${after?.state ?? "not listed"} under ${state}`);
   }
+  // Approve all: the phone sends the ids together, to an address that checks their form.
+  const rest = waiting.slice(2).map((it) => it.id);
+  if (!rest.length) { fail("AI approvals: nothing left to approve together"); return; }
+  const all = await call("POST", `${APPROVALS}/bulk`, { ids: rest, decision: "approve" });
+  const undone = (all.body?.results ?? []).filter((x) => !x.ok);
+  if (all.status !== 200 || all.body?.results?.length !== rest.length || undone.length) fail(`AI approvals approve all: ${all.status} ${JSON.stringify(all.body).slice(0, 300)}`);
   const left = (await listed("waiting")).length;
-  if (waiting.length >= 2 && left !== waiting.length - 2) fail(`AI approvals: ${left} still waiting after one approve and one reject of ${waiting.length}`);
+  if (left) fail(`AI approvals: ${left} still waiting after every one was decided`);
 }
 
 /** New Sales Order as MobileNewSO sends it: the dry run the form shows its
