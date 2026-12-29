@@ -136,7 +136,7 @@ follows the new SLA at once.
   unmuted assignee. Grouped one notice per (recipient set, event), so one scan
   is one banner item however many cases fired. A breach is category `WARNING`;
   the half-time and approaching-breach timers are `GENERAL`.
-- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+- The daily digest runs at 10:03 and 10:33 MYT, in the `3,33` cron slot; the
   second run posts only if that day has no digest notice yet.
 - **Escalation is an in-app notice** (`assrEscalation.ts`, more than 24 h past
   the deadline): the assignee AND the assignee's direct manager; no active,

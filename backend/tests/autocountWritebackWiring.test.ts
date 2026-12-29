@@ -247,7 +247,7 @@ describe('cancel and edit are hooked, and only where the downstream lock has alr
 
 describe('the drain is wired to the cron', () => {
   test('runs in the 5-minute slot, best-effort, and shouts about a FAILED row', () => {
-    const slot = between(cronSource, 'if (event.cron === "*/5 * * * *")', 'else if (event.cron === "*/30');
+    const slot = between(cronSource, 'if (event.cron === "*/5 * * * *")', 'else if (event.cron === "3,33');
     expect(slot).toContain('drainAutoCountOutbox(env)');
     expect(slot).toContain('[cron ac-writeback] FAILED');
     expect(slot).toContain('.catch((e) => console.error("[cron ac-writeback]", e))');

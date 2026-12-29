@@ -25,7 +25,7 @@ Cloudflare Pages) · session/Bearer auth · Resend (email) · Google Maps · Aut
 (`/api/auth`, `/api/survey`, `/api/track`, portals) → `auth` → ~40 authed route
 modules. Cron `scheduled` handler runs through `withPgDb`:
 - `*/5` — incremental SO pull from AutoCount (checkpointed).
-- `*/30` — PO docs + lines pull, ASSR stage alerts, scheduled lead-time flips.
+- `3,33` (twice an hour) — PO docs + lines pull, ASSR stage alerts, scheduled lead-time flips.
 - `0 2` — overdue auto-extend, SLA escalation, ASSR daily digest, project due
   reminders, creditors + stock-items resync, weekly streaks, leaderboard cache,
   monthly gifting reset.
