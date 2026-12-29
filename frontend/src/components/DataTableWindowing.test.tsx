@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { DataTable, type Column } from "./DataTable";
 import { downloadCSV } from "../lib/csv";
@@ -80,6 +82,45 @@ describe("DataTable row windowing", () => {
     expect(firstDraw).toBe(25);
     render(table);
     expect(mounted()).toBeGreaterThan(25);
+  });
+
+  it.each([
+    ["at full size, only the rows that fit below where the loading table stood", false, 10],
+    ["shrunk to fit, a whole window of rows, as shrunk rows are shorter", true, 25],
+  ])("first draws, %s", (_, fitted, expected) => {
+    if (fitted) localStorage.setItem("dt:fit:win-below", JSON.stringify(true));
+    const place = vi.spyOn(HTMLTableSectionElement.prototype, "getBoundingClientRect").mockReturnValue({ top: 470 } as DOMRect);
+    let firstDraw = 0;
+    const table = (rows: Row[] | null) => (
+      <DataTable tableId="win-below" fitToWidth columns={columns} rows={rows} loading={!rows} getRowKey={(r) => r.id}
+        onFilteredRowsChange={() => { firstDraw = mounted(); }} />
+    );
+    const view = render(table(null));
+    view.rerender(table(ROWS));
+    place.mockRestore();
+    expect(firstDraw).toBe(expected);
+    expect(mounted()).toBeGreaterThan(25);
+  });
+
+  it("a list that changes before the first draw is on screen does not pull the spare rows in early", async () => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1);
+    let drawn = 0;
+    const table = (rows: Row[]) => (
+      <DataTable tableId="win-early" columns={columns} rows={rows} getRowKey={(r) => r.id}
+        onFilteredRowsChange={() => { drawn = mounted(); }} />
+    );
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    flushSync(() => root.render(table(ROWS)));
+    flushSync(() => root.render(table(ROWS.slice(0, 900))));
+    drawn = 0;
+    root.render(table(ROWS.slice(0, 800)));
+    await vi.waitFor(() => expect(drawn).toBeGreaterThan(0));
+    expect(drawn).toBe(25);
+    await vi.waitFor(() => expect(mounted()).toBeGreaterThan(25));
+    root.unmount();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("keeps its height once scrolled past, so what stands below it stays where it is", () => {
