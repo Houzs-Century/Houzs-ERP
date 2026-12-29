@@ -623,7 +623,7 @@ export function humanApiError(status: number, body: string): string {
     const j = JSON.parse(body) as { error?: unknown; reason?: unknown; message?: unknown };
     const isPlain = (r: string) =>
       !!r && r.length < 200 && !r.trim().startsWith('{') && !isErrorCode(r) &&
-      !/violates|constraint|null value|column|relation|syntax|PGRST|error_code|(?<![-/\w])\d{5}\b/i.test(r);
+      !/violates|constraint|null value|column|relation|syntax|PGRST|error_code|(?:^|[^-/\w])\d{5}\b/i.test(r);
 
     const withoutTail = (r: string) => r.replace(/\s*\([^()]*\)\s*(\.?)\s*$/, '$1').trim();
     const sayable = (raw: unknown): string | null => {
