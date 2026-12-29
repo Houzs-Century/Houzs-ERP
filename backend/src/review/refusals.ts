@@ -19,7 +19,11 @@ export const CLOSED = [
   "/api/public/meetings",
 ] as const;
 
-export const isClosed = (path: string): boolean => CLOSED.some((p) => path === p || path.startsWith(`${p}/`));
+/** A guest's booking page, only for a link or a booking made in the copy: the stand-in answers it. */
+const COPY_BOOKING = /^\/api\/public\/meetings\/(links\/demo-[a-f0-9]{12}(\/(day|slots|book))?|bookings\/[a-f0-9]{64}(\/cancel)?)$/;
+
+export const isClosed = (path: string): boolean =>
+  !COPY_BOOKING.test(path) && CLOSED.some((p) => path === p || path.startsWith(`${p}/`));
 
 function namesByEitherReading(segment: string | undefined, id: number | null): boolean {
   if (segment === undefined || id === null) return false;
