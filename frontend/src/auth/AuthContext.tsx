@@ -93,7 +93,9 @@ export function primeAuthMe(): void {
   const token = tokenStore.get();
   if (!token || primedMe) return;
   const request = api.get<{ user: AuthUser }>("/api/auth/me");
-  request.catch(headStartFailed);
+  request.then((res) => {
+    if (tokenStore.get() === token) bindBrowserStorageIdentity(res.user.id);
+  }).catch(headStartFailed);
   primedMe = { token, request };
 }
 
