@@ -30,11 +30,17 @@ export const NO_SHARES: DepartmentShares = { months: [], columns: [], selling: '
 type Line = ForecastLine & TypedMark;
 const BP = 10000;
 const KEPT = 'kept';
+const ROUNDED = 0.49;
 const sumOf = (xs: readonly number[]): number => xs.reduce((s, v) => s + v, 0);
 
 const lineKept = (l: Line): Line => ({
   ...l, keyed: 'amount', typed: null, systemSen: l.amountSen, bySupplier: l.bySupplier.map((s) => ({ ...s, keyed: 'share', shareSen: s.amountSen })),
 });
+function rateOf(ownSen: number, paidSen: number, usual: number): number {
+  if (Math.abs(ownSen * usual - paidSen) >= 1) return paidSen / ownSen;
+  const [a, b] = [(paidSen - ROUNDED) / ownSen, (paidSen + ROUNDED) / ownSen];
+  return Math.min(Math.max(usual, Math.min(a, b)), Math.max(a, b));
+}
 const monthKept = (m: DepartmentMonth): DepartmentMonth => ({
   ...m, total: { ...m.total, lines: m.total.lines.map(lineKept) }, departments: m.departments.map((d) => ({ ...d, lines: d.lines.map(lineKept) })),
 });
@@ -76,16 +82,18 @@ export function keptInputs(kept: DepartmentMonth, at: Pick<PastAt, 'accounts' | 
   const sides = kept.departments.flatMap((d) => d.between.map((b) => ({ ...b, dept: d.key })));
   const charged = [...new Set(sides.map((b) => b.id))].flatMap((id): DepartmentShares['between'] => {
     const its = sides.filter((b) => b.id === id);
-    const payee = its.find((b) => b.amountSen > 0 && !(places && baseOf.has(b.dept)));
+    const apart = places ? its.filter((b) => !baseOf.has(b.dept)) : its;
+    const payee = apart.find((b) => b.amountSen > 0) ?? (apart.length < its.length ? apart.at(0) : undefined);
     const paid = new Map(its.filter((b) => b !== payee).map((b) => [b.dept, -b.amountSen] as const));
     if (!payee || paid.size === 0 || (!payee.averaged && baseSen === 0)) return [];
     const charge = { id, label: payee.label, payee: payee.dept };
     if (payee.averaged) return [...paid].map(([payer, sen]) => ({ ...charge, payer, bp: null, averageSen: sen }));
     const paying = [...paid.keys()].some((dept) => baseOf.has(dept)) ? [...baseOf.keys()] : [...paid.keys()];
+    const usual = payee.amountSen / baseSen;
     return paying.map((payer) => {
       const own = baseOf.get(payer) ?? 0;
       const sen = paid.get(payer);
-      return { ...charge, payer, bp: (own !== 0 && sen !== undefined ? sen / own : payee.amountSen / baseSen) * BP, averageSen: 0 };
+      return { ...charge, payer, bp: (own !== 0 && sen !== undefined ? rateOf(own, sen, usual) : usual) * BP, averageSen: 0 };
     });
   });
   const keptColumns = kept.departments.filter((d) => !inside.includes(d.key)).map((d) => ({ key: d.key, label: d.label }));

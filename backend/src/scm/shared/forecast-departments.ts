@@ -5,7 +5,7 @@ import {
 } from './forecast-pnl';
 import { effectiveMonth, salesHome, salesTyped, splitSales, withRebates, type AutoInputs, type EffectiveForecast, type LineProfile, type MonthRebate } from './forecast-auto';
 import { sharesByMonth, type ActualPlaces } from './forecast-place-sold';
-import { added, anyIn, chargedByPlace, only, partsAt, sumOf, wholeAt, type BasisOf } from './forecast-places';
+import { added, anyIn, chargeParts, chargedByPlace, onceEach, only, partsAt, sumOf, typedForOpen, wholeAt, type BasisOf } from './forecast-places';
 
 /** How Actual is split by department (owner 2026-12-21: 「然后actual P&L 也要有department P&L」): the Department P&L's
     Actual over the last 3 whole months. Per account a month's average in sen by department, the department an account
@@ -35,6 +35,8 @@ type Sold = ReadonlyMap<string, PartsSen>;
 const NOT_BY_PLACE: Sold = new Map();
 const insideOf = (places: ActualPlaces): string[] => [...places.sell, places.others];
 const columnsOf = (d: DepartmentShares): DepartmentShares['columns'] => d.columns.flatMap((c) => (d.places && c.key === d.places.department ? d.places.columns : [c]));
+const openCells = (d: DepartmentShares, cells: DepartmentLines): DepartmentLines =>
+  (d.places ? typedForOpen(cells, new Set([d.places.department, ...columnsOf(d).map((c) => c.key)])) : cells);
 const senOf = (parts: ReadonlyMap<string, DepartmentPart>): PartsSen => Object.fromEntries([...parts].map(([key, p]) => [key, p.sen]));
 const soldOf = (a: Line, sold: Sold): PartsSen => added((a.basis ?? []).map((code) => sold.get(code) ?? {}));
 
@@ -42,19 +44,22 @@ function averagesAt(places: ActualPlaces, a: Line, sold: Sold): PartsSen | undef
   const own = ownOf(places.lines, a.code);
   const now = only(soldOf(a, sold), (key) => insideOf(places).includes(key));
   if (!anyIn(now)) return own;
-  if (!own || !anyIn(own)) return now;
   const before = added((a.basis ?? []).map((code) => ownOf(places.lines, code) ?? {}));
+  if (!own || !anyIn(own) || !anyIn(before)) return now;
   const share = (costSen: number, soldSen: number): number | null => (soldSen > 0 ? costSen / soldSen : null);
   const company = share(sumOf(own), sumOf(before)) ?? 1;
-  return Object.fromEntries(Object.entries(now).map(([key, sen]) => [key, Math.round(sen * (share(ownOf(own, key) ?? 0, ownOf(before, key) ?? 0) ?? company))]));
+  return Object.fromEntries(Object.keys({ ...now, ...own }).map((key) => {
+    const [cost, was, is] = [ownOf(own, key) ?? 0, ownOf(before, key) ?? 0, ownOf(now, key) ?? 0];
+    return [key, is === was ? cost : Math.round(is * (share(cost, was) ?? company))];
+  }));
 }
-const atPlaces = (places: ActualPlaces, a: Line, sen: number, sold: Sold): PartsSen =>
-  departmentParts(sen, averagesAt(places, a, sold), ownOf(places.homes, a.code) ?? places.others);
+const atPlaces = (places: ActualPlaces, a: Line, sen: number, averages: PartsSen | undefined): PartsSen =>
+  departmentParts(sen, averages, ownOf(places.homes, a.code) ?? places.others);
 function usualParts(d: DepartmentShares, a: Line, amountSen: number, sold: Sold): PartsSen {
   const parts = departmentParts(amountSen, ownOf(d.lines, a.code), ownOf(d.homes, a.code) ?? NO_DEPARTMENT);
   const { places } = d;
   if (!places) return parts;
-  return { ...atPlaces(places, a, ownOf(parts, places.department) ?? 0, sold), ...only(parts, (key) => key !== places.department) };
+  return { ...atPlaces(places, a, ownOf(parts, places.department) ?? 0, averagesAt(places, a, sold)), ...only(parts, (key) => key !== places.department) };
 }
 
 function cellsOn(d: DepartmentShares, cells: TypedLine | undefined, parts: PartsSen, wholeSen: number): TypedLine | undefined {
@@ -112,9 +117,10 @@ export type MonthIn = {
 };
 /** The month's lines with what is typed for single departments in them, and its suppliers' rebates on the purchase lines as
     they then count; `usual`: each line typed for one, by department before that. */
-export function monthWithDepartments({ typed, cells, suppliers, worked, salesAlone, accounts, purchases, d }: MonthIn): {
+export function monthWithDepartments({ typed, cells: allCells, suppliers, worked, salesAlone, accounts, purchases, d }: MonthIn): {
   lines: ForecastLines; usual: Record<string, PartsSen>; salesReplaced: boolean; rebates: MonthRebate[];
 } {
+  const cells = openCells(d, allCells);
   const usual: Record<string, PartsSen> = {};
   const withTyped = (code: string, parts: PartsSen, basis: BasisOf): { amtSen: number } => {
     usual[code] = parts;
@@ -162,7 +168,8 @@ export function withDepartments(
 ): DepartmentForecast {
   const out: DepartmentForecast = { ...base, grid: { ...base.grid }, timedSales: { ...base.timedSales }, rebates: { ...base.rebates }, usual: {} };
   const sharesOf = sharesByMonth(d, base, inputs, accounts);
-  for (const [month, cells] of Object.entries(departments)) {
+  for (const [month, allCells] of Object.entries(departments)) {
+    const cells = openCells(d, allCells);
     if (Object.keys(cells).length === 0) continue;
     const salesByHand = base.salesOnly.includes(month) && accounts.some((a) => isSalesAccount(a) && ownOf(cells, a.code) !== undefined);
     const kept = base.salesOnly.includes(month) && !salesByHand;
@@ -196,8 +203,9 @@ const suppliersOf = (l: ForecastLine, partSen: number, basisSen: number): Suppli
     (`d`: the month's own shares, sharesByMonth) its purchases go by what each place sells of their product, and a place's % is
     of its own sales and it is charged on them, as on the Performance view. */
 export function actualDepartmentMonth(
-  lines: ForecastLines, suppliers: SupplierLines, cells: DepartmentLines, usual: Record<string, PartsSen>, accounts: ForecastAccount[], purchases: SupplierPurchases, d: DepartmentShares,
+  lines: ForecastLines, suppliers: SupplierLines, allCells: DepartmentLines, usual: Record<string, PartsSen>, accounts: ForecastAccount[], purchases: SupplierPurchases, d: DepartmentShares,
 ): DepartmentMonth {
+  const cells = openCells(d, allCells);
   const company = monthFigures(lines, suppliers, accounts, purchases);
   const service = new Set(d.service);
   const basisBy = new Map(accounts.map((a) => [a.code, a.basis] as const));
@@ -227,27 +235,53 @@ export function actualDepartmentMonth(
   return { total, ...chargedByPlace(close, d.between.flatMap((b) => (b.payer === places.department ? paidBy(b, inside, base) : [b])), places, sales, base) };
 }
 
-/** A month kept while the company's places were one department on Actual, that department told apart: its sales as the places
-    share each account on average, its purchases by the sales of their product, any other line as they share it, its charges
-    by the sales they are of. Every figure kept is the places' added up; a month kept by place is as it is. */
+function closedInOthers(kept: DepartmentMonth, places: ActualPlaces): DepartmentMonth {
+  const { others } = places;
+  const open = insideOf(places);
+  const closed = Object.keys(kept.ownSales).filter((key) => !open.includes(key));
+  if (closed.length === 0) return kept;
+  const its = kept.departments.filter((x) => x.key === others || closed.includes(x.key));
+  const amounts = added(its.map((x) => Object.fromEntries(x.lines.map((l) => [l.code, l.amountSen]))));
+  const lines = kept.total.lines.flatMap((l) => {
+    const sen = ownOf(amounts, l.code);
+    return sen === undefined ? [] : [{ ...l, ...workOut({ amtSen: sen }, l.basisSen), keyed: l.keyed, bySupplier: suppliersOf(l, sen, l.basisSen), systemSen: sen }];
+  });
+  const between = onceEach(its.flatMap((x) => x.between));
+  const baseSen = sumOf(Object.fromEntries([others, ...closed].map((key) => [key, ownOf(kept.ownSales, key)?.baseSen ?? 0])));
+  return {
+    ...kept,
+    departments: kept.departments.flatMap((x) => (x.key === others ? [withTotals({ ...x, lines, between })] : closed.includes(x.key) ? [] : [x])),
+    ownSales: { ...only(kept.ownSales, (key) => !closed.includes(key)), [others]: { salesSen: kept.total.totals.tradingIncomeSen, baseSen } },
+  };
+}
+
+/** A kept month as the company's places are now. One kept while they were one department on Actual has that department told
+    apart: every line as the places share its account on average (a purchase line they had none of, as they sell its product),
+    its charges by the sales they are of, every figure kept the places' added up. One kept by place is as it is, a place closed
+    since in Others, as the books have it. */
 export function toldApart(kept: DepartmentMonth, d: DepartmentShares, accounts: readonly ForecastAccount[]): DepartmentMonth {
   const { places } = d;
-  const whole = places && kept.departments.find((x) => x.key === places.department);
-  if (!places || !whole) return kept;
+  if (!places) return kept;
+  const whole = kept.departments.find((x) => x.key === places.department);
+  if (!whole) return closedInOthers(kept, places);
   const inside = insideOf(places);
   const basisBy = new Map(accounts.map((a) => [a.code, a.basis] as const));
   const amounts = new Map(whole.lines.map((l) => [l.code, l.amountSen] as const));
-  const sold: Sold = new Map(accounts.filter(isSalesAccount).map((a) => [a.code, atPlaces(places, { code: a.code }, amounts.get(a.code) ?? 0, NOT_BY_PLACE)] as const));
+  const given = (a: Line, sen: number, its: Sold): PartsSen => {
+    const usual = ownOf(places.lines, a.code) ?? {};
+    return atPlaces(places, a, sen, anyIn(usual) ? usual : soldOf(a, its));
+  };
+  const sold: Sold = new Map(accounts.filter(isSalesAccount).map((a) => [a.code, given(a, amounts.get(a.code) ?? 0, NOT_BY_PLACE)] as const));
   const { all, base } = salesOf(sold, new Set(d.service), inside);
   const { at } = departmentBook(places.columns, []);
   for (const l of whole.lines) {
     const a: Line = { code: l.code, basis: basisBy.get(l.code) };
     const basis = basisOf(d, a, sold, l.basisSen);
-    for (const [key, sen] of Object.entries(sold.get(l.code) ?? atPlaces(places, a, l.amountSen, sold))) {
+    for (const [key, sen] of Object.entries(given(a, l.amountSen, sold))) {
       at(key).lines.push({ ...l, ...workOut({ amtSen: sen }, basis(key)), keyed: l.keyed, basisSen: basis(key), bySupplier: suppliersOf(l, sen, basis(key)), systemSen: sen });
     }
   }
-  for (const b of whole.between) for (const [key, sen] of Object.entries(splitByWeights(b.amountSen, base, places.others))) at(key).between.push({ ...b, amountSen: sen });
+  for (const b of whole.between) for (const [key, sen] of Object.entries(chargeParts(b.amountSen, base, places.others))) at(key).between.push({ ...b, amountSen: sen });
   return {
     ...kept,
     departments: kept.departments.flatMap((x) => (x === whole ? places.columns.map((c) => withTotals(at(c.key))) : [x])),

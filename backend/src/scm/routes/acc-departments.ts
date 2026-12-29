@@ -290,7 +290,7 @@ const estimatesOff = (est: Est, codes: readonly string[]): Est =>
 
 async function splitPeriod(
   sb: any, companyId: number, pnl: PnlReport, setup: { chart: DeptAccount[]; plan: DepartmentPlan }, legs: readonly Leg[] | null, estimates: readonly Estimate[],
-  place: Placer<Leg> | null,
+  place: Placer<Leg> | null, trade: boolean,
 ) {
   const { byCode, payroll, mixed } = chartOf(setup.chart);
   const { tradingIncome, costOfSales, otherIncome, expenses, taxation }: Record<PnlBlock, PnlReport['expenses']> = place ? linesToPlace(pnl, byCode, legs ?? []) : pnl;
@@ -313,7 +313,7 @@ async function splitPeriod(
   }
   const blocks = splitPnlLines({
     lines: { tradingIncome, costOfSales, otherIncome, expenses, taxation },
-    chart: byCode, payroll, mixed, legsOf, plan: setup.plan, place,
+    chart: byCode, payroll, mixed, legsOf, plan: setup.plan, place, trade,
   });
   const est = splitEstimates({ estimates: estimatesByAccount(estimates), chart: byCode, payroll, mixed, legsOf: copiesOf, plan: setup.plan, place });
   return {
@@ -432,7 +432,7 @@ async function splitMonths(
     const p = await buildPnl(src, companyId, from, to, mine);
     if (!p.ok) return { ok: false, what: 'P&L', reason: `${m}: ${p.reason}` };
     const stock = trade ? stockByPlace(trade.places, from, to, trade.stock) : [];
-    const sp = await splitPeriod(sb, companyId, reportLess(p.report, left.filter(inMonth)), setup, [...legs.filter(inMonth), ...stock], mine, place);
+    const sp = await splitPeriod(sb, companyId, reportLess(p.report, left.filter(inMonth)), setup, [...legs.filter(inMonth), ...stock], mine, place, trade !== null);
     if (!sp.ok) return { ok: false, what: 'ledger', reason: sp.reason };
     split.push({ month: m, blocks: sp.blocks });
     closingProvisional = p.report.stock.closingProvisional;
@@ -709,14 +709,14 @@ async function readLegs(sb: any, companyId: number, codes: readonly string[], fr
 type StockLine = Extract<Awaited<ReturnType<typeof pnlStockLines>>, { ok: true }>['lines'][number];
 /** The stock engine's opening and closing lines split by department and by place (owner 2026-12-29): a line the company nets to nothing
     still shows its places'. */
-function stockSplit(setup: Setup, lines: readonly StockLine[], byPlace: readonly StockPart[], place: Placer<Leg> | null): Array<StockLine & { parts: Array<SplitPart<Leg>> }> {
+function stockSplit(setup: Setup, lines: readonly StockLine[], byPlace: readonly StockPart[], place: Placer<Leg> | null, trade: boolean): Array<StockLine & { parts: Array<SplitPart<Leg>> }> {
   const { byCode, payroll, mixed } = chartOf(setup.chart);
   const on = (l: StockLine) => (p: StockPart): boolean => p.accountCode === l.code && p.stock === l.stock;
   const unseen = byPlace.filter((p, i) => !lines.some((l) => on(l)(p)) && byPlace.findIndex((q) => q.accountCode === p.accountCode && q.stock === p.stock) === i)
     .map((p): StockLine => ({ code: p.accountCode, name: byCode.get(p.accountCode)?.account_name ?? p.accountCode, section: 'COST OF GOODS SOLD', amountSen: 0, stock: p.stock }));
   return [...lines, ...unseen].map((l) => ({
     ...l,
-    parts: splitPnlLineParts({ block: 'costOfSales', code: l.code, amountSen: l.amountSen, chart: byCode, payroll, mixed, legs: byPlace.filter(on(l)), plan: setup.plan, itemize: false, place }),
+    parts: splitPnlLineParts({ block: 'costOfSales', code: l.code, amountSen: l.amountSen, chart: byCode, payroll, mixed, legs: byPlace.filter(on(l)), plan: setup.plan, itemize: false, place, trade }),
   }));
 }
 
@@ -759,7 +759,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     const byPlace = placed?.trade ? stockByPlace(placed.trade.places, r.from, r.to, placed.trade.stock) : [];
     stock = {
       codes: st.codes,
-      lines: stockSplit(setup, st.lines, byPlace, placed?.place ?? null).map((l) => ({ code: l.code, name: l.name, cells: addUpParts(l.parts, setup.plan).cells })),
+      lines: stockSplit(setup, st.lines, byPlace, placed?.place ?? null, placed?.trade != null).map((l) => ({ code: l.code, name: l.name, cells: addUpParts(l.parts, setup.plan).cells })),
     };
     closingProvisional = st.closingProvisional;
   }
@@ -1290,7 +1290,7 @@ async function linesOfBlock(
     return units && (part.unit === null || !units.includes(part.unit)) ? null : column;
   };
   periods.forEach((p, i) => {
-    const onStock = stockSplit(setup, (stock[i]?.lines ?? []).filter((x) => asked.includes(x.code)), trade ? stockByPlace(trade.places, p.from, p.to, trade.stock).filter((x) => asked.includes(x.accountCode)) : [], placer ? placer.place : null);
+    const onStock = stockSplit(setup, (stock[i]?.lines ?? []).filter((x) => asked.includes(x.code)), trade ? stockByPlace(trade.places, p.from, p.to, trade.stock).filter((x) => asked.includes(x.accountCode)) : [], placer ? placer.place : null, trade !== null);
     for (const e of onStock) {
       const opening = e.stock === 'opening';
       const by = new Map<DeptColumn, number>();
@@ -1312,7 +1312,7 @@ async function linesOfBlock(
       const legs = (legsOf.get(code) ?? []).filter((l) => !billed || !isRelease(l.sourceType));
       const amountSen = legs.reduce((x, l) => x + sign * (l.debitSen - l.creditSen), 0);
       const opened = placer ? legs.length > 0 : amountSen !== 0;
-      const parts = opened ? splitPnlLineParts({ block, code, amountSen, chart: byCode, payroll, mixed, legs, plan: setup.plan, itemize: true, place: placer ? placer.place : null }) : [];
+      const parts = opened ? splitPnlLineParts({ block, code, amountSen, chart: byCode, payroll, mixed, legs, plan: setup.plan, itemize: true, place: placer ? placer.place : null, trade: trade !== null }) : [];
       for (const part of parts) {
         const column = counts(part);
         if (!column) continue;

@@ -18,16 +18,16 @@ const migrationsDir = fileURLToPath(new URL('../src/db/migrations-pg/', import.m
 const CO = 2;
 const TABLES: Record<string, string> = {
   mfg_sales_orders: 'doc_no text PRIMARY KEY, company_id bigint, project_id bigint, venue text, so_date date',
-  mfg_sales_order_items: 'id uuid PRIMARY KEY, doc_no text',
+  mfg_sales_order_items: 'id uuid PRIMARY KEY, company_id bigint, doc_no text',
   journal_entries: 'je_no text PRIMARY KEY, company_id bigint, entry_date date, posted boolean, reversed boolean, reversed_by_je uuid, source_type text, source_doc_no text',
   acc_deposit_invoices: 'id uuid PRIMARY KEY, company_id bigint, je_no text, so_doc_no text',
   sales_invoices: 'id uuid PRIMARY KEY, company_id bigint, invoice_number text, so_doc_no text',
   acc_credit_notes: 'id uuid PRIMARY KEY, company_id bigint, je_no text, so_doc_no text, sales_invoice_id uuid',
   purchase_orders: 'id uuid PRIMARY KEY, company_id bigint, po_number text',
-  purchase_order_items: 'id uuid PRIMARY KEY, purchase_order_id uuid, item_code text, qty integer, so_item_id uuid',
-  grn_items: 'id uuid PRIMARY KEY, purchase_order_item_id uuid',
+  purchase_order_items: 'id uuid PRIMARY KEY, company_id bigint, purchase_order_id uuid, item_code text, qty integer, so_item_id uuid',
+  grn_items: 'id uuid PRIMARY KEY, company_id bigint, purchase_order_item_id uuid',
   purchase_invoices: 'id uuid PRIMARY KEY, company_id bigint, invoice_number text',
-  purchase_invoice_items: 'id uuid PRIMARY KEY, purchase_invoice_id uuid, item_group text, grn_item_id uuid, line_total_sen integer',
+  purchase_invoice_items: 'id uuid PRIMARY KEY, company_id bigint, purchase_invoice_id uuid, item_group text, grn_item_id uuid, line_total_sen integer',
   acc_item_group_accounts: 'company_id bigint, group_code text, purchase_account text',
   warehouses: 'id uuid PRIMARY KEY, company_id bigint, type text, stock_bucket text',
   delivery_orders: 'id uuid PRIMARY KEY, company_id bigint, so_doc_no text',
@@ -47,12 +47,14 @@ const move = (movement_type: string, movement_date: string | null, total_cost_se
   movement_date, created_at: '2026-09-02T02:00:00Z', ...over,
 });
 
+const own = (rows: Row[]): Row[] => rows.map((r) => ({ company_id: CO, ...r }));
+/* Company 1 has a line on this company's PO-1, one on its PI-1, and a goods receipt line a supplier's invoice line names. */
 const DOCUMENTS: Record<string, Row[]> = {
   mfg_sales_orders: [
     { doc_no: 'SO-EAST', company_id: CO, project_id: 10, venue: 'Store East', so_date: '2026-08-30' }, { doc_no: 'SO-WEST', company_id: CO, project_id: null, venue: 'Store West', so_date: '2026-09-04' },
     { doc_no: 'SO-OTHER', company_id: 1, project_id: 10, venue: 'Store East', so_date: '2026-09-04' },
   ],
-  mfg_sales_order_items: [{ id: id(1), doc_no: 'SO-EAST' }, { id: id(2), doc_no: 'SO-WEST' }, { id: id(3), doc_no: 'SO-OTHER' }],
+  mfg_sales_order_items: own([{ id: id(1), doc_no: 'SO-EAST' }, { id: id(2), doc_no: 'SO-WEST' }, { id: id(3), company_id: 1, doc_no: 'SO-OTHER' }]),
   journal_entries: [
     journal('JE-DI', 'DI', 'DI-1'), journal('JE-CN', 'CN', 'CN-1'), journal('JE-CN-SI', 'CN', 'CN-2'), journal('JE-SI', 'SI', 'SI-1'), journal('JE-NONE', 'MANUAL', null), journal('JE-SI-OTHER', 'SI', 'SI-OTHER'),
     journal('JE-DRAFT', 'SI', 'SI-1', { posted: false }), journal('JE-BACK', 'SI', 'SI-1', { reversed: true }), journal('JE-BACKED', 'SI', 'SI-1', { reversed_by_je: id(9) }),
@@ -63,19 +65,22 @@ const DOCUMENTS: Record<string, Row[]> = {
   sales_invoices: [{ id: id(21), company_id: CO, invoice_number: 'SI-1', so_doc_no: 'SO-WEST' }, { id: id(22), company_id: CO, invoice_number: 'SI-OTHER', so_doc_no: 'SO-OTHER' }],
   acc_credit_notes: [{ id: id(13), company_id: CO, je_no: 'JE-CN', so_doc_no: 'SO-EAST', sales_invoice_id: id(21) }, { id: id(14), company_id: CO, je_no: 'JE-CN-SI', so_doc_no: null, sales_invoice_id: id(21) }],
   purchase_orders: [{ id: id(31), company_id: CO, po_number: 'PO-1' }, { id: id(32), company_id: CO, po_number: 'PO-2' }, { id: id(33), company_id: 1, po_number: 'PO-1' }],
-  purchase_order_items: [
+  purchase_order_items: own([
     { id: id(41), purchase_order_id: id(31), item_code: 'SOFA-1', qty: 1, so_item_id: id(1) }, { id: id(42), purchase_order_id: id(31), item_code: 'SOFA-1', qty: 2, so_item_id: id(2) },
     { id: id(43), purchase_order_id: id(31), item_code: 'SOFA-1', qty: 1, so_item_id: null }, { id: id(44), purchase_order_id: id(32), item_code: 'BED-1', qty: 1, so_item_id: id(1) },
-    { id: id(45), purchase_order_id: id(33), item_code: 'SOFA-1', qty: 9, so_item_id: id(3) },
-  ],
-  grn_items: [{ id: id(51), purchase_order_item_id: id(41) }, { id: id(52), purchase_order_item_id: id(42) }, { id: id(53), purchase_order_item_id: id(43) }],
+    { id: id(45), company_id: 1, purchase_order_id: id(33), item_code: 'SOFA-1', qty: 9, so_item_id: id(3) }, { id: id(46), company_id: 1, purchase_order_id: id(31), item_code: 'SOFA-1', qty: 5, so_item_id: id(1) },
+  ]),
+  grn_items: own([
+    { id: id(51), purchase_order_item_id: id(41) }, { id: id(52), purchase_order_item_id: id(42) }, { id: id(53), purchase_order_item_id: id(43) }, { id: id(54), company_id: 1, purchase_order_item_id: id(41) },
+  ]),
   purchase_invoices: [{ id: id(61), company_id: CO, invoice_number: 'PI-1' }, { id: id(62), company_id: CO, invoice_number: 'PI-2' }, { id: id(63), company_id: CO, invoice_number: 'PI-3' }],
-  purchase_invoice_items: [
+  purchase_invoice_items: own([
     { id: id(71), purchase_invoice_id: id(61), item_group: 'SOFA', grn_item_id: id(51), line_total_sen: 30_000 }, { id: id(72), purchase_invoice_id: id(61), item_group: ' sofa ', grn_item_id: id(51), line_total_sen: 500 },
     { id: id(73), purchase_invoice_id: id(61), item_group: 'sofa', grn_item_id: id(52), line_total_sen: 60_000 }, { id: id(74), purchase_invoice_id: id(61), item_group: 'SOFA', grn_item_id: id(53), line_total_sen: 30_000 },
     { id: id(75), purchase_invoice_id: id(61), item_group: 'LORRY', grn_item_id: null, line_total_sen: 700 }, { id: id(76), purchase_invoice_id: id(62), item_group: 'SOFA', grn_item_id: id(51), line_total_sen: 1 },
-    { id: id(77), purchase_invoice_id: id(63), item_group: 'SOFA', grn_item_id: id(51), line_total_sen: 2 },
-  ],
+    { id: id(77), purchase_invoice_id: id(63), item_group: 'SOFA', grn_item_id: id(51), line_total_sen: 2 }, { id: id(78), company_id: 1, purchase_invoice_id: id(61), item_group: 'SOFA', grn_item_id: id(51), line_total_sen: 9_999 },
+    { id: id(79), purchase_invoice_id: id(61), item_group: 'SOFA', grn_item_id: id(54), line_total_sen: 11 },
+  ]),
   acc_item_group_accounts: [{ company_id: CO, group_code: 'SOFA', purchase_account: '601-0003' }, { company_id: 1, group_code: 'LORRY', purchase_account: '603-0000' }],
   warehouses: [{ id: id(81), company_id: CO, type: 'warehouse', stock_bucket: null }, { id: id(82), company_id: CO, type: 'showroom', stock_bucket: null }],
   delivery_orders: [{ id: id(91), company_id: CO, so_doc_no: 'SO-WEST' }],
@@ -127,10 +132,10 @@ describePg("the orders behind a company's booked sales, purchases and stock", ()
     expect([Number(east.project_id), east.so_date, east.company_id]).toEqual([10, '2026-08-30', CO]);
   });
 
-  test("a supplier's goods by purchase account and by the order they were bought for, whole invoices booked in the months asked", async () => {
+  test("a supplier's goods by purchase account and by the order they were bought for, whole invoices booked in the months asked, by the company's own lines alone", async () => {
     const { goods } = await read('2026-09-01', '2026-10-31');
     expect(goods.map((g) => [g.invoiceNo, g.account, at(g.order), g.sen]).sort((a, b) => Number(b[3]) - Number(a[3]))).toEqual([
-      ['PI-1', '601-0003', 'Store West', 60_000], ['PI-1', '601-0003', 'Store East', 30_500], ['PI-1', '601-0003', null, 30_000], ['PI-1', null, null, 700],
+      ['PI-1', '601-0003', 'Store West', 60_000], ['PI-1', '601-0003', 'Store East', 30_500], ['PI-1', '601-0003', null, 30_011], ['PI-1', null, null, 700],
     ]);
   });
 

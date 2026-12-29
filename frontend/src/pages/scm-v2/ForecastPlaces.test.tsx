@@ -156,6 +156,13 @@ describe('the sales, place by place', () => {
     await waitFor(() => expect(sent.map((x) => x.cells)).toEqual([{ exhibition: { amtSen: 0 } }, { exhibition: null }]));
   });
 
+  test('sales typed for a showroom closed since are as if never typed', async () => {
+    stored = { '2026-12': { 'acc:500-0003': { 13: { amtSen: 9_000_000 } } } };
+    await draw();
+    expect([sofaAt(), dec('total:tradingIncome')]).toEqual([['50,000.00', '100,000.00', ''], '204,000.00']);
+    expect(cellAt('acc:500-0003', '2026-12').title).toBe('The places added up: the orders taken at each, averaged over Sep 2026 – Nov 2026.');
+  });
+
   test('the places fold away under a product, and open again', async () => {
     await draw();
     fireEvent.click(screen.getByRole('button', { name: 'Hide the places of 500-0003' }));

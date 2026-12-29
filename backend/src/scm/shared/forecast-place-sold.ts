@@ -16,7 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { autoRevenue, type AutoHistory, type AutoInputs, type DriverGrid, type EffectiveForecast } from './forecast-auto';
-import { added, anyIn, only, placeSales, sumOf, typedPlaces, type Parts } from './forecast-places';
+import { added, anyIn, only, placeSales, sumOf, typedForOpen, typedPlaces, type Parts } from './forecast-places';
 import { isAmountCell, isSalesAccount, ownOf, splitByWeights, type ForecastAccount, type ForecastPlaces, type TypedGrid } from './forecast-pnl';
 
 /** What a place's orders are in the books: what this month booked of the earlier ones, and what the open ones owe. */
@@ -102,7 +102,8 @@ export function sharesByMonth<D extends { places: ActualPlaces | null }>(
 ): (month: string) => D {
   const { places } = d;
   if (!places) return () => d;
-  const { sold } = places;
+  const open = new Set([...places.sell, places.others]);
+  const sold = places.sold && { ...places.sold, typed: Object.fromEntries(Object.entries(places.sold.typed).map(([m, typed]) => [m, typedForOpen(typed, open)] as const)) };
   const sales = sold && inputs ? soldByPlace(sold, base, inputs, accounts) : null;
   const noFairIn = (month: string): boolean => {
     if (!sold || base.autoMonths.includes(month) || typedPlaces(ownOf(sold.typed, month), accounts).size === 0) return false;

@@ -21,11 +21,11 @@ const journalsOf = (db: Db, a: Ask) => db.execute<Row>(sql`
 const goodsOf = (db: Db, a: Ask) => db.execute<Row>(sql`
     SELECT pi.invoice_number, g.purchase_account, o.doc_no IS NOT NULL AS bought_for, ${ORDER_AT}, SUM(x.line_total_sen)::bigint AS sen
     FROM scm.purchase_invoices pi
-    JOIN scm.purchase_invoice_items x ON x.purchase_invoice_id = pi.id
+    JOIN scm.purchase_invoice_items x ON x.company_id = ${a.companyId} AND x.purchase_invoice_id = pi.id
     LEFT JOIN scm.acc_item_group_accounts g ON g.company_id = ${a.companyId} AND g.group_code = upper(btrim(x.item_group))
-    LEFT JOIN scm.grn_items gi ON gi.id = x.grn_item_id
-    LEFT JOIN scm.purchase_order_items poi ON poi.id = gi.purchase_order_item_id
-    LEFT JOIN scm.mfg_sales_order_items soi ON soi.id = poi.so_item_id
+    LEFT JOIN scm.grn_items gi ON gi.company_id = ${a.companyId} AND gi.id = x.grn_item_id
+    LEFT JOIN scm.purchase_order_items poi ON poi.company_id = ${a.companyId} AND poi.id = gi.purchase_order_item_id
+    LEFT JOIN scm.mfg_sales_order_items soi ON soi.company_id = ${a.companyId} AND soi.id = poi.so_item_id
     LEFT JOIN scm.mfg_sales_orders o ON o.company_id = ${a.companyId} AND o.doc_no = soi.doc_no
     WHERE pi.company_id = ${a.companyId}
       AND EXISTS (SELECT 1 FROM scm.journal_entries je WHERE je.source_type = 'PI' AND je.source_doc_no = pi.invoice_number AND ${inTheBooks(a)})
@@ -53,8 +53,8 @@ const stockOf = (db: Db, a: Ask) => db.execute<Row>(sql`
     ), bought AS (
       SELECT p.po_number, i.item_code, s.doc_no, SUM(GREATEST(i.qty, 0))::numeric AS qty
       FROM scm.purchase_orders p
-      JOIN scm.purchase_order_items i ON i.purchase_order_id = p.id
-      LEFT JOIN scm.mfg_sales_order_items s ON s.id = i.so_item_id
+      JOIN scm.purchase_order_items i ON i.company_id = ${a.companyId} AND i.purchase_order_id = p.id
+      LEFT JOIN scm.mfg_sales_order_items s ON s.company_id = ${a.companyId} AND s.id = i.so_item_id
       WHERE p.company_id = ${a.companyId}
       GROUP BY 1, 2, 3
     ), bought_for AS (

@@ -55,6 +55,24 @@ export function added(parts: readonly Parts[]): Parts {
   for (const p of parts) for (const [key, sen] of Object.entries(p)) out[key] = (ownOf(out, key) ?? 0) + sen;
   return out;
 }
+/** A charge given out by the sales it is on, adding up to it: a place whose sales are below nothing gets its part back. */
+export function chargeParts(amountSen: number, base: Parts, home: string): Parts {
+  const whole = sumOf(base);
+  if (whole === 0) return splitByWeights(amountSen, base, home);
+  let sales = 0;
+  let given = 0;
+  const parts = Object.entries(base).map(([key, sen]) => {
+    sales += sen;
+    const upTo = round(amountSen * (sales / whole));
+    const part = upTo - given;
+    given = upTo;
+    return [key, part] as const;
+  });
+  return Object.fromEntries(parts.filter(([, sen]) => sen !== 0));
+}
+/** What is typed by line, for the columns there are: what was typed for a showroom closed since counts no more. */
+export const typedForOpen = (typed: Readonly<Record<string, TypedLine>>, columns: ReadonlySet<string>): Record<string, TypedLine> =>
+  Object.fromEntries(Object.entries(typed).map(([line, cells]) => [line, only(cells, (key) => columns.has(key))] as const).filter(([, cells]) => Object.keys(cells).length > 0));
 
 const amountsOn = (typed: TypedMonth | undefined, code: string): Parts =>
   Object.fromEntries(Object.entries(ownOf(typed, LINE_ID.account(code)) ?? {}).flatMap(([key, c]) => (isAmountCell(c) ? [[key, c.amtSen] as const] : [])));
@@ -109,7 +127,8 @@ export function wholeAt(parts: ReadonlyMap<string, DepartmentPart>, typedForComp
   };
 }
 
-const onceEach = (between: readonly BetweenFigure[]): BetweenFigure[] => {
+/** Charges added up, one of each. */
+export const onceEach = (between: readonly BetweenFigure[]): BetweenFigure[] => {
   const by = new Map<string, BetweenFigure>();
   for (const b of between) by.set(b.id, { ...b, amountSen: (by.get(b.id)?.amountSen ?? 0) + b.amountSen });
   return [...by.values()];
@@ -138,7 +157,10 @@ export type PlaceMonthIn = {
 
 /** One month of the view, the company's and each column's. The columns add up to the company's figure on every line and
     the charges between them come out even. */
-export function placeMonthFigures({ lines, suppliers, own, typed, auto, accounts, purchases, d, places }: PlaceMonthIn): DepartmentMonth {
+export function placeMonthFigures({ lines, suppliers, own: allOwn, typed: allTyped, auto, accounts, purchases, d, places }: PlaceMonthIn): DepartmentMonth {
+  const columns = new Set([...d.columns.map((c) => c.key), places.department, WHOLE_COMPANY]);
+  const own = typedForOpen(allOwn, columns);
+  const typed = typedForOpen(allTyped, columns);
   const averages = (code: string): Parts => ownOf(d.lines, code) ?? {};
   const typedAt = typedPlaces(typed, accounts);
   const soldOn = placeSales({ typed, averages: d.lines, accounts, auto });

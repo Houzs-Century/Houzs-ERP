@@ -25,7 +25,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { useReturnState } from '../../lib/returnState';
 import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useForecastDepartments, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
-import { placeSalesCodes, typedPlaces } from '../../vendor/shared/forecast-places';
+import { placeSalesCodes, typedForOpen, typedPlaces } from '../../vendor/shared/forecast-places';
 import { LINE_ID, isSalesAccount, ownOf, typedOn, type ForecastAccount } from '../../vendor/shared/forecast-pnl';
 import type { PerformanceProps } from './ForecastPerformance';
 import { ForecastSheet } from './ForecastSheet';
@@ -108,7 +108,8 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
   const { columns, scopes } = forecastColumns({ months: shown, mode: tools.mode, showPct: tools.showPct, typing: canType, tools: () => null });
   const over = windowName(depts.months);
   const products = placeSalesCodes(places);
-  const typedAt = new Map(months.map((m) => [m, typedPlaces(ownOf(typed, m), accounts)] as const));
+  const openKeys = new Set(depts.columns.map((c) => c.key));
+  const typedAt = new Map(months.map((m) => [m, typedPlaces(typedForOpen(ownOf(typed, m) ?? {}, openKeys), accounts)] as const));
   const lineOf = (m: string, on: string, code: string): PrintedLine | undefined => linesAt.get(m)?.get(on)?.get(code);
   const anyIn = (on: string, code: string): boolean => shown.some((m) => lineOf(m, on, code) !== undefined);
   const salesAt = (m: string, on: string): number => { const x = ownOf(atMonth, m); return ownOf(x?.ownSales, on)?.salesSen ?? x?.total.salesSen ?? 0; };

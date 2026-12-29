@@ -7,7 +7,9 @@
      • a figure typed for one place is that place's alone, the others keeping theirs, in a month that takes its worked-out
        sales alone too; a % is of the place's own sales; a figure stored for the department they were in is given out to them;
      • each place is charged on its own sales excluding service;
-     • a month kept while the places were one department is told apart, adding up to what was kept.
+     • a month kept while the places were one department is told apart, adding up to what was kept, a place whose sales are below
+       nothing getting its part of a charge back; typing on a kept month moves no other line and keeps its charges;
+     • a showroom closed since: what was typed for it counts no more, and its part of a month kept by place is in Others.
    The page is forecastActualView.test.ts and ForecastActualShowrooms.test.tsx in the frontend. */
 import { describe, expect, test } from 'vitest';
 import {
@@ -17,7 +19,7 @@ import {
 import { effectiveForecast, type AutoInputs, type DriverGrid } from '../src/scm/shared/forecast-auto';
 import { actualDepartmentMonth, withDepartments, type DepartmentShares } from '../src/scm/shared/forecast-departments';
 import { sharesByMonth, type PlacesSold } from '../src/scm/shared/forecast-place-sold';
-import { placeSales, sumOf, typedPlaceSales } from '../src/scm/shared/forecast-places';
+import { placeSales, sumOf, typedForOpen, typedPlaceSales } from '../src/scm/shared/forecast-places';
 import { followsSales, pastMonth, type PastTyped } from '../src/scm/shared/forecast-past';
 
 const ACCS: ForecastAccount[] = [
@@ -70,6 +72,11 @@ const SHARES: DepartmentShares = {
     },
   },
 };
+/* The same company once West is closed: what it had is in Others. */
+const WEST_CLOSED: DepartmentShares = {
+  ...SHARES,
+  places: { ...SHARES.places!, sell: ['exhibition', 'east'], columns: SHARES.places!.columns.filter((c) => c.key !== 'west'), lines: { ...SHARES.places!.lines, '900-R001': { east: 6_000, others: 3_000 } } },
+};
 const sumBy = (xs: readonly number[]): number => xs.reduce((s, v) => s + v, 0);
 const added = (grids: ReadonlyArray<Record<string, number>>): Record<string, number> => grids.reduce<Record<string, number>>((o, g) => {
   for (const [k, v] of Object.entries(g)) o[k] = (o[k] ?? 0) + v;
@@ -103,7 +110,8 @@ type World = {
 };
 const world = (over: Partial<World>) => {
   const w: World = { performance: {}, typed: {}, departments: {}, suppliers: {}, purchases: NO_PURCHASES, autoFill: {}, drivers: {}, shares: SHARES, ...over };
-  const inputs = autoOf(w.performance);
+  const open = new Set(w.shares.places?.sell ?? SELL);
+  const inputs = autoOf(Object.fromEntries(Object.entries(w.performance).map(([m, typed]) => [m, typedForOpen(typed, open)])));
   const d: DepartmentShares = w.shares.places ? { ...w.shares, places: { ...w.shares.places, sold: { ...SOLD, typed: w.performance } } } : w.shares;
   const base = effectiveForecast(w.typed, w.autoFill, w.drivers, inputs, ACCS, w.suppliers, w.purchases);
   const counted = withDepartments(base, w.typed, w.departments, w.suppliers, inputs, ACCS, w.purchases, d);
@@ -283,6 +291,17 @@ describe('a figure typed for one place', () => {
     }
     for (const d of got.departments) for (const l of d.lines.filter((x) => x.code === '601-0001')) expect(sumBy(l.bySupplier.map((x) => x.amountSen))).toBe(l.amountSen);
   });
+
+  test('one for a showroom closed since counts no more, its sales on Performance neither', () => {
+    const forWest: DepartmentLines = { '900-R001': { west: { amtSen: 5_000 } }, '900-S001': { west: { bp: 1_000 } }, '500-0001': { west: { amtSen: 50_000 } } };
+    const eastAlone: TypedGrid = { [JAN]: { 'acc:500-0001': { east: { amtSen: 80_000 } } } };
+    for (const over of [KEPT_TO_TYPED, {}] satisfies Array<Partial<World>>) {
+      const never = world({ ...over, performance: eastAlone, shares: WEST_CLOSED });
+      const { w, got } = typedFor(forWest, { ...over, performance: PERFORMANCE, shares: WEST_CLOSED });
+      expect(got).toEqual(never.month(JAN));
+      expect(w.counted).toEqual(never.counted);
+    }
+  });
 });
 
 /* December as it was kept on its 1st, while Actual had one Showroom. */
@@ -314,6 +333,15 @@ describe('a month kept while the places were one department', () => {
     expect(got.ownSales.east).toEqual({ salesSen: dept(got, 'east').totals.tradingIncomeSen, baseSen: dept(got, 'east').totals.tradingIncomeSen - 1_000 });
   });
 
+  test("goods for a place that sells none go by its usual share too, and a product's no place had any of as the places sell it", () => {
+    const { '601-0002': _, ...lines } = SHARES.places!.lines;
+    const shares: DepartmentShares = { ...SHARES, places: { ...SHARES.places!, lines: { ...lines, '601-0001': { east: 20_000, exhibition: 12_500, others: 2_500 } } } };
+    const got = pastMonth(KEPT, { lines: {}, suppliers: {}, departments: {} }, { ...at, shares });
+    expect([byPlace(got, '500-0001').others, byPlace(got, '601-0001')]).toEqual([undefined, { exhibition: 12_501, east: 20_002, others: 2_500 }]);
+    expect([byPlace(got, '500-0002'), byPlace(got, '601-0002')]).toEqual([{ exhibition: 10_000, east: 20_000 }, { exhibition: 3_000, east: 6_000 }]);
+    addsUp(got, got.total);
+  });
+
   test('typed at the very figure a place had, it is still the month as told apart to the sen; a place\'s own figure moves that place alone', () => {
     const got = month({});
     for (const code of ['900-C001', '601-0001', '500-0001']) {
@@ -328,11 +356,68 @@ describe('a month kept while the places were one department', () => {
     addsUp(sold, sold.total);
   });
 
+  test("a place whose sales are below nothing gets its part of the charge back, and typing on the month keeps every charge", () => {
+    const discounts: DepartmentShares = { ...SHARES, places: { ...SHARES.places!, lines: { ...SHARES.places!.lines, '511-0000': { others: -2_000 } } } };
+    const chargesOf = (lines: ForecastLines, t: Partial<PastTyped>) => {
+      const kept = actualDepartmentMonth(lines, {}, {}, {}, ACCS, NO_PURCHASES, THEN);
+      return pastMonth(kept, { lines: {}, suppliers: {}, departments: {}, ...t }, { ...at, shares: discounts }).departments.map((d) => d.totals.betweenSen);
+    };
+    const sold: ForecastLines = { '500-0001': { amtSen: 90_000 }, '511-0000': { amtSen: -6_000 } };
+    expect(chargesOf(sold, {})).toEqual([-2_400, -4_800, 0, 480, 6_720, 0]);
+    expect(chargesOf(sold, { lines: { '900-F001': { amtSen: 100 } } })).toEqual([-2_400, -4_800, 0, 480, 6_720, 0]);
+    for (const t of [{}, { lines: { '900-F001': { amtSen: 100 } } }] satisfies Array<Partial<PastTyped>>) expect(chargesOf({ '511-0000': { amtSen: -6_000 } }, t)).toEqual([0, 0, 0, 480, -480, 0]);
+  });
+
   test('one kept by place is as it was kept, and one nothing was kept for is split by the averages', () => {
     const byItself = month({}, month({}));
     expect(plainOf(byItself)).toEqual(plainOf(month({})));
     const typed = month({ lines: { '500-0001': { amtSen: 9_000 }, '601-0001': { bp: 5_000 }, '900-R001': { amtSen: 900 } } }, null);
     expect([byPlace(typed, '500-0001'), byPlace(typed, '900-R001')]).toEqual([{ exhibition: 3_000, east: 6_000 }, { east: 600, west: 300 }]);
     expect(Object.keys(byPlace(typed, '601-0001'))).toEqual(['exhibition', 'east']);
+  });
+});
+
+/* January as it was kept by place, with goods on display bought for Others, which sells none. */
+describe('a month kept by place', () => {
+  const ON_DISPLAY: DepartmentLines = { '601-0002': { others: { amtSen: 5_000 } } };
+  const keptWith = (cells: DepartmentLines) => world({ ...KEPT_TO_TYPED, departments: { [JAN]: cells } }).month(JAN);
+  const KEPT = keptWith(ON_DISPLAY);
+  const month = (departments: DepartmentLines, shares: DepartmentShares = SHARES, kept: DepartmentMonth = KEPT) =>
+    pastMonth(kept, { lines: {}, suppliers: {}, departments }, { accounts: ACCS, follows: followsSales(autoOf({})), shares, purchases: NO_PURCHASES });
+  const chargesOf = (m: DepartmentMonth) => m.departments.map((d) => [d.key, d.totals.betweenSen]);
+  const onOneLine: DepartmentLines = { '900-S001': { ga: { amtSen: 1 } } };
+
+  test.each<[string, DepartmentLines]>([
+    ['sold none of the product', ON_DISPLAY], ['took more of it back than it sold', { ...ON_DISPLAY, '500-0002': { others: { amtSen: -2_000 } } }],
+  ])('typed on one line, every other stays where it was: goods for a place that %s too', (_, cells) => {
+    const kept = keptWith(cells);
+    const got = month(onOneLine, SHARES, kept);
+    expect(byPlace(got, '900-S001')).toEqual({ ...byPlace(kept, '900-S001'), ga: 1 });
+    expect([byPlace(kept, '500-0002').others, byPlace(kept, '601-0002').others]).toEqual([cells['500-0002'] ? -2_000 : undefined, 5_000]);
+    for (const { code } of kept.total.lines.filter((l) => l.code !== '900-S001')) expect(byPlace(got, code), code).toEqual(byPlace(kept, code));
+    expect(chargesOf(got)).toEqual(chargesOf(kept));
+  });
+
+  test("a place that sold next to nothing pays the company's rate on what is typed for it since", () => {
+    const kept = keptWith({ '500-0001': { others: { amtSen: 40 } } });
+    const got = month({ '500-0001': { others: { amtSen: 100_000 } } }, SHARES, kept);
+    expect([kept, got].map((m) => dept(m, 'others').totals.betweenSen)).toEqual([-3, -8_000]);
+  });
+
+  test('a showroom closed since is in Others, its sales, goods, costs and charge, as the books have it; what was typed for it counts no more', () => {
+    const got = month({}, WEST_CLOSED);
+    addsUp(got, KEPT.total);
+    expect(got.departments.map((d) => d.key)).toEqual(['exhibition', 'east', 'others', 'ga', 'none']);
+    for (const { code } of KEPT.total.lines) {
+      const { west = 0, others = 0, ...rest } = byPlace(KEPT, code);
+      expect(byPlace(got, code), code).toEqual(west + others === 0 ? rest : { ...rest, others: west + others });
+    }
+    const [west, others] = [KEPT.ownSales.west!, KEPT.ownSales.others!];
+    expect(got.ownSales.others).toEqual({ salesSen: KEPT.total.totals.tradingIncomeSen, baseSen: west.baseSen + others.baseSen });
+    expect(got.ownSales.west).toBeUndefined();
+    const charged = dept(KEPT, 'west').totals.betweenSen + dept(KEPT, 'others').totals.betweenSen;
+    expect([charged < 0, dept(got, 'others').between.map((b) => [b.id, b.amountSen])]).toEqual([true, [['charge:ga', charged]]]);
+    expect(chargesOf(month(onOneLine, WEST_CLOSED))).toEqual(chargesOf(got));
+    expect(month({ '900-R001': { west: { amtSen: 9 } } }, WEST_CLOSED).total.totals).toEqual(got.total.totals);
   });
 });

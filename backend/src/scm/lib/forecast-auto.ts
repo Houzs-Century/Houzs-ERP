@@ -12,8 +12,8 @@ import { loadTyped } from './forecast-typed';
 import { fairForecastByMonth, fairSalesAsAt } from '../../services/fairForecastMonths';
 import { lineProfile, monthsFrom, type AutoInputs } from '../shared/forecast-auto';
 import type { PlaceBook, PlacesSold } from '../shared/forecast-place-sold';
-import { only, placeSales, typedPlaceSales, typedPlaces } from '../shared/forecast-places';
-import { LINE_ID, blockOfSection, isSalesAccount, type FairMonth, type ForecastAccount, type TypedGrid } from '../shared/forecast-pnl';
+import { only, placeSales, typedForOpen, typedPlaceSales, typedPlaces } from '../shared/forecast-places';
+import { LINE_ID, blockOfSection, isSalesAccount, type FairMonth, type ForecastAccount, type TypedGrid, type TypedMonth } from '../shared/forecast-pnl';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the PostgREST client is untyped here, as in the accounting routes that pass it
 type Sb = any;
@@ -65,22 +65,25 @@ export function averageNewOrders(horizon: readonly string[], window: readonly st
 }
 
 /** A company that sells in its showrooms: each month's new orders as the Performance view counts its sales, place by place,
-    and the sales typed there alone (`typedSales`). A month with none typed keeps `average`, the company's own; `placeAverages`
-    (each place's) is read only when some month has any. */
+    and the sales typed there alone (`typedSales`). A month with none typed for a place still open keeps `average`, the company's
+    own; `placeAverages` (each open place's) is read only when some month has any. */
 export async function placeNewOrders(p: {
   average: Readonly<Record<string, number>>; typed: TypedGrid; accounts: readonly ForecastAccount[];
-  placeAverages: () => Promise<Read<{ averages: Record<string, Record<string, number>> }>>;
+  placeAverages: () => Promise<Read<{ averages: Record<string, Record<string, number>>; open: readonly string[] }>>;
 }): Promise<Read<Pick<AutoInputs, 'newOrders' | 'typedSales'>>> {
-  const months = Object.keys(p.average).filter((m) => typedPlaces(p.typed[m], p.accounts).size > 0);
-  if (months.length === 0) return { ok: true, newOrders: { ...p.average }, typedSales: {} };
+  const anyTyped = (typed: TypedMonth | undefined): boolean => typedPlaces(typed, p.accounts).size > 0;
+  const stored = Object.keys(p.average).filter((m) => anyTyped(p.typed[m]));
+  if (stored.length === 0) return { ok: true, newOrders: { ...p.average }, typedSales: {} };
   const read = await p.placeAverages();
   if (!read.ok) return read;
-  const soldIn = (m: string): number => [...placeSales({ typed: p.typed[m], averages: read.averages, accounts: p.accounts, auto: true }).values()]
+  const open = new Set(read.open);
+  const months = stored.map((m) => [m, typedForOpen(p.typed[m] ?? {}, open)] as const).filter(([, typed]) => anyTyped(typed));
+  const soldIn = (typed: TypedMonth): number => [...placeSales({ typed, averages: read.averages, accounts: p.accounts, auto: true }).values()]
     .flatMap((at) => Object.values(at)).reduce((s, sen) => s + sen, 0);
   return {
     ok: true,
-    newOrders: { ...p.average, ...Object.fromEntries(months.map((m) => [m, soldIn(m)] as const)) },
-    typedSales: Object.fromEntries(months.map((m) => [m, typedPlaceSales(p.typed[m], p.accounts)] as const)),
+    newOrders: { ...p.average, ...Object.fromEntries(months.map(([m, typed]) => [m, soldIn(typed)] as const)) },
+    typedSales: Object.fromEntries(months.map(([m, typed]) => [m, typedPlaceSales(typed, p.accounts)] as const)),
   };
 }
 

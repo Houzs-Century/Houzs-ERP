@@ -155,14 +155,15 @@ export function splitLine(input: Omit<Parameters<typeof splitLineParts>[0], 'ite
   return addUpParts(splitLineParts({ ...input, itemize: false, place: null }), input.plan).cells;
 }
 
-/** One P&L line of a block as the Department P&L splits it, part by part. */
+/** One P&L line of a block as the Department P&L splits it, part by part. `trade`: whether sales and cost of sales are placed
+    too, as on Actual (department-booked.ts); on orders each place's are its orders' own. */
 export function splitPnlLineParts<L extends SplitLeg>(input: {
   block: PnlBlock; code: string; amountSen: number;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
-  legs: readonly L[] | undefined; plan: DepartmentPlan; itemize: boolean; place: Placer<L> | null;
+  legs: readonly L[] | undefined; plan: DepartmentPlan; itemize: boolean; place: Placer<L> | null; trade: boolean;
 }): SplitPart<L>[] {
   const b = PNL_BLOCKS.find((x) => x.block === input.block)!;
-  const { place } = input;
+  const place = b.fallback === 'sales' && !input.trade ? null : input.place;
   return splitLineParts({
     amountSen: input.amountSen, sign: b.sign, account: input.chart.get(input.code), legs: input.legs,
     payroll: input.block === 'expenses' && input.payroll.has(input.code), recharge: b.recharge,
@@ -193,24 +194,24 @@ export function splitEstimates<L extends SplitLeg>(input: {
 }): Map<string, SplitCells> {
   return new Map(input.estimates.map((e) => [e.code, addUpParts(splitPnlLineParts({
     block: 'expenses', code: e.code, amountSen: e.sen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
-    legs: input.legsOf.get(e.code), plan: input.plan, itemize: false, place: input.place,
+    legs: input.legsOf.get(e.code), plan: input.plan, itemize: false, place: input.place, trade: false,
   }), input.plan)] as const));
 }
 
 /** Each P&L line of each block, split: the lines the P&L printed, their account, legs. A line's
     `setup` is the part of its cells worded as a setup and dismantle charge, its `units` the
-    Showroom's part by showroom, each absent when none is. */
+    Showroom's part by showroom, each absent when none is; `trade` as for one line. */
 export function splitPnlLines<L extends SplitLeg>(input: {
   lines: Record<PnlBlock, ReadonlyArray<{ code: string; name: string; amountSen: number }>>;
   chart: ReadonlyMap<string, DeptAccount>; payroll: ReadonlySet<string>; mixed: ReadonlySet<string>;
-  legsOf: ReadonlyMap<string, readonly L[]>; plan: DepartmentPlan; place: Placer<L> | null;
+  legsOf: ReadonlyMap<string, readonly L[]>; plan: DepartmentPlan; place: Placer<L> | null; trade: boolean;
 }): Record<PnlBlock, Array<SplitPnlLine & { amountSen: number }>> {
   const out = {} as Record<PnlBlock, Array<SplitPnlLine & { amountSen: number }>>;
   for (const { block } of PNL_BLOCKS) {
     out[block] = input.lines[block].map((l) => {
       const parts = splitPnlLineParts({
         block, code: l.code, amountSen: l.amountSen, chart: input.chart, payroll: input.payroll, mixed: input.mixed,
-        legs: input.legsOf.get(l.code), plan: input.plan, itemize: false, place: input.place,
+        legs: input.legsOf.get(l.code), plan: input.plan, itemize: false, place: input.place, trade: input.trade,
       });
       const { cells, units } = addUpParts(parts, input.plan);
       const setup: DeptCells = {};

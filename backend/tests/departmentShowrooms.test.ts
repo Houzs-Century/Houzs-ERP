@@ -260,6 +260,17 @@ describe('Performance, the showrooms told apart', () => {
     expect((await h.get(`/lines?view=dept&d=showroom&showrooms=99&block=expenses&keys=900-A001${RANGE}`)).body.error).toBe('bad_showroom');
   });
 
+  test("a sales or cost line of G&A's stays G&A's whatever project is on it, opening to the same figure: on orders a place's are its orders' own", async () => {
+    const goods = [gl('samples', '601-0009', '2026-10-08', 4_000), gl('samples-east', '601-0009', '2026-10-09', 600)];
+    const h = harness(world({
+      accounts: [...ACCOUNTS, account('601-0009', 'SAMPLES', 'COST OF GOODS SOLD', 'ga')], v_gl_entries: [...LEDGER, ...goods],
+      journal_entry_lines: [...LEDGER, ...goods].map((l) => ({ id: l.line_id, company_id: CO, project_id: l.line_id === 'samples-east' ? 10 : TAGS[String(l.line_id)] ?? null })),
+    }));
+    expect(cellsOf((await pageOf(h, 'ga')).tree.costOfSales, '601-0009')).toEqual({ '2026-10': 4_600 });
+    const { body } = await h.get(`/lines?view=ga&d=ga&block=costOfSales&keys=601-0009${RANGE}`);
+    expect([body.totalSen, body.lines.map((l: any) => l.id).sort()]).toEqual([4_600, ['samples', 'samples-east']]);
+  });
+
   test("a cost not recorded yet stands at last month's amount where last month's lines were, a fair's while one is on", async () => {
     vi.setSystemTime(new Date('2026-11-10T04:00:00Z'));
     const books = { acc_company_settings: [{ company_id: CO, books_start_date: '2026-09-01' }] };
@@ -403,8 +414,8 @@ describe("the Forecast P&L's Performance by place (owner 2026-12-28: 「performa
     if (!accs.ok || !setup.ok) throw new Error('the accounts or the setup');
     const window = { from: '2026-09-01', to: '2026-11-30', months: ['2026-09', '2026-10', '2026-11'] };
     const read = (db: unknown) => readPlaceSales({ DB: db }, sb, CO, { bound: setup.groups, accounts: accs.accounts, window });
-    expect(await read(projectsDb())).toEqual({ ok: true, averages: { '500-0001': d.lines['500-0001'], '500-0003': d.lines['500-0003'] } });
-    expect(await read(projectsDb([]))).toEqual({ ok: true, averages: {} });
+    expect(await read(projectsDb())).toEqual({ ok: true, averages: { '500-0001': d.lines['500-0001'], '500-0003': d.lines['500-0003'] }, open: [...d.places.sell, d.places.others] });
+    expect(await read(projectsDb([]))).toEqual({ ok: true, averages: {}, open: [] });
     expect(await read(null)).toEqual({ ok: false, reason: 'the showrooms: the projects are not reachable from here' });
   });
 
