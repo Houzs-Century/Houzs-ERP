@@ -23,6 +23,7 @@
 // sign rather than up to a minute later.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { afterTheScreen } from "../lib/sideRequests";
 import { useCallback } from "react";
 import { mayReadScmArea } from "../auth/requestRights";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -183,8 +184,11 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const batch = useQuery({
     queryKey: batchKey,
     queryFn: async () => {
-      const startedAt = Date.now();
-      const res = await api.get<BadgeCountsResponse>(`/api/badge-counts?sources=${sourcesParam}`);
+      let startedAt = 0;
+      const res = await afterTheScreen(() => {
+        startedAt = Date.now();
+        return api.get<BadgeCountsResponse>(`/api/badge-counts?sources=${sourcesParam}`);
+      });
       for (const s of sources) {
         const n = res.counts?.[s];
         if (typeof n !== "number") continue;
