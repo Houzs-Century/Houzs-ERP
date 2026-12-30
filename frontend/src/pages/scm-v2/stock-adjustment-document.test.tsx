@@ -25,7 +25,8 @@ let listed: StockAdjustmentDoc[] = [DOC];
 const statusCalls: Array<{ action: string; id: string; reason: string }> = [];
 const prompts: Array<{ title: string; confirmLabel?: string; cancelLabel?: string; danger?: boolean }> = [];
 
-const updateCalls: Array<{ notes?: string | null; lines?: Array<{ itemCode: string; qty: number; variantKey?: string | null }> }> = [];
+let failNextUpdate: Error | null = null;
+const updateCalls: Array<{ notes?: string | null; expectedUpdatedAt?: string; lines?: Array<{ itemCode: string; qty: number; variantKey?: string | null }> }> = [];
 vi.mock('../../vendor/scm/lib/grn-line-rack', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../vendor/scm/lib/grn-line-rack')>()),
   useGrnRackOptions: () => ({ racks: [], options: [], labelById: new Map<string, string>(), isLoading: false }),
@@ -47,7 +48,11 @@ vi.mock('../../vendor/scm/lib/stock-queries', async (importOriginal) => ({
   useStockAdjustment: () => ({ isPending: false, mutateAsync: async () => ({ id: 'x', adjustmentNo: 'x' }) }),
   useUpdateStockAdjustment: () => ({
     isPending: false,
-    mutateAsync: async (vars: (typeof updateCalls)[number]) => { updateCalls.push(vars); return {}; },
+    mutateAsync: async (vars: (typeof updateCalls)[number]) => {
+      updateCalls.push(vars);
+      if (failNextUpdate) { const e = failNextUpdate; failNextUpdate = null; throw e; }
+      return {};
+    },
   }),
 }));
 vi.mock('../../vendor/scm/lib/inventory-queries', async (importOriginal) => ({
@@ -172,6 +177,24 @@ describe('Stock adjustment is a document (BUG-66)', () => {
 
     expect(updateCalls).toHaveLength(1);
     expect(updateCalls[0]!.lines!.map((l) => [l.itemCode, l.qty])).toEqual([['CH-1', -2], ['CH-2', 2]]);
+    expect(updateCalls[0]!.expectedUpdatedAt).toBe('2026-10-07T03:00:00Z');
     expect(within(screen.getByRole('dialog')).getByText('HC-SA-2610-001 updated')).toBeTruthy();
+  });
+
+  test('a save that lost the race to another save asks for a reload and stays on the form', async () => {
+    failNextUpdate = Object.assign(new Error('That clashes with something already in the system.'), {
+      status: 409,
+      body: JSON.stringify({ error: 'stale_document', message: 'Someone else changed this stock adjustment.' }),
+    });
+    draw('/scm/stock-adjustments/sa-1/edit');
+    const qty = document.querySelector('tbody input[aria-label="Qty for CH-1"]') as HTMLInputElement;
+    fireEvent.focus(qty);
+    fireEvent.change(qty, { target: { value: '-2' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }));
+    await vi.waitFor(() => expect(notify).toHaveBeenCalled());
+    const said = (notify.mock.calls[0] as unknown as [{ title: string; body: string }])[0];
+    expect(said.title).toBe('HC-SA-2610-001 was changed by someone else');
+    expect(said.body).toMatch(/Reload the page/);
+    expect(screen.getByRole('button', { name: /Save Changes/ })).toBeTruthy();
   });
 });

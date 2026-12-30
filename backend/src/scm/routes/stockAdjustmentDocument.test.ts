@@ -8,6 +8,7 @@ import type { Env, Variables } from '../env';
 function makeSb() {
   return Object.assign(
     fakeSb({
+      mfg_products: [1, 2].flatMap((company_id) => ['CH-1', 'CH-2', 'MAT-1'].map((code) => ({ code, company_id, status: 'ACTIVE' }))),
       warehouses: [{ id: 'wh-1', code: 'KL', company_id: 1 }, { id: 'wh-2', code: 'JB', company_id: 2 }],
       stock_adjustments: [
         { id: 'sa-1', adjustment_no: 'HC-SA-2610-001', warehouse_id: 'wh-1', notes: null, company_id: 1,
@@ -194,5 +195,53 @@ describe('found stock is batched by its own SA number for company 1 only (owner 
     const { id } = await res.json() as { id: string };
     expect(docMovements(id).map((m) => m.batch_no)).toEqual([null]);
     expect(docLines(id).map((l) => l.batch_no)).toEqual([null]);
+  });
+});
+
+describe('two saves of one version (Conts c5c68f97c)', () => {
+  const version = () => String((sb.tables.stock_adjustments as Row[]).find((r) => r.id === 'sa-1')!.updated_at);
+
+  it('two at the same moment: one posts the difference, the other is told to reload', async () => {
+    const save = () => call('PATCH', '/sa-1', { expectedUpdatedAt: version(), lines: [line('CH-1', -5)] });
+    const answers = await Promise.all([save(), save()]);
+    expect(answers.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(((await answers.find((r) => r.status === 409)!.json()) as { error: string }).error).toBe('stale_document');
+    expect(docMovements('sa-1').map((m) => m.qty)).toEqual([-3, -2]);
+    expect(docLines('sa-1').map((l) => l.qty)).toEqual([-5]);
+  });
+
+  it('a page opened before the last save cannot overwrite it', async () => {
+    const opened = version();
+    expect((await call('PATCH', '/sa-1', { expectedUpdatedAt: opened, lines: [line('CH-1', -5)] })).status).toBe(200);
+    const late = await call('PATCH', '/sa-1', { expectedUpdatedAt: opened, lines: [line('CH-1', -1)] });
+    expect(late.status).toBe(409);
+    expect(docLines('sa-1').map((l) => l.qty)).toEqual([-5]);
+  });
+});
+
+describe('only a SKU takes stock (Conts d5cd27632)', () => {
+  it('create: an unknown code is refused in one sentence, nothing is written and the save can be sent again', async () => {
+    const before = (sb.tables.stock_adjustments as Row[]).length;
+    const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [{ ...line('CH-1X', 1, 'FOUND'), unitCostSen: 1000 }, { ...line('NOPE', 1, 'FOUND'), unitCostSen: 1000 }] });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message: string }).message).toBe('CH-1X and NOPE are not SKUs. Pick them from the list.');
+    expect(res.headers.get('Idempotency-Outcome')).toBe('no-write');
+    expect((sb.tables.stock_adjustments as Row[]).length).toBe(before);
+    expect(movements()).toHaveLength(3);
+  });
+
+  it('a saved document keeps its repeat-click protection', async () => {
+    const res = await call('POST', '/', { warehouseId: 'wh-1', lines: [line('CH-1', -1)] });
+    expect(res.status).toBe(201);
+    expect(res.headers.get('Idempotency-Outcome')).toBeNull();
+  });
+
+  it('edit: a code the document already holds stays editable, a new unknown one is refused', async () => {
+    sb.tables.mfg_products = [];
+    expect((await call('PATCH', '/sa-1', { lines: [line('CH-1', -4)] })).status).toBe(200);
+    const res = await call('PATCH', '/sa-1', { lines: [line('CH-1', -4), line('CH-1X', 1, 'FOUND')] });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message: string }).message).toBe('CH-1X is not a SKU. Pick one from the list.');
+    expect(docLines('sa-1').map((l) => l.qty)).toEqual([-4]);
   });
 });
