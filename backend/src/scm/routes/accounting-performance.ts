@@ -11,6 +11,8 @@
    `also`: the other accounts the rate covers (owner 2026-10-06: 2990's
    transport is inside the 16%), each with the accounts under it, less the ones
    the chart gives another department (scm/lib/department-opex.ts coveredBeside).
+   A company whose books start on a day counts the orders sold from that day on
+   (owner 2026-12-30, for Houzs; scm/lib/old-orders.ts).
    The arithmetic is acc/performance-pnl.ts; see accounting.md. */
 
 import type { Context } from 'hono';
@@ -27,6 +29,7 @@ import {
 } from '../../acc/performance-pnl';
 import { commissionForPeriod, loadCommissionFacts, type CommissionFacts } from '../../acc/performance-commission';
 import { coveredBeside } from '../lib/department-opex';
+import { countedFrom, loadOldOrders } from '../lib/old-orders';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 const requirePerm = (c: Ctx): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
@@ -51,25 +54,43 @@ export type PerfSources = {
   /** The commission bills on the prepayment and what the release booked (owner 2026-11-25); null facts = none kept. */
   commission: () => Promise<{ ok: true; facts: CommissionFacts | null } | { ok: false; reason: string }>;
 };
+/** The database's orders of a window: the ones that count and, apart from them, the ones Finance marked as old
+    (scm/lib/old-orders.ts). Neither holds one dated before the company's books start. */
+export type PerfDbSources = Omit<PerfSources, 'orders'> & {
+  orders: (from: string, to: string) => Promise<{ ok: true; orders: WindowOrder[]; old: WindowOrder[] } | { ok: false; reason: string }>;
+};
+const once = <T>(read: () => Promise<T>): (() => Promise<T>) => {
+  let kept: Promise<T> | null = null;
+  return () => (kept ??= read());
+};
 /** The database, as the route reads it. Every read the report needs is a
     source, so the Dashboard can answer all of them from one preloaded window
     (2026-09-22, the owner's "loading 很慢": the orders, their lines, the
     settings and the rate's account were read again for every period). */
-export const perfDbSources = (sb: Sb, companyId: number, layoutIds: number[]): PerfSources => {
-  let commission: ReturnType<PerfSources['commission']> | null = null;
+export const perfDbSources = (sb: Sb, companyId: number, layoutIds: number[]): PerfDbSources => {
+  const settings = once(() => loadPerformanceSettings(sb, companyId));
+  const marked = once(async () => {
+    const st = await settings();
+    if (!st.ok) return st;
+    return st.booksStart === null ? { ok: true as const, docs: new Set<string>() } : loadOldOrders(sb, companyId);
+  });
   return {
   sums: (from, to) => loadSums(sb, companyId, from, to),
   accounts: () => loadAccounts(sb, companyId),
   layout: () => resolveLayout(sb, layoutIds, 'performance'),
-  settings: () => loadPerformanceSettings(sb, companyId),
+  settings,
   orders: async (from, to) => {
+    const [st, old] = await Promise.all([settings(), marked()]);
+    if (!st.ok) return st;
+    if (!old.ok) return old;
     const sos = await paginateAll<WindowOrder>((f, t) =>
       sb.from('mfg_sales_orders')
         .select('doc_no, so_date, status, delivery_fee_sen, project_id, venue')
-        .eq('company_id', companyId).gte('so_date', from).lte('so_date', to)
+        .eq('company_id', companyId).gte('so_date', countedFrom(from, st.booksStart)).lte('so_date', to)
         .order('so_date').order('doc_no').range(f, t));
     if (sos.error) return { ok: false, reason: failed(sos.error) };
-    return { ok: true, orders: sos.data ?? [] };
+    const read = sos.data ?? [];
+    return { ok: true, orders: read.filter((o) => !old.docs.has(o.doc_no)), old: read.filter((o) => old.docs.has(o.doc_no)) };
   },
   lines: async (docNos) => {
     const its = await chunkIn<PerfLine>(docNos, (batch, f, t) =>
@@ -89,7 +110,10 @@ export const perfDbSources = (sb: Sb, companyId: number, layoutIds: number[]): P
     const row = acct as { account_code: string; account_name?: string | null } | null;
     return { ok: true, account: row ? { code: String(row.account_code), name: String(row.account_name ?? '') } : null };
   },
-  commission: () => (commission ??= loadCommissionFacts(sb, companyId)),
+  commission: once(async () => {
+    const st = await settings();
+    return st.ok ? loadCommissionFacts(sb, companyId, st.booksStart) : st;
+  }),
   };
 };
 export type PerformancePayload = PerformanceReport & { layout: PerformanceLayout };
