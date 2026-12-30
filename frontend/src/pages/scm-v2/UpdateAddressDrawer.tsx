@@ -2,7 +2,7 @@ import { fmtDateTime } from '@2990s/shared';
 import { PhoneInput } from '../../vendor/scm/components/PhoneInput';
 import { PostageAddressFields } from '../../vendor/scm/components/PostageAddressFields';
 import { serviceConfirm } from '../../vendor/scm/lib/dialog-service';
-import { madeAlready, UPDATE_BAD, UPDATE_SAVE, UPDATE_SENT, updateTitle, useAddressUpdate } from '../../vendor/scm/lib/postage-address-update';
+import { madeAlready, UPDATE_SAVE, UPDATE_SENT, replyHeading, updateTitle, useAddressUpdate } from '../../vendor/scm/lib/postage-address-update';
 import { Drawer, RedBox } from './SpxOrderDrawers';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
 
@@ -28,7 +28,7 @@ export function UpdateAddressDrawer({ soNumber, onClose }: { soNumber: string; o
       {panel.loadError && <RedBox><b>The SO could not be loaded.</b> {panel.loadError} <button type="button" className="font-semibold underline" onClick={panel.retry}>Try again</button></RedBox>}
       {!so && !panel.loadError && <p className="text-[12.5px] text-ink-muted">Loading the SO...</p>}
       {so && at && <>
-        <RedBox><b>{UPDATE_BAD}</b> {so.reply?.problem}</RedBox>
+        <RedBox><b>{replyHeading(so.reply)}</b> {so.reply?.problem}</RedBox>
         {so.reply && <div>
           <div className={LABEL}>{UPDATE_SENT}, {fmtDateTime(so.reply.at)}</div>
           <div data-testid="customer-words" className="mt-1 whitespace-pre-wrap break-words rounded-lg border border-border bg-surface-dim p-3 text-[13px] text-ink">{so.reply.words || '-'}</div>

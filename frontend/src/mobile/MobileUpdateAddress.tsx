@@ -3,7 +3,7 @@ import { fmtDateTime } from '@2990s/shared';
 import { PhoneInput } from '../vendor/scm/components/PhoneInput';
 import { PostageAddressFields } from '../vendor/scm/components/PostageAddressFields';
 import { serviceConfirm } from '../vendor/scm/lib/dialog-service';
-import { madeAlready, UPDATE_BAD, UPDATE_SAVE, UPDATE_SENT, updateTitle, useAddressUpdate } from '../vendor/scm/lib/postage-address-update';
+import { madeAlready, UPDATE_SAVE, UPDATE_SENT, replyHeading, updateTitle, useAddressUpdate } from '../vendor/scm/lib/postage-address-update';
 import { Alert, Sheet } from './MobileSpxOrders';
 
 const MUTED: CSSProperties = { fontSize: 12, color: 'var(--mut)' };
@@ -30,7 +30,7 @@ export function MobileUpdateAddress({ soNumber, onClose }: { soNumber: string; o
         {panel.loadError && <Alert><b>The SO could not be loaded.</b> {panel.loadError} <button type="button" style={{ background: 'none', border: 0, padding: 0, color: 'var(--teal)', fontWeight: 700 }} onClick={panel.retry}>Try again</button></Alert>}
         {!so && !panel.loadError && <div style={MUTED}>Loading the SO...</div>}
         {so && at && <>
-          <Alert><b>{UPDATE_BAD}</b> {so.reply?.problem}</Alert>
+          <Alert><b>{replyHeading(so.reply)}</b> {so.reply?.problem}</Alert>
           {so.reply && <div>
             <div style={MUTED}>{UPDATE_SENT}, {fmtDateTime(so.reply.at)}</div>
             <div data-testid="customer-words" style={WORDS}>{so.reply.words || '-'}</div>

@@ -10,14 +10,15 @@ import type { SoAmendmentHeaderChanges } from './so-amendment-header';
 import { useCreateAmendment } from './so-amendment-queries';
 
 /** The customer's answer to Postage Confirm (backend postage-customer-reply.ts). */
-export type CustomerReply = { at: string; event: 'postage_confirm' | 'postage_amend'; words: string; problem: string | null };
+export type CustomerReply = { at: string; event: 'postage_confirm' | 'postage_amend'; words: string; problem: string | null; amendmentId: string | null };
 /** One SO in the panel, from `GET /delivery-orders-mfg/postage-address`. */
 export type UpdateSo = Omit<ConvertSo, 'items' | 'problem'> & { reply: CustomerReply | null; openDos: string[] };
 export type UpdateAddress = ConvertAddress & { name: string; phone: string };
 
 export const UPDATE_ADDRESS = 'Update address';
 export const UPDATE_SAVE = 'Save and mark address confirmed';
-export const UPDATE_BAD = 'The address from WhatsApp cannot be used.';
+/** PURE. The heading over why staff must look. An address sent to Logistic is good, but waits for the approval. */
+export const replyHeading = (reply: CustomerReply | null): string => (reply?.amendmentId ? 'The address from WhatsApp is not used yet.' : 'The address from WhatsApp cannot be used.');
 export const UPDATE_SENT = 'What the customer sent in WhatsApp';
 export const updateTitle = (soNumber: string): string => `Update delivery address - ${soNumber}`;
 const HINT = "Used only when the customer's own reply cannot be used. Saving updates the delivery address on the SO and marks it confirmed, so the SO moves to Address confirmed.";

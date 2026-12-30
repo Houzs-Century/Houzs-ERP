@@ -39,7 +39,7 @@ beforeEach(() => {
   so = {
     soNumber: 'SO-1', customerName: 'Tan', phone: '+60123456789', version: 4, address1: '12 Jalan ABC', address2: 'Taman Satu', city: 'Skudai', state: 'Johor', postcode: '81300',
     refusal: null, addressLocked: null, parcelOnly: false, byAmendment: false, foldedLines: false, openDos: [],
-    reply: { at: AT, event: 'postage_amend', words: 'send to 9 Jalan XYZ\nnear the shop', problem: 'The customer sent the address as one text, not in separate fields.' },
+    reply: { at: AT, event: 'postage_amend', words: 'send to 9 Jalan XYZ\nnear the shop', problem: 'The customer sent the address as one text, not in separate fields.', amendmentId: null },
   };
   postFails = null;
   h.confirm.mockReset().mockResolvedValue(true);
@@ -55,6 +55,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe.each(SCREENS)('Update address on the %s', (_name, open) => {
+  it.each([[null, 'The address from WhatsApp cannot be used.'], ['am-9', 'The address from WhatsApp is not used yet.']])('says whether the address waits for Logistic (SO Amendment %s)', async (amendmentId, heading) => {
+    so.reply = { ...so.reply!, amendmentId };
+    open(true);
+    await openPanel();
+    expect(screen.getByText(heading)).toBeTruthy();
+  });
+
   it('marks only the SO with a reply to handle, and offers the button only to who may use it', async () => {
     open(false);
     await screen.findByText('SO-1');
