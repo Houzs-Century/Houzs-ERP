@@ -94,9 +94,9 @@ function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly stri
 }
 
 /**
- * Rings the bell for accessory lines the stock allocation took from READY (`postage-short-mark.ts`) on SOs whose Postage
- * Confirm was sent and that still hold their stock. Runs in the five-minute job, apart from the allocation, so it can neither
- * fail nor slow one. The notice id is the line and the moment of the drop: a repeat rings nobody. A mark is removed once
+ * Rings the bell for accessory lines the stock allocation took from READY (`postage-short-mark.ts`) on SOs that were
+ * sent Postage Confirm or converted to postage without it (owner 2026-12-30), while they still hold their stock. Runs in the
+ * five-minute job, apart from the allocation, so it can neither fail nor slow one. The notice id is the line and the moment of the drop: a repeat rings nobody. A mark is removed once
  * rung or when there is nothing to tell; while nobody may manage postage, or after an error, it stays for the next run.
  * A DO that ships while an allocation runs makes it see less stock and nothing delivered, so what is left to deliver is
  * counted again here: a shipped line loses its mark, and one whose stock covers the rest waits for the next allocation.
@@ -123,8 +123,8 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const leftToDeliver = (l: ShortLine) => deliverable.get(l.id)?.remaining ?? Infinity;
   const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no) && leftToDeliver(l) > 0;
   const waitsForStock = (l: ShortLine) => Number(l.stock_qty_ready ?? 0) < leftToDeliver(l);
-  const confirmSent = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE;
-  const isLocked = (l: ShortLine) => confirmSent(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
+  const goesByPost = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE || !!open.get(l.doc_no)?.postage_converted_at;
+  const isLocked = (l: ShortLine) => goesByPost(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
   const olderThan = (l: ShortLine, ms: number) => Date.parse(l.postage_short_at) < Date.now() - ms;
   const isSettled = (l: ShortLine) => olderThan(l, mayStillChange ? ALLOCATION_SETTLES_WITHIN_MS : ALLOCATION_IS_QUEUED_WITHIN_MS);
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && olderThan(l, CONFIRM_ON_RECORD_WITHIN_MS))));

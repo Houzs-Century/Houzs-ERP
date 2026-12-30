@@ -120,6 +120,26 @@ describe('stock set aside for postage runs short', () => {
     expect(rung()).toEqual([]);
   });
 
+  it.each([null, 'To Send Postage'])('rings for an SO converted to postage without a Postage Confirm (status %s), and not once that is undone', async (status) => {
+    for (const [docNo, convertedAt] of [['SO-1', '2026-11-10T02:00:00Z'], ['SO-2', null]] as const) {
+      so(docNo, { delivery_message_status: status, postage_converted_at: convertedAt });
+      item(`line-${docNo}`, docNo);
+    }
+    stock(0);
+    await allocate();
+    await ring();
+    expect(rung().map((n) => n.title)).toEqual(['Postage stock short: SO-1']);
+  });
+
+  it('rings for an SO converted to postage after its Postage Confirm', async () => {
+    locked();
+    tables.mfg_sales_orders![0]!.postage_converted_at = '2026-11-10T02:00:00Z';
+    stock(0);
+    await allocate();
+    await ring();
+    expect(rung().map((n) => n.title)).toEqual(['Postage stock short: SO-1']);
+  });
+
   it('rings for a Postage Confirm that went out but could not be logged', async () => {
     so('SO-1');
     item('a', 'SO-1');
