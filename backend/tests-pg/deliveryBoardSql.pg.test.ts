@@ -24,7 +24,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
 import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
@@ -380,6 +380,45 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(got).toEqual(BAND_BODY);
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
+
+  describe('the DO lines linked to an SO line, on a production-size board', () => {
+    const world = deliveryBoardWorld();
+    const soLines = new Map(world.mfg_sales_order_items!.filter((i) => !i.cancelled).map((i) => [i.id, i]));
+    const statusOf = new Map(world.delivery_orders!.map((d) => [d.id, d.status]));
+    const wanted = world.delivery_order_items!.filter((l) => soLines.has(l.so_item_id))
+      .map((l) => [l.id, l.so_item_id, l.qty, statusOf.get(l.delivery_order_id) ?? null, statusOf.has(l.delivery_order_id)]);
+    const args = (display: boolean) => [JSON.stringify(world.mfg_sales_orders!.map((o) => o.doc_no)), display, 'open', null, '[]', '[]', null] as never[];
+    const byId = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+    beforeAll(async () => {
+      await seed(client, {});
+      await client.unsafe(WORLD_DB_DDL);
+      await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, world);
+      await client.unsafe('ANALYZE');
+    }, 120_000);
+
+    test('the whole board and the counts name the same SO line for every DO line', async () => {
+      const read = async (display: boolean) => (await client.unsafe(BOARD_DATA_SQL, args(display)))[0] as { items: unknown[][]; linked: unknown[][] };
+      const whole = await read(true);
+      const counts = await read(false);
+      expect(wanted.length).toBeGreaterThan(1000);
+      expect(byId(whole.linked)).toEqual(byId(wanted));
+      const uuidOf = new Map(counts.items.map((row, i) => [row[0], whole.items[i]![0]]));
+      expect(uuidOf.size).toBe(whole.items.length);
+      expect(byId(counts.linked.map(([id, line, ...rest]) => [id, uuidOf.get(line), ...rest]))).toEqual(byId(wanted));
+    });
+
+    test('neither reads the SO lines again for each DO line', async () => {
+      type Plan = { 'Node Type': string; 'CTE Name'?: string; 'Actual Loops': number; Plans?: Plan[] };
+      const scans = (n: Plan): number[] => [...(n['CTE Name'] === 'items' ? [n['Actual Loops']] : []), ...(n.Plans ?? []).flatMap(scans)];
+      for (const display of [true, false]) {
+        const [row] = await client.unsafe(`EXPLAIN (ANALYZE, FORMAT JSON) ${BOARD_DATA_SQL}`, args(display)) as unknown as Array<{ 'QUERY PLAN': Array<{ Plan: Plan }> }>;
+        const loops = scans(row!['QUERY PLAN'][0]!.Plan);
+        expect(loops.length).toBeGreaterThan(0);
+        expect(Math.max(...loops), `display ${display}`).toBe(1);
+      }
+    });
+  });
 
   test('counts_only on a production-size board: the same counts as the board, from at most 831 kB of query results', async () => {
     await seed(client, {});
