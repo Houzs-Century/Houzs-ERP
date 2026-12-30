@@ -292,6 +292,12 @@ const stopRow = {
   onDoubleClick: (e: ReactMouseEvent) => e.stopPropagation(),
 };
 
+function useChoicesOnOpen(): { opened: boolean; openOn: { onPointerDown: () => void; onFocus: () => void } } {
+  const [opened, setOpened] = useState(false);
+  const open = () => setOpened(true);
+  return { opened, openOn: { onPointerDown: open, onFocus: open } };
+}
+
 type UpdateFieldsMutation = ReturnType<typeof useUpdateDeliveryFields>;
 
 type BoardPending = { fields: boolean; sched: boolean; crew: boolean };
@@ -315,6 +321,7 @@ const plainOption = { backgroundColor: 'var(--hz-c-surface)', color: 'var(--hz-c
    through useUpdateDeliveryFields; the blank option clears it. */
 function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder; onUpdateFields: UpdateFieldsMutate }) {
   const { fields } = useContext(BoardPendingContext);
+  const { opened, openOn } = useChoicesOnOpen();
   if (isProject(order)) return <NotApplicable />;
   /* SO rows write their own column; DP (manual job) rows write
      scm.dp_orders.delivery_message_status; service-case rows write
@@ -324,6 +331,7 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
   const target = messageStatusTargetOf(order);
   if (!target) return <NotApplicable />;
   if (isUndatedBalance(order)) return <span title="Set a delivery date for these goods first">—</span>;
+  const statuses = opened ? MESSAGE_STATUSES : [];
   const chip = messageStatusChip(order.delivery_message_status);
   const chipStyle = chip ? { backgroundColor: chip.bg, color: chip.fg } : undefined;
   return (
@@ -334,6 +342,7 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
       disabled={fields}
       title="Customer-message workflow status"
       {...stopRow}
+      {...openOn}
       onChange={(e) => {
         const next = e.target.value;
         if ((next || null) === (order.delivery_message_status ?? null)) return;
@@ -342,10 +351,10 @@ function MessageStatusEditCell({ order, onUpdateFields }: { order: PlanningOrder
     >
       <option value="" style={plainOption}>—</option>
       {order.delivery_message_status
-        && !(MESSAGE_STATUSES as readonly string[]).includes(order.delivery_message_status)
+        && !(statuses as readonly string[]).includes(order.delivery_message_status)
         ? <option value={order.delivery_message_status} style={plainOption}>{order.delivery_message_status}</option>
         : null}
-      {MESSAGE_STATUSES.map((s) => {
+      {statuses.map((s) => {
         const c = messageStatusChip(s);
         return <option key={s} value={s} style={c && { backgroundColor: c.bg, color: c.fg }}>{s}</option>;
       })}
@@ -408,11 +417,13 @@ function DeliveryDateEditCell({ order, onSchedule }: { order: PlanningOrder; onS
    own per-leg column (jobKind), both through useUpdateDeliveryFields. */
 function AmendReasonEditCell({ order, onUpdateFields, options }: { order: PlanningOrder; onUpdateFields: UpdateFieldsMutate; options: readonly string[] }) {
   const { fields } = useContext(BoardPendingContext);
+  const { opened, openOn } = useChoicesOnOpen();
   if (isDp(order) || isProject(order)) return <NotApplicable />;
   const target = isAssr(order)
     ? { type: 'assr' as const, id: String(order.assr_id ?? ''), jobKind: order.job_kind ?? undefined, assrSeq: assrSeqOf(order.so_doc_no) }
     : { type: 'so' as const, id: order.so_doc_no };
   const current = order.amend_reason ?? '';
+  const reasons = opened ? options : [];
   return (
     <select
       className={styles.inlineEdit}
@@ -420,6 +431,7 @@ function AmendReasonEditCell({ order, onUpdateFields, options }: { order: Planni
       disabled={fields}
       title="Amend / reschedule reason"
       {...stopRow}
+      {...openOn}
       onChange={(e) => {
         const next = e.target.value;
         if ((next || null) === (order.amend_reason ?? null)) return;
@@ -427,10 +439,10 @@ function AmendReasonEditCell({ order, onUpdateFields, options }: { order: Planni
       }}
     >
       <option value="">—</option>
-      {current && !options.includes(current)
+      {current && !reasons.includes(current)
         ? <option value={current}>{current}</option>
         : null}
-      {options.map((r) => (
+      {reasons.map((r) => (
         <option key={r} value={r}>{r}</option>
       ))}
     </select>

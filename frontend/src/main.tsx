@@ -2,7 +2,8 @@ import React, { lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { AppRouter } from "./routing/AppRouter";
-import App, { preloadRouteChunks } from "./App";
+import App, { preloadRouteChunks, StaffRoutes } from "./App";
+import { setPageTable } from "./lib/pageTable";
 import "./index.css";
 import "./vendor/design-system/tokens.css";
 import "./theme.css";
@@ -10,6 +11,7 @@ import { ToastProvider } from "./hooks/useToast";
 import { DialogProvider } from "./hooks/useDialog";
 import { AuthProvider, primeAuthMe } from "./auth/AuthContext";
 import { AuthGate, mobileShellEnabled, preloadMobileApp } from "./auth/AuthGate";
+import { phoneOnlyInApp } from "./mobile/phoneOnlyInApp";
 import { isMobileViewportNow } from "./mobile/useIsMobile";
 import { PwaBanners } from "./components/PwaBanners";
 import { NewVersionBanner } from "./components/NewVersionBanner";
@@ -25,14 +27,17 @@ import { clearStaleTableSorts } from "./lib/staleSortReset";
 import { consumeCompanyUrlSeed } from "./lib/activeCompany";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
+import { headStartFailed } from "./lib/lazyPage";
 import { tokenStore } from "./api/client";
 import { restoreNativeSession } from "./lib/nativeSession";
 import { registerNativePush } from "./lib/nativePush";
 import { readAuthToken } from "./lib/authToken";
+import { holdSideRequests } from "./lib/sideRequests";
 import { canonicalRedirectUrl } from "./lib/canonicalHost";
 import { appSurfaceForPath, useAppSurface } from "./routing/appSurface";
 
 void import("./lib/theme").then((m) => m.initTheme());
+setPageTable({ StaffRoutes, chunks: () => import("./routing/pageChunks").then((m) => m.PAGE_CHUNKS) });
 
 // Canonical-domain guard (owner 2026-07: "我要全部看到 .houzscentury.com").
 // Production also answers on the Cloudflare Pages default host
@@ -78,6 +83,7 @@ function PublicFallback() {
 if (!canonicalTarget) registerPwa();
 
 installGlobalErrorReporting();
+holdSideRequests();
 loadDeferredFontStylesheet(document, CJK_FONT_STYLESHEET);
 installChunkFailureWatch();
 listenForBackFirst();
@@ -233,9 +239,16 @@ function RootApp() {
 }
 
 if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pathname) === "staff") {
-  primeAuthMe();
+  const primed = primeAuthMe();
   if (mobileShellEnabled(isMobileViewportNow())) preloadMobileApp();
-  else preloadRouteChunks(window.location.pathname);
+  else {
+    preloadRouteChunks(window.location.pathname);
+    if (window.location.pathname === "/scm/delivery-planning") {
+      void Promise.all([import("./vendor/scm/lib/delivery-board-bands"), primed])
+        .then(([m, user]) => { if (user && !phoneOnlyInApp(user)) m.startBoardEarly(window.location.search, user); })
+        .catch(headStartFailed);
+    }
+  }
 }
 
 await restoreNativeSession();

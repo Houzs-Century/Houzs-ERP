@@ -8,7 +8,9 @@ const recompute = vi.fn();
 vi.mock('../src/scm/lib/so-stock-allocation', () => ({ recomputeSoStockAllocation: (sb: unknown) => recompute(sb) }));
 
 import { withAfterResponse } from '../src/lib/after-response';
-import { drainCoalesced, recomputeAllocationAfterSave } from '../src/scm/lib/stock-allocation-job';
+import { drainCoalesced, drainStockAllocationRecomputeWithClient, recomputeAllocationAfterSave } from '../src/scm/lib/stock-allocation-job';
+import { enqueueStockAllocationRecompute } from '../src/scm/lib/stock-allocation-queue';
+import { fakeSb } from '../src/scm/lib/fake-postgrest';
 
 const DONE = { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 };
 
@@ -16,7 +18,7 @@ const DONE = { ok: true, linesFlipped: 0, ordersAdvanced: 0, ordersRegressed: 0 
 function emptyQueueSb(reads: string[]) {
   const chain = (): Record<string, unknown> => {
     const b: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'or', 'update', 'delete', 'upsert']) b[m] = () => b;
+    for (const m of ['select', 'eq', 'neq', 'or', 'update', 'delete', 'upsert']) b[m] = () => b;
     b.maybeSingle = async () => ({ data: null, error: null });
     return b;
   };
@@ -32,12 +34,12 @@ describe('recomputeAllocationAfterSave', () => {
     const reads: string[] = [];
     await withAfterResponse((p) => { waited.push(p); }, () => recomputeAllocationAfterSave(emptyQueueSb(reads), 'test-save'));
     expect(waited).toHaveLength(1);
-    expect(recompute).toHaveBeenCalledTimes(1);
-    expect(reads).toEqual([]);
+    await vi.waitFor(() => { expect(recompute).toHaveBeenCalledTimes(1); });
+    const queuedFirst = reads.length;
+    expect(queuedFirst).toBe(1);
     finish();
     await waited[0];
-    /* The sweep finished, so it looked once for saves that queued behind it. */
-    expect(reads).toEqual(['stock_allocation_recompute_queue']);
+    expect(reads.length).toBeGreaterThan(queuedFirst);
   });
 
   it('outside a request (cron, scripts, tests): runs the sweep inline as before', async () => {
@@ -52,7 +54,7 @@ describe('recomputeAllocationAfterSave', () => {
     recompute.mockResolvedValue({ ...DONE, reason: 'another_recompute_in_progress', queuedForRetry: true });
     const reads: string[] = [];
     await recomputeAllocationAfterSave(emptyQueueSb(reads), 'loser');
-    expect(reads).toEqual([]);
+    expect(reads).toEqual(['stock_allocation_recompute_queue']);
   });
 
   it('a failing sweep is logged, never thrown into the save', async () => {
@@ -60,6 +62,62 @@ describe('recomputeAllocationAfterSave', () => {
     recompute.mockRejectedValue(new Error('boom'));
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     await expect(recomputeAllocationAfterSave(emptyQueueSb([]), 'boom')).resolves.toBeUndefined();
+    expect(err).toHaveBeenCalled();
+    err.mockRestore();
+  });
+});
+
+describe('a sweep that Cloudflare stops halfway', () => {
+  const QUEUE = 'stock_allocation_recompute_queue';
+  const stopped = () => new Promise<never>(() => undefined);
+  const untilSweeping = () => vi.waitFor(() => { expect(recompute).toHaveBeenCalled(); });
+
+  it('leaves a row, and the 5-minute job runs the sweep again and clears it', async () => {
+    recompute.mockReset();
+    recompute.mockImplementationOnce(stopped).mockResolvedValue(DONE);
+    const sb = fakeSb({ [QUEUE]: [] });
+    void recomputeAllocationAfterSave(sb, 'stopped');
+    await untilSweeping();
+    expect(sb.tables[QUEUE]).toHaveLength(1);
+    const job = () => drainStockAllocationRecomputeWithClient(sb, (db) => recompute(db));
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 50_000 });
+    try {
+      expect(await job()).toMatchObject({ processed: false, reason: 'backoff_not_due' });
+      expect(recompute).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(20_000);
+      expect(await job()).toMatchObject({ completed: true });
+    } finally { vi.useRealTimers(); }
+    expect(recompute).toHaveBeenCalledTimes(2);
+    expect(sb.tables[QUEUE]).toEqual([]);
+  });
+
+  it('a sweep that finishes clears its own row and does not sweep twice', async () => {
+    recompute.mockReset();
+    recompute.mockResolvedValue(DONE);
+    const sb = fakeSb({ [QUEUE]: [] });
+    await recomputeAllocationAfterSave(sb, 'finished');
+    expect(recompute).toHaveBeenCalledTimes(1);
+    expect(sb.tables[QUEUE]).toEqual([]);
+  });
+
+  it('a save that queued during the sweep is swept too', async () => {
+    recompute.mockReset();
+    const sb = fakeSb({ [QUEUE]: [] });
+    recompute.mockImplementationOnce(async () => { await enqueueStockAllocationRecompute(sb, 'newer-save'); return DONE; }).mockResolvedValue(DONE);
+    await recomputeAllocationAfterSave(sb, 'overtaken');
+    expect(recompute).toHaveBeenCalledTimes(2);
+    expect(sb.tables[QUEUE]).toEqual([]);
+  });
+
+  it('a queue that cannot be written does not stop the sweep', async () => {
+    recompute.mockReset();
+    recompute.mockResolvedValue(DONE);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const sb = fakeSb({ [QUEUE]: [] });
+    const from = (table: string) => Object.assign(sb.from(table), { upsert: async () => ({ error: { message: 'queue table unavailable' } }) });
+    await recomputeAllocationAfterSave({ from }, 'no queue');
+    expect(recompute).toHaveBeenCalledTimes(1);
     expect(err).toHaveBeenCalled();
     err.mockRestore();
   });

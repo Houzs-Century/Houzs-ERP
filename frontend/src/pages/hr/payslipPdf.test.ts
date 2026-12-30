@@ -49,6 +49,14 @@ describe("payslip PDF", () => {
     expect(t).toContain("Maybank");
   });
 
+  test("says when the rates for 60 and over were used, and when the age is not known", async () => {
+    const withAge = async (statutoryAge: "FROM_60" | "UNKNOWN" | "UNDER_60") => (await render({ detail: { ...SLIP.detail, statutoryAge } })).join("\n");
+    expect(await withAge("FROM_60")).toContain("Aged 60 or over");
+    expect(await withAge("UNKNOWN")).toContain("Age not known");
+    expect(await withAge("UNDER_60")).not.toMatch(/Aged 60|Age not known/);
+    expect((await render()).join("\n")).not.toMatch(/Aged 60|Age not known/);
+  });
+
   test("overtime prints the hours at each multiplier, then each day", async () => {
     const otDays = [
       { date: "2026-09-10", hours: 2, kind: "WEEKDAY", paySen: 2538, bands: [{ hours: 2, multiplier: 1.5, paySen: 2538 }] },

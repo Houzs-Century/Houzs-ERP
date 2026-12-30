@@ -28,11 +28,15 @@
 // already inside the 16% — counting it again double-counts): those are left
 // out of the expenses, show at nil, and the rate's line names them. Houzs
 // names none (its performance is figured differently — 不做先).
+// A month whose sales excluding service are above the amount the company names
+// takes a second rate, the whole month (owner 2026-12-29: 「16%， above 400k
+// 14%」); a report over several months takes each at its own.
 // The rate and the accounts live on scm.acc_company_settings; the figures are
 // computed live on every read and stored nowhere. The building is pure
 // (buildPerformanceReport) so the contract test feeds it worlds directly.
 // ----------------------------------------------------------------------------
 
+import { opexRateBp, type OpexRate } from '../scm/shared/opex-rate';
 import { isDeliveryFeeServiceCode, isServiceLine } from '../scm/shared/service-sku';
 import { SO_DELIVERED_OR_BEYOND, SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
 import { layOutBlock, type LaidLine, type LaidNode, type Layout, type LayoutItem } from './report-layout';
@@ -40,10 +44,10 @@ import type { PeriodCommission } from './performance-commission';
 
 type Db = any;
 
-/** `also`: accounts the rate covers besides `account` — each with the accounts under it. */
-export type PerformanceSettings = { rateBp: number; account: string; also: string[] };
+/** The month's rate and the account it stands in for; `also`: accounts it covers besides — each with the accounts under it. */
+export type PerformanceSettings = OpexRate & { account: string; also: string[] };
 /** 16% of sales excluding service, in place of 900-O001 — the owner's numbers (2026-09-12). */
-export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = { rateBp: 1600, account: '900-O001', also: [] };
+export const DEFAULT_PERFORMANCE_SETTINGS: PerformanceSettings = { rateBp: 1600, account: '900-O001', also: [], above: null };
 
 /** The covered accounts as the settings hold them: trimmed, upper case, each
     once, never the rate's own account. A list or a comma/space-separated text. */
@@ -66,41 +70,51 @@ export function accountsUnder(codes: readonly string[], chart: ReadonlyArray<{ a
   return out;
 }
 
+type SettingsRow = {
+  performance_opex_rate_bp?: number | null; performance_opex_account?: string | null; performance_opex_also?: string[] | null;
+  performance_opex_above_sen?: number | string | null; performance_opex_above_rate_bp?: number | null;
+};
 /** The company's rate and account, else the owner's defaults (a company with
     no settings row yet reads the same numbers the migration defaulted). */
 export async function loadPerformanceSettings(sb: Db, companyId: number): Promise<{ ok: true; settings: PerformanceSettings } | { ok: false; reason: string }> {
   const { data, error } = await sb.from('acc_company_settings')
-    .select('performance_opex_rate_bp, performance_opex_account, performance_opex_also')
+    .select('*')
     .eq('company_id', companyId)
     .maybeSingle();
   if (error) return { ok: false, reason: error.message };
-  const row = (data ?? null) as { performance_opex_rate_bp?: number | null; performance_opex_account?: string | null; performance_opex_also?: string[] | null } | null;
+  const row = (data ?? null) as SettingsRow | null;
   const rate = Number(row?.performance_opex_rate_bp);
   const account = String(row?.performance_opex_account ?? '').trim() || DEFAULT_PERFORMANCE_SETTINGS.account;
+  const aboveSen = Number(row?.performance_opex_above_sen ?? 0);
   return {
     ok: true,
     settings: {
       rateBp: row?.performance_opex_rate_bp != null && Number.isFinite(rate) ? rate : DEFAULT_PERFORMANCE_SETTINGS.rateBp,
       account,
       also: normaliseAlso(row?.performance_opex_also ?? [], account),
+      above: aboveSen > 0 && row?.performance_opex_above_rate_bp != null ? { sen: aboveSen, bp: Number(row.performance_opex_above_rate_bp) } : null,
     },
   };
 }
 
-/** Save the pair on the company's row — the deposit-invoice switch beside it
-    is left as it is (the upsert names only these columns). */
-export async function savePerformanceSettings(sb: Db, companyId: number, s: PerformanceSettings, actor: string | null): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const { error } = await sb.from('acc_company_settings').upsert({
-    company_id: companyId,
-    performance_opex_rate_bp: s.rateBp,
-    performance_opex_account: s.account,
-    performance_opex_also: s.also,
-    updated_at: new Date().toISOString(),
-    updated_by: actor,
-  }, { onConflict: 'company_id' });
-  if (error) return { ok: false, reason: error.message };
-  return { ok: true };
-}
+const saveOnCompany = async (sb: Db, companyId: number, columns: Record<string, unknown>, actor: string | null): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  const { error } = await sb.from('acc_company_settings').upsert(
+    { company_id: companyId, ...columns, updated_at: new Date().toISOString(), updated_by: actor }, { onConflict: 'company_id' },
+  );
+  return error ? { ok: false, reason: error.message } : { ok: true };
+};
+
+/** Save the rate and its accounts on the company's row — the deposit-invoice
+    switch beside them and the rate above an amount are left as they are (the
+    upsert names only these columns). */
+export const savePerformanceSettings = (sb: Db, companyId: number, s: Omit<PerformanceSettings, 'above'>, actor: string | null): Promise<{ ok: true } | { ok: false; reason: string }> =>
+  saveOnCompany(sb, companyId, { performance_opex_rate_bp: s.rateBp, performance_opex_account: s.account, performance_opex_also: s.also }, actor);
+
+/** Save the rates alone, the accounts they stand in for left as they are (the Department P&L's box, owner 2026-12-29). */
+export const savePerformanceRates = (sb: Db, companyId: number, s: OpexRate, actor: string | null): Promise<{ ok: true } | { ok: false; reason: string }> =>
+  saveOnCompany(sb, companyId, {
+    performance_opex_rate_bp: s.rateBp, performance_opex_above_sen: s.above?.sen ?? null, performance_opex_above_rate_bp: s.above?.bp ?? null,
+  }, actor);
 
 
 export const PERFORMANCE_GROUPS = [
@@ -151,7 +165,7 @@ export type PerformanceReport = {
   groups: PerformanceGroup[];
   totals: { salesSen: number; cogsSen: number; gpSen: number; gpPct: number | null; salesExServiceSen: number };
   operatingExpense: {
-    rateBp: number; baseSen: number; amountSen: number;
+    rateBp: number; above: OpexRate['above']; baseSen: number; amountSen: number;
     account: string; accountName: string | null; accountFound: boolean;
     bookedSen: number;
     also: Array<{ code: string; name: string | null }>;
@@ -197,6 +211,17 @@ export function groupsOfOrders(live: readonly PerfOrder[], lines: readonly PerfL
     .filter((g) => g.key !== 'others' || g.lines > 0 || g.salesSen !== 0 || g.cogsSen !== 0);
 }
 
+const atRate = (r: OpexRate, baseSen: number): number => Math.round((baseSen * opexRateBp(r, baseSen)) / 10000);
+const exServiceSen = (groups: readonly PerformanceGroup[]): number => groups.reduce((s, g) => s + (g.key === 'service' ? 0 : g.salesSen), 0);
+function monthsAtRate(live: readonly PerfOrder[], ofMonths: readonly PerfOrder[], lines: readonly PerfLine[], r: OpexRate): number {
+  const soldIn = (m: string, orders: readonly PerfOrder[]): number => exServiceSen(groupsOfOrders(orders.filter((o) => o.so_date.startsWith(m)), lines));
+  const months = [...new Set(live.map((o) => o.so_date.slice(0, 7)))];
+  return months.reduce((sum, m) => sum + Math.round((soldIn(m, live) * opexRateBp(r, soldIn(m, ofMonths))) / 10000), 0);
+}
+const isAnOrder = (o: PerfOrder): boolean => !SO_NOT_AN_ORDER.has(String(o.status));
+
+/** The report over [from, to]. `orders` may hold the rest of its first and last months: a month's second rate goes by all
+    the company sold in it, everything else by the window's own. */
 export function buildPerformanceReport(p: {
   from: string; to: string;
   orders: PerfOrder[]; lines: PerfLine[]; expenses: PerfExpense[];
@@ -207,18 +232,18 @@ export function buildPerformanceReport(p: {
   alsoNamed?: Array<{ code: string; name: string | null }>;
   commission?: PeriodCommission | null;
 }): PerformanceReport {
-  const excludedDraft = p.orders.filter((o) => String(o.status) === 'DRAFT').length;
-  const excludedCancelled = p.orders.filter((o) => String(o.status) === 'CANCELLED').length;
-  const live = p.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status)));
+  const placed = p.orders.filter((o) => o.so_date >= p.from && o.so_date <= p.to);
+  const excludedDraft = placed.filter((o) => String(o.status) === 'DRAFT').length;
+  const excludedCancelled = placed.filter((o) => String(o.status) === 'CANCELLED').length;
+  const live = placed.filter(isAnOrder);
   const groups = groupsOfOrders(live, p.lines);
 
   const salesSen = groups.reduce((s, g) => s + g.salesSen, 0);
   const cogsSen = groups.reduce((s, g) => s + g.cogsSen, 0);
   const gpSen = salesSen - cogsSen;
-  const serviceSalesSen = groups.find((g) => g.key === 'service')!.salesSen;
-  const salesExServiceSen = salesSen - serviceSalesSen;
+  const salesExServiceSen = exServiceSen(groups);
 
-  const opexSen = Math.round((salesExServiceSen * p.settings.rateBp) / 10000);
+  const opexSen = p.settings.above ? monthsAtRate(live, p.orders.filter(isAnOrder), p.lines, p.settings) : atRate(p.settings, salesExServiceSen);
   const code = p.settings.account;
   const commission = p.commission ?? null;
   const booked = commission
@@ -249,7 +274,7 @@ export function buildPerformanceReport(p: {
     groups,
     totals: { salesSen, cogsSen, gpSen, gpPct: pct(gpSen, salesSen), salesExServiceSen },
     operatingExpense: {
-      rateBp: p.settings.rateBp, baseSen: salesExServiceSen, amountSen: opexSen,
+      rateBp: p.settings.rateBp, above: p.settings.above, baseSen: salesExServiceSen, amountSen: opexSen,
       account: code, accountName: p.account?.name ?? null, accountFound,
       bookedSen: accountFound ? (replaced?.amountSen ?? 0) : 0,
       also: p.alsoNamed ?? [],
@@ -285,9 +310,10 @@ export const operatingExpenseLabel = (o: PerformanceReport['operatingExpense']):
     ? `in place of ${o.account}${o.accountName ? ` ${o.accountName}` : ''}`
     : `${o.account} not in the chart — nothing replaced`;
   const also = o.also.length > 0
-    ? `; also covers ${o.also.map((a) => `${a.code}${a.name ? ` ${a.name}` : ''}`).join(', ')} (with the accounts under them)`
+    ? `; also covers ${o.also.map((a) => `${a.code}${a.name ? ` ${a.name}` : ''}`).join(', ')} (with the accounts under them, less any the chart gives another department)`
     : '';
-  return `Operating expense — ${ratePct(o.rateBp)} of sales excluding service (${fmtRm2(o.baseSen)}), ${standsFor}${also}`;
+  const above = o.above ? `, ${ratePct(o.above.bp)} in a month above ${fmtRm2(o.above.sen)}` : '';
+  return `Operating expense — ${ratePct(o.rateBp)} of sales excluding service (${fmtRm2(o.baseSen)})${above}, ${standsFor}${also}`;
 };
 
 export const monthWord = (ym: string): string => {

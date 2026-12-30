@@ -239,6 +239,12 @@ describe('no part of an address is lost', () => {
     expect(r).toMatchObject({ status: 409, json: { error: 'addresses_differ', addresses: [{ address2: 'Taman Satu, Block A Unit 5' }, { address2: 'Taman Satu, Block B Unit 9' }] } });
   });
 
+  test('a line that names the SO\'s own six-digit postcode is kept, as on a lorry DO', async () => {
+    units({ address3: 'Block 12345', address4: 'Tower B 238801', postcode: '238801' }, {});
+    expect((await send(body({ lines: [[1, 1]] }))).status).toBe(201);
+    expect(dos()[0]).toMatchObject({ address2: expect.stringContaining('Block 12345') });
+  });
+
   test('lines 3 and 4 naming only another postcode are an old town and stay off the DO', async () => {
     units({ address3: '31000 Batu Gajah', address4: 'Jalan Lama' }, {});
     expect((await send(body({ lines: [[1, 1]] }))).status).toBe(201);

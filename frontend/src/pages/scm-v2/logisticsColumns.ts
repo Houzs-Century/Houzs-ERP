@@ -69,18 +69,21 @@ export function pctOf(cells: Record<string, unknown>, base: Record<string, numbe
 }
 
 /** Excel / PDF: the rows as the screen lays them out: a group folded to one line where the table's levels fold it
-    (`fold`; null on a table without levels, every group open), an open one's total below it. */
+    (`fold`; null on a table without levels, every group open), an open one's total below it. Months over their showrooms
+    (`over`) keep their headings, each over its columns; any other column has its heading before its name. */
 export function gridSheet(input: {
   title: string; subtitle: string; period: string; nameLabel: string;
   columns: GridColumn[]; rows: GridRow[]; showPct: boolean; fold: GridFold | null;
 }): ReportSheet {
   const cols: SheetColumn[] = [];
   const keys: Array<{ key: string; pct: boolean; kind: GridColumn['kind'] }> = [];
+  const headed = input.columns.some((c) => c.over);
   for (const c of input.columns) {
-    const label = c.group ? `${c.group} ${c.label}` : c.label;
-    cols.push({ label, kind: c.kind === 'money' ? 'amount' : 'text', edge: c.edge });
+    const under = headed ? { over: c.over, group: c.group } : {};
+    const label = c.group && !headed ? `${c.group} ${c.label}` : c.label;
+    cols.push({ label, kind: c.kind === 'money' ? 'amount' : 'text', edge: c.edge, ...under });
     keys.push({ key: c.key, pct: false, kind: c.kind });
-    if (input.showPct && c.kind === 'money') { cols.push({ ...PCT_COLUMN('%'), beside: true }); keys.push({ key: c.key, pct: true, kind: c.kind }); }
+    if (input.showPct && c.kind === 'money' && !c.noPct) { cols.push({ ...PCT_COLUMN('%'), beside: true, ...under }); keys.push({ key: c.key, pct: true, kind: c.kind }); }
   }
   const { fold } = input;
   const out: SheetRow[] = [];

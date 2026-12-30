@@ -60,7 +60,7 @@ import { assertPoLinesFromSupplier } from '../lib/grn-po-supplier';
 import { parseLineNumbers, invalidLineNumberBody } from '../shared/line-numbers';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { todayMyt } from '../lib/my-time';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { readStatusCounts } from '../lib/status-counts';
 import { recordEntityAudit, assertAuditWritable, auditUnavailableBody, diffFields, compactChanges, fieldChange, statusChange } from '../lib/entity-audit';
 import { GRN_LINE_AUDIT_FIELDS, GRN_LINE_AUDIT_SELECT } from '../lib/entity-audit-fields';
@@ -643,6 +643,7 @@ grns.get('/', async (c) => {
     let q = orderGrnList(filterGrnList(sb.from('grns').select(grnListSelect(filters), { count: 'exact' }), filters, c), filters.sort);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
 
+    const pageRead = eager((async () => q)());
     const countBase = () => {
       let cq = sb.from('grns').select('*', { count: 'exact', head: true });
       cq = scopeToCompany(cq, c);
@@ -656,7 +657,7 @@ grns.get('/', async (c) => {
       countBase().in('status', GRN_STATUS_BUCKETS.cancelled),
       countBase().or(HELD_OR_TERM),
     ]));
-    const res = await q;
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
@@ -669,6 +670,7 @@ grns.get('/', async (c) => {
 
   const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
   const ids = rows.map((g) => g.id);
+  const linesRead = paginate ? eager(attachGrnLines(sb, c, rows)) : null;
   const linesByGrn = new Map<string, Array<{ qty_accepted: number | null; invoiced_qty: number | null; returned_qty: number | null }>>();
   // Owner 2026-07-02 — "Transfer To" list column: map each grn_item → its GRN so
   // the per-line downstream (PI/PR) can be rolled up to a per-GRN doc-number set.
@@ -690,8 +692,9 @@ grns.get('/', async (c) => {
   }
   const downstreamByGrn = new Map<string, Map<string, { docNumber: string; docType: 'PI' | 'PR'; qty: number }>>();
   if (grnByItem.size > 0) {
-    const perItem = await grnLineDownstream(sb, [...grnByItem.keys()]);
-    for (const [itemId, entries] of perItem.entries()) {
+    const { byLine, error: linkErr } = await grnLineDownstream(sb, [...grnByItem.keys()]);
+    if (linkErr) return c.json({ error: 'load_failed', reason: linkErr.message }, 500);
+    for (const [itemId, entries] of byLine.entries()) {
       const grnId = grnByItem.get(itemId);
       if (!grnId) continue;
       const acc = downstreamByGrn.get(grnId) ?? new Map();
@@ -717,9 +720,11 @@ grns.get('/', async (c) => {
     downstream: [...(downstreamByGrn.get(g.id)?.values() ?? [])],
     ...computeGrnFlags(linesByGrn.get(g.id) ?? []),
   }));
-  if (!paginate) return c.json({ grns });
-  const withLines = await attachGrnLines(sb, c, grns); if (withLines.error !== null) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
-  return c.json({ grns: withLines.rows, total, page, pageSize, statusCounts });
+  if (!linesRead) return c.json({ grns });
+  const withLines = (await linesRead)();
+  if (withLines.error !== null) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
+  const linesOf = new Map(withLines.rows.map((r) => [r.id, r]));
+  return c.json({ grns: grns.map((g) => ({ ...g, ac_doc_no: linesOf.get(g.id)?.ac_doc_no ?? null, lines: linesOf.get(g.id)?.lines ?? [] })), total, page, pageSize, statusCounts });
 });
 
 grns.get('/outstanding-po-items', async (c) => {
@@ -764,31 +769,39 @@ export type GrnLineDownstream = { docNumber: string; docType: 'PI' | 'PR'; qty: 
 export async function grnLineDownstream(
   sb: any,
   grnItemIds: string[],
-): Promise<Map<string, GrnLineDownstream[]>> {
+): Promise<{ byLine: Map<string, GrnLineDownstream[]>; error: { message: string } | null }> {
   const out = new Map<string, GrnLineDownstream[]>();
   const ids = [...new Set(grnItemIds.filter((x): x is string => Boolean(x)))];
-  if (ids.length === 0) return out;
+  if (ids.length === 0) return { byLine: out, error: null };
 
   const [piLinesRes, prLinesRes] = await Promise.all([
-    sb.from('purchase_invoice_items').select('grn_item_id, qty, purchase_invoice_id').in('grn_item_id', ids),
-    sb.from('purchase_return_items').select('grn_item_id, qty_returned, purchase_return_id').in('grn_item_id', ids),
+    chunkIn<{ grn_item_id: string | null; qty: number; purchase_invoice_id: string }>(ids, (part, from, to) =>
+      sb.from('purchase_invoice_items').select('grn_item_id, qty, purchase_invoice_id').in('grn_item_id', part).order('id').range(from, to)),
+    chunkIn<{ grn_item_id: string | null; qty_returned: number; purchase_return_id: string }>(ids, (part, from, to) =>
+      sb.from('purchase_return_items').select('grn_item_id, qty_returned, purchase_return_id').in('grn_item_id', part).order('id').range(from, to)),
   ]);
-  const piLines = (piLinesRes.data ?? []) as Array<{ grn_item_id: string | null; qty: number; purchase_invoice_id: string }>;
-  const prLines = (prLinesRes.data ?? []) as Array<{ grn_item_id: string | null; qty_returned: number; purchase_return_id: string }>;
+  const lineError = piLinesRes.error ?? prLinesRes.error;
+  if (lineError) return { byLine: out, error: lineError };
+  const piLines = piLinesRes.data;
+  const prLines = prLinesRes.data;
 
   const piIds = [...new Set(piLines.map((r) => r.purchase_invoice_id).filter(Boolean))];
   const prIds = [...new Set(prLines.map((r) => r.purchase_return_id).filter(Boolean))];
   const [piHeadRes, prHeadRes] = await Promise.all([
-    piIds.length > 0 ? sb.from('purchase_invoices').select('id, invoice_number, status').in('id', piIds) : Promise.resolve({ data: [] }),
-    prIds.length > 0 ? sb.from('purchase_returns').select('id, return_number, status').in('id', prIds) : Promise.resolve({ data: [] }),
+    chunkIn<{ id: string; invoice_number: string | null; status: string | null }>(piIds, (part, from, to) =>
+      sb.from('purchase_invoices').select('id, invoice_number, status').in('id', part).order('id').range(from, to)),
+    chunkIn<{ id: string; return_number: string | null; status: string | null }>(prIds, (part, from, to) =>
+      sb.from('purchase_returns').select('id, return_number, status').in('id', part).order('id').range(from, to)),
   ]);
+  const headError = piHeadRes.error ?? prHeadRes.error;
+  if (headError) return { byLine: out, error: headError };
   const piMeta = new Map<string, { docNumber: string; status: string }>();
-  for (const p of (piHeadRes.data ?? []) as Array<{ id: string; invoice_number: string | null; status: string | null }>) {
+  for (const p of piHeadRes.data) {
     if ((p.status ?? '').toUpperCase() === 'CANCELLED') continue;
     piMeta.set(p.id, { docNumber: p.invoice_number ?? '—', status: (p.status ?? '').toUpperCase() });
   }
   const prMeta = new Map<string, { docNumber: string; status: string }>();
-  for (const p of (prHeadRes.data ?? []) as Array<{ id: string; return_number: string | null; status: string | null }>) {
+  for (const p of prHeadRes.data) {
     if ((p.status ?? '').toUpperCase() === 'CANCELLED') continue;
     prMeta.set(p.id, { docNumber: p.return_number ?? '—', status: (p.status ?? '').toUpperCase() });
   }
@@ -809,7 +822,7 @@ export async function grnLineDownstream(
     if (!meta) continue;
     push(r.grn_item_id, { docNumber: meta.docNumber, docType: 'PR', qty: Number(r.qty_returned ?? 0), status: meta.status });
   }
-  return out;
+  return { byLine: out, error: null };
 }
 
 grns.get('/:id', async (c) => {
@@ -849,7 +862,8 @@ grns.get('/:id', async (c) => {
      round trip that already resolves the PO number — just carry `qty` too.
      Manual lines (no purchase_order_item_id) stay null → the page shows "—". */
   const poQtyByItemId = new Map<string, number>();
-  const downstreamMap = await grnLineDownstream(sb, lineItems.map((it) => it.id));
+  const { byLine: downstreamMap, error: linkErr } = await grnLineDownstream(sb, lineItems.map((it) => it.id));
+  if (linkErr) return c.json(readFailure('grn_linked_documents', linkErr), 500);
   if (poItemIds.length > 0) {
     const { data: poiRows, error: poiErr } = await sb.from('purchase_order_items')
       .select('id, qty, unit_price_sen, purchase_order_id, po:purchase_orders ( po_number )')

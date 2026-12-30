@@ -7,7 +7,7 @@ import { carriedPhotoUrls } from './do-item-row';
 import { pendingItemsNote } from './do-pending-note';
 import type { DeliverableLine } from './so-deliverable-remaining';
 import { soPlannedDeliveryDate } from './so-to-do-fields';
-import { doAddress2 } from './tms-postage-address';
+import { soDoAddress2Unasked } from '../shared/so-after-do-edit';
 
 type SoHead = Record<string, unknown>;
 
@@ -32,7 +32,7 @@ const orNull = (v: unknown): unknown => v ?? null;
 export const draftAddressRow = (to: SoHead) => ({
   debtor_name: orNull(to.debtor_name),
   address1: orNull(to.address1),
-  address2: doAddress2(to),
+  address2: soDoAddress2Unasked(to),
   city: orNull(to.city),
   state: orNull(to.customer_state),
   customer_state: orNull(to.customer_state),

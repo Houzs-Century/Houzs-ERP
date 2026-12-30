@@ -2,13 +2,15 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../App", () => ({ StaffRoutes: () => <div>the computer page</div> }));
 vi.mock("../components/PullToRefresh", () => ({
   PullToRefresh: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   PullToRefreshGuardProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 
+import { setPageTable } from "../lib/pageTable";
 import { MobileStaffPage } from "./MobileStaffPage";
+
+setPageTable({ StaffRoutes: () => <div>the computer page</div>, chunks: () => Promise.resolve({}) });
 
 describe("MobileStaffPage", () => {
   it("frames the computer page under its menu name with a way back", () => {

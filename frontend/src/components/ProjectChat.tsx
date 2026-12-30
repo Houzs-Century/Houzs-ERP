@@ -7,6 +7,7 @@ import type { useToast } from "../hooks/useToast";
 import { cn, relativeTime } from "../lib/utils";
 import { Avatar } from "./Avatar";
 import { useChatSalesReport } from "./projectChatSalesReport";
+import { ReportChatActions, useChatRules } from "./staffReport";
 
 
 export interface ActivityRow {
@@ -46,6 +47,7 @@ export function ProjectChat({
 }: ProjectChatProps) {
   const { user: me } = useAuth();
   const notifs = useNotifications();
+  const rules = useChatRules(me?.id ?? null);
   // The sales report the chat carries (owner 2026-10-14) — what each message
   // counts for, voiding a wrong paste, Total Sales from a summary:
   // projectChatSalesReport.tsx.
@@ -280,11 +282,11 @@ export function ProjectChat({
   function onKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
       e.preventDefault();
-      send();
+      rules.whenAgreed(() => void send());
     }
     if (e.key === "Enter" && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
       e.preventDefault();
-      send();
+      rules.whenAgreed(() => void send());
     }
   }
 
@@ -354,7 +356,7 @@ export function ProjectChat({
             className="min-h-[36px] max-h-[160px] flex-1 resize-none rounded-2xl border border-border bg-bg px-3.5 py-2 text-[12.5px] text-ink outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
           <button
-            onClick={send}
+            onClick={() => rules.whenAgreed(() => void send())}
             disabled={sending || !draft.trim()}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-stone transition-all hover:bg-primary-ink disabled:bg-surface-dim disabled:text-ink-muted disabled:shadow-none"
             title="Send (Enter) · Shift+Enter for new line"
@@ -367,6 +369,7 @@ export function ProjectChat({
           Read-only
         </div>
       )}
+      {rules.notice}
     </div>
   );
 }
@@ -478,11 +481,14 @@ function ChatBubble({
           {a.note}
         </div>
         {footer}
-        <span
-          className="mt-0.5 px-0.5 font-mono text-[9.5px] text-ink-muted"
-          title={a.created_at}
-        >
-          {relativeTime(a.created_at)}
+        <span className="mt-0.5 flex flex-wrap items-center gap-x-2">
+          <span
+            className="px-0.5 font-mono text-[9.5px] text-ink-muted"
+            title={a.created_at}
+          >
+            {relativeTime(a.created_at)}
+          </span>
+          {!isMine && <ReportChatActions activityId={a.id} hasSender={a.user_id != null} />}
         </span>
       </div>
     </div>

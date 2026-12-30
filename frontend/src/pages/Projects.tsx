@@ -550,7 +550,8 @@ function ProjectsListView() {
 
   useFocusFromUrl((id) => navigate(`/projects/${id}`, { replace: true }));
 
-  const { sort, sortParams, handleSortChange } = useServerSort(() => setPage(1));
+  const { sort, sortKnown, sortParams, handleSortChange } = useServerSort(() => setPage(1));
+  const listReady = sortKnown || listMode !== "table";
 
   const excludeDoneParam =
     hideCompleted && !sectionList.includes("__done") ? 1 : undefined;
@@ -581,7 +582,7 @@ function ProjectsListView() {
         { signal },
       ),
     [brand, organizer, year, month, from, to, section, taskPending, status, phase, restrictedCohort, sendAssignedToMe, excludeDoneParam, myPending, search, page, perPage, showArchived, sort?.key, sort?.dir],
-    { keepPreviousData: true }
+    { keepPreviousData: true, enabled: listReady }
   );
   const openProject = (id: number) => {
     try {
@@ -1497,7 +1498,7 @@ function ProjectsListView() {
           columns={columns}
           mobileCard={{ primary: "name", state: "stage", sub: "pic_name", cells: ["start_date", "end_date", "state", "booth_no"] }}
           rows={rows}
-          loading={list.loading || searchTransition.isSearching}
+          loading={!listReady || list.loading || searchTransition.isSearching}
           error={list.error}
           emptyLabel="No projects yet"
           getRowKey={(r) => r.id}

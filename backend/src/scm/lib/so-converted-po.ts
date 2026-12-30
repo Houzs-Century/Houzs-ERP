@@ -54,10 +54,15 @@ export async function soConvertedPoNumbers(
   companyId: number | null,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
-  for (const [doc, pos] of await soConvertedPos(sb, docNos, companyId)) {
-    out.set(doc, [...new Set(pos.map((p) => p.po_number))]);
-  }
+  for (const [doc, pos] of await soConvertedPos(sb, docNos, companyId)) out.set(doc, poNumbersOf(pos));
   return out;
+}
+
+const poNumbersOf = (pos: readonly SoConvertedPo[]): string[] => [...new Set(pos.map((p) => p.po_number))];
+
+/** PURE. soConvertedPoNumbers' answer from links already read. */
+export function convertedPoNumbersOf(links: readonly SoPoLink[] | null): Map<string, string[]> {
+  return new Map([...convertedPosOf(links)].map(([doc, pos]) => [doc, poNumbersOf(pos)]));
 }
 
 /**
@@ -177,22 +182,27 @@ export async function soConvertedPos(
   if (docs.length === 0) return out;
 
   try {
-    const links = await soPoLinks(sb, docs, companyId, 'drop');
-    if (!links) return out;
-    const byDoc = new Map<string, Map<string, SoConvertedPo>>();
-    for (const l of links) {
-      if (!l.po.po_number) continue;
-      let m = byDoc.get(l.so.doc_no);
-      if (!m) { m = new Map(); byDoc.set(l.so.doc_no, m); }
-      m.set(l.po.id, { id: l.po.id, po_number: l.po.po_number });
-    }
-    for (const [doc, m] of byDoc) {
-      out.set(doc, [...m.values()].sort((a, b) => a.po_number.localeCompare(b.po_number, undefined, { numeric: true })));
-    }
-    return out;
+    return convertedPosOf(await soPoLinks(sb, docs, companyId, 'drop'));
   } catch {
     return out;
   }
+}
+
+/** PURE. The orders' purchase orders from their links; none when the links could not be read. */
+export function convertedPosOf(links: readonly SoPoLink[] | null): Map<string, SoConvertedPo[]> {
+  const out = new Map<string, SoConvertedPo[]>();
+  if (!links) return out;
+  const byDoc = new Map<string, Map<string, SoConvertedPo>>();
+  for (const l of links) {
+    if (!l.po.po_number) continue;
+    let m = byDoc.get(l.so.doc_no);
+    if (!m) { m = new Map(); byDoc.set(l.so.doc_no, m); }
+    m.set(l.po.id, { id: l.po.id, po_number: l.po.po_number });
+  }
+  for (const [doc, m] of byDoc) {
+    out.set(doc, [...m.values()].sort((a, b) => a.po_number.localeCompare(b.po_number, undefined, { numeric: true })));
+  }
+  return out;
 }
 
 export type SoPoLink = { so: { doc_no: string; item_code: string | null }; po: { id: string; po_number: string | null; status: string | null } };
@@ -212,9 +222,37 @@ export async function soPoLinks(
   companyId: number | null,
   cancelled: 'keep' | 'drop',
 ): Promise<SoPoLink[] | null> {
-  const r = await chunkIn<SoPoLink>(docs, (part, from, to) => {
+  return readSoPoLinks<SoPoLink>(sb, docs, companyId, cancelled, '');
+}
+
+export type SoPoLineLink = SoPoLink & { so_item_id: string | null; delivery_date: string | null };
+
+/** soPoLinks without cancelled POs, each with the SO line it was raised for and its delivery date. */
+export async function soPoLineLinks(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
+  sb: any,
+  docs: string[],
+  companyId: number | null,
+): Promise<SoPoLineLink[] | null> {
+  try {
+    return await readSoPoLinks<SoPoLineLink>(sb, docs, companyId, 'drop', 'so_item_id, delivery_date, ');
+  } catch (e) {
+    console.error('[so-converted-po] purchase order links not read:', (e as Error).message);
+    return null;
+  }
+}
+
+async function readSoPoLinks<T>(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client
+  sb: any,
+  docs: string[],
+  companyId: number | null,
+  cancelled: 'keep' | 'drop',
+  extraCols: string,
+): Promise<T[] | null> {
+  const r = await chunkIn<T>(docs, (part, from, to) => {
     let q = sb.from('purchase_order_items')
-      .select('so:mfg_sales_order_items!inner(doc_no, item_code), po:purchase_orders!inner(id, po_number, status)')
+      .select(extraCols + 'so:mfg_sales_order_items!inner(doc_no, item_code), po:purchase_orders!inner(id, po_number, status)')
       .in('so.doc_no', part);
     if (cancelled === 'drop') q = q.neq('po.status', 'CANCELLED');
     if (companyId != null) q = q.eq('company_id', companyId).eq('so.company_id', companyId).eq('po.company_id', companyId);

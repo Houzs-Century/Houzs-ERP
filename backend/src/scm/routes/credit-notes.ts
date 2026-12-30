@@ -607,7 +607,7 @@ export const updateCreditNoteHandler = async (c: any): Promise<Response> => {
     }
     if (!posted) return c.json({ ok: true, note: saved });
 
-    const again = await repostCreditNote(db, { companyId: co.companyId, note: saved as Row, oldDate: String(note.note_date) });
+    const again = await repostCreditNote(db, { companyId: co.companyId, note: saved as Row, oldDate: String(note.note_date), because: 'edited', takenBeforeSen: null });
     if (!again.ok) return c.json({ error: 'post_failed', status: again.status, reason: again.reason }, 500);
     const after = again.note;
     deferScmAfterCommit(c, async () => {

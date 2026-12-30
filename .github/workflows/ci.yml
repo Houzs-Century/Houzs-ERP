@@ -1053,6 +1053,7 @@ jobs:
       # explicitly — a checker nobody runs is not a checker.
       - run: node --test scripts/check-bundle-verdict.mjs
       - run: node --test scripts/check-raw-fetch-inventory.test.mjs
+      - run: node --test scripts/check-release-renames.test.mjs
       # The merge/prune rules deploy.yml uses to keep the previous builds'
       # chunks in each Pages deployment — they run only on a push to main, so
       # this is the one place they are exercised before they touch a release.
@@ -1132,6 +1133,8 @@ jobs:
       # the script for the rules + rationale). Cheap, and the thing that
       # actually keeps first paint fast.
       - run: node scripts/check-bundle-size.mjs --baseline /tmp/bundle-baseline.json
+      # One changed page must not make everybody download the whole app again.
+      - run: node scripts/check-release-renames.mjs
       # Exercise the emitted service worker, including stale-chunk and offline
       # shell behavior. This catches deploy-cache regressions without relying on
       # flaky wall-clock or an external environment.

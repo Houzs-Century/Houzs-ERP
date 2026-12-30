@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { companyDocPrefix, requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { selfScopedSalesBlocked } from '../lib/so-self-scope';
+import { selfScopedSalesBlocked, salesRepDoBlocked } from '../lib/so-self-scope';
 import { planConsignmentPi, type ReceiveItemPrice } from '../lib/consignment-pi-convert';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { normalizeCurrency, normalizeExchangeRate, masterRateForCurrency } from '../lib/fx';
@@ -228,6 +228,7 @@ doConsignmentSource.use('*', supabaseAuth);
 doConsignmentSource.get('/:id/consignment-source', async (c) => {
   const id = c.req.param('id');
   if (!uuid.safeParse(id).success) return c.json({ lines: [] });
+  if (await salesRepDoBlocked(c, id)) return c.json({ error: 'not_found' }, 404);
   const out = await sourceForDos(c, [id]);
   return c.json(out.body, out.status);
 });

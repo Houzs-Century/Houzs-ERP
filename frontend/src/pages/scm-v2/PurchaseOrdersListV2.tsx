@@ -785,6 +785,8 @@ export function PurchaseOrdersListV2() {
 
   const [selected, setSelected] = useState<PoHeaderRow | null>(null);
   const [sort, setSort] = useState<string | undefined>(undefined);
+  const [sortReady, setSortReady] = useState(false);
+  const listReady = sortReady || view !== "table";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [printingDocs, setPrintingDocs] = useState(false);
   /* The SERVER-FILTERABLE column funnels, reported by DataTable's
@@ -801,6 +803,7 @@ export function PurchaseOrdersListV2() {
   const apiStatus = status === "all" ? undefined : status;
 
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = usePurchaseOrdersPaged({
+    enabled: listReady,
     page,
     pageSize,
     status: apiStatus,
@@ -817,7 +820,7 @@ export function PurchaseOrdersListV2() {
     hasData: data !== undefined,
     hasError: Boolean(error),
   });
-  const listLoading = isLoading || searchTransition.isSearching;
+  const listLoading = !listReady || isLoading || searchTransition.isSearching;
   const statsFailed = Boolean(error);
   const statsPending =
     isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale;
@@ -916,6 +919,7 @@ export function PurchaseOrdersListV2() {
     setSort(s ? `${SORT_COL_MAP[s.key] ?? s.key}:${s.dir}` : undefined);
     if (!sortSyncedRef.current) {
       sortSyncedRef.current = true;
+      setSortReady(true);
       return;
     }
     setPageParam(0);

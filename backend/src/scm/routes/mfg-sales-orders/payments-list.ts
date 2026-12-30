@@ -1,10 +1,11 @@
 import type { Hono } from 'hono';
 import type { Env, Variables } from '../../env';
 import { scopeToCompany } from '../../lib/companyScope';
+import { salesRepSoGate } from '../../lib/so-self-scope';
 import { PAYMENT_COLS } from '../../lib/so-payment-row';
 
 export function registerPaymentsListRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Variables: Variables }>): void {
-mfgSalesOrders.get('/:docNo/payments', async (c) => {
+mfgSalesOrders.get('/:docNo/payments', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb
     .from('mfg_sales_order_payments')

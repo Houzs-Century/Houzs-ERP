@@ -10,7 +10,7 @@
     "routing", "types", "vendor"
   ],
   "backend/src": [
-    "acc", "db", "lib", "middleware", "routes", "scm", "services"
+    "acc", "db", "lib", "middleware", "review", "routes", "scm", "services"
   ],
   "_baseline": [
     "Bedframe-variants-to-complete.xlsx",

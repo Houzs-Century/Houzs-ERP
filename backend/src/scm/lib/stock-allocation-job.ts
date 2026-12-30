@@ -10,7 +10,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseService } from '../../db/supabase';
 import type { Env } from '../env';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
-import { enqueueStockAllocationRecompute } from './stock-allocation-queue';
+import { clearStockAllocationRecompute, enqueueStockAllocationRecompute, queueRetryOfStartingSweep } from './stock-allocation-queue';
 import { deferScmAfterCommit } from './pg-supabase-transaction';
 import { afterResponse } from '../../lib/after-response';
 
@@ -202,10 +202,10 @@ export async function drainStockAllocationRecompute(env: Env): Promise<Allocatio
  * behind for a few seconds. They self-correct on the next read. Nothing the
  * operator just typed is affected: the header row is already committed.
  *
- * WHAT YOU DO NOT GIVE UP. Durability is unchanged, because there was none to
- * lose here — see the SCOPE header. Read that before reaching for this in a new
- * call site; if the route can join a PG command transaction, use
- * `scheduleStockAllocationAfterCommand` instead and get a real guarantee.
+ * WHAT YOU DO NOT GIVE UP. The sweep queues its retry row before it starts, so
+ * one that Cloudflare stops halfway is run again by the five-minute cron. Only a
+ * Worker that dies between the save and that row loses it; if the route can join
+ * a PG command transaction, use `scheduleStockAllocationAfterCommand` instead.
  *
  * Failures are logged and swallowed, exactly as the inline callers do — the
  * promise is `.catch`ed BEFORE it is handed to waitUntil so a recompute error
@@ -262,9 +262,20 @@ export async function recomputeAllocationAfterSave(sb: QueueDb, where: string): 
   await afterResponse(`so-allocation ${where}`, () => sweepThenCatchUp(sb));
 }
 
+async function queueBeforeSweep(sb: QueueDb): Promise<string | null> {
+  try { return await queueRetryOfStartingSweep(sb); }
+  catch (error) {
+    // eslint-disable-next-line no-console -- the sweep still runs, only without a retry behind it
+    console.error('[so-allocation] retry row could not be written before the sweep:', error);
+    return null;
+  }
+}
+
 async function sweepThenCatchUp(sb: QueueDb): Promise<void> {
+  const token = await queueBeforeSweep(sb);
   const result = await recomputeSoStockAllocation(sb);
   if (result.queuedForRetry !== undefined) return;
+  if (token !== null && await clearStockAllocationRecompute(sb, token)) return;
   const drained = await drainCoalesced(sb);
   if (!drained.completed && !drained.deferred && !drained.deadLettered && drained.reason) {
     // eslint-disable-next-line no-console

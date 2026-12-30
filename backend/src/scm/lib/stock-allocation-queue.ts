@@ -13,7 +13,11 @@
    is exactly one enqueue in this codebase and this is it; stock-allocation-job
    re-exports it so existing callers are unchanged. */
 
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 const JOB_KEY = 'GLOBAL';
+const SWEEP_TIME_MS = 60_000;
+type QueueWriter = Pick<SupabaseClient, 'from'>;
 
 /**
  * Persist the invalidation. When the caller runs inside `runScmPgCommand` this
@@ -27,19 +31,51 @@ const JOB_KEY = 'GLOBAL';
  * counter on every new mutation and a permanently broken job could never reach
  * its terminal state. On first INSERT the column defaults apply; on conflict
  * only the columns named here are overwritten.
+ *
+ * The row is due at once, also when an older request was backing off.
  */
 export async function enqueueStockAllocationRecompute(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- moved verbatim from stock-allocation-job.ts, where this same parameter sat under that file's ceiling; typing it needs schema.pg.ts to cover the SCM tables (drizzle-kit pull), which is the upstream fix named in ci.yml's lint job
   sb: any,
   reason: string,
 ): Promise<void> {
+  await writeRequest(sb, reason, null);
+}
+
+/**
+ * Queues the retry of a sweep that starts now, in case it is stopped halfway. The job leaves the row alone while the sweep can
+ * still be running. Returns the token for `clearStockAllocationRecompute`.
+ */
+export const queueRetryOfStartingSweep = (sb: QueueWriter): Promise<string> =>
+  writeRequest(sb, 'sweep-started', new Date(Date.now() + SWEEP_TIME_MS).toISOString());
+
+async function writeRequest(sb: QueueWriter, reason: string, dueAt: string | null): Promise<string> {
+  const token = crypto.randomUUID();
   const { error } = await sb.from('stock_allocation_recompute_queue').upsert({
     job_key: JOB_KEY,
-    request_token: crypto.randomUUID(),
+    request_token: token,
     requested_at: new Date().toISOString(),
     reason,
+    next_attempt_at: dueAt,
   }, { onConflict: 'job_key' });
   if (error) throw new Error(`Stock-allocation enqueue failed: ${error.message}`);
+  return token;
+}
+
+/**
+ * Removes the row `token` was queued with, after a sweep that finished. False when a newer request replaced it, or when it
+ * is parked for IT: it stays then.
+ */
+export async function clearStockAllocationRecompute(sb: QueueWriter, token: string): Promise<boolean> {
+  const { data, error } = await sb.from('stock_allocation_recompute_queue')
+    .delete()
+    .eq('job_key', JOB_KEY)
+    .eq('request_token', token)
+    .neq('state', 'DEAD')
+    .select('job_key')
+    .maybeSingle();
+  if (error) throw new Error(`Stock-allocation queue clear failed: ${error.message}`);
+  return data !== null;
 }
 
 export const STOCK_ALLOCATION_JOB_KEY = JOB_KEY;

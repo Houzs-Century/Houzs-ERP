@@ -3,6 +3,7 @@ import type { getSupabaseService } from '../../db/supabase';
 import { fitAddressLines } from '../../services/autocount-address-fit';
 import type { Env } from '../../types';
 import { soProcessingLocked } from '../routes/mfg-sales-orders';
+import { DO_ADDRESS_LINE_MAX } from '../shared/do-address-limit';
 import { normalizePhone } from '../shared/phone';
 import { SO_DELIVERED_OR_BEYOND, soCanRaiseDo } from '../shared/so-deliverable-states';
 import { enqueueEdit } from './autocount-outbox';
@@ -19,7 +20,6 @@ import { recordSoAudit, type FieldChange } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
 import { enqueueStockAllocationRecompute } from './stock-allocation-queue';
-import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 type SoHead = Record<string, unknown>;

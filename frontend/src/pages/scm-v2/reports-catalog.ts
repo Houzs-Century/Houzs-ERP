@@ -42,7 +42,7 @@ export type ReportId =
   | 'ar' | 'ap'
   | 'collection' | 'fair' | 'products' | 'ordercosts' | 'changes' | 'changesum' | 'sotodo'
   | 'events' | 'commission' | 'logistics'
-  | 'dashboard'
+  | 'dashboard' | 'board'
   | 'je' | 'gl'
   | 'corrections';
 
@@ -108,6 +108,7 @@ export const REPORT_CATALOG: readonly ReportItem[] = [
   tabItem('pnlviews', 'statements'),
   tabItem('bs', 'statements'),
   tabItem('rp', 'statements'),
+  { id: 'board', label: 'Board report', group: 'statements', path: '/scm/board-report', navTo: '/scm/board-report', gate: REPORTS_GATE },
   tabItem('tb', 'statements', true),
   tabItem('ar', 'owes'),
   tabItem('ap', 'owes'),

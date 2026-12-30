@@ -167,6 +167,7 @@ import { caseTrack } from "./middleware/caseTrack";
 import { supplierTrack } from "./middleware/supplierTrack";
 import { dbInject, withPgDb } from "./middleware/db";
 import { noticeDecided } from "./middleware/noticeDecided";
+import contentReports from "./routes/content-reports";
 import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
@@ -516,6 +517,7 @@ app.route("/api/announcements", announcementApproval);
 app.route("/api/memos", memos);
 app.route("/api/agents", agentConsole);
 app.route("/api/assistant", assistant);
+app.route("/api/content-reports", contentReports);
 app.route("/api/projects-print", projectsPrint);
 app.route("/api/search", search);
 app.route("/api/assr-print", assrPrint);
@@ -524,8 +526,11 @@ app.use("/api/scm/*", noticeDecided);
 app.use("/api/scm/*", requireScmAccess);
 app.route("/api/scm", scmApp);
 
-function humanizeError(err: Error): { status: 500 | 503; message: string } {
+/** What a person is told when a request fails. A lost save is worded so no screen sends it again by itself. */
+export function humanizeError(err: Error, method: string): { status: 500 | 503; message: string } {
   const m = String(err?.message ?? err);
+  if (TRANSIENT_CONN_RE.test(m) && method !== "GET" && method !== "HEAD")
+    return { status: 503, message: "The database is not answering, so this may not have gone through. Check before you try it again." };
   if (TRANSIENT_CONN_RE.test(m))
     return { status: 503, message: "The database is briefly unavailable. Please try again in a moment." };
   if (/operator does not exist|column .* does not exist|relation .* does not exist|syntax error|invalid input syntax|violates .* constraint|duplicate key/i.test(m))
@@ -540,7 +545,7 @@ app.onError((err, c) => {
     typeof anyErr.getResponse === "function"
       ? anyErr.getResponse()
       : (() => {
-          const { status, message } = humanizeError(err);
+          const { status, message } = humanizeError(err, c.req.method);
           return c.json({ error: message }, status);
         })();
   const res = new Response(base.body, base);
@@ -820,7 +825,7 @@ export default {
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-brief]", e))
       );
-    } else if (event.cron === "*/30 * * * *") {
+    } else if (event.cron === "3,33 * * * *") {
       // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
       // Forecast P&L shows it (on the 1st, at 00:00 MYT, the forecast it starts with), and
       // a month gone by since 2026-09 never kept, rebuilt as at its 1st. One month a run,

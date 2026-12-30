@@ -1,11 +1,12 @@
 import { useReturnState } from '../../lib/returnState';
-import type { DeptLinesAsk } from '../../vendor/scm/lib/department-queries';
-import type { ForecastBlockKey, ForecastDepartments, ForecastPlaces, ForecastTeam } from '../../vendor/shared/forecast-pnl';
+import type { DeptLinesAsk, ShowroomUnit } from '../../vendor/scm/lib/department-queries';
+import type { ForecastBlockKey, ForecastDepartments, ForecastTeam } from '../../vendor/shared/forecast-pnl';
 import { DeptLinesPanel, DrillPanel, type DrillRow } from './DepartmentPnlLines';
 import { RatePanel } from './DepartmentPnlUnits';
 import { datesOf, spanText } from './departmentPnlParts';
 import { windowName } from './forecastActualView';
 import { ALL_DEPARTMENTS, betweenSen } from './forecastPerformanceView';
+import type { ShowroomParts } from './forecastShowrooms';
 import { teamParts, type ForecastTablePart, type MonthViews, type Scopes } from './forecastTable';
 import f from './reports/Forecast.module.css';
 
@@ -19,16 +20,17 @@ export const sourceRow = ({ day = null, row = null, account = null, text = null,
 /** The Department P&L's lines behind an average: the booked ones of the account, or of an HQ team's pay (`team:…`), over the
  *  months averaged, as the block it stands in (`block`) prints them. None for All departments on orders, where the Total has
  *  no lines of its own, and none for sales and cost on orders (`home`, the block it is of), which are the orders' own.
- *  `places`: a company told apart by place has its showrooms' lines, and those that name none, under its one Showroom
- *  department. */
+ *  `parts`: a company told apart by showroom has their lines, and those that name none, under its one Showroom department;
+ *  `ticked`: those the figure is of, where it is of that department. */
 export function linesBehind(at: {
-  basis: DeptLinesAsk['basis']; dept: string; block: ForecastBlockKey; home: ForecastBlockKey; key: string; months: readonly string[]; places: ForecastPlaces | null;
+  basis: DeptLinesAsk['basis']; dept: string; block: ForecastBlockKey; home: ForecastBlockKey; key: string; months: readonly string[];
+  parts: ShowroomParts | null; ticked: readonly ShowroomUnit[];
 }): DeptLinesAsk | null {
-  const { basis, dept, block, home, key, months, places } = at;
+  const { basis, dept, block, home, key, months, parts, ticked } = at;
   if (months.length === 0 || (basis === 'performance' && (dept === ALL_DEPARTMENTS || home === 'tradingIncome' || home === 'costOfSales'))) return null;
   const view = dept === ALL_DEPARTMENTS ? 'all' : key.startsWith(TEAM_KEY) ? 'ga' : 'dept';
-  const inShowrooms = places !== null && dept !== places.fairs && [...places.sell, places.others].includes(dept);
-  return { view, basis, d: (inShowrooms ? places.department : dept) as DeptLinesAsk['d'], block, ...datesOf(months), keys: [key], showrooms: inShowrooms ? [dept] : null };
+  const whose = parts?.units.some((u) => u.key === dept) ? [dept] : parts?.key === dept ? ticked.map((u) => u.key) : null;
+  return { view, basis, d: (whose && parts ? parts.key : dept) as DeptLinesAsk['d'], block, ...datesOf(months), keys: [key], showrooms: whose };
 }
 
 /** What a figure of the forecast opens (owner 2026-12-21, as Actual's open their ledger lines): what it comes from, part by
@@ -97,7 +99,7 @@ export function tableSources(at: {
         const paidOn = new Set(list.filter((t) => t.key === team).map((t) => t.code));
         const { block, home } = parts.flatMap(({ m }) => views[m]!.lines).find((l) => paidOn.has(l.code))!;
         return (
-          <SourcePanel title={title} sub={sub(key)} ask={linesBehind({ basis, dept, block, home, key: team, months: averagedOver, places: null })} onClose={close}
+          <SourcePanel title={title} sub={sub(key)} ask={linesBehind({ basis, dept, block, home, key: team, months: averagedOver, parts: null, ticked: [] })} onClose={close}
             rows={() => parts.map((x) => sourceRow({ id: x.m, month: x.m, sen: x.sen, how: `Its part of the pay above, as the teams' pay was booked over ${windowName(averagedOver)}.` }))} />
         );
       },

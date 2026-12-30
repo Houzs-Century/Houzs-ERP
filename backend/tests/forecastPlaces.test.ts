@@ -12,6 +12,9 @@
      • typed on the view: a % for a place is of its own sales; a figure on All departments holds
        as typed while the places' sales move;
      • G&A is paid on each place's own sales excluding service, and it all adds up;
+     • so are operating and logistics (owner 2026-12-29), at the month's rate, the second one once
+       the company sells more than an amount: typed on Actual, they are given out by those sales, and
+       transport typed there is inside the rate wherever a column pays it;
      • Actual's new orders are this view's sales, this company's alone: a place's typed ones or its
        own orders' average, the typed ones alone in a month kept to what is typed, the company's
        average month where none are typed; a month kept keeps what they came to; a month rebuilt
@@ -42,6 +45,7 @@ const ACCS: ForecastAccount[] = [
   { code: '950-0000', name: 'TAXATION', section: 'TAXATION', type: 'EXPENSE' },
 ];
 const PLACES: ForecastPlaces = {
+  opex: null,
   sell: ['exhibition', '11', '12'], fairs: 'exhibition', others: 'others', department: 'showroom', service: ['503-0000'],
   groups: { mattress: { sales: '500-0001', cost: '601-0001' }, sofa: { sales: '500-0003', cost: '601-0003' }, service: { sales: '503-0000', cost: '601-0001' } },
 };
@@ -255,6 +259,72 @@ describe('typed on the view', () => {
   });
 });
 
+describe("operating and logistics at the month's rate (owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」)", () => {
+  const OPEX = '900-O001';
+  const TRANSPORT = '900-T006';
+  const cost = (code: string, name: string): ForecastAccount => ({ code, name, section: 'EXPENSES', type: 'EXPENSE' });
+  const at = (given: Partial<PlaceMonthIn> = {}) => month({
+    accounts: [...ACCS, cost(OPEX, 'OPERATING'), cost(TRANSPORT, 'TRANSPORT')],
+    places: { ...PLACES, opex: { code: OPEX, covers: ['900-T004', TRANSPORT], rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } },
+    d: { ...DEPTS, lines: { ...DEPTS.lines, [OPEX]: { exhibition: 1_000, 11: 2_000 } }, homes: { ...DEPTS.homes, [OPEX]: 'others', [TRANSPORT]: 'others' } }, ...given,
+  });
+  const selling = (north: number, south: number): TypedMonth => sofaOf({ exhibition: { amtSen: 0 }, 11: { amtSen: north }, 12: { amtSen: south } });
+
+  test('each place pays it on its own sales excluding service, not at its average', () => {
+    const got = at();
+    expect(got.by(OPEX)).toEqual({ exhibition: 1_280_000, 11: 1_920_000 });
+    expect([got.line(OPEX), got.line(OPEX, '11')].map((l) => [l!.keyed, l!.typed])).toEqual([['average', null], ['average', null]]);
+    expect(at({ typed: SOLD }).by(OPEX)).toEqual({ 11: 4_000_000, 12: 800_000 });
+  });
+
+  test('a month above the amount pays the second rate on all of it; exactly the amount, still the first', () => {
+    expect(at({ typed: selling(35_000_000, 5_000_000) }).by(OPEX)).toEqual({ 11: 5_600_000, 12: 800_000 });
+    expect(at({ typed: selling(35_000_000, 5_000_100) }).by(OPEX)).toEqual({ 11: 4_900_000, 12: 700_014 });
+  });
+
+  test('typed on Actual, the company’s figure stands, each place’s part by its own sales', () => {
+    const amount = at({ typed: SOLD, lines: { [OPEX]: { amtSen: 6_000_000 } } });
+    expect([amount.by(OPEX), amount.line(OPEX)!.keyed]).toEqual([{ 11: 5_000_000, 12: 1_000_000 }, 'amount']);
+    expect(at({ typed: SOLD, lines: { [OPEX]: { bp: 1200 } } }).by(OPEX)).toEqual({ 11: 3_000_000, 12: 600_000 });
+    expect(at({ auto: false, typed: SOLD, lines: { [OPEX]: { bp: 1200 } } }).by(OPEX)).toEqual({ 11: 3_000_000, 12: 600_000 });
+  });
+
+  test('typed on the view for a place it stands there; a month kept to what is typed has none of its own', () => {
+    const typed = { ...SOLD, [LINE_ID.account(OPEX)]: { 12: { bp: 1000 } } };
+    const got = at({ typed });
+    expect(got.by(OPEX)).toEqual({ 11: 4_000_000, 12: 500_000 });
+    expect(got.line(OPEX, '12')).toMatchObject({ typed: 'percent', systemSen: 800_000 });
+    expect(at({ auto: false, typed: SOLD }).line(OPEX)).toBeUndefined();
+  });
+
+  test('transport typed on Actual is inside the rate; it stands once operating is typed there too, in a month kept to what is typed, or typed on the view', () => {
+    const lines = { [TRANSPORT]: { amtSen: 900_000 } };
+    const plain = ({ departments, total }: ReturnType<typeof at>) => ({ departments, total });
+    expect(plain(at({ typed: SOLD, lines }))).toEqual(plain(at({ typed: SOLD })));
+    const both = at({ typed: SOLD, lines: { ...lines, [OPEX]: { amtSen: 6_000_000 } } });
+    expect([both.by(OPEX), both.by(TRANSPORT)]).toEqual([{ 11: 5_000_000, 12: 1_000_000 }, { others: 900_000 }]);
+    const kept = at({ auto: false, typed: SOLD, lines });
+    expect([kept.line(OPEX), kept.by(TRANSPORT)]).toEqual([undefined, { others: 900_000 }]);
+    const here = at({ typed: { ...SOLD, [LINE_ID.account(TRANSPORT)]: { 12: { amtSen: 50_000 } } }, lines });
+    expect([here.by(OPEX), here.by(TRANSPORT)]).toEqual([{ 11: 4_000_000, 12: 800_000 }, { 12: 50_000 }]);
+  });
+
+  test('operating typed on Actual for one place, or for the department they are all in: transport typed there stands with it, any other column’s is inside its rate', () => {
+    const north = at({ typed: SOLD, own: { [OPEX]: { 11: { amtSen: 1_000_000 } }, [TRANSPORT]: { 11: { amtSen: 70_000 }, 12: { amtSen: 30_000 }, ga: { amtSen: 5_000 } } } });
+    expect([north.by(OPEX), north.by(TRANSPORT)]).toEqual([{ 11: 1_000_000, 12: 800_000 }, { 11: 70_000 }]);
+    const all = at({ own: { [OPEX]: { showroom: { amtSen: 2_000_000 } }, [TRANSPORT]: { showroom: { amtSen: 40_000 }, exhibition: { amtSen: 60_000 }, ga: { amtSen: 5_000 } } } });
+    expect([all.by(OPEX), all.by(TRANSPORT)]).toEqual([{ exhibition: 800_000, 11: 1_200_000 }, { exhibition: 60_000, others: 40_000 }]);
+  });
+});
+
+test('what was typed for a showroom closed since counts no more, here or on Actual', () => {
+  const plain = ({ departments, total }: ReturnType<typeof month>) => ({ departments, total });
+  const gone = { 13: { amtSen: 9_000_000 } };
+  const typed: TypedMonth = { ...SOLD, [LINE_ID.account('500-0003')]: { ...SOLD[LINE_ID.account('500-0003')], ...gone }, [LINE_ID.account('900-R048')]: gone };
+  expect(plain(month({ typed, own: { '900-R044': gone } }))).toEqual(plain(month({ typed: SOLD })));
+  expect(plain(month({ typed: sofaOf(gone), auto: false }))).toEqual(plain(month({ auto: false })));
+});
+
 describe("Actual worked out from it", () => {
   const CO = 2;
   const HISTORY: AutoHistory = {
@@ -272,7 +342,7 @@ describe("Actual worked out from it", () => {
   const projects = () => {
     const rows = (sql: string) => {
       if (sql.includes('project_venue_former_names')) return [];
-      if (sql.includes('p.company_id = ?')) return [['11', 'North'], ['12', 'South']].map(([id, venue]) => ({ id, companyid: CO, venue, startdate: '2026-06-01', enddate: null, live: 1 }));
+      if (sql.includes('p.company_id = ?')) return [['11', 'North', 1], ['12', 'South', 1], ['13', 'Closed', 0]].map(([id, venue, live]) => ({ id, companyid: CO, venue, startdate: '2026-06-01', enddate: null, live }));
       return [{ id: 20, venue: 'Fair Hall', start_date: '2026-10-01', end_date: '2026-10-05', status: 'confirmed' }];
     };
     return { prepare: vi.fn((sql: string) => ({ bind: () => ({ all: async () => ({ results: rows(sql) }) }) })) };
@@ -288,6 +358,7 @@ describe("Actual worked out from it", () => {
     acc_forecast_performance: [
       typed('2027-01', '500-0003', '11', 20_000_000), typed('2027-01', '500-0003', '12', 4_000_000), typed('2027-01', '500-0001', '11', 6_000_000), typed('2027-01', '900-A014', 'others', 90_000),
       typed('2027-02', '900-A014', 'others', null), typed('2027-03', '500-0003', 'exhibition', 0),
+      typed('2027-01', '500-0003', '13', 8_000_000), typed('2027-02', '500-0003', '13', 9_000_000),
       typed('2027-02', '500-0003', '11', 77_000_000, { company_id: 1 }), typed('2027-02', '500-0003', '11', 55_000_000, { company_id: 3 }),
     ],
   });
@@ -301,7 +372,7 @@ describe("Actual worked out from it", () => {
     return got.inputs;
   };
 
-  test("a month's new orders are each place's typed sales, else its average, nothing typed at all the company's average; another company's are not read", async () => {
+  test("a month's new orders are each place's typed sales, else its average, nothing typed at all the company's average; a closed showroom's count no more, another company's are not read", async () => {
     const inputs = await inputsOf(CO);
     expect(inputs.newOrdersFrom).toBe('places');
     /* January: North and South typed at 300,000.00, the fairs' 10,000.00 a month beside them; March: no fair, North's 20,000.00. */

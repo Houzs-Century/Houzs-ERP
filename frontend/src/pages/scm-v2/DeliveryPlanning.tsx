@@ -45,7 +45,7 @@ import { publishViewHandle } from '../../components/viewHandleStore';
 import { isUndatedBalance, DELIVERY_STATE_LABEL } from '../../vendor/scm/lib/delivery-planning-queries';
 import { itDetailOf } from '../../vendor/scm/lib/authed-fetch';
 import { useDeliveryRowMarks, type RowMarkColour } from '../../vendor/scm/lib/delivery-row-mark';
-import { useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
+import { boardReadState, useBandedBoard, useBoardCounts, sumDelivered } from '../../vendor/scm/lib/delivery-board-bands';
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
 import { CONVERT_HELP, POSTAGE_TAB, POSTAGE_TAB_HELP, usePostagePlanning } from '../../vendor/scm/lib/postage-planning';
 import { DeliveryStateTabs } from '../../vendor/scm/components/DeliveryStateTabs';
@@ -298,9 +298,9 @@ export const DeliveryPlanning = () => {
      old per-region fetch re-ran the whole server board assembly on every chip
      click, so the region row felt frozen (owner 2026-10-19 "filter 没反应");
      locally it is instant and the region chip no longer triggers a load. */
-  const needsDelivered = activeState === 'ALL' || activeState === 'DELIVERED';
-  const boardRefresh = useBoardRefresh({ changeFeed: true, countsState: needsDelivered ? 'ALL' : 'OPEN' });
-  const bands = useBandedBoard({ state: needsDelivered ? 'ALL' : 'OPEN', first: 1 });
+  const readState = boardReadState(activeState);
+  const boardRefresh = useBoardRefresh({ changeFeed: true, countsState: readState });
+  const bands = useBandedBoard({ state: readState, first: 1 });
   const boardCounts = useBoardCounts(true).data;
   const serverCounts = boardCounts?.counts_by_region;
   const onPostageTab = activeState === POSTAGE_TAB;
@@ -367,11 +367,11 @@ export const DeliveryPlanning = () => {
     const server = serverCounts?.[regionKeys.has(activeRegion) ? activeRegion : 'ALL'];
     if (!bands.complete && server) return server;
     const c = planningCountsFrom(allOrders);
-    if (needsDelivered) return c;
+    if (readState === 'ALL') return c;
     const d = sumDelivered(bands.parts);
     const delivered = activeRegion === 'ALL' ? d.total : (d.byRegion[activeRegion] ?? 0);
     return { ...c, DELIVERED: delivered, ALL: c.ALL + delivered };
-  }, [allOrders, serverCounts, bands.complete, bands.parts, activeRegion, regionKeys, needsDelivered]);
+  }, [allOrders, serverCounts, bands.complete, bands.parts, activeRegion, regionKeys, readState]);
 
   const postageRows = useMemo(
     () => (postage.data ? filterOrdersByRegion(postage.data.rows, activeRegion, regionKeys) : null),

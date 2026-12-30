@@ -144,7 +144,8 @@ describe("executable route contract", () => {
     // 207 since 2026-12-25: /overview, the home overview by its own address: "/" opens Sales Orders on a phone.
     // 208 since 2026-12-28: /scm/courier-shipment, parcels sent by courier.
     // 209 since 2026-12-29: /scm/awb-scan, the page the Houzs Scan icon opens.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(209);
+    // 210 since 2026-12-30: /scm/board-report, one finished month in A4 pages.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(210);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -165,7 +166,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(220);
+    expect(ROUTE_CONTRACT).toHaveLength(221);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {

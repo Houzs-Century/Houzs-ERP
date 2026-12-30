@@ -1,5 +1,5 @@
+import { DO_ADDRESS_LINE_MAX } from '../shared/do-address-limit';
 import { normalizePhone } from '../shared/phone';
-import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
 
 type SoHead = Record<string, unknown>;
 
