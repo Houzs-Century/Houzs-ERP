@@ -1,0 +1,208 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { Hono } from 'hono';
+import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
+import type { Env, Variables } from '../src/scm/env';
+
+const tables: Record<string, Row[]> = {};
+const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false };
+
+function client() {
+  const sb = fakeSb(tables);
+  const from = sb.from;
+  sb.from = (t: string) => {
+    const q = from(t);
+    if (t === 'delivery_orders') {
+      const select = q.select;
+      q.select = (cols?: string, opts?: { count?: string; head?: boolean }) => {
+        if (!hook.failRead || !(cols ?? '').includes('courier_order_ref')) return select(cols, opts);
+        const failed: unknown = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'connection lost' } }).then(ok) : () => failed) });
+        return failed as typeof q;
+      };
+    }
+    if (t === 'entity_audit_log') {
+      const insert = q.insert;
+      q.insert = (row: Row) => (hook.historyFails && row.action === 'CANCEL' ? Promise.resolve({ data: null, error: { message: 'refused' } }) : insert(row));
+    }
+    return q;
+  };
+  return Object.assign(sb, { rpc: async () => ({ data: null, error: { code: 'PGRST202', message: 'not here' } }) });
+}
+
+vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => client() }));
+vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  stockTxFor: () => async (work: (tx: unknown) => Promise<{ ok: boolean }>) => {
+    hook.beforeCancel?.();
+    const before = structuredClone(tables);
+    const out = await work(client());
+    if (!out.ok) { for (const k of Object.keys(tables)) delete tables[k]; Object.assign(tables, before); }
+    return out;
+  },
+}));
+
+const { deliveryOrdersMfg } = await import('../src/scm/routes/delivery-orders-mfg');
+
+async function post(path: string, body: Row) {
+  const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+  app.use('*', async (c, next) => {
+    c.set('user', { id: 7, name: 'Ops', permissions_set: new Set(['*']) } as never);
+    c.set('companyId', 1);
+    c.set('supabase', client() as never);
+    await next();
+  });
+  app.route('/', deliveryOrdersMfg);
+  const res = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, {} as never);
+  return { status: res.status, json: (await res.json()) as Row, noWrite: [...res.headers.values()].some((v) => /no.?write/i.test(v)) };
+}
+
+const soLine = (id: string, doc: string, code: string, group: string, qty: number): Row => ({
+  id, doc_no: doc, company_id: 1, item_code: code, item_group: group, description: code.toLowerCase(), uom: 'UNIT', qty, unit_price_sen: 1000, unit_cost_sen: 0,
+  discount_sen: 0, variants: {}, cancelled: false, warehouse_id: 'wh', photo_urls: [], debtor_code: 'C1', debtor_name: 'Mei',
+});
+const so = (doc: string): Row => ({ doc_no: doc, company_id: 1, status: 'CONFIRMED', on_hold: false, debtor_code: 'C1', debtor_name: 'Mei', address1: '1 Jalan A', address2: null });
+const postage = (over: Row = {}): Row => ({
+  id: 'post-1', company_id: 1, do_number: 'HC-DO-1', status: 'DRAFT', delivery_type: 'POSTAGE', so_doc_no: 'SO-1', created_at: '2026-12-29T02:00:00Z',
+  courier_order_ref: null, courier_tracking_no: null, courier_status: null, ...over,
+});
+const doLine = (id: string, soItemId: string, code: string, qty: number, doId = 'post-1'): Row =>
+  ({ id, company_id: 1, delivery_order_id: doId, so_item_id: soItemId, item_code: code, item_group: 'ACCESSORY', description: `${code.toLowerCase()} name`, qty });
+
+beforeEach(() => {
+  for (const k of Object.keys(tables)) delete tables[k];
+  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false });
+  Object.assign(tables, {
+    mfg_sales_orders: [so('SO-1'), so('SO-2')],
+    mfg_sales_order_items: [soLine('mat', 'SO-1', 'MATT', 'MATTRESS', 1), soLine('pil', 'SO-1', 'PILLOW', 'ACCESSORY', 2), soLine('bol', 'SO-2', 'BOLSTER', 'ACCESSORY', 1)],
+    delivery_orders: [postage()],
+    delivery_order_items: [doLine('l1', 'pil', 'PILLOW', 2)],
+    mfg_products: [{ code: 'PILLOW', company_id: 1, status: 'ACTIVE', category: 'ACCESSORY' }, { code: 'MATT', company_id: 1, status: 'ACTIVE', category: 'MATTRESS' }],
+    warehouses: [{ id: 'wh', company_id: 1, code: 'KL', name: 'KL', is_active: true, is_default: true }],
+  });
+});
+
+const both = [{ soItemId: 'mat', qty: 1 }, { soItemId: 'pil', qty: 2 }];
+const convert = (over: Row = {}) => post('/from-sos', { asDraft: true, confirmAddress: true, picks: both, ...over });
+const newDos = () => tables.delivery_orders!.filter((d) => d.delivery_type !== 'POSTAGE');
+const linesOf = (doId: unknown) => tables.delivery_order_items!.filter((l) => l.delivery_order_id === doId).map((l) => [l.so_item_id, l.qty]);
+const postageStatus = () => tables.delivery_orders!.find((d) => d.id === 'post-1')!.status;
+
+describe('Convert to DO with goods on a draft postage DO', () => {
+  test('asks first and changes nothing', async () => {
+    const out = await convert();
+    expect(out.status).toBe(409);
+    expect(out.noWrite).toBe(true);
+    expect(out.json).toMatchObject({
+      error: 'on_postage_draft', otherGoods: true,
+      dos: [{ doId: 'post-1', doNumber: 'HC-DO-1', waiting: false, goods: [{ name: 'pillow name', qty: 2 }], otherSos: [] }],
+    });
+    expect(newDos()).toHaveLength(0);
+    expect(postageStatus()).toBe('DRAFT');
+  });
+
+  test('keep: the lorry DO takes only the other goods', async () => {
+    const out = await convert({ postageDraft: { 'post-1': 'keep' } });
+    expect(out.status).toBe(201);
+    expect(linesOf(out.json.id)).toEqual([['mat', 1]]);
+    expect(postageStatus()).toBe('DRAFT');
+  });
+
+  test('keep with nothing else picked: no lorry DO', async () => {
+    const out = await convert({ picks: [{ soItemId: 'pil', qty: 2 }], postageDraft: { 'post-1': 'keep' } });
+    expect(out.status).toBe(409);
+    expect(out.json.error).toBe('kept_on_postage');
+    expect(newDos()).toHaveLength(0);
+  });
+
+  test('cancel: the postage DO is cancelled with its reason and the lorry DO takes everything', async () => {
+    const out = await convert({ postageDraft: { 'post-1': 'cancel' } });
+    expect(out.status).toBe(201);
+    expect(linesOf(out.json.id)).toEqual([['mat', 1], ['pil', 2]]);
+    expect(postageStatus()).toBe('CANCELLED');
+    const note = `The goods go by lorry on ${out.json.doNumber}`;
+    expect(tables.entity_audit_log!.find((r) => r.action === 'CANCEL')).toMatchObject({ entity_id: 'post-1', actor_name_snapshot: 'Ops', note });
+    expect(tables.document_cancel_requests).toMatchObject([{ doc_key: 'post-1', status: 'EXECUTED', reason: note, requested_by: 7 }]);
+  });
+
+  test('names the SO whose goods would need a new postage DO', async () => {
+    tables.delivery_order_items!.push(doLine('l2', 'bol', 'BOLSTER', 1));
+    expect((await convert()).json.dos[0].otherSos).toEqual(['SO-2']);
+  });
+
+  test('a pick that fits beside the postage DO is not asked about', async () => {
+    tables.mfg_sales_order_items!.find((l) => l.id === 'pil')!.qty = 5;
+    const out = await convert({ picks: [{ soItemId: 'pil', qty: 3 }] });
+    expect(out.status).toBe(201);
+    expect(postageStatus()).toBe('DRAFT');
+  });
+
+  test('keep cuts a pick to what the postage DO leaves', async () => {
+    tables.mfg_sales_order_items!.find((l) => l.id === 'pil')!.qty = 5;
+    const out = await convert({ picks: [{ soItemId: 'pil', qty: 5 }], postageDraft: { 'post-1': 'keep' } });
+    expect(linesOf(out.json.id)).toEqual([['pil', 3]]);
+  });
+
+  test.each([['cancelled', { status: 'CANCELLED' }], ['with a cancelled SPX order', { courier_order_ref: 'x', courier_status: 'CANCELLED' }], ['of another company', { company_id: 2 }]])('a postage DO %s is not asked about', async (_n, over) => {
+    Object.assign(tables.delivery_orders![0]!, over);
+    expect((await convert()).status).toBe(201);
+  });
+
+  test('a postage DO that SPX is booking: only keep works, "cancel" is asked again', async () => {
+    tables.delivery_orders![0]!.courier_order_ref = 'HC-DO-1';
+    const out = await convert({ postageDraft: { 'post-1': 'cancel' } });
+    expect(out.json).toMatchObject({ error: 'on_postage_draft', dos: [{ waiting: true }] });
+    expect(postageStatus()).toBe('DRAFT');
+    expect((await convert({ postageDraft: { 'post-1': 'keep' } })).status).toBe(201);
+  });
+
+  test('SPX starts booking after the answer: no cancel and no lorry DO', async () => {
+    hook.beforeCancel = () => { tables.delivery_orders!.find((d) => d.id === 'post-1')!.courier_order_ref = 'HC-DO-1'; };
+    const out = await convert({ postageDraft: { 'post-1': 'cancel' } });
+    expect(out.status).toBe(409);
+    expect(out.json.error).toBe('courier_order_exists');
+    expect(postageStatus()).toBe('DRAFT');
+    expect(newDos()).toHaveLength(0);
+    expect(tables.delivery_order_items).toHaveLength(1);
+  });
+
+  test('two postage DOs: when the second cannot be cancelled the first is not either', async () => {
+    tables.delivery_orders!.push(postage({ id: 'post-2', do_number: 'HC-DO-2' }));
+    tables.delivery_order_items = [doLine('l1', 'pil', 'PILLOW', 1), doLine('l2', 'pil', 'PILLOW', 1, 'post-2')];
+    hook.beforeCancel = () => { tables.delivery_orders!.find((d) => d.id === 'post-2')!.status = 'LOADED'; };
+    const out = await convert({ postageDraft: { 'post-1': 'cancel', 'post-2': 'cancel' } });
+    expect(out.status).toBe(409);
+    expect(postageStatus()).toBe('DRAFT');
+    expect(newDos()).toHaveLength(0);
+  });
+
+  test('no history row, no cancel and no lorry DO', async () => {
+    hook.historyFails = true;
+    const out = await convert({ postageDraft: { 'post-1': 'cancel' } });
+    expect(out.status).toBe(503);
+    expect(postageStatus()).toBe('DRAFT');
+    expect(newDos()).toHaveLength(0);
+  });
+
+  test('a failed read is a refusal', async () => {
+    hook.failRead = true;
+    const out = await convert();
+    expect(out.status).toBe(503);
+    expect(newDos()).toHaveLength(0);
+  });
+});
+
+describe('the New DO form asks the same', () => {
+  const save = (over: Row = {}) => post('/', {
+    asDraft: true, confirmAddress: true, soDocNo: 'SO-1', debtorName: 'Mei', address1: '1 Jalan A',
+    items: [{ soItemId: 'mat', itemCode: 'MATT', qty: 1 }, { soItemId: 'pil', itemCode: 'PILLOW', qty: 2 }], ...over,
+  });
+  test('asks, keeps, cancels', async () => {
+    expect((await save()).json.error).toBe('on_postage_draft');
+    expect(newDos()).toHaveLength(0);
+    const kept = await save({ postageDraft: { 'post-1': 'keep' } });
+    expect(linesOf(kept.json.id)).toEqual([['mat', 1]]);
+    const moved = await save({ postageDraft: { 'post-1': 'cancel' } });
+    expect(moved.status).toBe(201);
+    expect(linesOf(moved.json.id)).toEqual([['mat', 1], ['pil', 2]]);
+    expect(postageStatus()).toBe('CANCELLED');
+  });
+});

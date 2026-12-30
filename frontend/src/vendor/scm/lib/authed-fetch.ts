@@ -377,7 +377,7 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 409 && typeof init?.body === 'string') {
     let mergedBody: Record<string, unknown> | null = null;
     try { mergedBody = JSON.parse(init.body) as Record<string, unknown>; } catch { mergedBody = null; }
-    for (let guard = 0; mergedBody && guard < 4 && res.status === 409; guard++) {
+    for (let guard = 0; mergedBody && guard < 6 && res.status === 409; guard++) {
       const text = await consumeCorrelated(res, () => res.clone().text());
       if (text.includes('"items_not_ready"') && mergedBody.confirmNotReady !== true) {
         if (!(await confirmNotReady(text))) {
@@ -399,6 +399,13 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
           throw correlateError(new Error('The address of the parcel was not chosen, so the change was not saved. Save again to choose.'), requestIdFromResponse(res));
         }
         mergedBody = { ...mergedBody, parcelAddress: { ...(mergedBody.parcelAddress as object | undefined), ...answers } };
+      } else if (text.includes('"on_postage_draft"')) {
+        const { askPostageDrafts } = await import('./postage-draft-choice');
+        const answers = await askPostageDrafts(JSON.parse(text) as Parameters<typeof askPostageDrafts>[0]);
+        if (!answers) {
+          throw correlateError(new Error('No delivery order was created. Nothing has changed: these goods are still on their postage DO.'), requestIdFromResponse(res));
+        }
+        mergedBody = { ...mergedBody, postageDraft: { ...(mergedBody.postageDraft as object | undefined), ...answers } };
       } else if (text.includes('"so_has_po"') && mergedBody.confirmDuplicatePo !== true) {
         if (!(await confirmSoHasPo(text))) {
           throw correlateError(
