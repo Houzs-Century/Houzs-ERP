@@ -96,7 +96,7 @@ describe('an order is on the lorry board or in Postage Planning, never both or n
     item('a', 'SO-1', 'accessory');
     tables.app_config = [];
     expect(await onBoard()).toEqual(['SO-1']);
-    expect((await call('/board?counts_only=1')).postage_by_region.ALL ?? 0).toBe(0);
+    expect(Object.values((await call('/board?counts_only=1')).postage_by_region).filter((n) => n !== 0)).toEqual([]);
   });
 
   it('another company keeps its accessories on the board', async () => {

@@ -2,8 +2,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ fetch: vi.fn(), senders: vi.fn(), reload: vi.fn(async () => {}), success: vi.fn() }));
-vi.mock("../../vendor/scm/lib/authed-fetch", () => ({ authedFetch: h.fetch }));
+const h = vi.hoisted(() => ({ erp: vi.fn(), senders: vi.fn(), reload: vi.fn(async () => {}), success: vi.fn() }));
+vi.mock("../../vendor/scm/lib/authed-fetch", () => ({ authedFetch: h.erp }));
 vi.mock("../../lib/tmsClient", async (original) => ({ ...(await original<typeof import("../../lib/tmsClient")>()), tms: { get: h.senders } }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ user: null, reload: h.reload }) }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: h.success, error: vi.fn() }) }));
@@ -14,15 +14,15 @@ let now: { on: boolean; changedBy: string | null; changedAt: string | null };
 let left: { draftDos: number; lockedSos: number; parcels: number } | Error;
 let saveFails: Error | null;
 const sender = { name: "Houzs", phone: "0312345678", address: "1 Jalan Contoh", postcode: "50000" };
-const saves = () => h.fetch.mock.calls.filter(([, init]) => init).map(([path, init]) => [path, init.method, JSON.parse(init.body)]);
+const saves = () => h.erp.mock.calls.filter(([, init]) => init).map(([path, init]) => [path, init.method, JSON.parse(init.body)]);
 
 beforeEach(() => {
-  for (const mock of [h.fetch, h.senders, h.reload, h.success]) mock.mockReset();
+  for (const mock of [h.erp, h.senders, h.reload, h.success]) mock.mockReset();
   now = { on: false, changedBy: null, changedAt: null };
   left = { draftDos: 12, lockedSos: 1, parcels: 8 };
   saveFails = null;
   h.senders.mockResolvedValue({ warehouses: [{ warehouseId: "a", sender }, { warehouseId: "b", sender: null }, { warehouseId: "c", sender: null }] });
-  h.fetch.mockImplementation(async (path: string, init?: { body: string }) => {
+  h.erp.mockImplementation(async (path: string, init?: { body: string }) => {
     if (path.endsWith("/still-open")) {
       if (left instanceof Error) throw left;
       return left;

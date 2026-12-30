@@ -47,10 +47,19 @@ describe("Settings for people who only have the courier settings", () => {
   });
 
   it("keeps every tab for a settings admin", () => {
-    state.user = person({ permissions: ["*"] });
+    state.user = person({ permissions: ["*"], caps: { "scm.postage.on": true } });
     state.level = "full";
     open("/settings?tab=courier");
     expect(screen.getByText("Courier settings here")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Branding" })).toBeTruthy();
+  });
+
+  it("hides the Courier tab from a settings admin who may not change the switch while postage by SPX is off", () => {
+    state.user = person({});
+    state.level = "full";
+    open("/settings?tab=courier");
+    expect(screen.queryByText("Courier settings here")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Courier" })).toBeNull();
     expect(screen.getByRole("button", { name: "Branding" })).toBeTruthy();
   });
 

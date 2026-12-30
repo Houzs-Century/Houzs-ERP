@@ -3,13 +3,12 @@ import { getSupabaseService } from "../db/supabase";
 import { POSTAGE_OFF, postageIsOn } from "../scm/lib/postage-switch";
 import type { Env } from "../types";
 
-/** Open while postage by SPX is off: the courier's own messages about parcels under way, and the settings IT fills in first. */
 const ALWAYS_OPEN = ["/api/tms/health", "/api/tms/webhooks/", "/api/tms/settings/"];
 
 /**
  * Passes every `/api/tms/*` request on to the TMS Worker as it came, and its answer back. Mounted BEFORE the ERP's
  * `auth`: the TMS checks the session pass itself, and the courier's webhook has no ERP sign-in at all.
- * While postage by SPX is off (scm/lib/postage-switch.ts) only `ALWAYS_OPEN` goes on.
+ * While postage by SPX is off (scm/lib/postage-switch.ts) only `ALWAYS_OPEN` goes on: the courier's own messages about parcels under way, and the settings IT fills in first.
  * A 502 carries no `message`: a write may have gone through, and the page then says that itself (`lostAnswer`, tmsClient.ts).
  */
 export const tmsForward: MiddlewareHandler<{ Bindings: Env }> = async (c) => {

@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { requireScmAccess } from '../../middleware/auth';
 import { tmsForward } from '../../routes/tmsForward';
+import type { AuthUser } from '../../services/auth';
 import { resolveCapabilities } from '../../services/capabilities';
 import type { Env, Variables } from '../env';
 import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
@@ -105,11 +107,24 @@ describe('while it is off the server refuses, whoever asks', () => {
   });
 });
 
+describe('someone who may change the settings but has no SCM page', () => {
+  it.each([
+    ['settings.manage', '/api/scm/postage-switch', 200], ['settings.manage', '/api/scm/postage-switch/still-open', 200],
+    ['settings.manage', '/api/scm/mfg-products', 403], ['projects.read', '/api/scm/postage-switch', 403],
+  ])('%s asks for %s: %s', async (holds, path, status) => {
+    const app = new Hono<{ Bindings: Env; Variables: { user: AuthUser } }>();
+    app.use('*', async (c, next) => { c.set('user', { id: 9, permissions: [holds], permissions_set: new Set([holds]), page_access: {} } as unknown as AuthUser); await next(); });
+    app.use('/api/scm/*', requireScmAccess);
+    app.get('/api/scm/*', (c) => c.text('in'));
+    expect((await app.request(path)).status).toBe(status);
+  });
+});
+
 describe('what goes on to the TMS', () => {
   async function toTms(method: string, path: string) {
     const fetch = vi.fn(async () => Response.json({ from: 'tms' }));
     const app = new Hono<{ Bindings: Env }>();
-    app.use('/api/tms/*', tmsForward as never);
+    app.use('/api/tms/*', tmsForward);
     const res = await app.request(path, { method }, { TMS_API: { fetch } } as unknown as Env);
     return { status: res.status, reached: fetch.mock.calls.length === 1 };
   }

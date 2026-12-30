@@ -523,6 +523,10 @@ export const requireScmAccess: MiddlewareHandler<{ Bindings: Env }> = async (c, 
     await next();
     return;
   }
+  if (/\/scm\/postage-switch(\/|$)/.test(c.req.path) && hasPermission(granted, "settings.manage")) {
+    await next();
+    return;
+  }
   return c.json(
     { error: "You don't have permission to open this area." },
     403,

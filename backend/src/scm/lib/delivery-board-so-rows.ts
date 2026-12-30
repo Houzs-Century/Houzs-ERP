@@ -43,7 +43,6 @@ type DeliveryState = 'PENDING_DELIVERY' | 'PENDING_SCHEDULE' | 'OVERDUE' | 'DELI
 export type SoRowCtx = {
   today: string;
   want: 'lorry' | 'postage';
-  /** Postage by SPX is on. Off: every order is with the lorries. */
   postageOn: boolean;
   /** False for a driver / helper board: the SO note is for the office only (owner 2026-12-22). */
   showSoNote: boolean;
