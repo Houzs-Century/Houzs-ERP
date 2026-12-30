@@ -17,7 +17,7 @@ name: Store review copy (rebuild)
 # Secrets: DATABASE_URL (production, read), REVIEW_DATABASE_URL,
 # REVIEW_PASSWORD_HASH, STORE_REVIEW_COPY_EMAIL (the same address as the Pages
 # setting of that name), and for apply the deploy's CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID, to put the invented pictures in the copy's bucket and
+# CLOUDFLARE_ACCOUNT_ID (environment Production), to put the invented pictures in the copy's bucket and
 # deploy the review Worker.
 on:
   workflow_dispatch:
@@ -45,7 +45,9 @@ concurrency:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The two Cloudflare secrets exist only in this environment; a plan runs without them.
+    environment: ${{ inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY' && 'Production' || '' }}
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
