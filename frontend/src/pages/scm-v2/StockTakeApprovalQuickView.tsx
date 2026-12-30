@@ -74,8 +74,8 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
   const netSen = varianceLines.reduce((s, l) => s + (lineValueSen(l) ?? 0), 0);
   const uncosted = varianceLines.filter((l) => l.variance != null && l.variance > 0 && l.est_unit_cost_sen == null).length;
 
-  const bookApproved = (take: BookStockTake) => {
-    approve.mutate(take, {
+  const bookApproved = (booking: BookStockTake) => {
+    approve.mutate(booking, {
       onSuccess: () => { onClose(); void notify({ title: `${take.take_no} approved`, body: 'The count is posted and stock updated.' }); },
       onError: async (err) => {
         const stillRight = await askMovedCount(err);
