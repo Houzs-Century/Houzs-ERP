@@ -306,13 +306,17 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
     3: '5060f0b8720bc929874794f658aa377d4ad49dbac58f9d9a98a4d67c3eec52cd', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
     4: '818f989ebd023406c1fd29472db50229d066ba313c2e4976980b176322bae8d8', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
-    5: '6f9bd8e4cd60b05c9dac0ab90d18adfdc99d50caf69dc2c140534fc4512d3932', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
+    5: '643f61410cd76a3d62a1e30acd956880b75d575874b135cfe99f8a9ce56dc471', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
   };
 
-  test('the five band reads on a production-size board: one budget for all five, each answer unchanged', async () => {
+  test.each([
+    ['no statistics yet', ''],
+    ['fresh statistics', 'ANALYZE'],
+  ])('the five band reads on a production-size board: one budget for all five, each answer unchanged (%s)', async (_plan, statistics) => {
     await seed(client, {});
     await client.unsafe(WORLD_DB_DDL);
     await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    if (statistics) await client.unsafe(statistics);
     const counted = countPoolerBytes(client);
     const db = d1Compat(() => counted);
     const byTable = new Map<string, number>();
