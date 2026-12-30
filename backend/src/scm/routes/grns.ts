@@ -61,6 +61,7 @@ import { parseLineNumbers, invalidLineNumberBody } from '../shared/line-numbers'
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { todayMyt } from '../lib/my-time';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { supplierDoKey, supplierDoReceivedTwice } from '../lib/supplier-do-twice';
 import { readStatusCounts } from '../lib/status-counts';
 import { recordEntityAudit, assertAuditWritable, auditUnavailableBody, diffFields, compactChanges, fieldChange, statusChange } from '../lib/entity-audit';
 import { GRN_LINE_AUDIT_FIELDS, GRN_LINE_AUDIT_SELECT } from '../lib/entity-audit-fields';
@@ -1033,6 +1034,11 @@ grns.post('/', async (c) => {
     if (bad) return refuseWithoutWriting(c, bad, 409);
   }
 
+  if (body.receiveAnyway !== true) {
+    const twice = await supplierDoReceivedTwice(sb, c, body.supplierId, body.deliveryNoteRef);
+    if (twice) return refuseWithoutWriting(c, twice.body, twice.status);
+  }
+
   const headerWarehouseId = await resolveReceiveWarehouse(
     sb,
     (body.warehouseId as string | undefined) ?? null,
@@ -1165,7 +1171,7 @@ grns.post('/', async (c) => {
 
 export const createGrnFromPosHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   const sb = c.get('supabase'); const user = c.get('user'); const grnTx = stockTxFor(c.env, 'GRN_POST_MODE');
-  let body: { purchaseOrderIds?: string[]; deliveryNoteRef?: string; notes?: string };
+  let body: { purchaseOrderIds?: string[]; deliveryNoteRef?: string; notes?: string; receiveAnyway?: boolean };
   try { body = (await c.req.json()) as typeof body; } catch { return refuseWithoutWriting(c, { error: 'invalid_json' }, 400); }
   const poIds = body.purchaseOrderIds ?? [];
   if (poIds.length === 0) return refuseWithoutWriting(c, { error: 'po_ids_required' }, 400);
@@ -1189,6 +1195,10 @@ export const createGrnFromPosHandler = async (c: Context<{ Bindings: Env; Variab
     return refuseWithoutWriting(c, { error: 'mixed_suppliers', message: 'All selected POs must be from the same supplier' }, 400);
   }
   const supplierId = [...supplierIds][0]!;
+  if (body.receiveAnyway !== true) {
+    const twice = await supplierDoReceivedTwice(sb, c, supplierId, body.deliveryNoteRef);
+    if (twice) return refuseWithoutWriting(c, twice.body, twice.status);
+  }
 
   const { data: items, error: itemsErr } = await scopeToCompany(sb.from('purchase_order_items')
     .select('id, purchase_order_id, material_kind, item_code, material_name, qty, received_qty, unit_price_sen, ' +
@@ -1748,6 +1758,11 @@ grns.patch('/:id', async (c) => {
       sb, c, ((linked ?? []) as Array<{ purchase_order_item_id: string | null }>).map((r) => r.purchase_order_item_id), body.supplierId,
     );
     if (!sup.ok) return refuseWithoutWriting(c, sup.body, sup.status);
+  }
+
+  if (body.receiveAnyway !== true && supplierDoKey(body.deliveryNoteRef) !== supplierDoKey(before.delivery_note_ref)) {
+    const twice = await supplierDoReceivedTwice(sb, c, body.supplierId ?? before.supplier_id, body.deliveryNoteRef, id);
+    if (twice) return refuseWithoutWriting(c, twice.body, twice.status);
   }
 
   const pf = await assertAuditWritable(sb, {

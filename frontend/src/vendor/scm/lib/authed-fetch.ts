@@ -254,6 +254,21 @@ async function confirmSoHasPo(raw: string): Promise<boolean> {
   }
 }
 
+async function confirmSupplierDoTwice(raw: string): Promise<boolean> {
+  try {
+    const { message } = JSON.parse(raw) as { message?: string };
+    if (!message) return false;
+    return await serviceConfirm({
+      title: 'Supplier DO No. already received',
+      body: `${message}\n\nContinue only if this is another delivery under the same supplier DO.`,
+      confirmLabel: 'Receive anyway',
+      danger: true,
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function confirmLinkedPoLines(raw: string): Promise<boolean> {
   const refusal = parseLinkedPoRefusal(raw);
   if (!refusal) return false;
@@ -404,6 +419,9 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
           throw correlateError(new Error('The amendment was not submitted. Nothing has changed.'), requestIdFromResponse(res));
         }
         mergedBody = { ...mergedBody, linkedPoConfirmed: true };
+      } else if (text.includes('"supplier_do_received_twice"') && mergedBody.receiveAnyway !== true) {
+        if (!(await confirmSupplierDoTwice(text))) break;
+        mergedBody = { ...mergedBody, receiveAnyway: true };
       } else if (text.includes('"short_stock"') && mergedBody.confirmShortStock !== true) {
         if (mergedBody.dropShip !== true && !(await confirmShortStock(text))) break;
         mergedBody = { ...mergedBody, confirmShortStock: true };
