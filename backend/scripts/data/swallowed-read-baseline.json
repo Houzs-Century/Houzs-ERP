@@ -230,7 +230,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-planning.ts": {
-      "reads": 25,
+      "reads": 24,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-rate-cards.ts": {
