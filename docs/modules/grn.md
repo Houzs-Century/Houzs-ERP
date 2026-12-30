@@ -114,6 +114,9 @@ go through `/api/scm/grns`.
 - A `purchase_order_item_id` passed from the client must name the SAME product as
   the GRN line, checked by `line-link-item-identity.ts` (`409
   link_material_mismatch`); a failed identity read must refuse (503), never pass.
+- A supplier DO number already on another live receipt of the same supplier and company asks first
+  (409 `supplier_do_received_twice`, `lib/supplier-do-twice.ts`): create, from-PO and a header edit that
+  changes the number. `receiveAnyway: true` saves; the screens ask through `authedFetch`.
 - A `purchase_order_item_id` must also be on a PO from the GRN's OWN supplier
   (`lib/grn-po-supplier.ts`, `409 po_supplier_mismatch`; a failed read is 503).
   Checked on `POST /`, `POST /:id/items`, and on `PATCH /:id` when `supplierId`
