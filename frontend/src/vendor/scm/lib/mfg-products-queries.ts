@@ -5,6 +5,7 @@ import { writeFailed } from './mutation-error';
 import { serviceNotify } from './dialog-service';
 import { verifiedSave, readbackGet, friendlySaveMessage } from './verified-save';
 import { fmtCostPct } from './cost-pct';
+import { kgText, type Sides } from './pack-measures';
 import { createElement } from 'react';
 import { SaveFailedError, blockerLinksOf, skuSaveBlocker } from './save-blocker';
 import { MessageWithLinks } from '../components/BlockerLinks';
@@ -116,6 +117,10 @@ export type MfgProductRow = {
   base_price_sen: number | null;
   price1_sen: number | null;
   cost_pct_bp?: number | null;
+  pack_weight_g?: number | null;
+  pack_length_mm?: number | null;
+  pack_width_mm?: number | null;
+  pack_height_mm?: number | null;
   status: 'ACTIVE' | 'INACTIVE';
   branding?: string | null;
   model_id?: string | null;
@@ -361,6 +366,13 @@ export const useSkuCategoryByCode = (itemCode: string | undefined) =>
   });
 
 
+const PACK_SIDES = ['pack_length_mm', 'pack_width_mm', 'pack_height_mm'] as const;
+const cmShown = (mm: number | null): string | null => (mm == null ? null : `${mm / 10} cm`);
+const PLAIN_SHOWN: Record<string, ((v: number | null) => string | null) | undefined> = {
+  cost_pct_bp: fmtCostPct, pack_weight_g: (g) => (g == null ? null : `${kgText(g)} kg`),
+  pack_length_mm: cmShown, pack_width_mm: cmShown, pack_height_mm: cmShown,
+};
+
 export function useUpdateMfgProductPrices() {
   const qc = useQueryClient();
   return useMutation({
@@ -370,6 +382,8 @@ export function useUpdateMfgProductPrices() {
       price1Sen?: number | null;
       costPriceSen?: number | null;
       costPctBp?: number | null;
+      packWeightG?: number | null;
+      packSizeMm?: Sides | null;
       seatHeightPrices?: SeatHeightPrice[];
       branding?: string | null;
       barcode?: string | null;
@@ -386,6 +400,8 @@ export function useUpdateMfgProductPrices() {
       if (body.price1Sen    !== undefined) expect.price1_sen     = body.price1Sen;
       if (body.costPriceSen !== undefined) expect.cost_price_sen = body.costPriceSen;
       if (body.costPctBp    !== undefined) expect.cost_pct_bp    = body.costPctBp;
+      if (body.packWeightG  !== undefined) expect.pack_weight_g  = body.packWeightG;
+      if (body.packSizeMm   !== undefined) PACK_SIDES.forEach((f, i) => { expect[f] = body.packSizeMm?.[i] ?? null; });
       if (body.barcode      !== undefined) expect.barcode        = body.barcode;
       if (body.code         !== undefined) expect.code           = body.code.trim();
       if (body.name         !== undefined) expect.name           = body.name.trim();
@@ -400,13 +416,14 @@ export function useUpdateMfgProductPrices() {
       });
 
       const pctShown = (r: Exclude<typeof result, { ok: true }>): Exclude<typeof result, { ok: true }> => (r.reason === 'mismatch'
-        ? { ...r, diffs: r.diffs.map((d) => (d.field === 'cost_pct_bp'
-          ? { ...d, expected: fmtCostPct(d.expected as number | null), actual: fmtCostPct(d.actual as number | null) }
-          : d)) }
+        ? { ...r, diffs: r.diffs.map((d) => {
+          const shown = PLAIN_SHOWN[d.field];
+          return shown ? { ...d, expected: shown(d.expected as number | null), actual: shown(d.actual as number | null) } : d;
+        }) }
         : r);
       const message = (r: Exclude<typeof result, { ok: true }>) => friendlySaveMessage(pctShown(r), {
         noun: 'change',
-        fieldNames: { base_price_sen: 'Base price', price1_sen: 'Price 1', cost_price_sen: 'Cost price', cost_pct_bp: 'Cost %', name: 'Description', code: 'Product code' },
+        fieldNames: { base_price_sen: 'Base price', price1_sen: 'Price 1', cost_price_sen: 'Cost price', cost_pct_bp: 'Cost %', pack_weight_g: 'Weight', pack_length_mm: 'Length', pack_width_mm: 'Width', pack_height_mm: 'Height', name: 'Description', code: 'Product code' },
         fmt: (v) => (v == null ? '(blank)' : typeof v === 'string' ? v : fmtSen(Number(v))),
       });
       if (!result.ok && result.reason === 'unverified') {

@@ -30,6 +30,7 @@ import { loadProductCategories } from '../lib/product-category-registry';
 import { hasFixedCost, isCostPctBp } from '../lib/so-line-cost-pct';
 import { mfgProductMerge } from './mfg-product-merge';
 import { mergePosTierPrices } from '../lib/pos-tier-prices';
+import { packUpdates } from '../lib/pack-measures';
 
 export const mfgProducts = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgProducts.use('*', supabaseAuth);
@@ -146,7 +147,7 @@ export const listMfgProductsHandler = async (c: AppContext) => {
       .from('mfg_products')
       .select(
         'id, code, name, category, description, base_model, size_code, size_label, base_price_sen, price1_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, pos_tier_prices, ' +
-          'unit_m3_milli, status, pos_active, one_shot, source_doc_no, model_id, ' +
+          'unit_m3_milli, pack_weight_g, pack_length_mm, pack_width_mm, pack_height_mm, status, pos_active, one_shot, source_doc_no, model_id, ' +
           'branding, barcode, seat_height_prices, default_variants, updated_at, ' +
           'model:product_models(name, allowed_options, default_variants, active)',
       )
@@ -612,6 +613,8 @@ export const patchMfgProductHandler = async (c: AppContext) => {
      *  EXTERNAL CLIENT: 2990s apps/pos SKU Master. */
     posTierPrices?: unknown;
     costPctBp?: number | null;
+    packWeightG?: unknown;
+    packSizeMm?: unknown;
     notes?: string;
     defaultVariants?: unknown;
     subAssemblies?: unknown;
@@ -690,6 +693,9 @@ export const patchMfgProductHandler = async (c: AppContext) => {
   if (body.pieces !== undefined) {
     updates.pieces = body.pieces;
   }
+  const pack = packUpdates(body);
+  if (!pack.ok) return c.json({ error: 'invalid_pack_measures', reason: pack.reason }, 400);
+  Object.assign(updates, pack.updates);
   if (body.branding !== undefined) {
     const trimmed = typeof body.branding === 'string' ? body.branding.trim() : null;
     updates.branding = trimmed ? trimmed : null;

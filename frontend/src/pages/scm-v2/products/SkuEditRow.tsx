@@ -4,6 +4,8 @@ import { fmtSen } from '@2990s/shared';
 import { mfgCategoryLabel, type MfgProductRow, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
 import styles from '../Products.module.css';
 import { modelLabelOf } from './modelLabel';
+import { PackCells, packSizeOf } from './PackCells';
+import { sizeText, type Sides } from '../../../vendor/scm/lib/pack-measures';
 import { fmtCostPct, parseCostPct } from '../../../vendor/scm/lib/cost-pct';
 import { blockerGroupOf, blockerLinksOf, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
 
@@ -55,6 +57,8 @@ export type ProductEditPatch = {
   basePriceSen?: number | null;
   price1Sen?: number | null;
   costPctBp?: number | null;
+  packWeightG?: number | null;
+  packSizeMm?: Sides | null;
 };
 
 const seatKey = (arr: SeatHeightPrice[] | null | undefined): string =>
@@ -81,6 +85,8 @@ export function stageRowEdit(
     if ('basePriceSen' in next && (next.basePriceSen ?? null) === row.base_price_sen) delete next.basePriceSen;
     if ('price1Sen' in next && (next.price1Sen ?? null) === row.price1_sen) delete next.price1Sen;
     if ('costPctBp' in next && (next.costPctBp ?? null) === (row.cost_pct_bp ?? null)) delete next.costPctBp;
+    if ('packWeightG' in next && (next.packWeightG ?? null) === (row.pack_weight_g ?? null)) delete next.packWeightG;
+    if ('packSizeMm' in next && sizeText(next.packSizeMm ?? null) === sizeText(packSizeOf(row))) delete next.packSizeMm;
     if (next.seatHeightPrices && seatKey(next.seatHeightPrices) === seatKey(row.seat_height_prices)) delete next.seatHeightPrices;
   }
   const out = { ...prev };
@@ -130,13 +136,14 @@ export function useSkuGridOrder(rows: MfgProductRow[]) {
 }
 
 export const ProductRow = memo(({
-  row, editMode, isSofaView, isMattressView, sofaSizes, tier, onOpenSuppliers,
+  row, editMode, isSofaView, isMattressView, isAccessoryView, sofaSizes, tier, onOpenSuppliers,
   selected, onToggleSelected, patch, onStage, brandingPool,
 }: {
   row: MfgProductRow;
   editMode: boolean;
   isSofaView: boolean;
   isMattressView: boolean;
+  isAccessoryView: boolean;
   sofaSizes: string[];
   tier: Tier;
   onOpenSuppliers?: (row: MfgProductRow) => void;
@@ -339,6 +346,7 @@ export const ProductRow = memo(({
           </td>
         </>
       )}
+      {isAccessoryView && <PackCells row={row} patch={patch} onStage={onStage} />}
       <td className={styles.numCell}>{fmtUnit(row.unit_m3_milli)}</td>
     </tr>
   );
