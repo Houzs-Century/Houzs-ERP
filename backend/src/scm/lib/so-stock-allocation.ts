@@ -74,6 +74,7 @@ import { virtualizeDsLots, virtualizeSofaStock, concreteDsFor, isDsSetBatch, typ
 import { labelPooledDs } from './ds-pool-label';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { syncToSendPostage } from './postage-to-send-mark';
+import { shortMarkOf, type ShortMark } from './postage-short-mark';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
    "SOFA 和 BEDFRAME 因为有变体的问题,所以要走 Convert to PO 的那个模式.
@@ -952,8 +953,9 @@ async function runSoStockAllocation(
     }
 
     let linesFlipped = 0;
-    type FlipBatch = { ids: string[]; status: 'READY' | 'PENDING' | 'PARTIAL'; qtyReady: number; batchNo: string | null | undefined };
+    type FlipBatch = { ids: string[]; status: 'READY' | 'PENDING' | 'PARTIAL'; qtyReady: number; batchNo: string | null | undefined; shortMark: ShortMark | null };
     const flipBatches = new Map<string, FlipBatch>();
+    const flippedAt = new Date().toISOString();
     for (const n of needs) {
       if (scopeToDocNo && n.doc_no !== scopeToDocNo) continue;
       const t = targetById.get(n.id);
@@ -964,8 +966,9 @@ async function runSoStockAllocation(
       const batchMoves = batchNo !== undefined && batchNo !== n.curBatch;
       if (t.status === n.current && t.qtyReady === n.curReady && !batchMoves) continue;
       const writeBatch = batchMoves ? batchNo : undefined;
-      const key = `${t.status}|${t.qtyReady}|${writeBatch === undefined ? '~' : (writeBatch ?? '')}`;
-      const batch = flipBatches.get(key) ?? { ids: [], status: t.status, qtyReady: t.qtyReady, batchNo: writeBatch };
+      const shortMark = shortMarkOf({ companyId: companyByDoc.get(n.doc_no) ?? null, itemGroup: n.group, itemCode: n.item_code, from: n.current, fromQty: n.curReady, to: t.status }, flippedAt);
+      const key = `${t.status}|${t.qtyReady}|${writeBatch === undefined ? '~' : (writeBatch ?? '')}|${shortMark?.postage_short_from ?? ''}`;
+      const batch = flipBatches.get(key) ?? { ids: [], status: t.status, qtyReady: t.qtyReady, batchNo: writeBatch, shortMark };
       batch.ids.push(n.id);
       flipBatches.set(key, batch);
     }
@@ -976,6 +979,7 @@ async function runSoStockAllocation(
           .update({
             stock_status: batch.status, stock_qty_ready: batch.qtyReady,
             ...(batch.batchNo !== undefined ? { allocated_batch_no: batch.batchNo } : {}),
+            ...batch.shortMark,
           })
           .in('id', batch.ids.slice(i, i + 200));
         if (error) throw new Error(`allocation line update failed: ${error.message}`);
