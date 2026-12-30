@@ -38,8 +38,7 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const ownAddress = (head: SoHead): ParcelAddress | null => (head.postage_address as ParcelAddress | null | undefined) ?? null;
 
 const madeBefore = (made: readonly string[]): string => `${made.join(', ')} ${made.length === 1 ? 'was' : 'were'} already made with the address before this reply.`;
-/** The SO as a parcel reads it: without the delivery address that only the lorry uses. */
-const withoutLorryAddress = ({ delivery_address1: _1, delivery_address2: _2, delivery_address3: _3, delivery_address4: _4, ...own }: SoHead): SoHead => own;
+const withoutLorryOnlyAddress = ({ delivery_address1: _1, delivery_address2: _2, delivery_address3: _3, delivery_address4: _4, ...own }: SoHead): SoHead => own;
 
 /** PURE. The address cut between words into the two lines a DO has, or null when it does not fit. */
 export function parcelLines(address: string): { address1: string; address2: string | null } | null {
@@ -63,7 +62,7 @@ async function confirmOutcome(sb: Sb, companyId: number, companyIds: readonly nu
   let shown = '';
   try { shown = text((JSON.parse(sent?.payload ?? '{}') as { attributes?: { delivery_address?: unknown } }).attributes?.delivery_address); } catch { return { problem: NOT_READ }; }
   if (!shown) return { problem: NOT_SHOWN };
-  const parcel = joinDeliveryAddress(withParcelAddress(withoutLorryAddress(head), ownAddress(head)));
+  const parcel = joinDeliveryAddress(withParcelAddress(withoutLorryOnlyAddress(head), ownAddress(head)));
   if (!sameAddressText(shown, parcel)) return { problem: `The customer confirmed "${shown}", which is not the address the parcel would use.` };
   return { patch: { postage_converted_at: head.postage_converted_at ?? at }, soChanged: false };
 }
@@ -81,15 +80,14 @@ const samePhone = (a: string, b: string): boolean => (normalizePhone(a) ?? a) ==
 
 /** PURE. The new values that differ from the SO. An address that is the same place, written another way, is not a change. */
 export function replyChanges(head: SoHead, next: Record<string, string | null>): Record<string, string | null> {
-  const own = withoutLorryAddress(head);
+  const own = withoutLorryOnlyAddress(head);
   const samePlace = sameAddressText(joinDeliveryAddress(own), joinDeliveryAddress({ ...own, ...next }));
   const same = (col: string): boolean => (col === 'debtor_name' ? sameAddressText(text(head[col]), next[col] ?? '')
     : col === 'phone' ? samePhone(text(head[col]), next[col] ?? '') : samePlace || text(head[col]) === (next[col] ?? ''));
   return Object.fromEntries(Object.entries(next).filter(([col]) => !same(col)));
 }
 
-/** The customer record the SO's own save links a new name or phone to, or null when it could not be read. */
-async function customerOfReply(sb: Sb, companyId: number, head: SoHead, f: ReplyFields): Promise<Patch | null> {
+async function customerRecordOfReply(sb: Sb, companyId: number, head: SoHead, f: ReplyFields): Promise<Patch | null> {
   const { data, error } = await sb.rpc('upsert_customer_by_name_phone', { p_name: f.name, p_phone: f.phone, p_email: text(head.email) || null, p_company_id: companyId });
   return error || typeof data !== 'string' ? null : { customer_id: data };
 }
@@ -131,7 +129,7 @@ async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFie
     if ('problem' in plan) return plan;
     return { problem: `The SO is locked, so the new address needs the approval of Logistic: SO Amendment ${plan.amendmentNo}. If it is not approved, correct the address here.`, raise: plan };
   }
-  const customer = 'debtor_name' in changes || 'phone' in changes ? await customerOfReply(sb, companyId, head, f) : {};
+  const customer = 'debtor_name' in changes || 'phone' in changes ? await customerRecordOfReply(sb, companyId, head, f) : {};
   return customer === null ? { problem: NOT_READ } : { patch: { ...converted, ...changes, ...customer }, soChanged: true };
 }
 
@@ -165,7 +163,6 @@ async function afterSave(sb: Sb, companyId: number, docNo: string, patch: Patch,
   try { await enqueueStockAllocationRecompute(sb, 'postage-reply'); } catch (e) { console.error(`[postage-reply] ${docNo}: stock was not queued to run again:`, e); }
 }
 
-/** Why an SO just saved must still go to staff: a postage DO made at the same moment, or an amendment that could not be opened. */
 async function problemAfterSave(env: Env, sb: Sb, companyId: number, head: SoHead, outcome: Outcome): Promise<string | null> {
   if ('problem' in outcome) return !outcome.raise || await raiseReplyAmendment(env, sb, companyId, head, outcome.raise) ? null : NOT_RAISED;
   const docNo = String(head.doc_no);
