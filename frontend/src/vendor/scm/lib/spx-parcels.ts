@@ -44,6 +44,8 @@ export type SoPlan = { so: ReadySo; parcels: readonly ParcelPlan[] };
 /** The order of `Measures.size`. */
 export const SIDES = ['Length', 'Width', 'Height'] as const;
 export const MOST_PARCELS = 100;
+/** `MAX_LINES` of backend/src/scm/lib/tms-postage-drafts-parse.ts: more are refused as a software fault, in words that send staff to IT. */
+export const MOST_LINES = 200;
 const OVER_G = 100;
 const MOST_G = 30_000;
 const MOST_MM = 1_250;
@@ -200,6 +202,7 @@ export const plannedParcels = (plans: readonly SoPlan[]): PlannedParcel[] =>
 export function plansProblem(plans: readonly SoPlan[]): string | null {
   const parcels = plans.flatMap((p) => p.parcels);
   if (parcels.length > MOST_PARCELS) return `At most ${MOST_PARCELS} parcels at a time. Untick some SOs.`;
+  if (parcels.reduce((n, p) => n + p.lineIds.length, 0) > MOST_LINES) return `At most ${MOST_LINES} items at a time. Untick some SOs.`;
   return parcels.some((p) => parcelProblem(plans, p) !== null) ? 'Check every parcel first.' : null;
 }
 
