@@ -2231,7 +2231,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
-  const notCancelled = await cancelPostageDrafts(sb, c.env, activeCompanyId(c) ?? 0, postage.cancel, h.do_number, c.get('houzsUser'), user.id);
+  const notCancelled = await cancelPostageDrafts(sb, c.env, activeCompanyId(c) ?? 0, postage.cancel, h.do_number, c.get('houzsUser'));
   if (notCancelled) return takeBackNewDo(c, sb, h.id, notCancelled);
   await recordDoCreate(sb, c.get('houzsUser'), activeCompanyId(c), h.id, items.length);
   lap('do-write');
@@ -2671,7 +2671,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
       }, 409);
     }
   }
-  const notCancelled = await cancelPostageDrafts(sb, c.env, doCompanyId ?? 0, postage.cancel, dh.do_number, c.get('houzsUser'), user.id);
+  const notCancelled = await cancelPostageDrafts(sb, c.env, doCompanyId ?? 0, postage.cancel, dh.do_number, c.get('houzsUser'));
   if (notCancelled) return takeBackNewDo(c, sb, dh.id, notCancelled);
 
   await recomputeTotals(sb, dh.id);

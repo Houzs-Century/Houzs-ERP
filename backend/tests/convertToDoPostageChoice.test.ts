@@ -4,7 +4,7 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { Env, Variables } from '../src/scm/env';
 
 const tables: Record<string, Row[]> = {};
-const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false, mode: undefined as string | undefined };
+const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false, mode: undefined as string | undefined, soSyncs: 0 };
 
 function client() {
   const sb = fakeSb(tables);
@@ -40,6 +40,11 @@ vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
   },
 }));
 
+vi.mock('../src/scm/lib/so-delivery-sync', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  syncSoDeliveredFromDo: async () => { hook.soSyncs++; return { delivered: [], unsure: [] }; },
+}));
+
 const { deliveryOrdersMfg } = await import('../src/scm/routes/delivery-orders-mfg');
 
 async function post(path: string, body: Row, user: Row = {}) {
@@ -66,10 +71,15 @@ const postage = (over: Row = {}): Row => ({
 });
 const doLine = (id: string, soItemId: string, code: string, qty: number, doId = 'post-1'): Row =>
   ({ id, company_id: 1, delivery_order_id: doId, so_item_id: soItemId, item_code: code, item_group: 'ACCESSORY', description: `${code.toLowerCase()} name`, qty });
+const shipLorryDo = (soItemId: string, code: string, qty: number): void => {
+  const lorry = { id: 'lorry', company_id: 1, do_number: 'HC-DO-5', status: 'LOADED', delivery_type: null, so_doc_no: 'SO-1' };
+  tables.delivery_orders!.push(lorry);
+  tables.delivery_order_items!.push({ ...doLine('l-lorry', soItemId, code, qty, 'lorry'), parent: lorry, delivery_orders: lorry });
+};
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
-  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false, mode: undefined });
+  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false, mode: undefined, soSyncs: 0 });
   Object.assign(tables, {
     mfg_sales_orders: [so('SO-1'), so('SO-2')],
     mfg_sales_order_items: [soLine('mat', 'SO-1', 'MATT', 'MATTRESS', 1), soLine('pil', 'SO-1', 'PILLOW', 'ACCESSORY', 2), soLine('bol', 'SO-2', 'BOLSTER', 'ACCESSORY', 1)],
@@ -125,7 +135,28 @@ describe('Convert to DO with goods on a draft postage DO', () => {
 
   test('names the SO whose goods would need a new postage DO', async () => {
     tables.delivery_order_items!.push(doLine('l2', 'bol', 'BOLSTER', 1));
-    expect((await convert()).json.dos[0].otherSos).toEqual(['SO-2']);
+    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: ['SO-2'] });
+  });
+
+  test('says so when goods on the postage DO come from no SO line; a charge line is not goods', async () => {
+    const own = (code: string, group: string) => ({ ...doLine('l2', '', code, 1), so_item_id: null, item_group: group });
+    tables.delivery_order_items!.push(own('SVC-DELIVERY', 'SERVICE'));
+    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: false, otherSos: [] });
+    tables.delivery_order_items!.push({ ...own('PROTECTOR', 'ACCESSORY'), id: 'l3' });
+    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: [] });
+  });
+
+  test('names the own SO when the lorry takes only part of what the postage DO carries', async () => {
+    tables.mfg_sales_order_items!.find((l) => l.id === 'pil')!.qty = 4;
+    expect((await convert({ picks: [{ soItemId: 'pil', qty: 3 }] })).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: ['SO-1'] });
+    expect((await convert({ picks: [{ soItemId: 'pil', qty: 4 }] })).json.dos[0]).toMatchObject({ goodsLeft: false, otherSos: [] });
+  });
+
+  test('the cancel leaves the SO status alone: the new DO sets it once it has shipped', async () => {
+    const out = await convert({ picks: [{ soItemId: 'pil', qty: 2 }], postageDraft: { 'post-1': 'cancel' } });
+    expect(out.status).toBe(201);
+    expect(postageStatus()).toBe('CANCELLED');
+    expect(hook.soSyncs).toBe(0);
   });
 
   test('a pick that fits beside the postage DO is not asked about', async () => {
@@ -229,6 +260,14 @@ describe('the New DO form asks the same', () => {
     expect(moved.status).toBe(201);
     expect(linesOf(moved.json.id)).toEqual([['mat', 1], ['pil', 2]]);
     expect(postageStatus()).toBe('CANCELLED');
+  });
+  test('more than the SO has left is refused, never cut', async () => {
+    shipLorryDo('pil', 'PILLOW', 1);
+    for (const postageDraft of [undefined, { 'post-1': 'cancel' }, { 'post-1': 'keep' }]) {
+      expect((await save({ postageDraft })).json).toMatchObject({ error: 'over_remaining', remaining: 1, requested: 2 });
+    }
+    expect(postageStatus()).toBe('DRAFT');
+    expect(newDos()).toHaveLength(1);
   });
   test('keep with a line of its own beside the SO: that line still goes by lorry', async () => {
     const out = await save({ items: [{ soItemId: 'pil', itemCode: 'PILLOW', qty: 2 }, { itemCode: 'EXTRA', itemGroup: 'MATTRESS', qty: 1 }], postageDraft: { 'post-1': 'keep' } });

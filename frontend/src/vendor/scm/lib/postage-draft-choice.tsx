@@ -7,7 +7,7 @@ import { waitingDoHref } from './postage-held';
 /** One postage DO of the server's 409 `on_postage_draft` (backend scm/lib/postage-draft-choice.ts). */
 export type PostageDraft = {
   doId: string; doNumber: string; createdAt: string | null; waiting: boolean;
-  goods: { name: string; qty: number }[]; otherSos: string[];
+  goods: { name: string; qty: number }[]; goodsLeft: boolean; otherSos: string[];
 };
 export type PostageDraftAnswer = 'keep' | 'cancel';
 type Refusal = { companyId: number | null; otherGoods: boolean; canGoOn: boolean };
@@ -20,7 +20,7 @@ const MAIN = `${BTN} bg-primary text-white`;
 /** Asks what happens to goods that are already on a postage DO. Desktop and phone (a bottom sheet there). */
 export function PostageDraftDialog({ postageDo, companyId, otherGoods, canGoOn, onAnswer, onBack }: Asked & { onAnswer: (answer: PostageDraftAnswer) => void; onBack: () => void }) {
   const [picked, setPicked] = useState<PostageDraftAnswer | null>(null);
-  const { doId, doNumber, createdAt, waiting, goods, otherSos } = postageDo;
+  const { doId, doNumber, createdAt, waiting, goods, goodsLeft, otherSos } = postageDo;
   const options = [
     {
       value: 'keep' as const, title: 'Keep the postage DO', warning: null,
@@ -29,7 +29,7 @@ export function PostageDraftDialog({ postageDo, companyId, otherGoods, canGoOn, 
     {
       value: 'cancel' as const, title: 'Cancel the postage DO and send by lorry',
       text: `${doNumber} is cancelled, then the lorry DO is created with all the goods you picked.`,
-      warning: otherSos.length > 0 ? `${doNumber} also carries other goods of ${otherSos.join(', ')}. They need a new postage DO.` : null,
+      warning: goodsLeft ? `${doNumber} also carries other goods${otherSos.length > 0 ? ` of ${otherSos.join(', ')}` : ''}. They need a new postage DO.` : null,
     },
   ];
   return (

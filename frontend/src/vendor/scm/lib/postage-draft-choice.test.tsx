@@ -5,7 +5,7 @@ import { authedFetch } from "./authed-fetch";
 
 const draft = (n: number, over: object = {}) => ({
   doId: `do-${n}`, doNumber: `HC-DO-${n}`, createdAt: "2026-12-29T02:00:00Z", waiting: false,
-  goods: [{ name: "Bamboo Pillow", qty: 2 }], otherSos: [] as string[], ...over,
+  goods: [{ name: "Bamboo Pillow", qty: 2 }], goodsLeft: false, otherSos: [] as string[], ...over,
 });
 const bodies: Array<Record<string, unknown>> = [];
 let question: Record<string, unknown>;
@@ -28,7 +28,7 @@ const click = async (el: HTMLElement) => { await act(async () => { fireEvent.cli
 const button = (name: string) => screen.findByRole("button", { name });
 
 test("nothing is picked at first; the pick goes with the second try", async () => {
-  question.dos = [draft(1, { otherSos: ["HC-SO-44"] })];
+  question.dos = [draft(1, { goodsLeft: true, otherSos: ["HC-SO-44"] })];
   const done = convert();
   expect((await button("Continue") as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("2 x Bamboo Pillow")).toBeTruthy();
@@ -38,6 +38,14 @@ test("nothing is picked at first; the pick goes with the second try", async () =
   await done;
   expect(bodies[1]).toMatchObject({ picks: [{ soItemId: "a", qty: 2 }], postageDraft: { "do-1": "cancel" } });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("goods that come from no SO are named without one", async () => {
+  question.dos = [draft(1, { goodsLeft: true })];
+  const done = convert().catch(() => null);
+  expect(await screen.findByText("HC-DO-1 also carries other goods. They need a new postage DO.")).toBeTruthy();
+  await click(await button("Back"));
+  await done;
 });
 
 test("Back creates nothing", async () => {
