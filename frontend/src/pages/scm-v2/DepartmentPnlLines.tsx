@@ -8,7 +8,7 @@
 // and cost of sales list their sales orders the same way (owner 2026-12-30). In a
 // company whose books start on a day each of them can be marked there as an old order,
 // sold before that day and keyed in again after, so Performance leaves it out; the ones
-// left out are under the lines, and count again on a press (owner 2026-12-30: 「要，开始做」).
+// left out stand over the lines, and count again on a press (owner 2026-12-30: 「要，开始做」).
 // The Operation sheet's lines come with the report (its rows are them added up);
 // a department's own P&L and G&A read theirs when a figure is opened
 // (GET /acc-events/departments/lines), split by the rules that made the figure.
