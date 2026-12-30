@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CourierTab, ParcelList, SalesOrderParcels } from '../../vendor/scm/lib/courier-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), csv: vi.fn(), notify: vi.fn() }));
+const h = vi.hoisted(() => ({ get: vi.fn(), csv: vi.fn(), notify: vi.fn(), on: true }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: async () => ({ salesOrders: [] }) }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { capabilities: { 'scm.postage.on': h.on } }, can: () => true, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify }));
@@ -47,6 +47,16 @@ beforeEach(() => {
   h.csv.mockReset(); h.notify.mockReset(); openDo.mockReset(); openSo.mockReset();
 });
 afterEach(cleanup);
+
+describe('Courier Shipment while postage by SPX is turned off', () => {
+  it('says so and asks nothing', () => {
+    h.on = false;
+    desktop('/scm/courier-shipment?tab=created');
+    h.on = true;
+    expect(screen.getByText('Not in use yet')).toBeTruthy();
+    expect(h.get).not.toHaveBeenCalled();
+  });
+});
 
 describe('Courier Shipment on the desktop', () => {
   it('groups the parcels of one SO, and closes the group to a count of each status', async () => {

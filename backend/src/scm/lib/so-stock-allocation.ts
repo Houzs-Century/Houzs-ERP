@@ -74,6 +74,7 @@ import { virtualizeDsLots, virtualizeSofaStock, concreteDsFor, isDsSetBatch, typ
 import { labelPooledDs } from './ds-pool-label';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { syncToSendPostage } from './postage-to-send-mark';
+import { postageIsOn } from './postage-switch';
 import { shortMarkOf, type ShortMark } from './postage-short-mark';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
@@ -1146,7 +1147,7 @@ async function runSoStockAllocation(
       const owed = [...needs.map((n) => ({ ...n, itemGroup: n.group })), ...sofaLineRecs.map((s) => ({ ...s, itemGroup: 'sofa' }))]
         .filter((n) => companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID);
       const notReady = new Set(owed.filter((n) => targetById.get(n.id)?.status !== 'READY' || !isSmallGoods({ itemGroup: n.itemGroup, itemCode: n.item_code })).map((n) => n.doc_no));
-      try { await syncToSendPostage(sb, [...new Set(owed.map((n) => n.doc_no))].filter((d) => !notReady.has(d))); }
+      try { await syncToSendPostage(sb, (await postageIsOn(sb)) ? [...new Set(owed.map((n) => n.doc_no))].filter((d) => !notReady.has(d)) : []); }
       catch (e) { console.error('[so-allocation] To Send Postage marks not updated:', e); } // eslint-disable-line no-console -- the marks hold no stock; the next sweep sets them
     }
 

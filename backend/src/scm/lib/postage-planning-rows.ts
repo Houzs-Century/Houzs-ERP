@@ -45,7 +45,7 @@ async function boardPass(c: Ctx, onlyDocs: string[] | null, display: boolean) {
   if ('err' in maps) return maps;
   const regionCfg = withDiningRegion(head.ok.regionCfg);
   const orders = assembleSoOrders(soRows, maps.ok, {
-    today, want: 'postage', showSoNote: true, regionCfg, codeMap: companyCodeMap(c),
+    today, want: 'postage', postageOn: true, showSoNote: true, regionCfg, codeMap: companyCodeMap(c),
     whCode: new Map(head.ok.whRows.map((w) => [w.id, (w.code ?? '').trim()])), whName: new Map(head.ok.whRows.map((w) => [w.id, w.name ?? (w.code ?? '').trim()])),
     deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween,
   });

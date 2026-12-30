@@ -6,8 +6,12 @@ import { tmsInternalApp } from '../src/scm/routes/tms-internal-app';
 const DO_1 = '6f1c2a3e-0000-4000-8000-000000000001';
 const DO_OF_2 = '6f1c2a3e-0000-4000-8000-000000000002';
 const COMPANY_OF: Record<string, string> = { [DO_1]: '1', [DO_OF_2]: '2' };
+let turnedOn = true;
 const supabase = async (input: RequestInfo | URL) => {
   const asked = new URL(input instanceof Request ? input.url : String(input));
+  if (asked.host === 'supabase.test' && asked.pathname === '/rest/v1/app_config') {
+    return Response.json(turnedOn ? [{ key: 'scm.postage_by_spx', value: '{"on":true,"by":"Mei"}', updated_at: '2026-12-31T01:00:00.000Z' }] : []);
+  }
   if (asked.host !== 'supabase.test' || asked.pathname !== '/rest/v1/delivery_orders') throw new Error(`unexpected request to ${asked.href}`);
   const id = (asked.searchParams.get('id') ?? '').replace(/^eq\./, '');
   const found = COMPANY_OF[id] !== undefined && asked.searchParams.get('company_id') === `eq.${COMPANY_OF[id]}`;
@@ -52,6 +56,7 @@ beforeAll(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 beforeEach(async () => {
+  turnedOn = true;
   vi.stubGlobal('fetch', supabase);
   for (const t of ['announcements', 'position_capabilities', 'user_companies']) await db.prepare(`DELETE FROM ${t}`).run();
   await db.prepare('DELETE FROM users WHERE id BETWEEN 9300 AND 9399').run();
@@ -74,6 +79,14 @@ beforeEach(async () => {
 });
 
 describe('POST /internal/tms/alerts: who hears it', () => {
+  test('while postage by SPX is turned off COURIER_PROBLEM rings nobody, and rings when it comes again after', async () => {
+    turnedOn = false;
+    expect(await ring(problem)).toEqual(NOBODY);
+    expect(await notices()).toEqual([]);
+    turnedOn = true;
+    expect(await ring(problem)).toEqual(RANG);
+  });
+
   test('COURIER_PROBLEM rings the active holders of scm.do.problems of that company only, in the TMS words', async () => {
     expect(await ring(problem)).toEqual(RANG);
     expect(await notices()).toEqual([{

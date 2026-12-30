@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import type { Env, Variables } from '../env';
-import { fakeSb, type Row } from '../lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next(), SCM_SYSTEM_STAFF_ID: 'sys' }));
 vi.mock('../../db/pg', () => ({ resolveDatabaseUrl: () => '', getSql: () => ({ unsafe: () => Promise.reject(new Error('no pool')) }) }));
@@ -28,7 +28,10 @@ async function send(docNos: string[], broken?: string): Promise<{ status: number
   const from = sb.from;
   sb.from = (t: string) => {
     const q = from(t);
-    if (t === broken) q.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'down' } }).then(resolve);
+    if (t === broken) {
+      q.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'down' } }).then(resolve);
+      q.maybeSingle = () => q;
+    }
     return q;
   };
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -50,6 +53,7 @@ afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
   tables = Object.fromEntries(['mfg_sales_orders', 'mfg_sales_order_items', 'mfg_so_audit_log', 'delivery_orders', 'delivery_order_items', 'delivery_returns', 'delivery_return_items', 'delivery_order_crew',
     'warehouses', 'drivers', 'helpers', 'trip_stops', 'trips', 'dp_orders', 'mfg_sales_orders_with_payment_totals', 'purchase_order_items', 'purchase_orders', 'mfg_products', 'app_config', 'wa_message_log', 'staff'].map((t) => [t, []]));
+  tables.app_config = [POSTAGE_ON];
   posted = [];
   vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
     posted.push(JSON.parse(String(init.body)));
@@ -57,6 +61,17 @@ beforeEach(() => {
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each<[string, () => void, string | undefined, number, string]>([
+  ['off', () => { tables.app_config = []; }, undefined, 409, 'postage_off'],
+  ['not readable', () => {}, 'app_config', 500, 'load_failed'],
+])('nothing is sent while the switch for postage by SPX is %s', async (_name, change, broken, status, error) => {
+  so('SO-1');
+  item('a', 'SO-1', 1, 'READY', 1);
+  change();
+  expect(await send(['SO-1'], broken)).toMatchObject({ status, body: { error } });
+  expect(posted).toEqual([]);
+});
 
 it('an SO with its accessories in stock is sent and lands on Done Postage, which holds the stock', async () => {
   so('SO-1');

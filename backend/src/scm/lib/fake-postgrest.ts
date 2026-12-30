@@ -6,6 +6,9 @@ import { parsePgrestInList } from './pgrest-in-list';
 
 export type Row = Record<string, any>;
 
+/** The `app_config` row of postage by SPX turned on (postage-switch.ts). Without it the switch is off. */
+export const POSTAGE_ON: Row = { key: 'scm.postage_by_spx', value: '{"on":true,"by":"Mei"}', updated_at: '2026-12-31T01:00:00.000Z' };
+
 /**
  * A UNIQUE index the fake should enforce on inserts.
  *

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronDown, Clock, Pencil, Plus } from "lucide-react";
+import { ChevronDown, Clock, Pencil, Plus } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
 import { capability } from "../../auth/capabilities";
 import { Button } from "../../components/Button";
@@ -16,12 +16,13 @@ import {
   ChangedMeanwhile, formOf, formProblems, getCompanySettings, getWarehouseSettings, readMinutes, sameForm, saveRetryMinutes, saveWarehouse,
   type CompanyCourierSettings, type FormProblems, type WarehouseCourierSettings, type WarehouseForm,
 } from "./courierSettings";
+import { LoadFailed, Notice, warehousesKey, wordsOf } from "./courierShared";
+import { PostageSwitchCard } from "./PostageSwitchCard";
 
 const NOT_SET_UP_SHOWN = 5;
 const FIELD = "w-full rounded-md border bg-surface px-3 text-[13px] outline-none focus:border-primary focus:ring-2 focus:ring-primary/15 disabled:opacity-60";
 
 const companyKey = () => ["courier-settings", "company", getActiveCompanyId()];
-const warehousesKey = () => ["courier-settings", "warehouses", getActiveCompanyId()];
 
 /** Settings > Courier (design v1a, owner 2026-12-28): the company's retry time, and each warehouse's sender and SPX delivery man. */
 export function CourierTab() {
@@ -29,6 +30,7 @@ export function CourierTab() {
   const canEdit = capability(user, "scm.config.write");
   return (
     <div className="space-y-5">
+      {capability(user, "scm.postage.switch") && <PostageSwitchCard />}
       {!canEdit && (
         <div className="rounded-lg border border-primary/30 bg-primary-soft px-4 py-2.5 text-[12.5px] text-ink-secondary">
           <strong className="font-semibold text-primary">Read-only view.</strong> You can see these settings but not change them.
@@ -38,22 +40,6 @@ export function CourierTab() {
       <WarehousesCard canEdit={canEdit} />
     </div>
   );
-}
-
-function Notice({ title, children, action }: { title: string; children: ReactNode; action: ReactNode }) {
-  return (
-    <div role="alert" className="flex flex-wrap items-start gap-2 rounded-lg border border-err/40 bg-err-bg px-4 py-2.5 text-[12.5px] leading-relaxed text-ink-secondary">
-      <AlertTriangle size={14} className="mt-1 shrink-0 text-err" />
-      <div className="min-w-0 flex-1 basis-56"><strong className="font-semibold text-ink">{title}</strong> {children}</div>
-      {action}
-    </div>
-  );
-}
-
-const wordsOf = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
-
-function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  return <Notice title="Could not load." action={<Button variant="secondary" onClick={onRetry}>Try again</Button>}>{wordsOf(error)}</Notice>;
 }
 
 function SaveFailed({ error, onLoadLatest }: { error: unknown; onLoadLatest: () => void }) {

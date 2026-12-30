@@ -79,6 +79,7 @@ import { useDrivers } from '../../vendor/scm/lib/drivers-queries';
 import { useLorries } from '../../vendor/scm/lib/lorries-queries';
 import { useMayReadScmArea } from '../../hooks/peopleReads';
 import { useAuth } from '../../auth/AuthContext';
+import { capability } from '../../auth/capabilities';
 import { canOperateDeliveryOrders } from '../../auth/salesAccess';
 
 const ASSR_DATE_KINDS: ReadonlySet<SendMessageKind> = new Set<SendMessageKind>(['delivery', 'amend']);
@@ -114,7 +115,9 @@ export const DeliveryPlanning = () => {
      restored, so opening an SO (which replaces this workspace tab) and coming
      back through the sidebar lands on the tabs the operator left. */
   const [params, setParams] = useStickyFilters('delivery-planning', ['state', 'region']);
-  const activeState = (params.get('state') ?? 'ALL').toUpperCase();
+  const postageOn = capability(user, 'scm.postage.on');
+  const askedState = (params.get('state') ?? 'ALL').toUpperCase();
+  const activeState = askedState === POSTAGE_TAB && !postageOn ? 'ALL' : askedState;
   const activeRegion = (params.get('region') ?? 'ALL').toUpperCase();
   const planDate = params.get('plan');
   const setPlanDate = (date: string | null) => setParams((prev) => {
@@ -382,6 +385,7 @@ export const DeliveryPlanning = () => {
     [postage.data, activeRegion, regionKeys],
   );
   const postageCount = postageRows?.length ?? boardCounts?.postage_by_region?.[regionKeys.has(activeRegion) ? activeRegion : 'ALL'] ?? null;
+  const postageTab = postageOn ? { count: postageCount } : null;
   const postageTicked = (postageRows ?? []).filter((o) => postageSel.has(o.so_doc_no));
 
   const selectedOrders = useMemo<PlanningOrder[]>(() => {
@@ -497,7 +501,7 @@ export const DeliveryPlanning = () => {
         title="Delivery Planning"
         description={onStockLocked ? POSTAGE_TAB_HELP : onPostageTab
           ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.${canConvertToDo ? ` ${CONVERT_HELP}` : ''}`
-          : `${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
+          : `${counts.ALL} in ${activeRegionLabel}.${postageOn ? ' Accessories-only SOs are in the Postage Planning tab.' : ''}`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
             {onStockLocked ? null : onPostageTab ? (
@@ -654,7 +658,7 @@ export const DeliveryPlanning = () => {
       )}
       {onPostageTab && (
         <>
-          <DeliveryStateTabs active={activeState} counts={counts} postageCount={postageCount} onChange={setState} />
+          <DeliveryStateTabs active={activeState} counts={counts} postage={postageTab} onChange={setState} />
           {!onStockLocked && <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={setRegion} />}
           <PostagePlanningTab rows={postageRows} error={postage.error} onRetry={() => void postage.refetch()} ticked={postageSel} onTick={setPostageSel} canConvert={canConvertToDo} />
         </>
@@ -679,7 +683,7 @@ export const DeliveryPlanning = () => {
         onRegionChange={setRegion}
         isLoading={isLoading}
         error={error}
-        stateTabs={{ activeState, postageCount, onStateChange: setState }}
+        stateTabs={{ activeState, postage: postageTab, onStateChange: setState }}
         selectedKeys={sel}
         onToggle={(k) => setSel((p) => {
           const n = new Set(p);

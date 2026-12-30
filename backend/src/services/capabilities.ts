@@ -121,8 +121,13 @@ function canWriteScmConfigFor(u: CapabilityCaller): boolean {
 
 function canOpenCourierSettingsFor(u: CapabilityCaller): boolean {
   if (hasPermission(granted(u), "*")) return true;
+  if (canSwitchPostageFor(u)) return true;
   if (isSalesUser(asAuthUser(u))) return false;
   return canWriteScmConfigFor(u) || hasPositionCapability(u, "scm.do.courier_manage");
+}
+
+function canSwitchPostageFor(u: CapabilityCaller): boolean {
+  return hasPermission(granted(u), "settings.manage");
 }
 
 function isDirectorFor(u: CapabilityCaller): boolean {
@@ -137,6 +142,10 @@ const PREDICATES = {
   "scm.config.write": canWriteScmConfigFor,
 
   "scm.courierSettings.open": canOpenCourierSettingsFor,
+
+  "scm.postage.on": (): boolean => true,
+
+  "scm.postage.switch": canSwitchPostageFor,
 
   "scm.finance.view": (u: CapabilityCaller): boolean => isFinanceViewer(asAuthUser(u)),
 
@@ -246,7 +255,7 @@ function denyAll(): CapabilitySet {
  */
 export function resolveCapabilities(
   u: CapabilityCaller | null | undefined,
-  opts?: { costingDisplayEnabled?: boolean },
+  opts?: { costingDisplayEnabled?: boolean; postageOn: boolean },
 ): CapabilitySet {
   if (!u) return denyAll();
   const out = {} as Record<CapabilityKey, boolean>;
@@ -255,6 +264,10 @@ export function resolveCapabilities(
   }
   if (opts?.costingDisplayEnabled === false) {
     out["scm.finance.view"] = false;
+  }
+  if (opts?.postageOn === false) {
+    out["scm.postage.on"] = false;
+    out["scm.courierSettings.open"] = canSwitchPostageFor(u);
   }
   return out;
 }

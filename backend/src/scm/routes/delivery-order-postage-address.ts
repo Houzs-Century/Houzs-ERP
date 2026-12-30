@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { checkAddressUpdate, confirmAddress } from '../lib/postage-address-update';
 import { parseParcelAddresses } from '../lib/postage-parcel-address';
+import { requirePostageOn } from '../lib/postage-switch';
 import { supabaseAuth } from '../middleware/auth';
 import { postageCaller } from './delivery-order-postage-convert';
 
@@ -35,5 +36,5 @@ export async function postageAddressConfirmHandler(c: Ctx) {
 
 export const deliveryOrderPostageAddress = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageAddress.use('*', supabaseAuth);
-deliveryOrderPostageAddress.get('/postage-address', postageAddressCheckHandler);
-deliveryOrderPostageAddress.post('/postage-address', postageAddressConfirmHandler);
+deliveryOrderPostageAddress.get('/postage-address', requirePostageOn, postageAddressCheckHandler);
+deliveryOrderPostageAddress.post('/postage-address', requirePostageOn, postageAddressConfirmHandler);

@@ -87,10 +87,11 @@ describe("nav — Amendments for a sales rep (owner rule 2026-07-16)", () => {
 });
 
 describe("nav — Courier Packing", () => {
-  const packer = (capability: string) =>
-    ctxFor(rep({ position_name: "Logistic Admin", department_name: "Operation", position_capabilities: [capability] }), {
+  const packer = (capability: string, postageOn = true) =>
+    ctxFor(rep({ position_name: "Logistic Admin", department_name: "Operation", position_capabilities: [capability], capabilities: { "scm.postage.on": postageOn } }), {
       "scm.sales": "partial",
       "scm.sales.delivery": "edit",
+      "scm.transportation.planning": "edit",
     });
 
   it.each(["scm.do.courier_manage", "scm.do.load"])("shows on desktop AND phone with %s and no warehouse page", (capability) => {
@@ -98,6 +99,13 @@ describe("nav — Courier Packing", () => {
     expect(desktopPaths(ctx)).toContain("/scm/awb-scan");
     expect(phoneAllows(ctx, "/scm/awb-scan")).toBe(true);
     expect(desktopPaths(ctx)).not.toContain("/scm/inventory");
+  });
+
+  it("is hidden with Courier Shipment while postage by SPX is turned off", () => {
+    for (const path of ["/scm/awb-scan", "/scm/courier-shipment"]) {
+      expect([desktopPaths(packer("scm.do.courier_manage")).includes(path), phoneAllows(packer("scm.do.courier_manage"), path)]).toEqual([true, true]);
+      expect([desktopPaths(packer("scm.do.courier_manage", false)).includes(path), phoneAllows(packer("scm.do.courier_manage", false), path)]).toEqual([false, false]);
+    }
   });
 
   it("is hidden without either tick", () => {

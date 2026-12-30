@@ -42,7 +42,7 @@ function Harness({ row = baseRow, tier = 'PRICE_2', view = 'default' }: {
           editMode
           isSofaView={view === 'sofa'}
           isMattressView={view === 'mattress'}
-          isAccessoryView={false}
+          showPack={false}
           sofaSizes={['24']}
           tier={tier}
           selected={false}
@@ -148,7 +148,7 @@ function PctHarness({ row }: { row: MfgProductRow }) {
           editMode
           isSofaView={false}
           isMattressView={false}
-          isAccessoryView
+          showPack
           sofaSizes={[]}
           tier="PRICE_2"
           selected={false}

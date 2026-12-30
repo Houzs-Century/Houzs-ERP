@@ -4,6 +4,7 @@ import { houzsCompanyId } from '../lib/companyScope';
 import { canViewAllSales } from '../lib/houzs-perms';
 import { checkConversion, convertToPostage, moveBackToPlanning } from '../lib/postage-convert';
 import { parseParcelAddresses } from '../lib/postage-parcel-address';
+import { requirePostageOn } from '../lib/postage-switch';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -68,6 +69,6 @@ export const postageConvertUndoHandler = (c: Ctx) => runBody(c, () => moveBackTo
 
 export const deliveryOrderPostageConvert = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageConvert.use('*', supabaseAuth);
-deliveryOrderPostageConvert.get('/postage-convert', postageConvertCheckHandler);
-deliveryOrderPostageConvert.post('/postage-convert', postageConvertHandler);
-deliveryOrderPostageConvert.post('/postage-convert/undo', postageConvertUndoHandler);
+deliveryOrderPostageConvert.get('/postage-convert', requirePostageOn, postageConvertCheckHandler);
+deliveryOrderPostageConvert.post('/postage-convert', requirePostageOn, postageConvertHandler);
+deliveryOrderPostageConvert.post('/postage-convert/undo', requirePostageOn, postageConvertUndoHandler);

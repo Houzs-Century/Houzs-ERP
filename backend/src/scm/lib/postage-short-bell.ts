@@ -11,6 +11,7 @@ import { capabilityHolders } from './delivery-problems';
 import { isDocumentHeld } from './document-hold';
 import { DONE_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
+import { postageIsOn } from './postage-switch';
 import { postageConfirmSent } from './postage-to-send-mark';
 import { soDeliveredCounts } from './so-deliverable-remaining';
 import { STOCK_ALLOCATION_JOB_KEY } from './stock-allocation-queue';
@@ -102,8 +103,10 @@ function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly stri
  * counted again here: a shipped line loses its mark, and one whose stock covers the rest waits for the next allocation.
  * Another SO can look short for the same reason until the next allocation has run. A ship queues that one some seconds
  * after the goods left, so a mark waits one minute, and while an allocation is queued or running fifteen at most.
+ * While postage by SPX is off nobody is rung and the marks stay.
  */
 export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: number }> {
+  if (!(await postageIsOn(sb))) return { rung: 0 };
   const mayStillChange = await allocationQueuedOrRunning(sb);
   const marked = await paginateAll<ShortLine>((from, to) =>
     scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, description, cancelled, stock_status, stock_qty_ready, postage_short_at, postage_short_from'), HOUZS)

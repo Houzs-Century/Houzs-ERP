@@ -6,6 +6,8 @@ import { PageHeader } from '../../components/Layout';
 import { TabStrip } from '../../components/TabStrip';
 import { useDebouncedSearchTerm } from '../../hooks/useServerSearch';
 import { useAuth } from '../../auth/AuthContext';
+import { useCapability } from '../../auth/capabilities';
+import { PostageNotInUse } from '../../components/PostageNotInUse';
 import { canManageCourier, canOperateDeliveryOrders } from '../../auth/salesAccess';
 import { cn } from '../../lib/utils';
 import {
@@ -145,6 +147,10 @@ const READY_EXPORT_COLUMNS = [
 
 /** Parcels sent by courier, by SO. The list and its rules come from the TMS (`GET /api/tms/parcels`). */
 export function CourierShipment() {
+  return useCapability('scm.postage.on') ? <Parcels /> : <PostageNotInUse />;
+}
+
+function Parcels() {
   const [params, setParams] = useSearchParams();
   const tab = courierTabOf(params.get('tab'));
   const search = params.get('q') ?? '';

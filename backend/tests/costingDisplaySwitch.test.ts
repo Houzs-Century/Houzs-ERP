@@ -86,12 +86,12 @@ describe("cost-display switch — the capability the FE reads (scm.finance.view)
 
   test("ON — scm.finance.view granted to a finance viewer (default + explicit true)", () => {
     expect(resolveCapabilities(financeViewer)["scm.finance.view"]).toBe(true);
-    expect(resolveCapabilities(financeViewer, { costingDisplayEnabled: true })["scm.finance.view"]).toBe(true);
+    expect(resolveCapabilities(financeViewer, { costingDisplayEnabled: true, postageOn: true })["scm.finance.view"]).toBe(true);
   });
 
   test("OFF — scm.finance.view dropped, and it is the ONLY capability that moves", () => {
-    const on = resolveCapabilities(financeViewer, { costingDisplayEnabled: true });
-    const off = resolveCapabilities(financeViewer, { costingDisplayEnabled: false });
+    const on = resolveCapabilities(financeViewer, { costingDisplayEnabled: true, postageOn: true });
+    const off = resolveCapabilities(financeViewer, { costingDisplayEnabled: false, postageOn: true });
     expect(on["scm.finance.view"]).toBe(true);
     expect(off["scm.finance.view"]).toBe(false);
     // The finance-viewer COHORT and every other answer are untouched — the switch
@@ -111,8 +111,8 @@ describe("cost-display switch — the capability the FE reads (scm.finance.view)
       department_name: "Purchasing",
       permissions: [],
     };
-    expect(resolveCapabilities(purchasing, { costingDisplayEnabled: false })["scm.productCost.view"]).toBe(
-      resolveCapabilities(purchasing, { costingDisplayEnabled: true })["scm.productCost.view"],
+    expect(resolveCapabilities(purchasing, { costingDisplayEnabled: false, postageOn: true })["scm.productCost.view"]).toBe(
+      resolveCapabilities(purchasing, { costingDisplayEnabled: true, postageOn: true })["scm.productCost.view"],
     );
   });
 });

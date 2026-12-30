@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeSb, type Row } from './fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from './fake-postgrest';
 import { canMarkOver, syncToSendPostage } from './postage-to-send-mark';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 
@@ -32,7 +32,22 @@ beforeEach(() => {
     'delivery_returns', 'delivery_return_items', 'wa_message_log', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
   tables.warehouses = [{ id: 'WH', code: 'KL', name: 'KL WAREHOUSE', type: 'WAREHOUSE', company_id: 1 }];
   tables.stock_allocation_recompute_lock = [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }];
+  tables.app_config = [POSTAGE_ON];
   stock('accessory-1', 5);
+});
+
+it('while postage by SPX is off the system marks nothing, takes its own marks back and leaves the ones staff set', async () => {
+  so('SO-1');
+  item('a', 'SO-1');
+  await sweep();
+  expect(statusOf('SO-1')).toBe('To Send Postage');
+  so('SO-2', { delivery_message_status: 'To Send Postage' });
+  item('b', 'SO-2');
+  so('SO-3');
+  item('c', 'SO-3');
+  tables.app_config = [];
+  await sweep();
+  expect(['SO-1', 'SO-2', 'SO-3'].map(statusOf)).toEqual([null, 'To Send Postage', null]);
 });
 
 describe('a stock allocation puts "To Send Postage" on the SOs ready for Postage Confirm', () => {

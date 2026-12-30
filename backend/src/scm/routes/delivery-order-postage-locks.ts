@@ -3,6 +3,7 @@ import type { Env, Variables } from '../env';
 import { resolveDeliveryScope } from '../lib/deliveryScope';
 import { LOCK_DAYS_MAX, postageLocks } from '../lib/postage-locks';
 import { releasePostageStock, type ToRelease } from '../lib/postage-release';
+import { requirePostageOn } from '../lib/postage-switch';
 import { salesRepSoScopeIds } from '../lib/so-self-scope';
 import { supabaseAuth } from '../middleware/auth';
 import { MOST_SOS, postageCompany } from './delivery-order-postage-convert';
@@ -39,5 +40,5 @@ export async function postageReleaseHandler(c: Ctx) {
 
 export const deliveryOrderPostageLocks = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageLocks.use('*', supabaseAuth);
-deliveryOrderPostageLocks.get('/postage-locks', postageLocksHandler);
-deliveryOrderPostageLocks.post('/postage-locks/release', postageReleaseHandler);
+deliveryOrderPostageLocks.get('/postage-locks', requirePostageOn, postageLocksHandler);
+deliveryOrderPostageLocks.post('/postage-locks/release', requirePostageOn, postageReleaseHandler);

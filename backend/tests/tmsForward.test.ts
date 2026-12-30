@@ -1,13 +1,24 @@
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import worker from "../src/index";
 import type { Env } from "../src/types";
 
 const PAGE = "https://houzs-erp-staging.pages.dev";
 
+let turnedOn: boolean;
+beforeEach(() => {
+  turnedOn = true;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const asked = new URL(input instanceof Request ? input.url : String(input));
+    if (asked.host !== "supabase.test" || asked.pathname !== "/rest/v1/app_config") throw new Error(`unexpected request to ${asked.href}`);
+    return Response.json(turnedOn ? [{ key: "scm.postage_by_spx", value: '{"on":true,"by":"Mei"}', updated_at: "2026-12-31T01:00:00.000Z" }] : []);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
 async function call(path: string, init: RequestInit = {}, tms?: (req: Request) => Response | Promise<Response>) {
   const ctx = createExecutionContext();
-  const bindings = { ...env, TMS_API: tms && { fetch: async (req: Request) => tms(req) } } as unknown as Env;
+  const bindings = { ...env, SUPABASE_URL: "https://supabase.test", SUPABASE_SERVICE_ROLE_KEY: "test", TMS_API: tms && { fetch: async (req: Request) => tms(req) } } as unknown as Env;
   const res = await worker.fetch(new Request(`https://erp.test${path}`, init), bindings, ctx);
   await waitOnExecutionContext(ctx);
   return res;
@@ -52,6 +63,14 @@ describe("/api/tms goes on to the TMS", () => {
     const said = { error: "unauthorized", message: "Sign in again." };
     const res = await call("/api/tms/parcels", {}, () => Response.json(said, { status: 401 }));
     expect([res.status, await res.json()]).toEqual([401, said]);
+  });
+
+  test("while postage by SPX is turned off the TMS only gets what SPX sends and the settings", async () => {
+    turnedOn = false;
+    const tms = vi.fn(() => Response.json({}));
+    const said = await Promise.all(["/api/tms/parcels", "/api/tms/webhooks/spx", "/api/tms/settings/warehouses"].map(async (path) => (await call(path, {}, tms)).status));
+    expect(said).toEqual([409, 200, 200]);
+    expect(tms).toHaveBeenCalledTimes(2);
   });
 
   test("before the TMS is connected the page says so, instead of asking to sign in again", async () => {

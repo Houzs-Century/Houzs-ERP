@@ -123,9 +123,14 @@ const GATES: Record<CapabilityKey, (u: CapabilityCaller) => boolean> = {
       department_name: u.department_name ?? null,
     }).flags.canWriteConfig,
 
-  // Houzs-TMS src/auth/access.ts, READ_SETTINGS
+  "scm.postage.on": () => true,
+
+  // scm/routes/postage-switch.ts
+  "scm.postage.switch": (u) => hasPermission(u.permissions_set ?? u.permissions ?? [], "settings.manage"),
+
+  // Houzs-TMS src/auth/access.ts, READ_SETTINGS, and who may change the switch
   "scm.courierSettings.open": (u) =>
-    hasPermission(u.permissions_set ?? u.permissions ?? [], "*") ||
+    GATES["scm.postage.switch"](u) ||
     (!isSalesUser(asAuthUser(u)) && (GATES["scm.config.write"](u) || (u.position_capabilities ?? []).includes("scm.do.courier_manage"))),
 
   // houzs-perms.canViewScmFinance

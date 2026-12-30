@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Env, Variables } from '../env';
-import { fakeSb, type Row } from '../lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 import type { SoParcel } from '../lib/so-parcels';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next(), SCM_SYSTEM_STAFF_ID: 'sys' }));
@@ -27,6 +27,7 @@ beforeEach(() => {
   outOfScope.mockResolvedValue(false);
   vi.spyOn(console, 'error').mockImplementation(() => {});
   tables = {
+    app_config: [POSTAGE_ON],
     mfg_sales_orders: [{ doc_no: 'SO-1', company_id: 1 }, { doc_no: 'SO-9', company_id: 2 }],
     mfg_sales_order_items: [{ id: 'soi-SO-1', doc_no: 'SO-1', company_id: 1 }, { id: 'soi-SO-2', doc_no: 'SO-2', company_id: 1 }],
     delivery_orders: [doRow(1)],
@@ -49,6 +50,13 @@ async function get(env: { TMS?: Tms; ERP_SERVICE_TOKEN?: string } = {}, so = 'SO
 }
 
 describe('the SPX parcels of a sales order', () => {
+  test('while postage by SPX is turned off the SO page gets no parcels and the TMS is not asked', async () => {
+    tables.app_config = [];
+    const tms = tmsSays([answer(1)]);
+    expect(await get({ TMS: tms, ERP_SERVICE_TOKEN: 't' })).toEqual({ status: 200, parcels: [] });
+    expect(tms.fetch).not.toHaveBeenCalled();
+  });
+
   test('the steps come from the TMS, asked with the key and the company of the SO', async () => {
     const TMS = tmsSays([answer(1)]);
     const { parcels } = await get({ TMS, ERP_SERVICE_TOKEN: 'k' });

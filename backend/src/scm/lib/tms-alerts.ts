@@ -5,6 +5,7 @@ import type { Env } from '../env';
 import { sha256Hex } from '../shared/pos-backup-crypto';
 import { scopeToCompanyId } from './companyScope';
 import { problemRecipients } from './delivery-problems';
+import { postageIsOn } from './postage-switch';
 import { isUuid } from './tms-postage-drafts-parse';
 
 type Sb = ReturnType<typeof getSupabaseService>;
@@ -43,7 +44,8 @@ export async function tmsAlertNoticeId(companyId: number, dedupeKey: string): Pr
  * Contract endpoint 8 (Houzs-TMS D15): ring the ERP's personal-notice bell once
  * per `dedupeKey` in a company. COURIER_PROBLEM goes to the holders of
  * scm.do.problems who work in the company; the other two go to IT. When nobody
- * may get it, both answers are false and the key is not used up. Null: the
+ * may get it, both answers are false and the key is not used up; so it is for
+ * COURIER_PROBLEM while postage by SPX is off. Null: the
  * company has no such DO. Throws on a database error, and the TMS asks again.
  */
 export async function raiseTmsAlert(env: Env, sb: Sb, companyId: number, alert: TmsAlert): Promise<TmsAlertResult | null> {
@@ -52,6 +54,7 @@ export async function raiseTmsAlert(env: Env, sb: Sb, companyId: number, alert: 
     if (error) throw new Error(`Could not read the DO: ${error.message}`);
     if (!data) return null;
   }
+  if (alert.kind === 'COURIER_PROBLEM' && !(await postageIsOn(sb))) return { sent: false, alreadySent: false };
   const userIds = alert.kind === 'COURIER_PROBLEM' ? await problemRecipients(env, companyId) : await itAlertRecipients(env);
   return postPersonalNoticeOnce(env, await tmsAlertNoticeId(companyId, alert.dedupeKey), {
     userIds, category: 'WARNING', title: alert.title, body: alert.body, source: TMS_ALERT_SOURCE,

@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { resolveDeliveryScope } from '../lib/deliveryScope';
 import { postagePlanningRows } from '../lib/postage-planning-rows';
+import { requirePostageOn } from '../lib/postage-switch';
 import { readFailure } from '../lib/read-failure';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -16,4 +17,4 @@ export async function postagePlanningHandler(c: Context<{ Bindings: Env; Variabl
 
 export const deliveryPlanningPostage = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryPlanningPostage.use('*', supabaseAuth);
-deliveryPlanningPostage.get('/postage', postagePlanningHandler);
+deliveryPlanningPostage.get('/postage', requirePostageOn, postagePlanningHandler);

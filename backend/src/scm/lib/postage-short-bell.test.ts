@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../env';
-import { fakeSb, type Row } from './fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from './fake-postgrest';
 import { ringPostageShortages } from './postage-short-bell';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 import { drainStockAllocationRecomputeWithClient } from './stock-allocation-job';
@@ -69,6 +69,7 @@ beforeEach(() => {
     'delivery_returns', 'delivery_return_items', 'wa_message_log', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
   tables.warehouses = [{ id: 'WH', code: 'KL', name: 'KL WAREHOUSE', type: 'WAREHOUSE', company_id: 1 }];
   tables.stock_allocation_recompute_lock = [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }];
+  tables.app_config = [POSTAGE_ON];
   stock(2);
   return () => { vi.useRealTimers(); };
 });
@@ -84,6 +85,15 @@ describe('stock set aside for postage runs short', () => {
       title: 'Postage stock short: SO-1', body: `Latex pillow (PILLOW-1): 2 were set aside for this SO, ${left} now.`,
       category: 'WARNING', source: 'postage_short', readers: [7, 8],
     }]);
+  });
+
+  it('nobody is rung while postage by SPX is turned off', async () => {
+    locked();
+    stock(0);
+    await allocate();
+    tables.app_config = [];
+    await ring();
+    expect(rung()).toEqual([]);
   });
 
   it('names the tracking number of an SPX parcel of the SO that is not cancelled and has not arrived', async () => {

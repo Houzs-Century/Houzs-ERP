@@ -5,6 +5,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { canViewAllSales } from '../lib/houzs-perms';
 import { docsInPostagePlanning } from '../lib/postage-planning-rows';
 import { postageReadySos } from '../lib/postage-ready-sos';
+import { requirePostageOn } from '../lib/postage-switch';
 import { resolveSalesScopeIds } from '../lib/salesScope';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -24,4 +25,4 @@ export async function postageReadyHandler(c: Context<{ Bindings: Env; Variables:
 
 export const deliveryOrderPostageReady = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrderPostageReady.use('*', supabaseAuth);
-deliveryOrderPostageReady.get('/postage-ready', postageReadyHandler);
+deliveryOrderPostageReady.get('/postage-ready', requirePostageOn, postageReadyHandler);

@@ -527,6 +527,7 @@ export function MobileApp() {
 function MobileAppInner() {
   const navigate = useNavigate();
   const { user, can, pageAccess, logout } = useAuth();
+  const postageOn = capability(user, "scm.postage.on");
   const notify = useNotify();
   const qc = useQueryClient();
   useEffect(() => { void import("../vendor/scm/lib/product-categories-store").then((m) => m.ensureProductCategories()).catch((e: unknown) => console.warn("product categories not loaded; labels read the code", e)); }, []);
@@ -705,6 +706,7 @@ function MobileAppInner() {
     ? () => setScreen({ t: "purchase-doc-new", key: "mfg-purchase-orders", title: "Purchase Orders", kind: "po" })
     : undefined;
 
+  const postageOff = postageOn ? undefined : screen.t === "locked" ? Object.values(POSTAGE_SCREENS).find((name) => name === screen.label) : POSTAGE_SCREENS[screen.t];
   let overlay: ReactNode = null;
   if (screen.t === "search") overlay = <MobileSearch onBack={back} onNavigate={onSearchNavigate} />;
   else if (screen.t === "so-detail") overlay = <MobileSODetail docNo={screen.docNo} onBack={back} onEdit={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d })} onAddLine={(d) => setScreen({ t: "new-so", mode: "edit", docNo: d, addLine: true })} flowNav={flowNav} onConvert={(convertFrom) => setScreen({ t: "new-so", mode: "new", convertFrom })} />;
@@ -756,6 +758,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
+  else if (postageOff) overlay = <UrlDeadEnd title={postageOff} body={<><b>Not in use yet</b><br />Postage by SPX is turned off. Ask IT if you need it.</>} onHome={leaveUrlDeadEnd} />;
   else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
   else if (screen.t === "courier-shipment") overlay = <MobileCourierShipment tab={screen.tab} job={screen.job} canBook={canManageCourier(user)} canMoveBack={canOperateDeliveryOrders(user, can, pageAccess)} onView={(tab, job) => setScreen({ t: "courier-shipment", tab, job })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenDo={(id) => setScreen({ t: "module-detail", key: "delivery-orders-mfg", row: { id }, title: MODULE_CONFIGS["delivery-orders-mfg"].title, returnTo: screen })} />;
   else if (screen.t === "awb-scan") overlay = <MobileAwbScan onBack={openedFromScanIcon(address.search) ? null : back} />;
@@ -930,7 +933,7 @@ function MobileAppInner() {
     overlay = <MobileServiceCase onBack={opened ? () => leave(opened.returnTo) : back} startNew={screen.startNew} opened={opened} onRaiseExchangePo={raiseExchangePo} />;
   }
   else if (screen.t === "postage-planning") overlay = <MobilePostagePlanning canConvert={canOperateDeliveryOrders(user, can, pageAccess)} onBack={() => setScreen({ t: "delivery-planning" })} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
-  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onPostage={() => setScreen({ t: "postage-planning" })} onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
+  else if (screen.t === "delivery-planning") overlay = <MobileDeliveryPlanning showSoNote onPostage={postageOn ? () => setScreen({ t: "postage-planning" }) : null} onBack={back} completedDoNumber={screen.completedDoNumber ?? null} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning" })} />;
   else if (screen.t === "delivery-planning-driver") overlay = <MobileDeliveryPlanning showSoNote={false} onPostage={null} onBack={back} completedDoNumber={screen.completedDoNumber} onOpen={(doc) => setScreen({ t: "so-detail", docNo: doc })} onPod={(doNumber, companyCode) => setScreen({ t: "pod", docNo: doNumber, companyCode, from: "delivery-planning-driver" })} />;
   else if (screen.t === "pms") overlay = (
     <MobilePMS
@@ -1092,7 +1095,9 @@ function TabLocked({ title }: { title: string }) {
   );
 }
 
-function UrlDeadEnd({ title, body, onHome }: { title: string; body: string; onHome: () => void }) {
+const POSTAGE_SCREENS: Partial<Record<Screen["t"], string>> = { "courier-shipment": "Courier Shipment", "awb-scan": "Courier Packing", "postage-planning": "Postage Planning" };
+
+function UrlDeadEnd({ title, body, onHome }: { title: string; body: ReactNode; onHome: () => void }) {
   return (
     <div className="hz-m" style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", background: "var(--app-bg)" }}>
       <header style={{ background: "var(--hz-c-surface)", borderBottom: "1px solid var(--line)", padding: "calc(env(safe-area-inset-top) + 16px) 16px 14px" }}>

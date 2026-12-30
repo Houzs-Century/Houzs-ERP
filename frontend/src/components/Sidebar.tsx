@@ -475,7 +475,7 @@ export const NAV_TABS: NavTab[] = [
         children: [
           { to: "/scm/logistic-overview", label: "Logistic Overview", icon: LayoutDashboard, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.overview"], hideForSalesRep: true },
           { to: "/scm/delivery-planning", label: "Delivery Planning", icon: Send, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.planning"], hideForSalesRep: true },
-          { to: "/scm/courier-shipment", label: "Courier Shipment", icon: Package, anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
+          { to: "/scm/courier-shipment", label: "Courier Shipment", icon: Package, requireCapability: "scm.postage.on", anyPerm: ["*", "scm.access"], anyAccess: ["scm.sales.delivery"], hideForSalesRep: true },
           { to: "/scm/delivery-planning-driver", label: "Last Mile Delivery (Driver)", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.last_mile"], hideForSalesRep: true },
           { to: "/scm/dp-orders", label: "DP Orders", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.transportation.dp_orders"], hideForSalesRep: true },
           // Delivery Date / Time Arrangement menu entries removed (owner 2026-10-20):
@@ -533,7 +533,7 @@ export const NAV_TABS: NavTab[] = [
           // load" queue (no prices). Same gate as Inventory (scm.warehouse.inventory,
           // the Storekeeper's grant) so the warehouse line sees it first.
           { to: "/scm/loading-list", label: "Loading List", icon: ClipboardList, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
-          { to: "/scm/awb-scan", label: "Courier Packing", icon: ScanBarcode, requireAwbScan: true },
+          { to: "/scm/awb-scan", label: "Courier Packing", icon: ScanBarcode, requireCapability: "scm.postage.on", requireAwbScan: true },
           { to: "/scm/warehouses", label: "Warehouses", icon: Warehouse, anyPerm: ["*", "scm.access"], anyAccess: ["scm.warehouse.inventory"], hideForSalesRep: true },
           // Racks & Bins (owner 2026-09-11) — promoted from a button on the
           // Warehouses page to its own nav item, sitting under Warehouses. Same
