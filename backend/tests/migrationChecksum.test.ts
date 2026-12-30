@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error - plain .mjs helper shared with the deploy-time migration runner
 import {
@@ -8,7 +10,7 @@ import {
   planMigrationChecksums,
 } from "../scripts/lib/migration-checksum.mjs";
 // @ts-expect-error - plain .mjs helper shared with the deploy-time migration runner
-import { loadAppliedMigrationRows } from "../scripts/lib/migration-tracker.mjs";
+import { loadAppliedMigrationRows, signalSchemaReload } from "../scripts/lib/migration-tracker.mjs";
 
 describe("migration checksum canonicalisation", () => {
   it("has the same checksum on LF and CRLF checkouts", async () => {
@@ -453,5 +455,40 @@ describe("read-only migration tracker inspection", () => {
     if (tracker.tracker_exists && !tracker.checksum_exists) {
       expect(calls[1]).toContain("NULL::text AS checksum");
     }
+  });
+
+  it.each([
+    [{ tracker_exists: true, checksum_exists: true }, null],
+    [{ tracker_exists: true, checksum_exists: false }, /^ALTER TABLE _pg_migrations ADD COLUMN/],
+    [{ tracker_exists: false, checksum_exists: false }, /^CREATE TABLE IF NOT EXISTS _pg_migrations/],
+  ])("a deploy runs DDL on the tracker only when its shape is behind: %o", async (tracker, expected) => {
+    const { pg, calls, rows } = fakePg(tracker);
+
+    expect(await loadAppliedMigrationRows(pg, { readOnly: false })).toBe(rows);
+    const ddl = calls.filter((sql) => /^(CREATE|ALTER|DROP)\b/i.test(sql));
+    if (expected === null) expect(ddl).toEqual([]);
+    else {
+      expect(ddl).toHaveLength(1);
+      expect(ddl[0]).toMatch(expected);
+    }
+    expect(calls.at(-1)).toMatch(/^SELECT filename, checksum FROM _pg_migrations/);
+  });
+});
+
+describe("PostgREST schema reload", () => {
+  it("asks for the schema and the config", async () => {
+    const sent: string[] = [];
+    await signalSchemaReload({ unsafe: async (sql: string) => { sent.push(sql); } });
+    expect(sent).toEqual(["NOTIFY pgrst, 'reload schema'", "NOTIFY pgrst, 'reload config'"]);
+  });
+
+  it("is sent once per applied file, inside that file's transaction, and nowhere else in the runner", () => {
+    const src = readFileSync(resolve(__dirname, "../scripts/pg-migrate.mjs"), "utf8").replace(/\r\n/g, "\n");
+    const loop = src.slice(src.indexOf("for (const { file, storedChecksum } of runs)"));
+    const transaction = loop.slice(loop.indexOf("await pg.begin("), loop.indexOf("\n    });"));
+
+    expect(transaction).toMatch(/await recordApplied\(tx, file, storedChecksum\);\s+await signalSchemaReload\(tx\);/);
+    expect(src.match(/signalSchemaReload\(/g)).toHaveLength(1);
+    expect(src).not.toMatch(/unsafe\(["'`]NOTIFY/);
   });
 });
