@@ -136,6 +136,20 @@ describe("fitting the dump to the copy", () => {
     expect(extensionsUsed(dump, members)).toEqual(["pg_trgm"]);
   });
 
+  test("a policy only another application's login has is left out, every other stays", () => {
+    const other = "CREATE POLICY other_read ON public.a FOR SELECT TO some_app USING (true);";
+    const two = "CREATE POLICY other_two ON public.a FOR SELECT TO some_app, other_app USING ((id > 0)\n  AND true) WITH CHECK (true);";
+    const kept = [
+      "CREATE POLICY mine ON public.b TO authenticated USING (true);",
+      "CREATE POLICY everyone ON public.b USING (true);",
+      "CREATE POLICY shared ON public.b FOR SELECT TO authenticated, some_app USING (true);",
+      "ALTER TABLE public.b ENABLE ROW LEVEL SECURITY;",
+    ];
+    const out = cleanDump([kept[0], other, kept[1], two, kept[2], kept[3]].join("\n\n"), []);
+    expect(out).not.toMatch(/other_read|other_two|WITH CHECK/);
+    for (const statement of kept) expect(out).toContain(statement);
+  });
+
   test("notices a statement that would end the build's transaction", () => {
     expect(endsTransaction("SELECT 1;\nCOMMIT;")).toBe(true);
     expect(endsTransaction("DO $x$ BEGIN\n  NULL;\nEND;\n$x$;")).toBe(false);

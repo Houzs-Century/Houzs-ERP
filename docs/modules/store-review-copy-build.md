@@ -11,7 +11,8 @@ Run by the workflow `.github/workflows/review-copy.yml`
 2. Refuses the target unless it signs in as `review_app`, is neither production
    nor staging nor the database being dumped, keeps its extensions in schema
    `extensions`, and has the archived content shut to it.
-3. Loads the structure, records the migrations, writes the marker
+3. Loads the structure (without the row policies that name only another
+   application's database login, which the copy does not have), records the migrations, writes the marker
    `public.review_copy_marker`, grants `service_role`, seeds invented records,
    installs `backend/scripts/review-copy/guard.sql` when present and refreshes
    materialized views.
