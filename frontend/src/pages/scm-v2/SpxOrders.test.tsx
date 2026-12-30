@@ -20,7 +20,7 @@ import { CourierShipment } from './CourierShipment';
 import { MobileCourierShipment } from '../../mobile/MobileCourierShipment';
 
 const line = (soItemId: string, warehouse: string, valueSen = 5000) => ({ soItemId, itemCode: soItemId, description: `Pillow ${soItemId}`, qty: 2, valueSen, warehouseId: `wh-${warehouse}`, warehouseName: `${warehouse} Warehouse` });
-const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customer: 'code:C-1', customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor Bahru, Johor', state: 'Johor', postcode: '81300', problem: null, lines: [line('a', 'PG')], ...over });
+const so = (soNumber: string, over: Partial<ReadySo>): ReadySo => ({ soNumber, customer: 'code:C-1', customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor Bahru, Johor', state: 'Johor', postcode: '81300', addressStatus: null, problem: null, lines: [line('a', 'PG')], ...over });
 const SLOTS = [{ start: '2026-12-29T02:00:00.000Z', end: '2026-12-29T05:00:00.000Z' }, { start: '2026-12-30T02:00:00.000Z', end: '2026-12-30T05:00:00.000Z' }];
 const result = (doId: string, over: Partial<BookingResult>): BookingResult => ({ doId, doNumber: `HC-DO-${doId}`, result: 'BOOKED', trackingNo: 'SPXMY1', feeEstimateSen: 950, error: null, note: null, ...over });
 const jobOf = (...parcels: BookingResult[]): BookingJob => ({ jobId: 'job-1', finishedAt: '2026-12-28T03:00:00.000Z', parcels });

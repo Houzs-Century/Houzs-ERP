@@ -19,16 +19,23 @@ function numbersOf(raw: unknown): string[] | null {
   return numbers.length > 0 && numbers.length <= MOST_SOS ? numbers : null;
 }
 
-async function run<T extends { ok: true }>(c: Ctx, raw: unknown, work: Work<T>) {
-  const docNos = numbersOf(raw);
-  if (!docNos) return c.json({ error: 'invalid_body', message: `Pick 1 to ${MOST_SOS} SOs.` }, 400);
+/** The postage company and the caller's sales scope, or the answer to a caller who is not in that company. */
+export async function postageCaller(c: Ctx) {
   const companyId = houzsCompanyId(c);
   const allowed = c.get('allowedCompanyIds');
   if (companyId === undefined || (allowed !== undefined && !allowed.includes(companyId))) {
-    return c.json({ error: 'wrong_company', message: 'Only Houzs Century SOs go by postage.' }, 409);
+    return { ok: false as const, answer: c.json({ error: 'wrong_company', message: 'Only Houzs Century SOs go by postage.' }, 409) };
   }
   const salespeople = await resolveSalesScopeIds(c.get('supabase'), c.env, c.get('houzsUser')?.id, canViewAllSales(c));
-  const result = await work(c, companyId, docNos, salespeople);
+  return { ok: true as const, companyId, salespeople };
+}
+
+async function run<T extends { ok: true }>(c: Ctx, raw: unknown, work: Work<T>) {
+  const docNos = numbersOf(raw);
+  if (!docNos) return c.json({ error: 'invalid_body', message: `Pick 1 to ${MOST_SOS} SOs.` }, 400);
+  const who = await postageCaller(c);
+  if (!who.ok) return who.answer;
+  const result = await work(c, who.companyId, docNos, who.salespeople);
   if (!result.ok) return c.json({ error: 'load_failed', message: `Could not read ${(result as { what: string }).what}. Please try again.` }, 500);
   const { ok: _ok, ...answer } = result;
   return c.json(answer);

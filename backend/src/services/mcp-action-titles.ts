@@ -617,6 +617,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "POST /api/scm/delivery-orders-mfg/:id/revert": "Move delivery order {x} back to an earlier status",
   "PATCH /api/scm/delivery-orders-mfg/:id/status": choice(upperStatus, { CANCELLED: "Cancel delivery order {x}", LOADED: "Confirm delivery order {x}", DISPATCHED: "Mark delivery order {x} as dispatched", IN_TRANSIT: "Mark delivery order {x} as on the way", SIGNED: "Mark delivery order {x} as signed", DELIVERED: "Mark delivery order {x} as delivered" }, "Change the status of delivery order {x}"),
   "POST /api/scm/delivery-orders-mfg/from-sos": "Create delivery orders from sales orders",
+  "POST /api/scm/delivery-orders-mfg/postage-address": "Mark the postage address of a sales order as confirmed",
   "POST /api/scm/delivery-orders-mfg/postage-convert": "Convert sales orders to postage",
   "POST /api/scm/delivery-orders-mfg/postage-convert/undo": "Move sales orders back from postage to Postage Planning",
   "POST /api/scm/delivery-places": "Add delivery places to a zone",

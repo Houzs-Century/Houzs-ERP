@@ -14,7 +14,7 @@ import { todayMyt } from './my-time';
 import { loadNonSellingWarehouses } from './non-selling-warehouse';
 import { chunkIn } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
-import { convertedSos } from './postage-converted';
+import { addressToUpdate, convertedSos } from './postage-converted';
 import { withParcelAddress } from './postage-parcel-address';
 import { soDeliverableRemaining, type DeliverableLine } from './so-deliverable-remaining';
 import { firstUndeliverableSo, soNotDeliverableResponse } from './source-document-gates';
@@ -185,6 +185,8 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
   if (!converted) return unread('the SO');
   const notConverted = docNos.find((docNo) => !converted.has(docNo));
   if (notConverted) return refuse(409, 'so_not_deliverable', `${notConverted} is not converted to postage. Convert it in Postage Planning first.`);
+  const asked = docNos.find((docNo) => converted.get(docNo)!.toUpdate);
+  if (asked) return refuse(409, 'so_not_deliverable', addressToUpdate(asked));
   const changing = await sosWithAddressChangeWaiting(sb, companyId, docNos);
   if (!changing) return unread('the SO amendments');
   const waiting = docNos.find((docNo) => changing.has(docNo));
@@ -205,7 +207,7 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
 
   const loaded = await mapBounded(docNos, CALLS_AT_ONCE, (docNo) => deps.rules.loadSoHeader(sb, docNo, companyId));
   if (loaded.some((l) => l.error || !l.head)) return unread('the SO');
-  const heads = new Map(docNos.map((docNo, i) => [docNo, withParcelAddress(loaded[i]!.head!, converted.get(docNo) ?? null)]));
+  const heads = new Map(docNos.map((docNo, i) => [docNo, withParcelAddress(loaded[i]!.head!, converted.get(docNo)!.address)]));
 
   const sorted = parcels.map((p) => p.lines.map((l) => lineOf(l.soItemId))
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || a.lineSeq - b.lineSeq || a.soItemId.localeCompare(b.soItemId)));

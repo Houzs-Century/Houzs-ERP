@@ -8,6 +8,9 @@ import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn, paginateAll } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
+import { addressToUpdate } from './postage-converted';
+import type { CustomerReply, PostageAddressStatus } from './postage-customer-reply';
+import { openPostageDos } from './postage-open-dos';
 import { withParcelAddress, type ParcelAddress } from './postage-parcel-address';
 import { applySoScope } from './salesScope';
 import { SO_CONVERT_HEADER } from './so-to-do-fields';
@@ -32,7 +35,7 @@ export type ReadyLine = {
   warehouseName: string | null;
 };
 
-/** An SO whose goods can all go by post now. `address`: its address lines, city and state as one line, as the courier gets it. `customer`: SOs with the same one may share a parcel. `problem`: what to correct on the SO before a postage DO can be made. */
+/** An SO whose goods can all go by post now. `address`: its address lines, city and state as one line, as the courier gets it. `customer`: SOs with the same one may share a parcel. `addressStatus`: the customer's answer, null = none. `problem`: what to correct on the SO before a postage DO can be made. */
 export type ReadySo = {
   soNumber: string;
   customer: string;
@@ -41,6 +44,7 @@ export type ReadySo = {
   address: string | null;
   state: string | null;
   postcode: string | null;
+  addressStatus: PostageAddressStatus | null;
   problem: string | null;
   lines: ReadyLine[];
 };
@@ -65,7 +69,7 @@ export function problemOf(soNumber: string, head: SoHead, lines: readonly ReadyL
 }
 
 /** An SO with accessories to post. `stop`: why it cannot be posted now, whatever its address says. `closed`: it is a draft, cancelled or closed. */
-export type PostageSo = { head: SoHead; lines: ReadyLine[]; stop: string | null; closed: boolean; problem: string | null };
+export type PostageSo = { head: SoHead; lines: ReadyLine[]; stop: string | null; closed: boolean; problem: string | null; addressStatus: PostageAddressStatus | null };
 export type PostageSosResult = { ok: true; sos: Map<string, PostageSo> } | { ok: false; what: string };
 
 /** What each of these SOs has left to post. An SO with large goods left, or with every accessory on a DRAFT DO, is not in it. */
@@ -81,7 +85,7 @@ export async function readPostageSos(
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
-      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date, postage_address`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
+      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date, postage_address, postage_address_status`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),
@@ -113,12 +117,28 @@ export async function readPostageSos(
     const stop = why ? `${soNumber} is ${why}.`
       : changing.has(soNumber) ? addressChangeWaits(soNumber)
       : short ? `${short.description?.trim() || short.itemCode} is not ready. ${short.notReady!.reason}` : null;
-    sos.set(soNumber, { head, lines, stop, closed: why !== undefined && why !== 'on hold', problem: problemOf(soNumber, head, lines) });
+    sos.set(soNumber, { head, lines, stop, closed: why !== undefined && why !== 'on hold', problem: problemOf(soNumber, head, lines), addressStatus: (row.postage_address_status as PostageAddressStatus | null | undefined) ?? null });
   }
   return { ok: true, sos };
 }
 
-export type ReadySosResult = { ok: true; salesOrders: ReadySo[] } | { ok: false; what: string };
+/** An SO whose customer replied with another address after a postage DO was made. `words`: the reply as sent. */
+export type AddressUpdate = { soNumber: string; customerName: string | null; doNumbers: string[]; words: string };
+
+/** The replies that came too late for a postage DO still on its way: no list of SOs to post has these SOs any more. Null when they cannot be read. */
+async function lateReplies(sb: Sb, companyId: number, salespeople: string[] | null): Promise<AddressUpdate[] | null> {
+  const asked = await paginateAll<{ doc_no: string; debtor_name: string | null; postage_customer_reply: CustomerReply | null }>((from, to) =>
+    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name, postage_customer_reply'), companyId), salespeople)
+      .eq('postage_address_status', 'TO_UPDATE').order('doc_no').range(from, to));
+  if (asked.error || asked.truncated) return null;
+  const rows = asked.data ?? [];
+  if (rows.length === 0) return [];
+  const open = await openPostageDos(sb, companyId, rows.map((r) => r.doc_no));
+  return open && rows.filter((r) => open.has(r.doc_no))
+    .map((r) => ({ soNumber: r.doc_no, customerName: r.debtor_name, doNumbers: open.get(r.doc_no)!, words: r.postage_customer_reply?.words ?? '' }));
+}
+
+export type ReadySosResult = { ok: true; salesOrders: ReadySo[]; addressUpdates: AddressUpdate[] } | { ok: false; what: string };
 
 /**
  * "Address confirmed", newest number first: the SOs staff converted to postage that still have accessories to post. One that
@@ -134,13 +154,15 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
   const isConverted = new Set((converted.data ?? []).map((s) => s.doc_no));
   const read = await readPostageSos(sb, c, sql, companyId, open.docNos.filter((d) => isConverted.has(d)), salespeople);
   if (!read.ok) return read;
+  const addressUpdates = await lateReplies(sb, companyId, salespeople);
+  if (!addressUpdates) return { ok: false, what: 'the replies of the customers' };
   const salesOrders = [...read.sos].filter(([, so]) => !so.closed)
     .map(([soNumber, so]): ReadySo => {
       const to = soAddressOf(so.head);
       const { customerName, phone, state, postcode } = to;
       const customer = customerOf({ debtorCode: textOf(so.head.debtor_code), debtorName: textOf(so.head.debtor_name) });
-      return { soNumber, customer, customerName, phone, address: addressTextOf(to), state, postcode, problem: so.stop ?? so.problem, lines: so.lines };
+      return { soNumber, customer, customerName, phone, address: addressTextOf(to), state, postcode, addressStatus: so.addressStatus, problem: so.stop ?? (so.addressStatus === 'TO_UPDATE' ? addressToUpdate(soNumber) : so.problem), lines: so.lines };
     })
     .sort((a, b) => b.soNumber.localeCompare(a.soNumber));
-  return { ok: true, salesOrders };
+  return { ok: true, salesOrders, addressUpdates };
 }

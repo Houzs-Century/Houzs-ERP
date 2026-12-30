@@ -10,7 +10,7 @@ import { recomputeSiPaid } from './si-order-deposit';
 import { resyncSiRevenue } from './post-si-revenue';
 import { isPostageDo } from './delivery-type';
 import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
-import { PARCEL_ADDRESS_PARTS } from './postage-parcel-address';
+import { parcelOwnColumns, type ParcelAddress } from './postage-parcel-address';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
@@ -99,8 +99,6 @@ export async function catalogSaysService(sb: Db, itemCode: string, companyId: nu
   return isServiceCategory((data as { category?: string | null } | null)?.category ?? null);
 }
 
-const PARCEL_ADDRESS_COLS: ReadonlySet<string> = new Set(PARCEL_ADDRESS_PARTS);
-
 type Who = { companyId: number; actor: AuditActor | null; soDocNo: string };
 
 const queueDoEdit = (sb: Db, who: Who, doId: string, newLineIds: string[] = []) =>
@@ -139,6 +137,7 @@ export async function copyCustomerDetailsToDos(
   if (Object.keys(patch).length === 0 && !addressEdited) return [];
   const readCols = [...new Set([...Object.keys(patch), 'address2', 'delivery_type'])];
   const failed: string[] = [];
+  const parcelOwn = parcelOwnColumns((soRow.postage_address as ParcelAddress | null | undefined) ?? null);
   for (const t of targets) {
     const { data: before, error: beforeErr } = await scopeToCompanyId(
       sb.from('delivery_orders').select(readCols.join(', ')).eq('id', t.id), who.companyId,
@@ -148,8 +147,8 @@ export async function copyCustomerDetailsToDos(
     const stillCopy = oldTownCleared.length > 0 && (prev.address2 ?? null) === soDoAddress2(soBefore);
     const copied: Record<string, unknown> = stillCopy || doKeepsOldAddress2(prev.address2, soRow, changedCols, soBefore)
       ? { ...patch, address2: soDoAddress2(soRow) } : patch;
-    const ownAddress = soRow.postage_address != null && isPostageDo(prev as { delivery_type?: string | null });
-    const write = ownAddress ? Object.fromEntries(Object.entries(copied).filter(([col]) => !PARCEL_ADDRESS_COLS.has(col))) : copied;
+    const ownAddress = parcelOwn.size > 0 && isPostageDo(prev as { delivery_type?: string | null });
+    const write = ownAddress ? Object.fromEntries(Object.entries(copied).filter(([col]) => !parcelOwn.has(col))) : copied;
     const cols = Object.keys(write);
     if (cols.length === 0) continue;
     const courier = changesRecipient(write, prev) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;

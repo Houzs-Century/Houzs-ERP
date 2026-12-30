@@ -15,7 +15,7 @@ export async function postageReadyHandler(c: Context<{ Bindings: Env; Variables:
   const salespeople = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
   const result = await postageReadySos(sb, c, () => getSql(resolveDatabaseUrl(c.env)), company.companyId, salespeople);
   if (!result.ok) return c.json({ error: 'load_failed', message: `Could not read ${result.what}. Please try again.` }, 500);
-  return c.json({ salesOrders: result.salesOrders });
+  return c.json({ salesOrders: result.salesOrders, addressUpdates: result.addressUpdates });
 }
 
 export const deliveryOrderPostageReady = new Hono<{ Bindings: Env; Variables: Variables }>();

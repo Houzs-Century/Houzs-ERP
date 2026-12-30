@@ -6,9 +6,20 @@ export type ReadyLine = {
   soItemId: string; itemCode: string; description: string | null; qty: number; valueSen: number; warehouseId: string | null; warehouseName: string | null;
 };
 
+/** The customer's answer on the address; null = none, staff converted the SO. */
+export type PostageAddressStatus = 'CONFIRMED' | 'TO_UPDATE';
+export const ADDRESS_TO_UPDATE = 'Address to update';
+/** The Address Status of an SO in "Address confirmed". */
+export const readyAddress = (s: Pick<ReadySo, 'addressStatus'>): { label: string; tone: 'green' | 'amber' | 'red' } =>
+  (s.addressStatus === 'CONFIRMED' ? { label: 'Confirmed', tone: 'green' }
+    : s.addressStatus === 'TO_UPDATE' ? { label: ADDRESS_TO_UPDATE, tone: 'red' } : { label: 'Not confirmed by customer', tone: 'amber' });
+
+/** An SO whose customer replied with another address after its postage DO was made. */
+export type AddressUpdate = { soNumber: string; customerName: string | null; doNumbers: string[]; words: string };
+
 /** An SO that can go by courier now. SOs with the same `customer` may share a parcel. `address`: where its parcel goes, as one line. `problem`: what to correct on the SO first. */
 export type ReadySo = {
-  soNumber: string; customer: string; customerName: string | null; phone: string | null; address: string | null; state: string | null; postcode: string | null; problem: string | null; lines: ReadyLine[];
+  soNumber: string; customer: string; customerName: string | null; phone: string | null; address: string | null; state: string | null; postcode: string | null; addressStatus: PostageAddressStatus | null; problem: string | null; lines: ReadyLine[];
 };
 
 /** The parcel's `details` in the TMS contract. */

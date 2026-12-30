@@ -2,16 +2,18 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
-import { addressStatus, itemsCount, searchPostage, shipToPostage, type PostageRow } from '../../vendor/scm/lib/postage-planning';
+import { addressStatus, itemsCount, searchPostage, shipToPostage, toUpdate, type PostageRow } from '../../vendor/scm/lib/postage-planning';
 import { MOST_CONVERTED } from '../../vendor/scm/lib/postage-convert';
 import { itemsText } from '../../vendor/scm/lib/spx-parcels';
+import { UPDATE_ADDRESS } from '../../vendor/scm/lib/postage-address-update';
 import { ConvertToPostageDrawer } from './ConvertToPostageDrawer';
-import { primaryBtn } from './fleet/ui';
+import { UpdateAddressDrawer } from './UpdateAddressDrawer';
+import { primaryBtn, secondaryBtn } from './fleet/ui';
 
 const TH = 'whitespace-nowrap border-b-2 border-border bg-surface-dim px-3 py-2 text-left text-[11.5px] font-semibold leading-tight text-ink';
 const TD = 'border-b border-border-subtle px-3 py-2 align-middle text-[13px] leading-tight text-ink';
 const SMALL = 'mt-0.5 text-[11.5px] text-ink-muted';
-const PILL = 'inline-flex whitespace-nowrap rounded-full bg-surface-dim px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider text-ink-secondary';
+const PILL = 'inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider';
 const TAG = 'inline-flex whitespace-nowrap rounded border border-border bg-surface-dim px-1.5 py-0.5 text-[11px] font-semibold text-ink-secondary';
 const COLUMNS = ['Address Status', 'SO No.', 'Customer', 'Ship to', 'Items', 'Value', 'Delivery by'];
 
@@ -23,6 +25,7 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canCo
   ticked: ReadonlySet<string>; onTick: (next: ReadonlySet<string>) => void; canConvert: boolean;
 }) {
   const [converting, setConverting] = useState<readonly string[] | null>(null);
+  const [updating, setUpdating] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const shown = searchPostage(rows ?? [], search);
   const numbers = shown.map((o) => o.so_doc_no);
@@ -51,7 +54,10 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canCo
             {shown.map((o) => (
               <tr key={o.so_doc_no} data-testid="postage-row" className={ticked.has(o.so_doc_no) ? 'bg-primary-soft' : 'bg-surface hover:bg-surface-dim'}>
                 <td className={cn(TD, 'w-9')}><input type="checkbox" aria-label={`Select ${o.so_doc_no}`} checked={ticked.has(o.so_doc_no)} onChange={(e) => tick([o.so_doc_no], e.target.checked)} /></td>
-                <td className={TD}><span className={PILL}>{addressStatus(o)}</span></td>
+                <td className={TD}>
+                  <span className={cn(PILL, toUpdate(o) ? 'bg-err/10 text-err' : 'bg-surface-dim text-ink-secondary')}>{addressStatus(o)}</span>
+                  {canConvert && toUpdate(o) && <button type="button" className={cn(secondaryBtn, 'mt-1 block')} aria-label={`${UPDATE_ADDRESS} of ${o.so_doc_no}`} onClick={() => setUpdating(o.so_doc_no)}>{UPDATE_ADDRESS}</button>}
+                </td>
                 <td className={TD}><Two top={<Link to={`/scm/sales-orders/${encodeURIComponent(o.so_doc_no)}`} className="font-mono font-semibold text-primary hover:underline">{o.so_doc_no}</Link>} sub={o.so_ref} /></td>
                 <td className={TD}><Two top={o.debtor_name ?? '-'} sub={o.phone} /></td>
                 <td className={cn(TD, 'whitespace-nowrap')}>{shipToPostage(o)}</td>
@@ -82,6 +88,7 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canCo
           <button type="button" className="text-[12.5px] font-semibold text-ink-secondary underline" onClick={() => onTick(new Set())}>Clear</button>
         </div>
       )}
+      {updating && <UpdateAddressDrawer soNumber={updating} onClose={() => setUpdating(null)} />}
       {converting && <ConvertToPostageDrawer soNumbers={converting} onClose={() => setConverting(null)} onDone={() => { setConverting(null); onTick(new Set()); }} />}
     </div>
   );

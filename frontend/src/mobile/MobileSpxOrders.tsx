@@ -3,21 +3,25 @@ import { createPortal } from 'react-dom';
 import { fmtSen } from '@2990s/shared';
 import { COURIER_EMPTY, otherSos, parcelWeight, shipTo, type Parcel } from '../vendor/scm/lib/courier-parcels';
 import {
-  BOOKING_TOO_LONG, NOT_CONFIRMED_BY_CUSTOMER, bookingWords, correctOnDo, draftResult, ordersWord, useCreateForm, useRetryDrafts, useSlotChoice,
+  BOOKING_TOO_LONG, bookingWords, correctOnDo, draftResult, ordersWord, useCreateForm, useRetryDrafts, useSlotChoice,
   type Booking, type ReadyTab, type SlotChoice,
 } from '../vendor/scm/lib/courier-booking';
 import { FEE_HINT, FEE_TOTAL } from '../vendor/scm/lib/spx-fees';
 import {
-  ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  ADDRESS_TO_UPDATE, ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, readyAddress, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
+import { UPDATE_ADDRESS } from '../vendor/scm/lib/postage-address-update';
 import { MOVE_BACK, useMoveBack } from '../vendor/scm/lib/postage-convert';
+import { MobileUpdateAddress } from './MobileUpdateAddress';
 
 const RED = 'var(--red, #b8331f)';
 const MUTED: CSSProperties = { fontSize: 12, color: 'var(--mut)' };
 const LINK: CSSProperties = { background: 'none', border: 0, padding: 0, minHeight: 32, color: 'var(--teal)', fontWeight: 700, fontSize: 13, fontFamily: 'inherit' };
 const CARD: CSSProperties = { border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px', marginBottom: 10 };
 const HINT: CSSProperties = { ...CARD, marginBottom: 0, fontSize: 12.5, lineHeight: 1.5 };
+
+const TONE = { green: { background: 'rgba(17,86,78,.1)', color: '#11564e' }, amber: { background: 'rgba(161,106,46,.1)', color: '#7a4f1f' }, red: { background: 'rgba(184,51,31,.1)', color: RED } };
 
 export const Alert = ({ children }: { children: ReactNode }) => <div role="alert" style={{ ...HINT, color: RED }}>{children}</div>;
 
@@ -232,12 +236,20 @@ export function MobileSpxReady({ tab, search, booking, canBook, canMoveBack, onO
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<readonly ReadySo[] | null>(null);
   const [retrying, setRetrying] = useState<readonly Parcel[] | null>(null);
-  const { sos, drafts, all, loading, failures } = tab;
+  const [updating, setUpdating] = useState<string | null>(null);
+  const { sos, drafts, all, loading, failures, addressUpdates } = tab;
   const selected = all.filter((s) => ticked.has(s.soNumber));
   const tick = (n: string, on: boolean) => setTicked((was) => new Set(on ? [...was, n] : [...was].filter((x) => x !== n)));
   return (
     <>
       {failures.map((f) => <div key={f.what} style={{ marginBottom: 10 }}><Alert><b>{f.what}</b> {f.reason} <button type="button" style={LINK} onClick={f.again}>Try again</button></Alert></div>)}
+      {addressUpdates.map((u) => (
+        <div key={u.soNumber} style={{ marginBottom: 10 }}><Alert>
+          <b>{ADDRESS_TO_UPDATE}: {u.soNumber} {u.customerName}.</b> The customer replied after {u.doNumbers.join(', ')} {u.doNumbers.length === 1 ? 'was' : 'were'} made.
+          <div style={{ color: 'var(--ink)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{u.words}</div>
+          {canMoveBack && <button type="button" style={LINK} aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, DO made`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button>}
+        </Alert></div>
+      ))}
       {loading && <div style={MUTED}>Loading SOs...</div>}
       {!loading && failures.length === 0 && sos.length === 0 && drafts.length === 0 && <div style={MUTED}>{search ? 'Nothing matches this search.' : COURIER_EMPTY.ready}</div>}
       {canBook && drafts.length > 1 && <button type="button" className="btn-ghost" style={{ marginBottom: 10 }} disabled={booking.busy} onClick={() => setRetrying(drafts.slice(0, 100))}>Retry all {drafts.length} drafts</button>}
@@ -259,13 +271,14 @@ export function MobileSpxReady({ tab, search, booking, canBook, canMoveBack, onO
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             {canBook && <input type="checkbox" style={{ width: 22, height: 22 }} aria-label={`Select ${s.soNumber}`} disabled={s.problem !== null} checked={s.problem === null && ticked.has(s.soNumber)} onChange={(e) => tick(s.soNumber, e.target.checked)} />}
             <button type="button" style={LINK} onClick={() => onOpenSo(s.soNumber)}>{s.soNumber}</button>
-            <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px', background: 'rgba(161,106,46,.1)', color: '#7a4f1f' }}>{NOT_CONFIRMED_BY_CUSTOMER}</span>
+            <span style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px', ...TONE[readyAddress(s).tone] }}>{readyAddress(s).label}</span>
           </div>
           <div style={{ fontSize: 14, fontWeight: 700 }}>{s.customerName}</div>
           <div style={MUTED}>{[s.phone, shipToReady(s)].filter(Boolean).join(', ')}</div>
           <div style={{ fontSize: 12.5, marginTop: 4 }}>{itemsText(s.lines)}</div>
           <div style={{ fontSize: 12.5 }}>{fmtSen(valueOf(s.lines))}</div>
           {s.problem && <div style={{ fontSize: 12.5, color: RED, marginTop: 4 }}>{s.problem}</div>}
+          {canMoveBack && s.addressStatus === 'TO_UPDATE' && <button type="button" style={{ ...LINK, marginRight: 18 }} aria-label={`${UPDATE_ADDRESS} of ${s.soNumber}`} onClick={() => setUpdating(s.soNumber)}>{UPDATE_ADDRESS}</button>}
           {canMoveBack && <button type="button" style={LINK} aria-label={`Move ${s.soNumber} back`} disabled={moving !== null || booking.busy} onClick={() => void moveBack(s.soNumber)}>{MOVE_BACK}</button>}
         </section>
       ))}
@@ -275,6 +288,7 @@ export function MobileSpxReady({ tab, search, booking, canBook, canMoveBack, onO
         </div>
       )}
       {creating && <CreateSheet sos={creating} booking={booking} onClose={() => setCreating(null)} onCreated={() => { setCreating(null); setTicked(new Set()); }} />}
+      {updating && <MobileUpdateAddress soNumber={updating} onClose={() => setUpdating(null)} />}
       {retrying && <RetrySheet parcels={retrying} booking={booking} onClose={() => setRetrying(null)} />}
     </>
   );

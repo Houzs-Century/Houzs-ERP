@@ -8,7 +8,7 @@ import { COURIER_PARCELS_KEY, fetchAllParcels, type CourierError, type Parcel, t
 import { writeFailedAs } from './mutation-error';
 import { serviceConfirm } from './dialog-service';
 import { useFeeEstimates } from './spx-fees';
-import { addressQuestion, editPlans, findReady, itemsText, measured, newParcels, plansFor, slotKey, slotsOn, splitBySo, valueOf, withAddressOf, withoutAddresses, type Measures, type NewParcel, type ParcelDetails, type PlanEdit, type ReadySo, type SoPlan } from './spx-parcels';
+import { addressQuestion, editPlans, findReady, itemsText, measured, newParcels, plansFor, readyAddress, slotKey, slotsOn, splitBySo, valueOf, withAddressOf, withoutAddresses, type AddressUpdate, type Measures, type NewParcel, type ParcelDetails, type PlanEdit, type ReadySo, type SoPlan } from './spx-parcels';
 
 export type BookingResult = {
   doId: string;
@@ -36,7 +36,7 @@ const TOO_LONG_MS = 10 * 60_000;
 export function useReadyTab(search: string) {
   const ready = useQuery({
     queryKey: READY_KEY,
-    queryFn: () => authedFetch<{ salesOrders: ReadySo[] }>('/delivery-orders-mfg/postage-ready').then((r) => r.salesOrders),
+    queryFn: () => authedFetch<{ salesOrders: ReadySo[]; addressUpdates: AddressUpdate[] }>('/delivery-orders-mfg/postage-ready'),
     staleTime: 30_000,
     retry: retryUnlessClientError,
   });
@@ -48,11 +48,12 @@ export function useReadyTab(search: string) {
     refetchInterval: 60_000,
     retry: retryUnlessClientError,
   });
-  const sos = findReady(ready.data ?? [], search);
+  const sos = findReady(ready.data?.salesOrders ?? [], search);
   return {
     sos,
     drafts: drafts.data ?? [],
-    all: (ready.data ?? []).filter((s) => s.problem === null),
+    addressUpdates: ready.data?.addressUpdates ?? [],
+    all: (ready.data?.salesOrders ?? []).filter((s) => s.problem === null),
     count: ready.data && drafts.data ? sos.length + drafts.data.length : null,
     loading: ready.isPending || drafts.isPending,
     failures: [
@@ -303,13 +304,11 @@ export const readyRows = ({ sos, drafts }: Pick<ReadyTab, 'sos' | 'drafts'>) => 
     status: 'Draft postage DO', so: p.soNumbers.join(', '), customer: p.customerName, phone: null, state: p.state, postcode: p.postcode, items: p.doNumber, valueSen: null, result: draftResult(p, false),
   })),
   ...sos.map((s) => ({
-    status: NOT_CONFIRMED_BY_CUSTOMER, so: s.soNumber, customer: s.customerName, phone: s.phone, state: s.state, postcode: s.postcode, items: itemsText(s.lines), valueSen: valueOf(s.lines), result: s.problem,
+    status: readyAddress(s).label, so: s.soNumber, customer: s.customerName, phone: s.phone, state: s.state, postcode: s.postcode, items: itemsText(s.lines), valueSen: valueOf(s.lines), result: s.problem,
   })),
 ];
 export type ReadyRow = ReturnType<typeof readyRows>[number];
 
-/** No customer has confirmed an address yet: the link that asks them is not built. */
-export const NOT_CONFIRMED_BY_CUSTOMER = 'Not confirmed by customer';
 export const BOOKING_TOO_LONG = 'This takes too long. The system goes on by itself. You can press Retry on the parcels, a DO never gets two SPX orders.';
 export const draftResult = (p: Pick<Parcel, 'lastError'>, busy: boolean): string => p.lastError?.message ?? (busy ? 'Booking...' : 'Not booked yet.');
 
