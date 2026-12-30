@@ -1,6 +1,6 @@
 
 import { describe, expect, it } from 'vitest';
-import { kpiSenForDocs, posKpiSenForDocs, splitScopeRevenue, type PosKpiRule } from './pos-kpi-split';
+import { deliveryFeeSenForDocs, kpiSenForDocs, posKpiSenForDocs, splitScopeRevenue, type PosKpiRule } from './pos-kpi-split';
 import type { ItemKpiFlag, KpiUnit } from '../shared/hr-commission';
 
 const sofa: KpiUnit = {
@@ -76,6 +76,22 @@ describe('splitScopeRevenue', () => {
   it('survives NaN inputs rather than propagating them to the tile', () => {
     const r = splitScopeRevenue({ totalSen: Number.NaN, goodsSen: Number.NaN, kpiSen: Number.NaN });
     expect(r).toEqual({ total: 0, products: 0, service: 0, kpi: 0 });
+  });
+});
+
+describe('deliveryFeeSenForDocs: fees not collected, as 2990 Commission takes them (owner 2026-12-30)', () => {
+  const owed = new Map([['A', 25_000], ['B', 25_000], ['ELSEWHERE', 12_500]]);
+
+  it('turns My orders 68,010 / 4,375 into the 67,510 / 4,875 of Commission, total and KPI unchanged', () => {
+    const docs = [{ doc_no: 'A', goods_sen: '3000000' }, { doc_no: 'B', goods_sen: 3_000_000 }, { doc_no: 'C', goods_sen: 1_126_000 }];
+    const fee = deliveryFeeSenForDocs(docs, owed);
+    expect(fee).toBe(50_000);
+    expect(splitScopeRevenue({ totalSen: 7_563_500, goodsSen: 7_126_000 - fee, kpiSen: 325_000 }))
+      .toEqual({ total: 75_635, products: 67_510, service: 4_875, kpi: 3_250 });
+  });
+
+  it("never takes more than the order's own goods", () => {
+    expect(deliveryFeeSenForDocs([{ doc_no: 'A', goods_sen: 10_000 }, { doc_no: 'B', goods_sen: null }], owed)).toBe(10_000);
   });
 });
 
