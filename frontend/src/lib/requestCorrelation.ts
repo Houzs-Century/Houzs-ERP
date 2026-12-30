@@ -74,6 +74,27 @@ export function countAsRequest(): End {
   return () => { answered(); beforeTheMeter.delete(request); request.end?.(); };
 }
 
+const RELEASE_WAITS_MS = [400, 1500];
+
+const canSendAgain = (input: RequestInfo | URL, init: RequestInit): boolean =>
+  !(input instanceof Request) && !(init.body instanceof ReadableStream);
+
+async function neverReachedOurServer(response: Response): Promise<boolean> {
+  if (response.status !== 404 || !/text\/html/i.test(response.headers.get("content-type") ?? "")) return false;
+  return /Deployment Not Found/i.test(await response.clone().text().catch(() => ""));
+}
+
+/** For about a minute after a release Cloudflare answers some requests "Deployment Not Found" (Hookka 292aa8cd4). No program saw them, so a save is safe to send again too. */
+export async function fetchPastRelease(ask: () => Promise<Response>, mayRepeat = true): Promise<Response> {
+  for (const wait of mayRepeat ? RELEASE_WAITS_MS : []) {
+    const response = await ask();
+    if (!(await neverReachedOurServer(response))) return response;
+    // eslint-disable-next-line houzs/no-imperative-timers -- one short wait inside a request, no component to clean up
+    await new Promise((go) => setTimeout(go, wait));
+  }
+  return ask();
+}
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();
@@ -81,7 +102,7 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   headers.set("X-Request-Id", clientRequestId);
   const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : countAsRequest();
   try {
-    const response = await fetch(input, { ...init, headers });
+    const response = await fetchPastRelease(() => fetch(input, { ...init, headers }), canSendAgain(input, init));
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
     if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));
