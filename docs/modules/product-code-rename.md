@@ -83,7 +83,7 @@ consignment tables, `mfg_product_price_history` and `addons.service_sku`:
   `model_code` (POS retail catalogue), `scm.purchase_order_lines.sku`.
 - Typed text in legacy modules: `public.sales_entry_items.item_code`,
   `public.project_defects.item_code`.
-- 35 pre-SCM copies of scm tables left in `public`: no `company_id`, no reader,
+- 3 columns on pre-SCM tables left in `public` (`mfg_purchase_order_items`, `mfg_purchase_order_lines`): no reader,
   0 rows on 2026-09-15.
 
 Also not touched: JSON inside `variants`, `pwp_rules.trigger_size_codes` /
