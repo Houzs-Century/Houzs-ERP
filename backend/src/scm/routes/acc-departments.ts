@@ -265,7 +265,6 @@ const operatingBody = (setup: Setup, basis: DeptBasis): (OpexRate & { accounts: 
   const { rateBp, above, account, also } = setup.operating.settings;
   return { rateBp, above, accounts: [account, ...also] };
 };
-/** The day the orders Performance counts were sold from, null where it counts every one (lib/old-orders.ts). */
 const ordersFromOf = (setup: Setup, basis: DeptBasis): string | null => (basis === 'performance' ? setup.booksStart : null);
 const columnsOf = (setup: Setup, at: Showrooms | null): DeptColumn[] => planColumns(planOf(setup, at).departments, hasSetupDismantle(setup));
 const columnLabel = (k: DeptColumn): string => (k === 'setupDismantle' ? SETUP_DISMANTLE_LABEL : k === 'none' ? NONE_LABEL : DEPARTMENT_LABEL[k]);

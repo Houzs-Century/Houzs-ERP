@@ -33,7 +33,6 @@ const order = (no: string, day: string, buyer: string, sen: number): DeptEntry =
 const booth: DeptEntry = { ...order('JE-1', '2026-09-10', 'BOOTH', 420_000), id: 'g1', accountCode: '900-B003', accountName: 'BOOTH SET UP', ref: 'JE-1', doc: null, document: null, source: 'ledger' };
 const sum = (lines: readonly DeptEntry[]) => lines.reduce((t, l) => t + l.sen, 0);
 
-/** The server: which orders are marked as old, and whether its company has a start day. */
 const server = { old: new Set<string>(), start: START as string | null, refuse: null as string | null };
 const ORDERS = [order('SO-1', '2026-09-05', 'BUYER ONE', 1_800_000), order('SO-8', '2026-09-08', 'BUYER EIGHT', 250_000), order('SO-9', '2026-09-09', 'BUYER NINE', 400_000), order('SO-2', '2026-10-12', 'BUYER TWO', 700_000)];
 const linesFor = (keys: string): DeptLines => {

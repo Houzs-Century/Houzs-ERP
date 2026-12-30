@@ -99,8 +99,6 @@ function Head({ title, sub, count, ledger, onClose }: { title: string; sub: stri
   );
 }
 
-/** The button at the end of an order's row: its words, the same with the order's number for a screen reader, the order being
-    saved, what a press does. */
 type RowPress = { label: string; says: (doc: string) => string; saving: string | null; press: (doc: string) => void };
 const pressColumn = ({ label, says, saving, press }: RowPress): Column<DrillRow> => ({
   key: 'press', label: '', align: 'right', width: '92px', disableSort: true, disableFilter: true,

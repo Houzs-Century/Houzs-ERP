@@ -17,7 +17,7 @@
    forecast month said; one that sells in its showrooms (owner 2026-12-28) by place, on its
    accounts, with no fair read. The replies are made up in the server's own shape. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
