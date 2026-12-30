@@ -1,5 +1,3 @@
-/* A phone reports the position of a trip only for the trip's own crew. An office user who opened the driver page
- * used to be taken for the driver of the first running trip, and their own position was saved as the driver's. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
@@ -61,7 +59,7 @@ const listed = async (user: object, query: string) => {
   return ((await res.json()) as { trips: Array<{ id: string }> }).trips.map((t) => t.id).sort();
 };
 
-describe('a trip position comes from its own crew only', () => {
+describe('a trip position comes from its own crew only, never from an office phone with the driver page open', () => {
   it.each([['office', OFFICE], ['owner', OWNER], ['another driver', OTHER_DRIVER]])('%s is refused and nothing is saved', async (_n, user) => {
     expect((await ping(user, 't-ali')).status).toBe(403);
     expect(tables.trip_locations).toHaveLength(0);
