@@ -21,6 +21,8 @@ const orders = [
   { amended_delivery_date: '2026-12-21', delivery_message_status: 'Sent' },
   { amended_delivery_date: '2027-01-15', delivery_message_status: 'To Send Delivery Date' },
   { sales_exemption_expiry: '2027-02-01', delivery_message_status: 'Sent' },
+  { amended_delivery_date: '2026-12-21', delivery_message_status: 'To Send Postage' },
+  { amended_delivery_date: '2026-12-21', delivery_message_status: 'Done Postage' },
   { amended_delivery_date: '2027-01-15', postage_converted_at: '2026-12-18T02:00:00Z' },
   { amended_delivery_date: '2026-12-21', delivery_message_status: 'To Send Delivery Date', postage_converted_at: '2026-12-18T02:00:00Z' },
 ];

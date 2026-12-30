@@ -235,6 +235,7 @@ describe('SO stock-allocation sweep — read shape', () => {
        read for adjustments batched with a real PO, issued beside the lot read. */
     /* 25 since 2026-12-10 (owner option A): one delivery_orders read for the DRAFT DOs whose lines claim stock first (lib/draft-do-lines.ts); their lines are read only when a draft exists. */
     /* 27 since 2026-12-15 (owner, DS numbers): one dead_stock_tags read for every ACTIVE DS number (set key, hand allocation, condition) and one for the hand-held and damaged pieces of the batch binding. */
-    expect(db.totalReads()).toBe(28);
+    /* 29 since PR #7117 (spx-04): one mfg_sales_orders read of the SOs now on "To Send Postage", so the sweep can take its own mark back. It is not keyed by the order book. */
+    expect(db.totalReads()).toBe(29);
   });
 });

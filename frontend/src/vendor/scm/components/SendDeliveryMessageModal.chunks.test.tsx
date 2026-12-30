@@ -47,6 +47,20 @@ describe('SendDeliveryMessageModal sends in chunks', () => {
     expect(await screen.findByText(/Failed 10: .*\(That took too long\.\)/)).toBeTruthy();
   });
 
+  test('an SO short of stock is not sent, and the user reads which item and how many', async () => {
+    cleanup();
+    authedFetch.mockImplementation((path: string) => Promise.resolve(path === '/delivery-messages/send'
+      ? { sent: [], failed: [], skipped: [{ docNo: 'HC-SO-000001', reason: 'postage_short', detail: 'short of Pillow x2' }], statusNotMoved: [] }
+      : { orders: [], counts: {}, regions: [] }));
+    render(
+      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal rows={[row(1)]} kind="postage" onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Send 1 message' }));
+    expect(await screen.findByText('Nothing sent')).toBeTruthy();
+    expect(screen.getByText('Skipped 1: HC-SO-000001 (short of Pillow x2).')).toBeTruthy();
+    cleanup();
+  });
+
   test('Postage Confirm goes to an SO whose accessories have no lorry date; a dated message does not', () => {
     const left = { ...row(1), split_part: 'balance', customer_delivery_date: null, effective_delivery_date: null } as PlanningOrder;
     const show = (kind: 'postage' | 'delivery') => render(
