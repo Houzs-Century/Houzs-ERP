@@ -44,6 +44,7 @@ import { checkPostageConfirm, type PostageNotSent } from '../lib/postage-confirm
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
 import { todayMyt } from '../lib/my-time';
 import { pickedDoDates } from '../lib/do-own-date';
+import { trackingLinkText, trackingPagesOf } from '../lib/tms-tracking-links';
 import { parseAssrRowKey, sendAssrArrangement } from '../lib/assr-arrangement-message';
 import { loadDpMessageRows, markDpSentStatus, parseDpRowKey } from '../lib/dp-delivery-message';
 import {
@@ -212,6 +213,9 @@ export async function sendDeliveryMessageForDocs(
     if (b.local_total_sen != null) totalByDoc.set(String(b.doc_no), Number(b.local_total_sen));
   }
   const callbackUrl = chatCallbackUrl(c.env);
+  const trackingPages = kind === 'driver_info'
+    ? await trackingPagesOf(c.env, soRows.flatMap((r) => (r.company_id == null ? [] : [{ companyId: Number(r.company_id), soNumber: String(r.doc_no) }])))
+    : null;
 
   for (const { phone, companyId, rows: groupRows } of byPhoneCompany.values()) {
     const groupDocs = groupRows.map((r) => String(r.doc_no));
@@ -236,6 +240,7 @@ export async function sendDeliveryMessageForDocs(
         service_job: '',
         ...buildSyncHeadline(first, phone, payloadDate(effectiveSoDelivery(first as SoDeliveryDateRow))),
         ...perKind.attributes,
+        ...(trackingPages ? { tracking_link: trackingLinkText(groupDocs.filter((d) => !parseDpRowKey(d)), trackingPages) } : {}),
         ...(sentByEmail ? { sent_by_email: sentByEmail } : {}),
       },
       resetConversation: OPENER_KINDS.has(kind),

@@ -1,3 +1,4 @@
+import { publicAppUrl } from '../../services/connect';
 import type { Env } from '../../types';
 
 /** The SO a tracking code is for, from `GET /internal/erp/tracking-links` (Houzs-TMS contracts/tms-internal.openapi.json). */
@@ -32,6 +33,38 @@ async function askTms(env: Env, code: string): Promise<LinkAnswer> {
     console.error('[tms-tracking-links] no owner from the TMS:', e instanceof Error ? e.message : e);
     return { kind: 'no_answer' };
   }
+}
+
+async function linkCodeOf(tms: Fetcher, key: string, { companyId, soNumber }: LinkOwner): Promise<string | null> {
+  try {
+    const res = await tms.fetch('http://tms.internal/internal/erp/tracking-links', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'X-Company-Id': String(companyId), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ soNumber }),
+      signal: AbortSignal.timeout(WAIT_MS),
+    });
+    if (!res.ok) throw new Error(`the TMS answered ${res.status}`);
+    const { code } = await res.json<{ code?: unknown }>();
+    if (typeof code !== 'string' || !TRACKING_CODE_RE.test(code)) throw new Error('the TMS answered without a code');
+    return code;
+  } catch (e) {
+    console.error('[tms-tracking-links] no link from the TMS:', e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/** The address of each SO's tracking page, by SO number, from `POST /internal/erp/tracking-links`, which makes a link when there is none. An SO the TMS gives no link for is left out: a message goes out without it. */
+export async function trackingPagesOf(env: Env, sos: readonly LinkOwner[]): Promise<Map<string, string>> {
+  const { TMS: tms, ERP_SERVICE_TOKEN: key } = env;
+  if (!tms || !key) return new Map();
+  const codes = await Promise.all(sos.map(async (so) => [so.soNumber, await linkCodeOf(tms, key, so)] as const));
+  return new Map(codes.flatMap(([soNumber, code]) => (code ? [[soNumber, `${publicAppUrl(env)}/portal/order/${code}`] as const] : [])));
+}
+
+/** The pages of one message's SOs as one template value: the address alone, or each after its SO number. PURE. */
+export function trackingLinkText(soNumbers: readonly string[], pages: ReadonlyMap<string, string>): string {
+  const found = soNumbers.flatMap((so) => (pages.has(so) ? [`${so}: ${pages.get(so)}`] : []));
+  return soNumbers.length === 1 ? pages.get(soNumbers[0]!) ?? '' : found.join(' | ');
 }
 
 async function keptOwner(env: Env, code: string): Promise<LinkOwner | null> {

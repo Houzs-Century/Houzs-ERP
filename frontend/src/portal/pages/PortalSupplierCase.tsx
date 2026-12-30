@@ -272,14 +272,14 @@ export function PortalSupplierCasePage() {
 
   if (loading) {
     return (
-      <PortalFrame>
+      <PortalFrame kind="case">
         <SupplierCaseSkeleton />
       </PortalFrame>
     );
   }
   if (err && !data) {
     return (
-      <PortalFrame>
+      <PortalFrame kind="case">
         <div className="mx-auto max-w-4xl px-4 py-8 text-center">
           <div className="mb-2 text-[15px] font-semibold text-err">Unavailable</div>
           <div className="mb-4 text-[13px] text-ink-secondary">{err}</div>
@@ -307,7 +307,7 @@ export function PortalSupplierCasePage() {
   const quoteTotal = (cs.supplier_quote_labour ?? 0) + (cs.supplier_quote_materials ?? 0);
 
   return (
-    <PortalFrame>
+    <PortalFrame kind="case">
       <div className="rounded-lg border border-border bg-surface p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">

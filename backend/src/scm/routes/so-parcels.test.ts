@@ -53,7 +53,7 @@ describe('the SPX parcels of a sales order', () => {
     const TMS = tmsSays([answer(1)]);
     const { parcels } = await get({ TMS, ERP_SERVICE_TOKEN: 'k' });
     expect(parcels).toEqual([{
-      ...answer(1), doNumber: 'DO-1', fromCourier: true, items: [{ name: 'Pillow of SO-1', qty: 2, otherSo: null }],
+      ...answer(1), trackingUrl: null, doNumber: 'DO-1', fromCourier: true, items: [{ name: 'Pillow of SO-1', qty: 2, otherSo: null }],
     }]);
     const [url, init] = TMS.fetch.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`http://tms.internal/internal/erp/parcel-steps?ids=${id(1)}`);
