@@ -8,7 +8,7 @@ import {
   releaseActiveCompanyBinding,
   setActiveCompanyId,
 } from "./activeCompany";
-import { installQueryPersist } from "./query-persist";
+import { dropCopyOfEarlierRelease, installQueryPersist, isSavedCopy } from "./query-persist";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { holdRequests, releaseRequests, setPageOpen } from "./sessionHold";
 
@@ -351,5 +351,93 @@ describe("the phone calendar's saved month", () => {
     const next = openAgain();
     expect(next.getQueryData(list)).toEqual([{ id: "ZZTEST-SO" }]);
     expect(next.getQueryData(thisMonth)).toBeUndefined();
+  });
+});
+
+describe("the copy of the last visit", () => {
+  const orders = (status: string, range = "all", search = "") => ["mobile-so-list-paged", status, range, search, ""];
+  const pages = (...docs: string[]) => ({ pages: docs.map((doc_no) => ({ salesOrders: [{ doc_no }], total: 90 })), pageParams: docs.map((_, i) => i) });
+  const openAgain = () => {
+    window.dispatchEvent(new Event("pagehide"));
+    disposePersist?.();
+    const next = new QueryClient();
+    install(next);
+    return next;
+  };
+  const start = () => {
+    writeAuthToken("first-session", true);
+    setActiveCompanyId(7);
+    const qc = new QueryClient();
+    install(qc);
+    return qc;
+  };
+  const rewrite = (change: (copy: { build: string; at: number }) => void) => {
+    const [key] = snapshotKeys();
+    const lists = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, { build: string; at: number }>;
+    Object.values(lists).forEach(change);
+    localStorage.setItem(key, JSON.stringify(lists));
+  };
+
+  it("keeps the first page of the phone's orders, for the view opened last, and never a search", () => {
+    const qc = start();
+    qc.setQueryData(orders("all"), pages("SO-1", "SO-2"), { updatedAt: 1000 });
+    qc.setQueryData(orders("draft"), pages("SO-9"), { updatedAt: 900 });
+    qc.setQueryData(orders("all", "today"), pages("SO-3"), { updatedAt: 2000 });
+    qc.setQueryData(orders("all", "all", "tan"), pages("SO-4"), { updatedAt: 3000 });
+    const next = openAgain();
+    expect(next.getQueryData(orders("all"))).toEqual(pages("SO-1"));
+    expect(isSavedCopy(next.getQueryState(orders("all"))?.dataUpdatedAt ?? 0)).toBe(true);
+    expect(next.getQueryCache().getAll()).toHaveLength(1);
+  });
+
+  it("is still there after a release, and gone after three days", () => {
+    const qc = start();
+    qc.setQueryData(orders("all"), pages("SO-1"));
+    qc.setQueryData(["mfg-sales-orders", "all"], [{ id: "ZZTEST-SO" }]);
+    window.dispatchEvent(new Event("pagehide"));
+    rewrite((copy) => { copy.build = "earlier"; });
+    disposePersist?.();
+    const next = new QueryClient();
+    install(next);
+    expect(next.getQueryData(orders("all"))).toEqual(pages("SO-1"));
+    expect(next.getQueryData(["mfg-sales-orders", "all"])).toBeUndefined();
+
+    window.dispatchEvent(new Event("pagehide"));
+    rewrite((copy) => { expect(copy.build).toBe("earlier"); copy.at -= 3 * 24 * 60 * 60_000; });
+    disposePersist?.();
+    const last = new QueryClient();
+    install(last);
+    expect(last.getQueryData(orders("all"))).toBeUndefined();
+  });
+
+  it("is thrown away when the page breaks on a copy an earlier release saved, and only then", () => {
+    const qc = start();
+    qc.setQueryData(orders("all"), pages("SO-1"));
+    expect(dropCopyOfEarlierRelease()).toBe(false);
+    const same = openAgain();
+    expect(dropCopyOfEarlierRelease()).toBe(false);
+    expect(same.getQueryData(orders("all"))).toEqual(pages("SO-1"));
+
+    window.dispatchEvent(new Event("pagehide"));
+    rewrite((copy) => { copy.build = "earlier"; });
+    disposePersist?.();
+    const next = new QueryClient();
+    install(next);
+    expect(dropCopyOfEarlierRelease()).toBe(true);
+    window.dispatchEvent(new Event("pagehide"));
+    expect(JSON.stringify(Object.values({ ...localStorage }))).not.toContain("SO-1");
+    expect(dropCopyOfEarlierRelease()).toBe(false);
+  });
+
+  it("does not count as the cause once the fresh answer is on the page", () => {
+    const qc = start();
+    qc.setQueryData(orders("all"), pages("SO-1"));
+    window.dispatchEvent(new Event("pagehide"));
+    rewrite((copy) => { copy.build = "earlier"; });
+    disposePersist?.();
+    const next = new QueryClient();
+    install(next);
+    next.setQueryData(orders("all"), pages("SO-1"));
+    expect(dropCopyOfEarlierRelease()).toBe(false);
   });
 });

@@ -17,6 +17,7 @@ import { getBrandingCompanyCode } from "../lib/branding";
 import { resolveSoLocation } from "../lib/soLocation";
 import { formatDate } from "../lib/utils";
 import { SearchProgress } from "../components/SearchProgress";
+import { isSavedCopy } from "../lib/query-persist";
 import { SourcePosRowMobile } from "./source-chips";
 import { poCellChips } from "../lib/soPoChips";
 import { useEnrichedSoListRows } from "../vendor/scm/lib/sales-order-queries";
@@ -197,7 +198,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
   };
   type SoListPage = { salesOrders?: SoRow[]; total?: number; page?: number; pageSize?: number; statusCounts?: Record<string, number>; aggregates?: { revenueSen: number; outstandingSen: number; paidSen: number } };
   const {
-    data, isLoading, isFetching, isPlaceholderData, error, refetch,
+    data, dataUpdatedAt, isLoading, isFetching, isPlaceholderData, error, refetch,
     fetchNextPage, hasNextPage, isFetchingNextPage,
   } = useInfiniteQuery({
     queryKey: ["mobile-so-list-paged", status, range, debouncedQ, filterKey],
@@ -219,8 +220,9 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
     hasError: Boolean(error),
   });
   const listLoading = isLoading || searchTransition.isSearching;
+  const showsLastVisit = isSavedCopy(dataUpdatedAt) && !isPlaceholderData;
   const rows = useMemo(() => data?.pages.flatMap((p) => p.salesOrders ?? []) ?? [], [data]);
-  const { rows: enrichedRows, mrp: mrpStatus } = useEnrichedSoListRows(rows, !listLoading);
+  const { rows: enrichedRows, mrp: mrpStatus } = useEnrichedSoListRows(rows, !listLoading && !showsLastVisit);
   const totalCount = data?.pages[0]?.total ?? 0;
 
   const aggregates = data?.pages[0]?.aggregates;
@@ -401,7 +403,10 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
       <header className="hdr">
         <div className="hdr-row">
           <div>
-            <div className="eyebrow">Supply chain</div>
+            <div className="eyebrow">
+              Supply chain
+              <SearchProgress active={showsLastVisit && isFetching} label="Updating…" className="ml-2 normal-case leading-none tracking-normal" />
+            </div>
             <div className="scr-title">Sales Orders</div>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

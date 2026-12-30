@@ -11,7 +11,11 @@ import { BUILD_ID } from "./buildId";
 import { todayMyt } from "../vendor/scm/lib/dates";
 
 const NS_PREFIX = "houzs-rq-snapshot:";
-const BUILD_PREFIX = `${NS_PREFIX}${BUILD_ID}:`;
+const MAX_AGE_MS = 3 * 24 * 60 * 60_000;
+const SAVED_COPY_AT = 1;
+type Stamp = { build: string; at: number };
+type Snapshot = Record<string, Stamp & { data: unknown }>;
+let painted: { qc: QueryClient; stamps: Map<string, Stamp> } | undefined;
 const MAX_BYTES = 1_500_000;
 const DEBOUNCE_MS = 1200;
 const IDLE_TIMEOUT_MS = 5000;
@@ -29,14 +33,14 @@ function sessionFp(): string {
 }
 
 function sessionPrefix(): string {
-  return `${BUILD_PREFIX}${sessionFp()}:`;
+  return `${NS_PREFIX}v2:${sessionFp()}:`;
 }
 
 function snapKey(): string {
   return `${sessionPrefix()}${activeCompany()}`;
 }
 
-/** Drop every snapshot this module owns, across all builds/sessions/companies. */
+/** Drop every snapshot this module owns, across all sessions/companies. */
 export function clearQuerySnapshots(): void {
   try {
     for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -76,6 +80,15 @@ const SUBRESOURCE = new Set([
 ]);
 
 const CALENDAR_ENTITY = "mobile-calendar";
+const PHONE_ORDERS_ENTITY = "mobile-so-list-paged";
+const isPhoneOrders = (key: readonly unknown[]) => key[0] === PHONE_ORDERS_ENTITY;
+type Pages = { pages: unknown[]; pageParams: unknown[] };
+const firstPage = ({ pages, pageParams }: Pages): Pages => ({ pages: pages.slice(0, 1), pageParams: pageParams.slice(0, 1) });
+
+/** True while a list on screen is still the copy of the last visit. */
+export function isSavedCopy(updatedAt: number): boolean {
+  return updatedAt === SAVED_COPY_AT;
+}
 function isOpeningMonth(key: readonly unknown[]): boolean {
   return key.length === 3 && key[1] === `${todayMyt().slice(0, 7)}-01`;
 }
@@ -85,6 +98,7 @@ function isListKey(key: readonly unknown[]): boolean {
   const entity = key[0];
   const second = key[1];
   if (entity === CALENDAR_ENTITY) return isOpeningMonth(key);
+  if (isPhoneOrders(key)) return key[2] === "all" && key[3] === "";
   if (typeof entity === "string" && PAGED_LIST_ENTITIES.has(entity)) {
     return second === 0 && !key.some((seg) => typeof seg === "string" && SUBRESOURCE.has(seg));
   }
@@ -97,13 +111,24 @@ function isListKey(key: readonly unknown[]): boolean {
 function save(qc: QueryClient, company: string, session: string): void {
   if (requestsHeld() || !session || sessionFp() !== session || activeCompany() !== company) return;
   try {
-    const out: Record<string, unknown> = {};
+    const out: Snapshot = {};
+    const fresh: Stamp = { build: BUILD_ID, at: Date.now() };
     let calendar: string | undefined;
+    let phoneOrders: { name: string; at: number } | undefined;
     for (const q of qc.getQueryCache().getAll()) {
       if (q.state.status !== "success" || q.state.data == null) continue;
       if (!isListKey(q.queryKey as readonly unknown[])) continue;
       const name = JSON.stringify(q.queryKey);
-      out[name] = q.state.data;
+      const at = q.state.dataUpdatedAt;
+      const stamp = (isSavedCopy(at) && painted?.qc === qc && painted.stamps.get(name)) || fresh;
+      let data = q.state.data;
+      if (isPhoneOrders(q.queryKey)) {
+        if (phoneOrders && phoneOrders.at > at) continue;
+        if (phoneOrders) delete out[phoneOrders.name];
+        phoneOrders = { name, at };
+        data = firstPage(data as Pages);
+      }
+      out[name] = { ...stamp, data };
       if (q.queryKey[0] === CALENDAR_ENTITY) calendar = name;
     }
     let json = JSON.stringify(out);
@@ -112,12 +137,13 @@ function save(qc: QueryClient, company: string, session: string): void {
       json = JSON.stringify(out);
     }
     if (json.length > MAX_BYTES) return;
-    localStorage.setItem(`${BUILD_PREFIX}${session}:${company}`, json);
+    localStorage.setItem(`${NS_PREFIX}v2:${session}:${company}`, json);
   } catch {
   }
 }
 
 function hydrate(qc: QueryClient): void {
+  painted = undefined;
   if (!sessionFp()) {
     clearQuerySnapshots();
     return;
@@ -130,8 +156,10 @@ function hydrate(qc: QueryClient): void {
     }
     const raw = localStorage.getItem(snapKey());
     if (!raw) return;
-    const obj = JSON.parse(raw) as Record<string, unknown>;
-    for (const [keyStr, data] of Object.entries(obj)) {
+    const stamps = new Map<string, Stamp>();
+    painted = { qc, stamps };
+    for (const [keyStr, { build, at, data }] of Object.entries(JSON.parse(raw) as Snapshot)) {
+      if (!(Date.now() - at < MAX_AGE_MS)) continue;
       let key: unknown[];
       try {
         key = JSON.parse(keyStr) as unknown[];
@@ -139,10 +167,26 @@ function hydrate(qc: QueryClient): void {
         continue;
       }
       if (!Array.isArray(key) || !isListKey(key)) continue;
-      qc.setQueryData(key, data, { updatedAt: 1 });
+      if (build !== BUILD_ID && key[0] !== CALENDAR_ENTITY && !isPhoneOrders(key)) continue;
+      stamps.set(keyStr, { build, at });
+      qc.setQueryData(key, data, { updatedAt: SAVED_COPY_AT });
     }
   } catch {
   }
+}
+
+/**
+ * A page broke while it still showed a copy an earlier release saved: the copy may not fit the new code. Throws the
+ * copy away and answers true, so the page can be opened again without it.
+ */
+export function dropCopyOfEarlierRelease(): boolean {
+  const stamps = painted?.stamps;
+  const isEarlier = (key: readonly unknown[]) => (stamps?.get(JSON.stringify(key))?.build ?? BUILD_ID) !== BUILD_ID;
+  if (!painted?.qc.getQueryCache().getAll().some((q) => isSavedCopy(q.state.dataUpdatedAt) && isEarlier(q.queryKey))) return false;
+  painted.qc.removeQueries({ predicate: (q) => isSavedCopy(q.state.dataUpdatedAt) });
+  painted = undefined;
+  clearQuerySnapshots();
+  return true;
 }
 
 let disposeInstalledPersist: (() => void) | undefined;
