@@ -14,7 +14,7 @@ const NAMED = 2;
 
 /** A supplier's delivery order number already on another of its receipts usually means one delivery keyed in twice, which books stock and bill twice. One delivery order can truly belong to two receipts, so this only asks: `receiveAnyway: true` saves. */
 export async function supplierDoReceivedTwice(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any,
   c: CompanyScopeCtx,
   supplierId: unknown,
