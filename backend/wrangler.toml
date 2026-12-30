@@ -39,9 +39,12 @@ VELOCITY_CUSTOMER_ID = "23318492750001"
 # newest LastModified 2026-09-01; both ac_snapshot_runs rows "getAll HTTP 530",
 # 26/27 Sep; write-back app_config flag already 'off'). The four nightly pulls
 # this gates (do-mirror 02:20, po-docs-pull + po-pull 02:40, ac-snapshot-so/po
-# + backfill 03:00) would only log failures against a dead host. The on-demand
-# ASSR pull POST /assr/resync-so answers 503 while this is "true" — it cannot
-# succeed against the dead host either. Flip to "false" + redeploy to resume.
+# + backfill 03:00) would only log failures against a dead host.
+# CORRECTED 2026-12-30: the host still answers single-order reads (so-pull ran ok
+# until this flip; cases for unmirrored SOs filled from it on 30 Dec). Owner chose
+# to keep the scheduled pulls off and reopen the one-order read: POST
+# /assr/resync-so no longer checks this flag. Flip to "false" + redeploy to
+# resume the scheduled pull.
 AUTOCOUNT_SYNC_DISABLED = "true"
 # Stock posts in ONE database transaction (scm/lib/stock-post-tx.ts):
 #   GRN_POST_MODE: GRN post (status, recount, landed allocation, stock IN)
