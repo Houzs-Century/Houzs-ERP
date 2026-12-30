@@ -1,6 +1,7 @@
 import type { getSupabaseService } from '../../db/supabase';
 import { scopeToCompanyId } from './companyScope';
 import { chunkIn } from './paginate-all';
+import { pgrestIn } from './pgrest-in-list';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 type Sides = [number, number, number];
@@ -48,7 +49,7 @@ export async function readItemMeasures(sb: Sb, companyId: number, itemCodes: rea
   if (codes.length === 0) return () => ({ pack: null, last: null });
   const [products, sent] = await Promise.all([
     chunkIn<ProductRow>(codes, (batch, from, to) =>
-      scopeToCompanyId(sb.from('mfg_products').select('code, pack_weight_g, pack_length_mm, pack_width_mm, pack_height_mm'), companyId).in('code', batch).order('code').range(from, to)),
+      pgrestIn(scopeToCompanyId(sb.from('mfg_products').select('code, pack_weight_g, pack_length_mm, pack_width_mm, pack_height_mm'), companyId), 'code', batch).order('code').range(from, to)),
     scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, created_at, courier_weight_g, courier_length_mm, courier_width_mm, courier_height_mm'), companyId)
       .eq('delivery_type', 'POSTAGE').gt('courier_weight_g', 0).order('created_at', { ascending: false }).order('id').range(0, LAST_PARCELS - 1),
   ]);

@@ -47,7 +47,7 @@ const SOURCES = { product: 'product data', last: 'last time' } as const;
 
 /** PURE. The numbers a parcel with these goods starts with: the product's own, then the last parcel's. A size is known only for one piece, or for the same goods as last time. */
 export function fillFor(lines: readonly Goods[]): Fill {
-  const first = lines[0];
+  const first = lines.at(0);
   if (!first) return { ...EMPTY, weightFrom: null, sizeFrom: null, words: '', unknown: [] };
   const known = lines.map(weightOf);
   const unknown = [...new Set(lines.filter((_, i) => known[i] === null).map((l) => l.description?.trim() || l.itemCode))];

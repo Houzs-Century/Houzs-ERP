@@ -178,6 +178,10 @@ export function parcelWords(plans: readonly SoPlan[], p: ParcelPlan): { problem:
   return { problem: badWeight && note?.tone === 'missing' ? null : problem, badWeight, note };
 }
 
+/** True when staff typed a weight themselves; a filled one comes back by itself. */
+export const hasTypedWeight = (plans: readonly SoPlan[]): boolean =>
+  plans.some(({ parcels }) => parcels.some((p) => p.kg !== '' && p.kg !== fillFor(linesIn(plans, p)).kg));
+
 /** `sos`: every SO with goods in it. `shipTo`: the SO whose address the parcel uses. */
 export type PlannedParcel = { plan: ParcelPlan; place: string; sos: ReadySo[]; lines: ReadyLine[]; shipTo: ReadySo };
 

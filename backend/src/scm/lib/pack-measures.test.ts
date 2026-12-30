@@ -20,6 +20,17 @@ describe('readItemMeasures', () => {
       { pack: null, last: null },
     ]);
   });
+  it('finds a product whose code holds a double quote, which a plain in-list loses', async () => {
+    const sb = fakeSb({ mfg_products: [product('PILLOW 5" (S)')], delivery_orders: [], delivery_order_items: [] });
+    const from = sb.from.bind(sb);
+    const lossy = Object.assign(sb, { from: (table: string) => {
+      const q = from(table);
+      const plainIn = q.in.bind(q);
+      return Object.assign(q, { in: (col: string, vals: unknown[]) => plainIn(col, vals.some((v) => String(v).includes('"')) ? [] : vals) });
+    } });
+    const of = await readItemMeasures(lossy as never, 1, ['PILLOW 5" (S)']);
+    expect(of!('PILLOW 5" (S)').pack?.weightG).toBe(1400);
+  });
   it('leaves out lorry DOs and parcels without a weight', async () => {
     const [p] = await read([parcel('a', '20', [['P', 1]], { delivery_type: 'LORRY' }), parcel('b', '21', [['P', 1]], { courier_weight_g: null })], [product('P', { pack_weight_g: null, pack_length_mm: null, pack_width_mm: null, pack_height_mm: null })], 'P');
     expect(p).toEqual({ pack: { weightG: null, sizeMm: null }, last: null });
