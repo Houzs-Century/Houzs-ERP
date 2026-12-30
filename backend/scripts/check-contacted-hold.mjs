@@ -25,7 +25,7 @@ import { computeVariantKey, canonicalVariantKey } from "../src/scm/shared/varian
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("REFUSED: DATABASE_URL not set."); process.exit(2); }
 const CO = 1;
-const NOT_YET_CONTACTED = ["To Send Delivery Date", "Not Sent (D)", "Not Sent (A)", "Invalid Data"];
+const NOT_YET_CONTACTED = ["To Send Delivery Date", "Not Sent (D)", "Not Sent (A)", "Invalid Data", "To Send Postage"];
 const notice = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
 const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
 const day = (v) => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));

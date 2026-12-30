@@ -57,6 +57,21 @@ describe('markSentStatus', () => {
     expect(advance).not.toHaveBeenCalled();
   });
 
+  test.each<[string, string | null, string | null]>([
+    ['marked the SO', null, 'To Send Postage'],
+    ['took the mark back', 'To Send Postage', null],
+    ['took the mark back to the finished lorry delivery', 'To Send Postage', 'Done Delivered'],
+  ])('Postage Confirm still lands on Done Postage when the system %s while it was sent', async (_name, atSend, now) => {
+    advance.mockResolvedValue({ applied: true, version: 7, previous: {} });
+    await markSentStatus(ctx([row('HC-SO-1', now)]), ['HC-SO-1'], 'Done Postage', 'Postage Confirm', new Map([['HC-SO-1', atSend]]));
+    expect(advance).toHaveBeenCalledWith(expect.anything(), 'HC-SO-1', { delivery_message_status: 'Done Postage' });
+  });
+
+  test('a status staff picked while Postage Confirm was sent is kept', async () => {
+    await markSentStatus(ctx([row('HC-SO-1', 'Invalid Data')]), ['HC-SO-1'], 'Done Postage', 'Postage Confirm', new Map([['HC-SO-1', 'To Send Postage']]));
+    expect(advance).not.toHaveBeenCalled();
+  });
+
   /* HC-0205: 2990-SO-2608-036, sent 18:48:24 MYT 2026-11-02; the customer's
      Confirm moved it to Done Scheduling at 18:48:40, and the end-of-blast write
      at 18:49:42 put it back to Done Send. */

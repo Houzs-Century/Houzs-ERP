@@ -204,6 +204,24 @@ describe('the customer sends another address for a locked SO (owner 2026-12-30)'
     expect(row()).toMatchObject({ postage_address_status: 'CONFIRMED', postage_converted_at: '2026-12-30T05:00:00.000Z', postage_customer_reply: { problem: null } });
   });
 
+  it('opens no second amendment when the customer sends the same address again, and is still confirmed by the approval', async () => {
+    lock();
+    await tap('postage_amend', FORM);
+    expect(await tap('postage_amend', FORM, { callbackId: 'cb-2' })).toEqual({ written: true, reason: 'address_to_update' });
+    expect(amendments()).toHaveLength(1);
+    expect(await approve(amendments()[0]!.id)).toBe(true);
+    expect(row()).toMatchObject({ postage_address_status: 'CONFIRMED' });
+  });
+
+  it('opens no second amendment for another address, which staff must handle', async () => {
+    lock();
+    await tap('postage_amend', FORM);
+    await tap('postage_amend', { ...FORM, address: '9 Jalan Lain' }, { callbackId: 'cb-2' });
+    expect(amendments()).toHaveLength(1);
+    expect(await approve(amendments()[0]!.id)).toBe(true);
+    expect(row()).toMatchObject({ postage_address_status: 'TO_UPDATE' });
+  });
+
   it('is not confirmed by that approval when the customer replied again after it', async () => {
     lock();
     await tap('postage_amend', FORM);

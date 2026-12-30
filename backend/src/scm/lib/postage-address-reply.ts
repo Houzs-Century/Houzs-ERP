@@ -24,7 +24,7 @@ import { enqueueStockAllocationRecompute } from './stock-allocation-queue';
 type Sb = ReturnType<typeof getSupabaseService>;
 type SoHead = Record<string, unknown>;
 type Patch = Record<string, unknown>;
-type Outcome = { patch: Patch; soChanged: boolean } | { problem: string; raise?: ReplyAmendment };
+type Outcome = { patch: Patch; soChanged: boolean } | { problem: string; raise?: ReplyAmendment; waitsOn?: string };
 
 const TRIES = 3;
 const NOT_READ = 'The SO could not be checked when the reply came, so nothing was changed on it.';
@@ -32,7 +32,7 @@ const BUSY = 'The SO was being edited when the reply came, so nothing was change
 const SAVED_NOT_CHECKED = 'The new address was saved, but the DOs of the SO could not be checked after it.';
 const NOT_RAISED = 'The SO is locked, and the new address could not be sent to Logistic as an SO Amendment. Correct it here.';
 const NOT_SHOWN = 'The customer confirmed, but the ERP has no record of the address the message showed.';
-const HEAD = `${SO_CONVERT_HEADER}, delivery_address1, delivery_address2, delivery_address3, delivery_address4, status, version, processing_date, postage_converted_at, postage_address`;
+const HEAD = `${SO_CONVERT_HEADER}, delivery_address1, delivery_address2, delivery_address3, delivery_address4, status, version, processing_date, postage_converted_at, postage_address, postage_customer_reply`;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const ownAddress = (head: SoHead): ParcelAddress | null => (head.postage_address as ParcelAddress | null | undefined) ?? null;
@@ -92,6 +92,15 @@ async function customerRecordOfReply(sb: Sb, companyId: number, head: SoHead, f:
   return error || typeof data !== 'string' ? null : { customer_id: data };
 }
 
+/** PURE. The customer sent the address that already waits for Logistic once more: its approval must still confirm the SO. */
+export function sameAddressAgain(head: SoHead, f: ReplyFields): { problem: string; waitsOn: string } | null {
+  const before = head.postage_customer_reply as CustomerReply | null | undefined;
+  if (!before?.amendmentId || !before.problem || !before.fields) return null;
+  const was = before.fields;
+  const same = (Object.keys(f) as Array<keyof ReplyFields>).every((key) => sameAddressText(was[key], f[key]));
+  return same ? { problem: before.problem, waitsOn: before.amendmentId } : null;
+}
+
 /**
  * Where a complete new address goes. An SO with a DO, an invoice or its own parcel address keeps its address, and the new one
  * is for the parcel only (owner 2026-12-28). An SO locked by its Processing Date or a PO gets an SO Amendment, and is
@@ -106,7 +115,7 @@ async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFie
   if (!open || !locks || !after.ok || !waiting) return { problem: NOT_READ };
   const made = open.get(docNo);
   if (made) return { problem: madeBefore(made) };
-  if (waiting.has(docNo)) return { problem: addressChangeWaits(docNo) };
+  if (waiting.has(docNo)) return sameAddressAgain(head, f) ?? { problem: addressChangeWaits(docNo) };
 
   const converted = { postage_converted_at: head.postage_converted_at ?? at };
   if (ownAddress(head) !== null || locks.delivered.has(docNo) || after.targets.length > 0) {
@@ -193,7 +202,7 @@ export async function applyPostageReply(env: Env, sb: Sb, companyId: number, com
         : reply.fields ? await amendOutcome(sb, companyId, data, reply.fields, reply.at) : await confirmOutcome(sb, companyId, companyIds, data, reply.at);
       const why = 'problem' in outcome ? outcome.problem : null;
       const patch = 'patch' in outcome ? outcome.patch : {};
-      const amendmentId = 'problem' in outcome ? outcome.raise?.id ?? null : null;
+      const amendmentId = 'problem' in outcome ? outcome.raise?.id ?? outcome.waitsOn ?? null : null;
       const saved = await advanceSoGeneration(sb, docNo, {
         ...patch, postage_address_status: why === null ? 'CONFIRMED' : 'TO_UPDATE', postage_customer_reply: { ...reply, problem: why, amendmentId },
       }, { version: Number(data.version ?? 1) });

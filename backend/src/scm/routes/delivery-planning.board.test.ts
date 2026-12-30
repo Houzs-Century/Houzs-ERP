@@ -639,6 +639,7 @@ describe('GET /delivery-planning — an order that reaches Pending Schedule stay
       ps('NOT-SENT-D', 'Not Sent (D)', null),
       ps('NOT-SENT-A', 'Not Sent (A)', null),
       ps('INVALID', 'Invalid Data', null),
+      ps('TO-SEND-POSTAGE', 'To Send Postage', null),
       ps('DONE', 'Done Scheduling', null),
       ps('RESCHEDULE', 'Pending Reschedule (D)', null),
       ps('DATE-ONLY', null, '2027-01-16'),

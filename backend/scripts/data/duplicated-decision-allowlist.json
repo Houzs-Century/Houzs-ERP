@@ -2127,8 +2127,8 @@
     },
     {
       "check": "D1",
-      "key": "BOOKED,CANCELLED,DELIVERED,DELIVERING,IN_TRANSIT,PACKED,PROBLEM|backend/src/scm/lib/so-parcels.ts frontend/src/vendor/scm/components/SoParcelRow.tsx frontend/src/vendor/scm/lib/courier-parcels.ts frontend/src/vendor/scm/lib/so-parcels.ts",
-      "why": "FOUR DIFFERENT FACTS per courier status of the TMS contract, not one decision: so-parcels.ts (backend) WORDS is what a parcel is called when the TMS does not answer; SoParcelRow.tsx COLORS is the chip on the phone SO page (design v9 A); courier-parcels.ts TONES is the pill on Courier Shipment; so-parcels.ts (frontend) STEP_OF is its place on the four-step progress line. Each is a Record over CourierStatus, so a status added to the type fails the typecheck until its map has it."
+      "key": "BOOKED,CANCELLED,DELIVERED,DELIVERING,IN_TRANSIT,PACKED,PROBLEM|backend/src/scm/lib/customer-tracking.ts backend/src/scm/lib/so-parcels.ts frontend/src/vendor/scm/components/SoParcelRow.tsx frontend/src/vendor/scm/lib/courier-parcels.ts frontend/src/vendor/scm/lib/so-parcels.ts",
+      "why": "FIVE DIFFERENT FACTS per courier status of the TMS contract, not one decision: customer-tracking.ts STAGE is what a customer may know of it (a problem is only delayed, a cancelled parcel is not shown); so-parcels.ts (backend) WORDS is what a parcel is called when the TMS does not answer; SoParcelRow.tsx COLORS is the chip on the phone SO page (design v9 A); courier-parcels.ts TONES is the pill on Courier Shipment; so-parcels.ts (frontend) STEP_OF is its place on the four-step progress line. Each is a Record over CourierStatus, so a status added to the type fails the typecheck until its map has it."
     },
     {
       "check": "D2",
