@@ -134,7 +134,8 @@ HC delivery fields (`PATCH /delivery-planning/:type/:id/fields`)
 - Mobile sends a changed-only diff from `buildDeliveryFieldsPatch`; desktop posts the whole form.
 
 Live GPS
-- `POST /trips/:id/location`: own IN_PROGRESS trip only, range-validated, pings < 10 s apart ignored, bad pings rejected cleanly. `scm.trip_locations` is append-only.
+- `POST /trips/:id/location`: only the trip's own crew (`ownFleetScope`: the login's linked driver / helper row or its lorry plate, whatever the position; an office user is refused), IN_PROGRESS trip only, range-validated, pings < 10 s apart ignored, bad pings rejected cleanly. `scm.trip_locations` is append-only.
+- The phone shares a position only for a trip from `GET /trips?mine=1`; an office user has none, so no location is asked for.
 - Browser capture posts ~25 s and stops when the trip ends or the page is hidden; the native app uses background location (distance filter) through the same endpoint. `simulated` fixes are recorded, never refused.
 - Dispatcher map polls `/trips/:id/locations/latest` every 15 s; stale after 90 s. No websockets.
 - Velocity trackers (DEV-42): the */5 cron (`scm/lib/velocity-poll.ts`) stores each lorry's fix in `scm.lorry_positions`, matched by normalized plate, one row per lorry + tracker time. Velocity keeps no history, so this table is it. Unmatched plates are logged, not stored. No-op until `VELOCITY_REFRESH_TOKEN` is set.

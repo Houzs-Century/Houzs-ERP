@@ -30,7 +30,7 @@ import {
   type MasterName as DayMasterName, type MasterLorry as DayMasterLorry,
   type MasterWarehouse as DayMasterWarehouse, type LatLng as DayLatLng,
 } from '../lib/fleet-day-view';
-import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment, type DeliveryScope } from '../lib/deliveryScope';
+import { ownFleetScope, resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment, type DeliveryScope } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { reconcileStopsToBoard, reconcileFieldsFor, type ReconcileStop } from '../lib/tripReconcile';
 import { validatePing, shouldAcceptPing, latestPerDriver, PING_ACCEPTED_STATUSES, pingCallerAllowed } from '../lib/tripLocation';
@@ -142,7 +142,9 @@ trips.get('/', async (c) => {
     return q;
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
+  const user = c.get('houzsUser');
+  const scope = c.req.query('mine') === '1' ? await ownFleetScope(sb, Number(user?.id ?? 0)) : await resolveDeliveryScope(sb, user);
+  if (!scope) return c.json({ error: 'load_failed', reason: 'Could not check which trips are yours' }, 500);
   const plates = await platesForTripRows(sb, scope, data ?? []);
   const scoped = scope.mode === 'all'
     ? (data ?? [])
@@ -1611,9 +1613,10 @@ trips.post('/:id/location', async (c) => {
   if (!trip) return c.json({ error: 'trip_not_found' }, 404);
   const t = trip as Record<string, unknown>;
 
-  const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
-  const pingPlate = await platesForTripRows(sb, scope, [t]);
-  if (!pingCallerAllowed(scope, tripAssignment(t, pingPlate), c.get('scmWriteBypassed') === true)) {
+  const own = await ownFleetScope(sb, Number(c.get('houzsUser')?.id ?? 0));
+  if (!own) return c.json({ error: 'load_failed', reason: 'Could not check whose trip this is' }, 503);
+  const pingPlate = await platesForTripRows(sb, own, [t]);
+  if (!pingCallerAllowed(own, tripAssignment(t, pingPlate))) {
     return c.json({ error: 'not_your_trip' }, 403);
   }
 
