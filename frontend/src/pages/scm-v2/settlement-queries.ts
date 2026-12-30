@@ -376,6 +376,9 @@ export type UploadResult = {
   batchId: number;
   rows: number;
   skippedLines: number;
+  /** The merchant's own charges the file listed among its sales (GHL's MONTHLY FEE,
+      owner 2026-12-30), left out of the report: `chargeSen` comes off a payout. */
+  chargeLines: Array<{ lineNo: number; name: string; chargeSen: number }>;
   /** Lines already on another report of this acquirer — the same trading day,
       reference and gross — left out of this batch, each naming the report and
       line they are on (docs/bugs/0823). */
