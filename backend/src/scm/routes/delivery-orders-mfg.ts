@@ -3202,6 +3202,15 @@ export const addDeliveryOrderItemHandler = async (c: Context<{ Bindings: Env; Va
   if (!Array.isArray(body.items)) return addOneDeliveryOrderItem(c, body, []);
   const lines = body.items as Array<Record<string, unknown>>;
   const batchSoItemIds = lines.map((l) => l?.soItemId).filter((x): x is string => typeof x === 'string' && !!x);
+  const { data: head, error: headErr } = await scopeToCompany(c.get('supabase').from('delivery_orders').select('delivery_type').eq('id', c.req.param('id')), c).maybeSingle();
+  if (headErr) return c.json({ error: 'lookup_failed', reason: headErr.message }, 500);
+  if (head && isPostageDo(head as { delivery_type?: string | null })) {
+    const goods = await resolveItemGroups(c.get('supabase'), lines.map((l) => ({ itemCode: (l?.itemCode as string | null) ?? null, itemGroup: (l?.itemGroup as string | null) ?? null })), activeCompanyId(c) ?? null);
+    for (const [i, g] of goods.entries()) {
+      const byPost = g.itemCode ? postageGoodsRefusal(g) : null;
+      if (byPost) return c.json({ ...byPost.body, failedIndex: i, failedItemCode: g.itemCode, savedBefore: 0 }, byPost.status);
+    }
+  }
   const items: unknown[] = [];
   for (const [i, l] of lines.entries()) {
     const res = await addOneDeliveryOrderItem(c, l ?? {}, batchSoItemIds);
@@ -3292,7 +3301,8 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   }
 
   const qty = it.qty !== undefined ? Number(it.qty) : Number(prev.qty);
-  if (courier.postage && (it.itemCode !== undefined || it.itemGroup !== undefined || qty > Number(prev.qty))) {
+  const otherItem = it.itemCode !== undefined && String(it.itemCode ?? '').trim() !== String(prev.item_code ?? '').trim();
+  if (courier.postage && (otherItem || qty > Number(prev.qty))) {
     const byPost = postageGoodsRefusal({ itemCode: (it.itemCode ?? prev.item_code) as string | null, itemGroup: (it.itemGroup ?? prev.item_group) as string | null });
     if (byPost) return c.json(byPost.body, byPost.status);
   }

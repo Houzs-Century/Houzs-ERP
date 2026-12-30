@@ -233,6 +233,7 @@ describe('goods that cannot go by post, on a postage draft without a courier ord
     ['a sofa added as drop-ship', 'POST', '/do-1/items', { itemCode: 'SOFA-3S', itemGroup: 'sofa', qty: 1, dropShip: true }],
     ['a sofa sent under the accessory group', 'POST', '/do-1/items', { itemCode: 'SOFA-3S', itemGroup: 'accessory', qty: 1, dropShip: true }],
     ['a sofa in a batch', 'POST', '/do-1/items', { items: [{ itemCode: 'SOFA-3S', itemGroup: 'sofa', qty: 1, dropShip: true }] }],
+    ['a pillow and a sofa together, the pillow too', 'POST', '/do-1/items', { items: [{ itemCode: 'PILLOW', itemGroup: 'accessory', qty: 1 }, { itemCode: 'SOFA-3S', itemGroup: 'sofa', qty: 1 }] }],
     ['a line changed into a sofa', 'PATCH', '/do-1/items/goods', { itemCode: 'SOFA-3S', qty: 3, dropShip: true }],
   ])('refuses %s, so the DO never becomes drop-ship', async (_what, method, path, body) => {
     const before = structuredClone(tables);
@@ -246,6 +247,15 @@ describe('goods that cannot go by post, on a postage draft without a courier ord
     expect(head().is_dropship).toBeUndefined();
     expect((await call('PATCH', '/do-1/items/goods', { qty: 1 })).status).toBe(200);
     expect((await call('DELETE', '/do-1/items/goods')).status).toBe(200);
+  });
+
+  test('a product that is no longer an accessory keeps its remark, price and a lower quantity editable, as the form sends the whole line', async () => {
+    tables.mfg_products![0]!.category = 'OTHERS';
+    const form = { itemCode: 'PILLOW', itemGroup: 'accessory', description: 'Pillow', uom: 'UNIT', qty: 2, unitPriceSen: 100 };
+    expect((await call('PATCH', '/do-1/items/goods', { ...form, unitPriceSen: 90, notes: 'gift wrap' })).status).toBe(200);
+    expect((await call('PATCH', '/do-1/items/goods', { ...form, qty: 1 })).status).toBe(200);
+    expect(line('goods')).toMatchObject({ qty: 1, notes: 'gift wrap' });
+    expect(await call('PATCH', '/do-1/items/goods', { ...form, qty: 3 })).toMatchObject({ status: 409, json: { error: 'not_accessory' } });
   });
 
   test('leaves a lorry DO alone', async () => {
