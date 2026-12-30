@@ -8,6 +8,7 @@ import { doHasDownstream } from './downstream-lock';
 import { compactChanges, fieldChange, recordEntityAudit, type AuditActor } from './entity-audit';
 import { chunkIn } from './paginate-all';
 import { courierGuard, type CourierGuard, type Db } from './postage-courier-lock';
+import { overRemaining } from './so-remaining-by-item';
 import { recomputeAllocationAfterSave } from './stock-allocation-job';
 import { stockTxFor } from './stock-post-tx';
 
@@ -72,9 +73,9 @@ async function readDrafts(sb: Sb, companyId: number, soItemIds: readonly string[
 /**
  * Goods picked for a new DO that are already on a draft postage DO (owner 2026-12-30): staff say whether that DO stays,
  * and the new one is made without those goods, or is cancelled so they go by lorry. Asked only when what is left outside
- * the postage DOs does not cover the pick. `answers` is the request's `postageDraft`, by DO id; a DO without one is asked
- * about, and so is a "cancel" for a DO that SPX is booking now; a "keep" for a DO that is no longer a draft is refused.
- * A pick above what is left on the SO is not asked about: the caller refuses it.
+ * the postage DOs does not cover the pick, one DO at a time: each question counts with the answers so far. `answers` is
+ * the request's `postageDraft`, by DO id; a "cancel" for a DO that SPX is booking now is asked again, and a "keep" for a
+ * DO that is no longer a draft is refused, as is a pick above what is left on the SO.
  * `moreGoods`: the new DO also has goods that come from no SO line. Nothing is written here: `cancel` goes to
  * `cancelPostageDrafts` once the new DO is saved. A failed read is a refusal, never "no postage DO".
  */
@@ -93,48 +94,48 @@ export async function choosePostageDrafts(
   }
   if (read.dos.length === 0) return { ok: true, left: pickOf, cancel: [] };
   const remaining = await readRemaining([...pickOf.keys()]);
-  if ([...pickOf].some(([id, qty]) => qty > (remaining.get(id) ?? 0))) return { ok: true, left: pickOf, cancel: [] };
+  const over = [...pickOf].find(([id, qty]) => qty > (remaining.get(id) ?? 0));
+  if (over) return { ok: false, status: 409, body: overRemaining(over[0], remaining.get(over[0]) ?? 0, over[1]) };
 
   const lines = read.lines.filter((l) => Number(l.qty) > 0);
   const freeBeside = (soItemId: string, doIds: ReadonlySet<string>) =>
     Math.max(0, (remaining.get(soItemId) ?? 0) - total(lines.filter((l) => l.so_item_id === soItemId && doIds.has(l.delivery_order_id))));
+  const neededFrom = (soItemId: string, kept: ReadonlySet<string>) => Math.max(0, (pickOf.get(soItemId) ?? 0) - freeBeside(soItemId, kept));
+  const wantedFrom = (d: DraftDo, kept: ReadonlySet<string>) =>
+    lines.filter((l) => l.delivery_order_id === d.id && l.so_item_id !== null && neededFrom(l.so_item_id, kept) > 0);
   const every = new Set(read.dos.map((d) => d.id));
-  const neededOf = (soItemId: string) => Math.max(0, (pickOf.get(soItemId) ?? 0) - freeBeside(soItemId, every));
-  const wanted = (l: DraftLine): boolean => l.so_item_id !== null && neededOf(l.so_item_id) > 0;
-  const asked = read.dos.filter((d) => lines.some((l) => l.delivery_order_id === d.id && wanted(l))).map((d) => {
+  const asked = read.dos.filter((d) => wantedFrom(d, every).length > 0).map((d) => {
     const waiting = Boolean(d.courier_order_ref || d.courier_tracking_no);
     return { d, waiting, answer: waiting && given[d.id] === 'cancel' ? undefined : given[d.id] };
   });
   if (asked.length === 0) return { ok: true, left: pickOf, cancel: [] };
 
-  const leftWithout = (gone: typeof asked) => {
-    const ids = new Set(gone.map((a) => a.d.id));
-    const kept = new Set([...every].filter((id) => !ids.has(id)));
-    return new Map([...pickOf].map(([id, qty]) => [id, lines.some((l) => l.so_item_id === id) ? Math.min(qty, freeBeside(id, kept)) : qty]));
-  };
+  const keptWithout = (gone: typeof asked) => new Set([...every].filter((id) => !gone.some((a) => a.d.id === id)));
+  const leftBeside = (kept: ReadonlySet<string>) => new Map([...pickOf].map(([id, qty]) => [id, Math.min(qty, freeBeside(id, kept))]));
   const goods = picks.filter((p) => !isServiceLine({ itemGroup: p.itemGroup, itemCode: p.itemCode }));
   const hasGoods = (of: ReadonlyMap<string, number>) => moreGoods || (goods.length > 0 ? goods : picks).some((p) => (of.get(p.soItemId) ?? 0) > 0);
-  const left = leftWithout(asked.filter((a) => a.answer === 'cancel'));
+  const cancelled = asked.filter((a) => a.answer === 'cancel');
+  const kept = keptWithout(cancelled);
+  const left = leftBeside(kept);
   const goesByLorry = hasGoods(left);
 
-  const open = asked.filter((a) => a.answer === undefined);
-  if (open.length > 0) {
-    const dos = open.map(({ d, waiting }): PostageDraftQuestion => {
-      const own = lines.filter((l) => l.delivery_order_id === d.id);
-      const others = own.filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code })
-        && (l.so_item_id === null || total(own.filter((o) => o.so_item_id === l.so_item_id)) > neededOf(l.so_item_id)));
-      return {
-        doId: d.id, doNumber: d.do_number, createdAt: d.created_at, waiting,
-        goods: own.filter(wanted).map((l) => ({ name: l.description?.trim() || l.item_code, qty: Number(l.qty) })),
-        goodsLeft: others.length > 0,
-        otherSos: [...new Set(others.flatMap((l) => read.docOf.get(l.so_item_id ?? '') ?? []))].sort(),
-      };
-    });
-    const canGoOn = hasGoods(leftWithout(asked.filter((a) => !a.waiting && a.answer !== 'keep')));
-    const names = dos.map((q) => q.doNumber).join(', ');
+  const open = asked.filter((a) => a.answer === undefined && wantedFrom(a.d, kept).length > 0);
+  const next = open.find((a) => !a.waiting) ?? open.at(0);
+  if (next) {
+    const { d, waiting } = next;
+    const own = lines.filter((l) => l.delivery_order_id === d.id);
+    const others = own.filter((l) => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code })
+      && (l.so_item_id === null || total(own.filter((o) => o.so_item_id === l.so_item_id)) > neededFrom(l.so_item_id, kept)));
+    const postageDo: PostageDraftQuestion = {
+      doId: d.id, doNumber: d.do_number, createdAt: d.created_at, waiting,
+      goods: wantedFrom(d, kept).map((l) => ({ name: l.description?.trim() || l.item_code, qty: Number(l.qty) })),
+      goodsLeft: others.length > 0,
+      otherSos: [...new Set(others.flatMap((l) => read.docOf.get(l.so_item_id ?? '') ?? []))].sort(),
+    };
+    const canGoOn = hasGoods(leftBeside(keptWithout(asked.filter((a) => !a.waiting && a.answer !== 'keep'))));
     return {
       ok: false, status: 409,
-      body: { error: 'on_postage_draft', message: `These goods are already on ${names} (postage, draft). Choose whether they stay on it or go by lorry.`, companyId, otherGoods: goesByLorry, canGoOn, dos },
+      body: { error: 'on_postage_draft', message: `These goods are already on ${d.do_number} (postage, draft). Choose whether they stay on it or go by lorry.`, companyId, otherGoods: goesByLorry, canGoOn, postageDo },
     };
   }
   if (!goesByLorry) {
@@ -143,7 +144,7 @@ export async function choosePostageDrafts(
   }
 
   const cancel: PostageDraftToCancel[] = [];
-  for (const { d } of asked.filter((a) => a.answer === 'cancel')) {
+  for (const { d } of cancelled) {
     const [guard, lock] = await Promise.all([courierGuard(sb, companyId, d.id, 'cancel'), doHasDownstream(sb as unknown as Parameters<typeof doHasDownstream>[0], d.id)]);
     if (guard.refusal) return { ok: false, ...guard.refusal };
     if (lock) return { ok: false, status: 409, body: { ...lock, message: `${d.do_number} was not cancelled and no lorry DO was created. ${lock.message}` } };

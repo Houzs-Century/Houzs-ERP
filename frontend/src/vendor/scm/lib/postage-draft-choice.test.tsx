@@ -12,14 +12,15 @@ let question: Record<string, unknown>;
 
 beforeEach(() => {
   bodies.length = 0;
-  question = { companyId: 1, otherGoods: true, canGoOn: true, dos: [draft(1)] };
+  question = { companyId: 1, otherGoods: true, canGoOn: true, postageDo: draft(1) };
   localStorage.setItem(AUTH_TOKEN_KEY, "test-token");
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     bodies.push(body);
-    return body.postageDraft
+    const answered = Object.keys((body.postageDraft ?? {}) as object).length;
+    return answered > (question.then ? 1 : 0)
       ? new Response(JSON.stringify({ id: "new", doNumber: "HC-DO-9" }), { status: 201 })
-      : new Response(JSON.stringify({ error: "on_postage_draft", message: "x", ...question }), { status: 409 });
+      : new Response(JSON.stringify({ error: "on_postage_draft", message: "x", ...question, ...(answered ? { postageDo: question.then } : {}) }), { status: 409 });
   }));
 });
 
@@ -28,7 +29,7 @@ const click = async (el: HTMLElement) => { await act(async () => { fireEvent.cli
 const button = (name: string) => screen.findByRole("button", { name });
 
 test("nothing is picked at first; the pick goes with the second try", async () => {
-  question.dos = [draft(1, { goodsLeft: true, otherSos: ["HC-SO-44"] })];
+  question.postageDo = draft(1, { goodsLeft: true, otherSos: ["HC-SO-44"] });
   const done = convert();
   expect((await button("Continue") as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByText("2 x Bamboo Pillow")).toBeTruthy();
@@ -41,7 +42,7 @@ test("nothing is picked at first; the pick goes with the second try", async () =
 });
 
 test("goods that come from no SO are named without one", async () => {
-  question.dos = [draft(1, { goodsLeft: true })];
+  question.postageDo = draft(1, { goodsLeft: true });
   const done = convert().catch(() => null);
   expect(await screen.findByText("HC-DO-1 also carries other goods. They need a new postage DO.")).toBeTruthy();
   await click(await button("Back"));
@@ -56,7 +57,7 @@ test("Back creates nothing", async () => {
 });
 
 test("a DO that SPX is booking cannot be cancelled; the other goods can go", async () => {
-  question.dos = [draft(1, { waiting: true })];
+  question.postageDo = draft(1, { waiting: true });
   const done = convert();
   await screen.findByText("These goods are being booked with SPX");
   expect(screen.queryByRole("radio")).toBeNull();
@@ -67,7 +68,7 @@ test("a DO that SPX is booking cannot be cancelled; the other goods can go", asy
 });
 
 test("with no other goods nothing is said about them", async () => {
-  Object.assign(question, { otherGoods: false, canGoOn: false, dos: [draft(1, { waiting: true })] });
+  Object.assign(question, { otherGoods: false, canGoOn: false, postageDo: draft(1, { waiting: true }) });
   const done = convert().catch(() => null);
   await screen.findByText("These goods are being booked with SPX");
   expect(screen.queryByText(/other goods/i)).toBeNull();
@@ -75,15 +76,16 @@ test("with no other goods nothing is said about them", async () => {
   await done;
 });
 
-test("one of two postage DOs is being booked: the question about the other one still comes", async () => {
-  Object.assign(question, { otherGoods: false, canGoOn: true, dos: [draft(1, { waiting: true }), draft(2)] });
+test("the server's question about a second postage DO comes after the first answer, and both answers are sent", async () => {
+  question.then = draft(2);
   const done = convert();
-  await click(await button("Convert the other goods"));
+  await click(await screen.findByLabelText(/Cancel the postage DO and send by lorry/));
+  await click(await button("Continue"));
   expect(await screen.findByText("HC-DO-2")).toBeTruthy();
-  await click(screen.getByLabelText(/Cancel the postage DO and send by lorry/));
+  await click(screen.getByLabelText(/Keep the postage DO/));
   await click(await button("Continue"));
   await done;
-  expect(bodies[1]!.postageDraft).toEqual({ "do-1": "keep", "do-2": "cancel" });
+  expect(bodies.map((b) => b.postageDraft)).toEqual([undefined, { "do-1": "cancel" }, { "do-1": "cancel", "do-2": "keep" }]);
 });
 
 test("two SOs converted at once are asked one after the other", async () => {

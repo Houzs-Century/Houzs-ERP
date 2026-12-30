@@ -4,18 +4,26 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { Env, Variables } from '../src/scm/env';
 
 const tables: Record<string, Row[]> = {};
-const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false, mode: undefined as string | undefined, soSyncs: 0 };
+const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false, failSoLineRead: false, mode: undefined as string | undefined, soSyncs: 0 };
 
 function client() {
   const sb = fakeSb(tables);
   const from = sb.from;
+  const failed: unknown = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'connection lost' } }).then(ok) : () => failed) });
   sb.from = (t: string) => {
     const q = from(t);
+    if (t === 'mfg_sales_order_items' && hook.failSoLineRead) {
+      const select = q.select;
+      q.select = (cols?: string, opts?: { count?: string; head?: boolean }) => {
+        if (cols !== 'doc_no') return select(cols, opts);
+        hook.failSoLineRead = false;
+        return failed as typeof q;
+      };
+    }
     if (t === 'delivery_orders') {
       const select = q.select;
       q.select = (cols?: string, opts?: { count?: string; head?: boolean }) => {
         if (!hook.failRead || !(cols ?? '').includes('courier_order_ref')) return select(cols, opts);
-        const failed: unknown = new Proxy({}, { get: (_t, prop) => (prop === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'connection lost' } }).then(ok) : () => failed) });
         return failed as typeof q;
       };
     }
@@ -79,7 +87,7 @@ const shipLorryDo = (soItemId: string, code: string, qty: number): void => {
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
-  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false, mode: undefined, soSyncs: 0 });
+  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false, failSoLineRead: false, mode: undefined, soSyncs: 0 });
   Object.assign(tables, {
     mfg_sales_orders: [so('SO-1'), so('SO-2')],
     mfg_sales_order_items: [soLine('mat', 'SO-1', 'MATT', 'MATTRESS', 1), soLine('pil', 'SO-1', 'PILLOW', 'ACCESSORY', 2), soLine('bol', 'SO-2', 'BOLSTER', 'ACCESSORY', 1)],
@@ -103,7 +111,7 @@ describe('Convert to DO with goods on a draft postage DO', () => {
     expect(out.noWrite).toBe(true);
     expect(out.json).toMatchObject({
       error: 'on_postage_draft', otherGoods: true,
-      dos: [{ doId: 'post-1', doNumber: 'HC-DO-1', waiting: false, goods: [{ name: 'pillow name', qty: 2 }], otherSos: [] }],
+      postageDo: { doId: 'post-1', doNumber: 'HC-DO-1', waiting: false, goods: [{ name: 'pillow name', qty: 2 }], otherSos: [] },
     });
     expect(newDos()).toHaveLength(0);
     expect(postageStatus()).toBe('DRAFT');
@@ -135,21 +143,21 @@ describe('Convert to DO with goods on a draft postage DO', () => {
 
   test('names the SO whose goods would need a new postage DO', async () => {
     tables.delivery_order_items!.push(doLine('l2', 'bol', 'BOLSTER', 1));
-    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: ['SO-2'] });
+    expect((await convert()).json.postageDo).toMatchObject({ goodsLeft: true, otherSos: ['SO-2'] });
   });
 
   test('says so when goods on the postage DO come from no SO line; a charge line is not goods', async () => {
     const own = (code: string, group: string) => ({ ...doLine('l2', '', code, 1), so_item_id: null, item_group: group });
     tables.delivery_order_items!.push(own('SVC-DELIVERY', 'SERVICE'));
-    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: false, otherSos: [] });
+    expect((await convert()).json.postageDo).toMatchObject({ goodsLeft: false, otherSos: [] });
     tables.delivery_order_items!.push({ ...own('PROTECTOR', 'ACCESSORY'), id: 'l3' });
-    expect((await convert()).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: [] });
+    expect((await convert()).json.postageDo).toMatchObject({ goodsLeft: true, otherSos: [] });
   });
 
   test('names the own SO when the lorry takes only part of what the postage DO carries', async () => {
     tables.mfg_sales_order_items!.find((l) => l.id === 'pil')!.qty = 4;
-    expect((await convert({ picks: [{ soItemId: 'pil', qty: 3 }] })).json.dos[0]).toMatchObject({ goodsLeft: true, otherSos: ['SO-1'] });
-    expect((await convert({ picks: [{ soItemId: 'pil', qty: 4 }] })).json.dos[0]).toMatchObject({ goodsLeft: false, otherSos: [] });
+    expect((await convert({ picks: [{ soItemId: 'pil', qty: 3 }] })).json.postageDo).toMatchObject({ goodsLeft: true, otherSos: ['SO-1'] });
+    expect((await convert({ picks: [{ soItemId: 'pil', qty: 4 }] })).json.postageDo).toMatchObject({ goodsLeft: false, otherSos: [] });
   });
 
   test('the cancel leaves the SO status alone: the new DO sets it once it has shipped', async () => {
@@ -180,7 +188,7 @@ describe('Convert to DO with goods on a draft postage DO', () => {
   test('a postage DO that SPX is booking: only keep works, "cancel" is asked again', async () => {
     tables.delivery_orders![0]!.courier_order_ref = 'HC-DO-1';
     const out = await convert({ postageDraft: { 'post-1': 'cancel' } });
-    expect(out.json).toMatchObject({ error: 'on_postage_draft', dos: [{ waiting: true }] });
+    expect(out.json).toMatchObject({ error: 'on_postage_draft', postageDo: { waiting: true } });
     expect(postageStatus()).toBe('DRAFT');
     expect((await convert({ postageDraft: { 'post-1': 'keep' } })).status).toBe(201);
   });
@@ -206,6 +214,25 @@ describe('Convert to DO with goods on a draft postage DO', () => {
     expect(newDos()).toHaveLength(0);
   });
 
+  test('two postage DOs share an SO line: the second is asked about only when it is needed, and counts with the first answer', async () => {
+    tables.delivery_orders!.push(postage({ id: 'post-2', do_number: 'HC-DO-2' }));
+    tables.delivery_order_items = [doLine('l1', 'pil', 'PILLOW', 1), doLine('l2', 'pil', 'PILLOW', 1, 'post-2')];
+    const picks = [{ soItemId: 'pil', qty: 1 }];
+    expect((await convert({ picks })).json.postageDo).toMatchObject({ doId: 'post-1', goodsLeft: false });
+    expect((await convert({ picks, postageDraft: { 'post-1': 'keep' } })).json.postageDo).toMatchObject({ doId: 'post-2', goodsLeft: false });
+    const out = await convert({ picks, postageDraft: { 'post-1': 'cancel' } });
+    expect(linesOf(out.json.id)).toEqual([['pil', 1]]);
+    expect(tables.delivery_orders!.find((d) => d.id === 'post-2')!.status).toBe('DRAFT');
+  });
+
+  test('two postage DOs share an SO line: the second names what the lorry does not take', async () => {
+    tables.mfg_sales_order_items!.find((l) => l.id === 'pil')!.qty = 3;
+    tables.delivery_orders!.push(postage({ id: 'post-2', do_number: 'HC-DO-2' }));
+    tables.delivery_order_items = [doLine('l1', 'pil', 'PILLOW', 1), doLine('l2', 'pil', 'PILLOW', 2, 'post-2')];
+    const out = await convert({ picks: [{ soItemId: 'pil', qty: 2 }], postageDraft: { 'post-1': 'cancel' } });
+    expect(out.json.postageDo).toMatchObject({ doId: 'post-2', goodsLeft: true, otherSos: ['SO-1'] });
+  });
+
   test('keep for a postage DO that was cancelled meanwhile is refused, not sent by lorry', async () => {
     tables.delivery_orders![0]!.status = 'CANCELLED';
     const out = await convert({ postageDraft: { 'post-1': 'keep' } });
@@ -219,7 +246,8 @@ describe('Convert to DO with goods on a draft postage DO', () => {
     tables.delivery_orders![0]!.courier_order_ref = 'HC-DO-1';
     tables.delivery_order_items!.push(doLine('l2', 'bol', 'BOLSTER', 1, 'post-2'));
     const picks = [{ soItemId: 'pil', qty: 2 }, { soItemId: 'bol', qty: 1 }];
-    expect((await convert({ picks })).json).toMatchObject({ otherGoods: false, canGoOn: true, dos: [{ waiting: true }, { waiting: false }] });
+    expect((await convert({ picks })).json).toMatchObject({ otherGoods: false, canGoOn: true, postageDo: { doId: 'post-2', waiting: false } });
+    expect((await convert({ picks, postageDraft: { 'post-2': 'cancel' } })).json).toMatchObject({ canGoOn: true, postageDo: { doId: 'post-1', waiting: true } });
     const out = await convert({ picks, postageDraft: { 'post-1': 'keep', 'post-2': 'cancel' } });
     expect(linesOf(out.json.id)).toEqual([['bol', 1]]);
     expect(postageStatus()).toBe('DRAFT');
@@ -268,6 +296,11 @@ describe('the New DO form asks the same', () => {
     }
     expect(postageStatus()).toBe('DRAFT');
     expect(newDos()).toHaveLength(1);
+  });
+  test('a failed read of the SO lines never skips the question', async () => {
+    hook.failSoLineRead = true;
+    expect((await save()).status).toBe(409);
+    expect(newDos()).toHaveLength(0);
   });
   test('keep with a line of its own beside the SO: that line still goes by lorry', async () => {
     const out = await save({ items: [{ soItemId: 'pil', itemCode: 'PILLOW', qty: 2 }, { itemCode: 'EXTRA', itemGroup: 'MATTRESS', qty: 1 }], postageDraft: { 'post-1': 'keep' } });

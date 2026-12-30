@@ -4,14 +4,13 @@ import { CenteredModal } from '../components/Modal';
 import { fmtDate } from '../../shared/format';
 import { waitingDoHref } from './postage-held';
 
-/** One postage DO of the server's 409 `on_postage_draft` (backend scm/lib/postage-draft-choice.ts). */
+/** The postage DO of the server's 409 `on_postage_draft` (backend scm/lib/postage-draft-choice.ts). */
 export type PostageDraft = {
   doId: string; doNumber: string; createdAt: string | null; waiting: boolean;
   goods: { name: string; qty: number }[]; goodsLeft: boolean; otherSos: string[];
 };
 export type PostageDraftAnswer = 'keep' | 'cancel';
-type Refusal = { companyId: number | null; otherGoods: boolean; canGoOn: boolean };
-type Asked = Refusal & { postageDo: PostageDraft };
+type Asked = { companyId: number | null; otherGoods: boolean; canGoOn: boolean; postageDo: PostageDraft };
 
 const BTN = 'inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-[13px] font-semibold disabled:opacity-50 sm:min-h-[40px]';
 const PLAIN = `${BTN} border border-border bg-surface text-ink`;
@@ -80,21 +79,13 @@ function ask(asked: Asked): Promise<PostageDraftAnswer | null> {
 let last: Promise<unknown> = Promise.resolve();
 
 /**
- * Asks about each postage DO of the refusal, one after the other. Null when staff go back. Delivery Planning converts
- * several SOs at once, so a second question waits until the first is answered. `otherGoods`: goods are left for the lorry
- * when all these DOs are kept; `canGoOn`: goods are left when every DO that can be cancelled is cancelled.
+ * Asks about the postage DO of the refusal; the server asks about the next one, if any, after this answer. Null when
+ * staff go back. Delivery Planning converts several SOs at once, so a second question waits until the first is answered.
+ * `otherGoods`: goods are left for the lorry when this DO is kept; `canGoOn`: goods are left when every DO that can be
+ * cancelled is cancelled.
  */
-export function askPostageDrafts({ dos, ...refusal }: Refusal & { dos: PostageDraft[] }): Promise<Record<string, PostageDraftAnswer> | null> {
-  const run = async () => {
-    const answers: Record<string, PostageDraftAnswer> = {};
-    for (const postageDo of dos) {
-      const answer = await ask({ postageDo, ...refusal });
-      if (answer === null) return null;
-      answers[postageDo.doId] = answer;
-    }
-    return answers;
-  };
-  const mine = last.then(run);
-  last = mine.catch(() => null);
+export function askPostageDraft(asked: Asked): Promise<PostageDraftAnswer | null> {
+  const mine = last.then(() => ask(asked), () => ask(asked));
+  last = mine;
   return mine;
 }

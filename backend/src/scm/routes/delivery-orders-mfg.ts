@@ -104,7 +104,7 @@ import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mo
 import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls, withSoLineCosts } from '../lib/do-item-row';
 import { salesRepSoScopeIds, soDocNosInSight } from '../lib/so-self-scope';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
-import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
+import { isSoLineOverDelivered, overRemaining, soRemainingByItemId } from '../lib/so-remaining-by-item';
 import { lineLinkItemMismatch, assertLinkedLineItemsMatch } from '../lib/line-link-item-identity';
 import { checkStockAvailability, shortStockResponse, stockCheckableLines, uncoveredStockCheckLines, type StockShortage } from '../lib/check-stock-availability';
 import { findSofaLinesWithoutCompleteBatch, sofaNoCompleteBatchResponse, findIncompleteSofaSets, sofaIncompleteSetResponse, detectSofaSoItemIds } from '../lib/sofa-batch-guard';
@@ -2109,13 +2109,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
       const remaining = (await remainingProm)();
       for (const [sid, addQty] of additions) {
         const rem = remaining.get(sid) ?? 0;
-        if (addQty > rem) {
-          return c.json({
-            error: 'over_remaining',
-            message: `Pick qty ${addQty} exceeds remaining ${rem} on the linked Sales Order line.`,
-            soItemId: sid, remaining: rem, requested: addQty,
-          }, 409);
-        }
+        if (addQty > rem) return c.json(overRemaining(sid, rem, addQty), 409);
       }
     }
   }
