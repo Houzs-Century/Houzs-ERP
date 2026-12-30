@@ -2,7 +2,9 @@ import { HARD_BOUND_COMPANY_ID } from './binding-mode';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { scopeToCompanyId, type CompanyScopeCtx } from './companyScope';
 import { mapBounded } from './concurrency';
+import { customerMessaged } from './contacted-orders';
 import type { BoardDo } from './delivery-board-maps';
+import { KIND_AFTER_STATUS, KIND_AUTOMATION } from './delivery-message-kinds';
 import { lorryDosOnly } from './delivery-type';
 import { DONE_POSTAGE, TO_SEND_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
@@ -24,12 +26,13 @@ const MARKED_BY = 'auto-allocation';
 /** Statuses with no message conversation running: nothing sent yet, or the lorry delivery is finished. */
 const NO_CONVERSATION: ReadonlySet<string> = new Set(['', 'To Send Delivery Date', 'Done Delivered']);
 
-/** Can the system put "To Send Postage" over this status? */
-export const canMarkOver = (status: string | null | undefined): boolean => NO_CONVERSATION.has((status ?? '').trim());
+/** Can the system put "To Send Postage" over this status? `lorryArrived`: the SO has lorry DOs and every one has arrived, which ends a Driver Info conversation. */
+export const canMarkOver = (status: string | null | undefined, lorryArrived: boolean): boolean =>
+  NO_CONVERSATION.has((status ?? '').trim()) || (lorryArrived && status === KIND_AFTER_STATUS.driver_info);
 
 /** A Postage Confirm went out while the system set or took back the mark: the SO still moves to "Done Postage". */
 export const onlyTheMarkMoved = (atSend: string | null, now: string | null, sentStatus: string): boolean =>
-  sentStatus === DONE_POSTAGE && [atSend, now].every((s) => s === TO_SEND_POSTAGE || canMarkOver(s));
+  sentStatus === DONE_POSTAGE && [atSend, now].every((s) => s === TO_SEND_POSTAGE || canMarkOver(s, true));
 
 type Head = { doc_no: string; status: string | null; version: number | null; delivery_message_status: string | null; postage_converted_at: string | null };
 const HEAD = 'doc_no, status, version, delivery_message_status, postage_converted_at';
@@ -41,7 +44,7 @@ async function readAll<T>(values: readonly string[], what: string, read: Paramet
   return r.data;
 }
 
-/** Which of these Houzs SOs are in Postage Planning by its own rule (`leftGoesByPost`). Throws on a failed read. */
+/** Which of these Houzs SOs are in Postage Planning by its own rule (`leftGoesByPost`), with no conversation running. Throws on a failed read. */
 async function goingByPost(sb: Sb, heads: readonly Head[]): Promise<Set<string>> {
   const docNos = heads.map((h) => h.doc_no);
   if (docNos.length === 0) return new Set();
@@ -62,7 +65,7 @@ async function goingByPost(sb: Sb, heads: readonly Head[]): Promise<Set<string>>
   return new Set(heads.filter((h) => leftGoesByPost({
     companyCode: POSTAGE_COMPANY_CODE, status: String(h.status ?? '').toUpperCase(),
     accessoriesLeft: accessoriesLeft.has(h.doc_no), lorryDos: lorryDos.get(h.doc_no) ?? [],
-  })).map((h) => h.doc_no));
+  }) && (h.delivery_message_status === TO_SEND_POSTAGE || canMarkOver(h.delivery_message_status, lorryDos.has(h.doc_no)))).map((h) => h.doc_no));
 }
 
 type Audit = { so_doc_no: string; source: string | null; field_changes: Array<{ field?: string; from?: string | null; to?: string | null }>; created_at: string };
@@ -77,6 +80,14 @@ async function statusBeforeMark(sb: Sb, docNos: readonly string[]): Promise<Map<
   for (const r of rows) if (!last.has(r.so_doc_no) || r.created_at > last.get(r.so_doc_no)!.created_at) last.set(r.so_doc_no, r);
   return new Map([...last].filter(([, r]) => r.source === MARKED_BY)
     .map(([doc, r]) => [doc, r.field_changes.find((f) => f.field === 'deliveryMessageStatus')?.from ?? null]));
+}
+
+async function postageConfirmSent(sb: Sb, docNos: readonly string[]): Promise<Set<string>> {
+  // company-scope: a log row carries the sender's active company, not the SO's; these doc_nos are Houzs SOs read with scope.
+  const rows = await readAll<{ doc_no: string }>(docNos, 'the messages sent', (batch, from, to) =>
+    sb.from('wa_message_log').select('id, doc_no').eq('source', 'delivery-planning').eq('success', true).in('doc_no', batch)
+      .like('payload', `%"automation":"${KIND_AUTOMATION.postage}"%`).order('id').range(from, to));
+  return new Set(rows.map((r) => r.doc_no));
 }
 
 async function write(sb: Sb, { head, to }: Change): Promise<boolean> {
@@ -95,7 +106,9 @@ async function write(sb: Sb, { head, to }: Change): Promise<boolean> {
 /**
  * Put "To Send Postage" on the SOs that can be asked for a postage address now, and take the system's own mark back from
  * those that cannot any more. Nothing is sent. `ready`: SOs whose goods still to deliver the allocation has just found all
- * accessories and all READY. An SO someone saved meanwhile is left for the next allocation. Throws on a failed read.
+ * accessories and all READY. An SO that got Postage Confirm already is left alone, and one someone saved meanwhile waits for
+ * the next allocation. An earlier status that holds stock comes back as a blank: with its hold the SO would win the stock
+ * again, be marked again and lose it again, at every allocation. Throws on a failed read.
  */
 export async function syncToSendPostage(sb: Sb, ready: readonly string[]): Promise<{ marked: string[]; takenBack: string[] }> {
   const [candidates, marked] = await Promise.all([
@@ -103,15 +116,20 @@ export async function syncToSendPostage(sb: Sb, ready: readonly string[]): Promi
     paginateAll<Head>((from, to) => scopeToCompanyId(sb.from('mfg_sales_orders').select(HEAD), HOUZS).eq('delivery_message_status', TO_SEND_POSTAGE).order('doc_no').range(from, to)),
   ]);
   if (marked.error || marked.truncated) throw new Error('could not read the marked SOs');
-  const open = candidates.filter((h) => !h.postage_converted_at && (h.delivery_message_status === TO_SEND_POSTAGE || canMarkOver(h.delivery_message_status)));
+  const open = candidates.filter((h) => !h.postage_converted_at && (h.delivery_message_status === TO_SEND_POSTAGE || canMarkOver(h.delivery_message_status, true)));
   const toSend = await goingByPost(sb, open);
 
   const lost = (marked.data ?? []).filter((h) => !toSend.has(h.doc_no));
-  const before = lost.length > 0 ? await statusBeforeMark(sb, lost.map((h) => h.doc_no)) : new Map<string, string | null>();
+  const found = open.filter((h) => toSend.has(h.doc_no) && h.delivery_message_status !== TO_SEND_POSTAGE);
+  const [before, sent] = await Promise.all([statusBeforeMark(sb, lost.map((h) => h.doc_no)), postageConfirmSent(sb, [...lost, ...found].map((h) => h.doc_no))]);
+  const backTo = (docNo: string): string | null => {
+    const earlier = before.get(docNo) ?? null;
+    return customerMessaged(HOUZS, earlier) ? null : earlier;
+  };
   const changes: Change[] = [
-    ...lost.filter((h) => before.has(h.doc_no)).map((head) => ({ head, to: before.get(head.doc_no)! })),
-    ...open.filter((h) => toSend.has(h.doc_no) && h.delivery_message_status !== TO_SEND_POSTAGE).map((head) => ({ head, to: TO_SEND_POSTAGE })),
-  ].slice(0, MOST_MARKS);
+    ...lost.filter((h) => before.has(h.doc_no)).map((head) => ({ head, to: backTo(head.doc_no) })),
+    ...found.map((head) => ({ head, to: TO_SEND_POSTAGE })),
+  ].filter((change) => !sent.has(change.head.doc_no)).slice(0, MOST_MARKS);
   const saved = await mapBounded(changes, CALLS_AT_ONCE, async (change) => ({ change, ok: await write(sb, change) }));
   const done = (isMark: boolean) => saved.filter((s) => s.ok && (s.change.to === TO_SEND_POSTAGE) === isMark).map((s) => s.change.head.doc_no);
   return { marked: done(true), takenBack: done(false) };

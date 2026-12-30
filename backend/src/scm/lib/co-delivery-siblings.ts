@@ -19,6 +19,9 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from './companyScope';
+import { lorryDosOnly } from './delivery-type';
+import { TO_SEND_POSTAGE } from './message-status-values';
+import { doHasArrived } from '../shared/do-shipped-states';
 import { effectiveSoDelivery, type SoDeliveryDateRow } from '../shared';
 import { normalizePhone } from '../shared/phone';
 import { salesOrderRefOf } from '../../../../shared/src/lib/customer-ref';
@@ -155,7 +158,7 @@ export async function findDeliverySiblings(
     const eff = effectiveSoDelivery(r as SoDeliveryDateRow);
     if (!eff) continue;
     if (!targets.has(groupKey(phone, companyId, eff))) continue;
-    if (!isSendableDeliverySibling(r.delivery_message_status as string | null)) continue;
+    if (r.delivery_message_status !== TO_SEND_POSTAGE && !isSendableDeliverySibling(r.delivery_message_status as string | null)) continue;
     seen.add(docNo);
     siblings.push({
       so_doc_no: docNo,
@@ -168,5 +171,12 @@ export async function findDeliverySiblings(
       delivery_message_status: (r.delivery_message_status as string | null) ?? null,
     });
   }
-  return { siblings };
+  const marked = siblings.filter((s) => s.delivery_message_status === TO_SEND_POSTAGE).map((s) => s.so_doc_no);
+  if (marked.length === 0) return { siblings };
+  const { data: lorry, error: lorryErr } = await lorryDosOnly(scopeToAllowedCompanies(
+    sb.from('delivery_orders').select('so_doc_no, status').in('so_doc_no', marked).neq('status', 'CANCELLED'), c,
+  ));
+  if (lorryErr) return { siblings: [], readError: { code: 'sibling_candidate_load_failed', reason: lorryErr.message } };
+  const onLorry = new Set(((lorry ?? []) as Array<{ so_doc_no: string; status: string | null }>).filter((d) => !doHasArrived(d.status)).map((d) => d.so_doc_no));
+  return { siblings: siblings.filter((s) => s.delivery_message_status !== TO_SEND_POSTAGE || onLorry.has(s.so_doc_no)) };
 }

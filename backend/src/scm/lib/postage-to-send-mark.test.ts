@@ -21,12 +21,15 @@ const ship = (id: string, docNo: string, status: string, type: string, soItemId:
   own.do_items = [{ id: `${id}-1`, qty: 1, delivery_order_id: id }];
 };
 const stock = (itemCode: string, qty: number) => tables.inventory_balances!.push({ warehouse_id: 'WH', item_code: itemCode, variant_key: '', qty, company_id: 1 });
+const sentPostage = (docNo: string) => tables.wa_message_log!.push({
+  id: `log-${docNo}`, doc_no: docNo, company_id: 2, source: 'delivery-planning', success: true, payload: JSON.stringify({ phone: '+60', name: 'A', automation: 'Postage Confirm', attributes: {} }),
+});
 const statusOf = (docNo: string) => tables.mfg_sales_orders!.find((r) => r.doc_no === docNo)!.delivery_message_status;
 const sweep = async () => { expect(await recomputeSoStockAllocation(fakeSb(tables))).toMatchObject({ ok: true }); };
 
 beforeEach(() => {
   tables = Object.fromEntries(['mfg_sales_orders', 'mfg_sales_order_items', 'mfg_so_audit_log', 'mfg_so_status_changes', 'mfg_products', 'delivery_orders', 'delivery_order_items',
-    'delivery_returns', 'delivery_return_items', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
+    'delivery_returns', 'delivery_return_items', 'wa_message_log', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
   tables.warehouses = [{ id: 'WH', code: 'KL', name: 'KL WAREHOUSE', type: 'WAREHOUSE', company_id: 1 }];
   tables.stock_allocation_recompute_lock = [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }];
   stock('accessory-1', 5);
@@ -39,6 +42,11 @@ describe('a stock allocation puts "To Send Postage" on the SOs ready for Postage
     ['the lorry delivery is finished, a pillow left', () => {
       so('SO-1', { delivery_message_status: 'Done Delivered' }); item('a', 'SO-1'); item('b', 'SO-1', 'mattress'); ship('1', 'SO-1', 'DELIVERED', 'LORRY', 'b');
     }, 'To Send Postage'],
+    ['the lorry brought the mattress after Driver Info was sent, a pillow left', () => {
+      so('SO-1', { delivery_message_status: 'Done Driver Information' }); item('a', 'SO-1'); item('b', 'SO-1', 'mattress'); ship('1', 'SO-1', 'DELIVERED', 'LORRY', 'b');
+    }, 'To Send Postage'],
+    ['Driver Info was sent and no lorry DO has arrived', () => { so('SO-1', { delivery_message_status: 'Done Driver Information' }); item('a', 'SO-1'); }, 'Done Driver Information'],
+    ['Postage Confirm went out while the status could not be saved', () => { so('SO-1'); item('a', 'SO-1'); sentPostage('SO-1'); }, null],
     ['one accessory not in stock', () => { so('SO-1'); item('a', 'SO-1'); item('b', 'SO-1', 'accessory', { item_code: 'NONE' }); }, null],
     ['a mattress still to deliver', () => { stock('mattress-1', 1); so('SO-1'); item('a', 'SO-1'); item('b', 'SO-1', 'mattress'); }, null],
     ['on hold', () => { so('SO-1', { on_hold: true }); item('a', 'SO-1'); }, null],
@@ -91,11 +99,35 @@ describe('the mark is taken back when the SO no longer qualifies', () => {
     expect(statusOf('SO-1')).toBeNull();
   });
 
-  it('the status it had before the mark comes back', async () => {
-    await marked('Done Delivered');
+  it.each<[string, string | null]>([['To Send Delivery Date', 'To Send Delivery Date'], ['Done Delivered', null]])('%s before the mark comes back as %s, never as one that holds stock', async (was, back) => {
+    await marked(was);
     tables.inventory_balances = [];
     await sweep();
-    expect(statusOf('SO-1')).toBe('Done Delivered');
+    expect(statusOf('SO-1')).toBe(back);
+  });
+
+  it('not when Postage Confirm went out but the status could not be saved', async () => {
+    await marked();
+    sentPostage('SO-1');
+    tables.inventory_balances = [];
+    await sweep();
+    expect(statusOf('SO-1')).toBe('To Send Postage');
+  });
+
+  it('a finished lorry delivery dated later does not swing between marked and unmarked while a nearer order wants the same unit', async () => {
+    tables.inventory_balances = [];
+    stock('accessory-1', 1);
+    so('SO-1', { delivery_message_status: 'Done Delivered', customer_delivery_date: '2099-01-20' });
+    item('a', 'SO-1');
+    so('SO-2', { customer_delivery_date: '2099-01-18', delivery_message_status: 'Not Sent (D)' });
+    item('b', 'SO-2');
+    const seen: unknown[] = [];
+    for (let i = 0; i < 6; i++) {
+      await sweep();
+      tables.mfg_so_audit_log!.forEach((r, n) => { r.id = n; r.created_at = `2026-12-01T00:00:${String(n).padStart(2, '0')}Z`; });
+      seen.push([statusOf('SO-1'), tables.mfg_sales_order_items!.map((l) => l.stock_status).join()]);
+    }
+    expect(seen.slice(2)).toEqual(Array(4).fill(seen[2]));
   });
 
   it('not once Postage Confirm was sent, and not one that staff picked by hand', async () => {
@@ -135,6 +167,7 @@ it.each(['delivery_orders', 'mfg_sales_order_items'])('a failed read of %s chang
 });
 
 it('only a blank, unsent or finished status is written over', () => {
-  expect([null, '', 'To Send Delivery Date', 'Done Delivered'].map(canMarkOver)).toEqual([true, true, true, true]);
-  expect(['Done Send', 'Done Scheduling', 'Done Driver Information', 'Not Sent (D)', 'Done Postage'].map(canMarkOver)).toEqual([false, false, false, false, false]);
+  expect([null, '', 'To Send Delivery Date', 'Done Delivered'].map((s) => canMarkOver(s, false))).toEqual([true, true, true, true]);
+  expect(['Done Send', 'Done Scheduling', 'Not Sent (D)', 'Done Postage'].map((s) => canMarkOver(s, true))).toEqual([false, false, false, false]);
+  expect([true, false].map((arrived) => canMarkOver('Done Driver Information', arrived))).toEqual([true, false]);
 });
