@@ -51,6 +51,7 @@ import {
   departmentLinesHandler, departmentViewHandler, departmentsAllHandler, departmentsOperationHandler, departmentsPlanHandler,
   saveDepartmentRateHandler, saveShowroomAccountsHandler, saveSupplierRebatesHandler,
 } from './acc-departments';
+import { saveOldOrderHandler } from './acc-old-orders';
 
 export const accEvents = new Hono<{ Bindings: Env; Variables: Variables }>();
 accEvents.use('*', supabaseAuth);
@@ -154,6 +155,7 @@ accEvents.get('/departments/lines', departmentLinesHandler);
 accEvents.put('/departments/rate', saveDepartmentRateHandler);
 accEvents.put('/departments/rebates', saveSupplierRebatesHandler);
 accEvents.put('/departments/showroom-accounts', saveShowroomAccountsHandler);
+accEvents.put('/departments/old-orders', saveOldOrderHandler);
 
 export const retagPvLineHandler = async (c: any): Promise<Response> => {
   if (!hasHouzsPerm(c, 'scm.payment_voucher.write') && !hasHouzsPerm(c, 'scm.payment_voucher.post')) return c.json(NO_PERM, 403);

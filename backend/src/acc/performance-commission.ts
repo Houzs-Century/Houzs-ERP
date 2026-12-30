@@ -10,13 +10,15 @@
 // line on the prepayment (acc/commission-bills.ts) and every release line on the
 // expense; a period takes the bills whose month starts inside it (so periods that
 // follow each other never count a bill twice) and the release lines dated in it.
+// A bill for a month before the company's books start pays for orders the report
+// does not count, so it is left out with them (owner 2026-12-30).
 // ----------------------------------------------------------------------------
 
 import { paginateAll } from '../scm/lib/paginate-all';
 import { resolveRoles } from './rules';
 import { wholeRead } from './ledger-reads';
 import { countsInTheBooks } from './reversal-pairs';
-import { loadPrepaidLines, RELEASE_SOURCE } from './commission-bills';
+import { loadPrepaidLines, RELEASE_SOURCE, type PrepaidLedgerLine } from './commission-bills';
 import type { Ym } from './commission-release-plan';
 
 type Row = Record<string, unknown>;
@@ -39,7 +41,11 @@ export type PeriodCommission = {
 
 type Db = Parameters<typeof resolveRoles>[0];
 
-export async function loadCommissionFacts(sb: Db, companyId: number): Promise<{ ok: true; facts: CommissionFacts | null } | { ok: false; reason: string }> {
+/** The bills Performance counts: the ones for a month, none before the one the company's books start in. */
+export const countedBills = (lines: readonly PrepaidLedgerLine[], booksStart: string | null): Array<PrepaidLedgerLine & { month: Ym }> =>
+  lines.filter((l): l is PrepaidLedgerLine & { month: Ym } => l.month !== null && (booksStart === null || l.month >= booksStart.slice(0, 7)));
+
+export async function loadCommissionFacts(sb: Db, companyId: number, booksStart: string | null): Promise<{ ok: true; facts: CommissionFacts | null } | { ok: false; reason: string }> {
   const roles = await resolveRoles(sb, companyId);
   const prepaid = await loadPrepaidLines(sb, companyId, roles.COMMISSION_PREPAID);
   if (!prepaid.ok) return prepaid;
@@ -52,7 +58,7 @@ export async function loadCommissionFacts(sb: Db, companyId: number): Promise<{ 
   const releases = (data ?? [])
     .filter((r) => countsInTheBooks(r as { posted?: boolean | null; reversed?: boolean | null; reversed_by_je?: string | null }))
     .map((r) => ({ day: String(r.entry_date ?? '').slice(0, 10), sen: Number(r.debit_sen ?? 0) - Number(r.credit_sen ?? 0) }));
-  const bills = prepaid.lines.filter((l) => l.month != null).map((l) => ({ month: l.month as Ym, amountSen: l.amountSen }));
+  const bills = countedBills(prepaid.lines, booksStart).map((l) => ({ month: l.month, amountSen: l.amountSen }));
   if (bills.length === 0 && releases.length === 0) return { ok: true, facts: null };
   const { data: acct, error: acctErr } = await sb.from('accounts').select('account_name').eq('company_id', companyId).eq('account_code', code).maybeSingle();
   if (acctErr) return { ok: false, reason: `commission account: ${String(acctErr.message ?? acctErr)}` };

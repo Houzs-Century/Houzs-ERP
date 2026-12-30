@@ -22,10 +22,11 @@ export function orderShares<O extends PerfOrder>(orders: readonly O[], lines: re
 export type OrderBehind = { doc: string; day: string; customer: string | null; dept: Place['dept']; sen: number };
 
 /** The orders behind a figure of Performance's sales or cost of sales (owner 2026-12-30: 「我说的点不开是点不开看detail ledger」), one
-    entry each: those dated in the window, never a draft or a cancelled one, that were sold `here`. */
+    entry each: those dated in the window, never a draft or a cancelled one, that were sold `here`. `old`: apart from them, what
+    the ones Finance marked as old would have put there (lib/old-orders.ts). */
 export async function readOrdersBehind(sb: Sb, companyId: number, p: {
   from: string; to: string; groups: ReadonlySet<string>; side: Side; placeOf: (o: WindowOrder) => Place; here: (at: Place) => boolean;
-}): Promise<{ ok: true; orders: OrderBehind[] } | { ok: false; reason: string }> {
+}): Promise<{ ok: true; orders: OrderBehind[]; old: OrderBehind[] } | { ok: false; reason: string }> {
   const src = perfDbSources(sb, companyId, []);
   const [read, named] = await Promise.all([
     src.orders(p.from, p.to),
@@ -34,13 +35,13 @@ export async function readOrdersBehind(sb: Sb, companyId: number, p: {
   ]);
   if (!read.ok) return read;
   if (named.error) return { ok: false, reason: `their customers: ${named.error.message}` };
-  const sold = read.orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => ({ ...o, at: p.placeOf(o) })).filter((o) => p.here(o.at));
-  const lines = await src.lines(sold.map((o) => o.doc_no));
+  const soldHere = (orders: readonly WindowOrder[]) => orders.filter((o) => !SO_NOT_AN_ORDER.has(String(o.status))).map((o) => ({ ...o, at: p.placeOf(o) })).filter((o) => p.here(o.at));
+  const sold = soldHere(read.orders);
+  const old = soldHere(read.old);
+  const lines = await src.lines([...sold, ...old].map((o) => o.doc_no));
   if (!lines.ok) return lines;
   const customerOf = new Map((named.data ?? []).map((o) => [o.doc_no, o.debtor_name] as const));
-  return {
-    ok: true,
-    orders: orderShares(sold, lines.lines, p.groups, p.side).map(({ order: o, sen }) => (
-      { doc: o.doc_no, day: String(o.so_date).slice(0, 10), customer: customerOf.get(o.doc_no) ?? null, dept: o.at.dept, sen })),
-  };
+  const behind = (orders: typeof sold): OrderBehind[] => orderShares(orders, lines.lines, p.groups, p.side).map(({ order: o, sen }) => (
+    { doc: o.doc_no, day: String(o.so_date).slice(0, 10), customer: customerOf.get(o.doc_no) ?? null, dept: o.at.dept, sen }));
+  return { ok: true, orders: behind(sold), old: behind(old) };
 }

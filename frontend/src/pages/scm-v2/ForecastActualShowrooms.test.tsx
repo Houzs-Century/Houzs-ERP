@@ -91,7 +91,7 @@ const NOTHING_BOOKED = { month: NOV, salesSen: 0, costOfSalesSen: 0, grossSen: 0
 const EMPTY = { tradingIncome: [], costOfSales: [], otherIncome: [], expenses: [], taxation: [] };
 const SHOWROOM_BOOKS: DepartmentView = {
   from: '2026-11-01', to: '2026-12-31', dept: 'showroom', label: 'Showroom', months: [NOV], basis: 'actual', rates: {} as DepartmentView['rates'], selling: 'showroom', orders: null,
-  merchandiseAccounts: [], rebateRules: null, logisticsProblem: null, releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, operating: null, betweenRows: [],
+  merchandiseAccounts: [], rebateRules: null, logisticsProblem: null, releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, operating: null, ordersFrom: null, betweenRows: [],
   perMonth: [NOTHING_BOOKED], tree: EMPTY, between: [], estimated: {}, teams: null,
   showrooms: {
     units: [{ key: '11', label: 'North' }, { key: '12', label: 'South' }, { key: 'others', label: 'Others' }],
@@ -475,7 +475,7 @@ describe('beside the forecast', () => {
     } satisfies DeptLines['lines'][number];
     const others = fetched.getMockImplementation()!;
     fetched.mockImplementation((path: string, init?: { method?: string; body?: string }) =>
-      (path.startsWith('/acc-events/departments/lines?') ? Promise.resolve({ lines: [line], totalSen: 500_000, releaseEstimate: null } satisfies DeptLines) : others(path, init)));
+      (path.startsWith('/acc-events/departments/lines?') ? Promise.resolve({ lines: [line], totalSen: 500_000, releaseEstimate: null, oldOrders: null } satisfies DeptLines) : others(path, init)));
     const first = page('ffrom=2026-11-01&fto=2026-12-31&fdept=showroom');
     await waitFor(() => expect(cellAt(`acc:${RENT}`, `11|A:${NOV}`).textContent).not.toBe(''));
     fireEvent.click(within(cellAt(`acc:${RENT}`, `11|A:${NOV}`)).getByRole('button'));

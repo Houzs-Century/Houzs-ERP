@@ -35,6 +35,13 @@
 //                                            (scm/lib/supplier-rebates.ts; owner 2026-11-27: 「做设定框」)
 //   PUT /departments/showroom-accounts       { accounts: [{ code, showroom }] }: the accounts kept
 //                                            to one showroom (its rent), by Showroom project id
+//   PUT /departments/old-orders              { docNo, old }: an order sold before the books start
+//                                            and keyed in again after, out of Performance or back
+//                                            in it (acc-old-orders.ts; owner 2026-12-30)
+//
+// For a company whose books start on a day, nothing before it is in Performance, as in the
+// books: not its orders, their commission bills, the supplier rebates' estimates, or the
+// in-house trips (owner 2026-12-30).
 //
 // Nothing is spread (owner 2026-12-03): every amount counts in the month it is booked, as
 // the Overall P&L takes it; the Logistics cost report (GET /logistics/pnl) keeps its own
@@ -61,6 +68,7 @@ import { withoutReversalPairs } from '../../acc/reversal-pairs';
 import { commissionLabel, loadPerformanceSettings, monthWord, savePerformanceRates } from '../../acc/performance-pnl';
 import { RELEASE_SOURCE, isRelease, loadPrepaidLines, type PrepaidLedgerLine } from '../../acc/commission-bills';
 import { resolveJournalRefs, type JournalDocument, type JournalRefSource } from '../../acc/journal-refs';
+import { countedBills } from '../../acc/performance-commission';
 import { STOCK_BUCKET_ROLES, resolveRoles } from '../../acc/rules';
 import type { LayoutItem } from '../../acc/report-layout';
 import { buildPnl, dbSources, estimatesOn, estimateTeamOf, pnlStockLines, stockCodesOf, type PnlReport, type ReportSources } from './accounting-reports';
@@ -89,7 +97,8 @@ import {
 import { loadPlacer, loadShowroomsOf, type Showrooms } from '../lib/department-showrooms-load';
 import { bookedPlaces, cutByPlace, stockByPlace, type BookedPlaces, type StockAccounts, type StockPart } from '../lib/department-booked';
 import { readBookedOrders } from '../lib/department-booked-read';
-import { readOrdersBehind } from '../lib/department-orders';
+import { readOrdersBehind, type OrderBehind } from '../lib/department-orders';
+import { countedFrom } from '../lib/old-orders';
 import { defaultSectionFor } from '../lib/account-sections';
 import { STOCK_BUCKETS, type StockBucket } from '../lib/stock-bucket';
 import { betweenRows, partColumn, planColumns, type BetweenRow, type DeptColumn } from '../lib/department-columns';
@@ -157,10 +166,10 @@ async function loadSetup(sb: any, companyId: number): Promise<
   {
     ok: true; chart: DeptAccount[]; gaShareBp: number; operationIncomeBp: number; plan: DepartmentPlan;
     logisticsBp: number; setupDismantleBp: number; chargeAccounts: ChargeAccounts; service: ReadonlySet<string>;
-    supplierRebates: SupplierRebateRule[]; showroomAccounts: ReadonlyMap<string, number>; operating: OpexRule | null;
+    supplierRebates: SupplierRebateRule[]; showroomAccounts: ReadonlyMap<string, number>; operating: OpexRule | null; booksStart: string | null;
   } | Failed
 > {
-  const [chartRes, setRes, lgRes, groupRes, operating] = await Promise.all([
+  const [chartRes, setRes, lgRes, groupRes, company] = await Promise.all([
     sb.from('accounts').select('account_code, account_name, account_type, section, is_active, parent_code, logistics_row, department_row, pms_row').eq('company_id', companyId),
     sb.from('acc_department_settings').select('*').eq('company_id', companyId).maybeSingle(),
     sb.from('acc_logistics_settings').select('*').eq('company_id', companyId).maybeSingle(),
@@ -171,7 +180,7 @@ async function loadSetup(sb: any, companyId: number): Promise<
   if (setRes.error) return { ok: false, what: 'Department P&L settings', reason: setRes.error.message };
   if (lgRes.error) return { ok: false, what: 'Logistics cost settings', reason: lgRes.error.message };
   if (groupRes.error) return { ok: false, what: 'item groups', reason: groupRes.error.message };
-  if (!operating.ok) return { ok: false, what: 'operating and logistics rate', reason: operating.reason };
+  if (!company.ok) return { ok: false, what: 'operating and logistics rate', reason: company.reason };
   const set = setRes.data as { ga_share_bp?: number | null; operation_income_bp?: number | null; plan?: unknown; charges?: unknown; supplier_rebates?: unknown; showroom_accounts?: unknown } | null;
   const lg = lgRes.data as { do_income_bp?: number | null; fair_income_bp?: number | null } | null;
   const chart = (chartRes.data ?? []) as DeptAccount[];
@@ -188,7 +197,8 @@ async function loadSetup(sb: any, companyId: number): Promise<
     service: serviceAccountsOf((groupRes.data ?? []) as Row[]),
     supplierRebates: parseSupplierRebates(set?.supplier_rebates),
     showroomAccounts: parseShowroomAccounts(set?.showroom_accounts),
-    operating: opexRuleOf(operating.settings, plan, chart),
+    operating: opexRuleOf(company.settings, plan, chart),
+    booksStart: company.booksStart,
   };
 }
 type Setup = Extract<Awaited<ReturnType<typeof loadSetup>>, { ok: true }>;
@@ -255,6 +265,7 @@ const operatingBody = (setup: Setup, basis: DeptBasis): (OpexRate & { accounts: 
   const { rateBp, above, account, also } = setup.operating.settings;
   return { rateBp, above, accounts: [account, ...also] };
 };
+const ordersFromOf = (setup: Setup, basis: DeptBasis): string | null => (basis === 'performance' ? setup.booksStart : null);
 const columnsOf = (setup: Setup, at: Showrooms | null): DeptColumn[] => planColumns(planOf(setup, at).departments, hasSetupDismantle(setup));
 const columnLabel = (k: DeptColumn): string => (k === 'setupDismantle' ? SETUP_DISMANTLE_LABEL : k === 'none' ? NONE_LABEL : DEPARTMENT_LABEL[k]);
 
@@ -591,7 +602,7 @@ type RebateRead = { rule: SupplierRebateRule; months: RebateMonth[]; displayLine
 async function rebatesOf(sb: any, companyId: number, setup: Setup, r: Range): Promise<{ ok: true; reads: RebateRead[] } | Failed> {
   const reads: RebateRead[] = [];
   for (const rule of setup.supplierRebates) {
-    const got = await loadRebateInputs(sb, companyId, rule, r.from, r.to, true);
+    const got = await loadRebateInputs(sb, companyId, rule, countedFrom(r.from, setup.booksStart), r.to, true);
     if (!got.ok) return { ok: false, what: `${rule.label} rebates`, reason: got.reason };
     reads.push({
       rule,
@@ -605,14 +616,15 @@ const wantsRebates = (setup: Setup, dept: Department, basis: DeptBasis): boolean
   basis === 'performance' && dept === setup.plan.selling && setup.supplierRebates.length > 0;
 
 type Trips = { months: Map<string, number> | null; problem: string | null };
-async function tripsOf(c: any, companyId: number, setup: Setup, r: Range): Promise<{ ok: true; trips: Trips } | { ok: false; res: Response }> {
+async function tripsOf(c: any, companyId: number, setup: Setup, r: Range, since: string | null): Promise<{ ok: true; trips: Trips } | { ok: false; res: Response }> {
   if (!hasSetupDismantle(setup)) return { ok: true, trips: { months: null, problem: null } };
   const lg = await loadLogisticsPnl(c, companyId, r.from, r.to, false);
   if (!lg.ok) return lg;
   return {
     ok: true,
     trips: {
-      months: new Map(lg.body.perMonth.map((m) => [m.month, Number(m.rows.find((x) => x.key === 'sd_income')?.totalSen ?? 0)] as const)),
+      months: new Map(lg.body.perMonth.filter((m) => since === null || m.month >= since.slice(0, 7))
+        .map((m) => [m.month, Number(m.rows.find((x) => x.key === 'sd_income')?.totalSen ?? 0)] as const)),
       problem: lg.body.fairsProblem ?? lg.body.tripsProblem ?? null,
     },
   };
@@ -649,7 +661,7 @@ async function readColumns(
     splitMonths(sb, companyId, src, setup, r, est, credits.jes, fairs.booth, at, trade),
     basis === 'performance' ? performanceOf(sb, companyId, ids, src, r, at) : Promise.resolve(null),
     want.rebates && wantsRebates(setup, setup.plan.selling, basis) ? rebatesOf(sb, companyId, setup, r) : Promise.resolve(null),
-    want.trips ? tripsOf(c, companyId, setup, r) : Promise.resolve(null),
+    want.trips ? tripsOf(c, companyId, setup, r, basis === 'performance' ? setup.booksStart : null) : Promise.resolve(null),
   ]);
   if (!split.ok) return { ok: false, res: fail(c, split.what, split.reason) };
   if (perf && !perf.ok) return { ok: false, res: fail(c, 'Performance P&L', perf.reason) };
@@ -812,6 +824,7 @@ export const departmentsAllHandler = async (c: any): Promise<Response> => {
     ...commissionOf(ctx),
     boothSetup: boothBody(ctx.booth),
     operating: operatingBody(setup, basis),
+    ordersFrom: ordersFromOf(setup, basis),
   });
 };
 
@@ -1007,7 +1020,7 @@ export async function actualColumnsOver(env: any, sb: any, companyId: number, fr
 export async function tripChargesOver(c: any, companyId: number, from: string, to: string): Promise<{ ok: true; rows: BetweenRow[] } | { ok: false; res: Response }> {
   const setup = await loadSetup(c.get('supabase'), companyId);
   if (!setup.ok) return { ok: false, res: fail(c, setup.what, setup.reason) };
-  const read = await tripsOf(c, companyId, setup, { from, to, months: monthsBetween(from, to) });
+  const read = await tripsOf(c, companyId, setup, { from, to, months: monthsBetween(from, to) }, null);
   return read.ok ? { ok: true, rows: betweenRows({ charges: [], rates: ratesOf(setup), selling: setup.plan.selling, trips: read.trips.months }) } : read;
 }
 
@@ -1079,6 +1092,7 @@ export const departmentViewHandler = async (c: any): Promise<Response> => {
     ...(selling ? commissionOf(ctx) : AS_BOOKED),
     boothSetup: boothBody(input.booth),
     operating: selling || onOwnSales ? operatingBody(setup, b.basis) : null,
+    ordersFrom: ordersFromOf(setup, b.basis),
     showrooms: showrooms ? { ...showrooms, accounts: showroomAccountsOf(setup, placed!.at) } : null,
   });
 };
@@ -1167,27 +1181,30 @@ const foldBooked = (lines: readonly LineRead[], wholeOf: ReadonlyMap<string, num
   }
   return [...by.values()].map(({ wholeSen, ...l }) => (wholeSen === undefined || wholeSen === l.sen ? l : { ...l, wholeSen }));
 };
-const linesBody = async (sb: any, companyId: number, raw: LineRead[], journals: readonly JournalRefSource[]): Promise<{ ok: true; body: { lines: DeptEntry[]; totalSen: number } } | { ok: false; reason: string }> => {
-  const lines = foldEstimates(raw);
+type LinesBody = { lines: DeptEntry[]; totalSen: number };
+const bodyOf = (lines: readonly LineRead[], refs: ReadonlyMap<string, Pick<DeptEntry, 'doc' | 'document'>>): LinesBody => {
   const at = (l: LineRead): string => l.day ?? (l.source === 'estimate' || l.source === 'stand_in' ? `${l.month}-32` : '');
-  lines.sort((a, b) => at(a).localeCompare(at(b)) || a.accountCode.localeCompare(b.accountCode) || a.id.localeCompare(b.id));
+  return {
+    lines: [...lines].sort((a, b) => at(a).localeCompare(at(b)) || a.accountCode.localeCompare(b.accountCode) || a.id.localeCompare(b.id)).map((l) => {
+      const f = l.ref ? refs.get(l.ref) : undefined;
+      const order: JournalDocument | null = l.source === 'order' && l.doc ? { kind: 'SO', id: l.doc, number: l.doc } : null;
+      return { ...l, doc: l.doc ?? f?.doc ?? null, document: order ?? f?.document ?? null };
+    }),
+    totalSen: lines.reduce((x, l) => x + l.sen, 0),
+  };
+};
+const linesBody = async (sb: any, companyId: number, raw: LineRead[], journals: readonly JournalRefSource[]): Promise<{ ok: true; body: LinesBody } | { ok: false; reason: string }> => {
+  const lines = foldEstimates(raw);
   const named = new Set(lines.flatMap((l) => l.ref ?? []));
   const filed = await resolveJournalRefs(sb, companyId, [...new Map(journals.filter((j) => named.has(j.jeNo)).map((j) => [j.jeNo, j])).values()]);
-  if (!filed.ok) return filed;
-  return {
-    ok: true,
-    body: {
-      lines: lines.map((l) => {
-        const f = l.ref ? filed.refs.get(l.ref) : undefined;
-        const order: JournalDocument | null = l.source === 'order' && l.doc ? { kind: 'SO', id: l.doc, number: l.doc } : null;
-        return { ...l, doc: l.doc ?? f?.doc ?? null, document: order ?? f?.document ?? null };
-      }),
-      totalSen: lines.reduce((x, l) => x + l.sen, 0),
-    },
-  };
+  return filed.ok ? { ok: true, body: bodyOf(lines, filed.refs) } : filed;
 };
 const legJournals = (legs: readonly Leg[]): JournalRefSource[] => legs.flatMap((l) => (l.docNo
   ? { jeNo: l.docNo, sourceType: l.sourceType ?? null, sourceDocNo: l.sourceDocNo ?? null, notes: l.notes } : []));
+const orderLine = (o: OrderBehind): LineRead => ({
+  id: `order:${o.doc}`, month: o.day.slice(0, 7), day: o.day, accountCode: '', accountName: null,
+  ref: null, doc: o.doc, text: o.customer, dept: o.dept, team: null, sen: o.sen, source: 'order',
+});
 const entrySource = (lineId: string): 'ledger' | 'estimate' => (isEstimateLine(lineId) ? 'estimate' : 'ledger');
 
 type LinesAsk = {
@@ -1196,7 +1213,7 @@ type LinesAsk = {
 };
 async function linesOfBlock(
   c: any, ask: LinesAsk, { block, sign }: (typeof PNL_BLOCKS)[number], keys: readonly string[],
-): Promise<Response | { lines: LineRead[]; journals: JournalRefSource[] }> {
+): Promise<Response | { lines: LineRead[]; journals: JournalRefSource[]; old: LineRead[] | null }> {
   const { companyId, setup, r, basis, est, onFairs, show, view, dept, units } = ask;
   const sb = c.get('supabase');
   const { byCode, payroll, mixed } = chartOf(setup.chart);
@@ -1211,7 +1228,7 @@ async function linesOfBlock(
       id: l.lineId, month: l.day.slice(0, 7), day: l.day, accountCode: l.accountCode, accountName: l.accountName ?? nameOf(l.accountCode),
       ref: l.docNo, doc: null, text: l.notes, dept: 'setupDismantle', team: null, sen: l.debitSen - l.creditSen, source: entrySource(l.lineId),
     }));
-    return { lines: booked, journals: legJournals(legs.legs) };
+    return { lines: booked, journals: legJournals(legs.legs), old: null };
   }
   const { selling } = setup.plan;
   const sells = (column: DeptColumn): boolean => basis === 'performance' && (column === selling || (show !== null && column === 'exhibition'));
@@ -1228,6 +1245,7 @@ async function linesOfBlock(
   const accountKeys = keys.filter((k) => !k.startsWith('team:') && !isRebateKey(k) && orderGroupOf(k) === null && !opex?.codes.has(k) && !leftOut(k));
   const asked = [...new Set([...accountKeys, ...(teamKeys.size > 0 ? [...payroll] : [])])];
   const rateLines: LineRead[] = [];
+  let old: LineRead[] | null = null;
   if (onOrders && isTrade(block) && groups.size > 0) {
     const sold = await readOrdersBehind(sb, companyId, {
       from: r.from, to: r.to, groups, side: block === 'tradingIncome' ? 'salesSen' : 'cogsSen',
@@ -1235,12 +1253,8 @@ async function linesOfBlock(
       here: (at) => (dept === 'all' || at.dept === dept) && (units === null || (at.unit !== null && units.includes(at.unit))),
     });
     if (!sold.ok) return fail(c, 'sales orders', sold.reason);
-    for (const o of sold.orders) {
-      rateLines.push({
-        id: `order:${o.doc}`, month: o.day.slice(0, 7), day: o.day, accountCode: '', accountName: null,
-        ref: null, doc: o.doc, text: o.customer, dept: o.dept, team: null, sen: o.sen, source: 'order',
-      });
-    }
+    rateLines.push(...sold.orders.map(orderLine));
+    if (setup.booksStart !== null) old = sold.old.map(orderLine);
   }
   if (onOrders && common && block === 'otherIncome' && wantsRebates(setup, selling, basis) && keys.some(isRebateKey)) {
     const reb = await rebatesOf(sb, companyId, setup, r);
@@ -1289,7 +1303,7 @@ async function linesOfBlock(
       }
     }
   }
-  if (asked.length === 0) return { lines: rateLines, journals: [] };
+  if (asked.length === 0) return { lines: rateLines, journals: [], old };
 
   const fairs = await boothOf(c, companyId, block === 'expenses' && onFairs.some((k) => accountKeys.includes(k)) ? onFairs : [], r);
   if (!fairs.ok) return fail(c, fairs.what, fairs.reason);
@@ -1310,7 +1324,7 @@ async function linesOfBlock(
     if (keys.includes(code) && deptOfAccount(byCode.get(code), setup.plan) === selling) {
       const pre = await loadPrepaidLines(sb, companyId, roles.COMMISSION_PREPAID);
       if (!pre.ok) return fail(c, 'commission bills', pre.reason);
-      commission = { code, prepaid: roles.COMMISSION_PREPAID, bills: pre.lines.filter((l) => l.month != null) };
+      commission = { code, prepaid: roles.COMMISSION_PREPAID, bills: countedBills(pre.lines, setup.booksStart) };
     }
   }
 
@@ -1412,7 +1426,7 @@ async function linesOfBlock(
   const billJournals = (commission?.bills ?? []).map((b): JournalRefSource => (
     { jeNo: b.jeNo, sourceType: b.sourceType, sourceDocNo: b.docNo === b.jeNo ? null : b.docNo, notes: b.notes }));
   const wholeOf = new Map(legsRes.legs.map((l) => [l.lineId, sign * (l.debitSen - l.creditSen)] as const));
-  return { lines: trade ? foldBooked(lines, wholeOf) : lines, journals: [...legJournals(legsRes.legs), ...billJournals] };
+  return { lines: trade ? foldBooked(lines, wholeOf) : lines, journals: [...legJournals(legsRes.legs), ...billJournals], old };
 }
 
 const ownBlockOf = (key: string, byCode: ReadonlyMap<string, DeptAccount>): PnlBlock | null => {
@@ -1444,6 +1458,9 @@ const ownBlockOf = (key: string, byCode: ReadonlyMap<string, DeptAccount>): PnlB
  *              closing stock, as All shows them.
  * `showrooms`: the Showroom told apart, only these of its units (a Showroom project's id,
  * others); left out, every one.
+ * `oldOrders` in the reply: on a figure of orders, what the ones Finance marked as old, sold before
+ * the day the books start (`soldBefore`), would have put in it, apart from its lines
+ * (lib/old-orders.ts); null on any other figure, and for a company whose books have no start day.
  */
 export const departmentLinesHandler = async (c: any): Promise<Response> => {
   if (!canRead(c)) return c.json(NO_PERM, 403);
@@ -1486,6 +1503,7 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
   const ask: LinesAsk = { companyId, setup, r, basis: b.basis, est, onFairs, show: show.at, view, dept, units };
   const lines: LineRead[] = [];
   const journals: JournalRefSource[] = [];
+  let old: LineRead[] | null = null;
   for (const def of PNL_BLOCKS) {
     const on = own.get(def.block)!;
     if (on.length === 0) continue;
@@ -1495,9 +1513,12 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
       ...l, sen: senIn(l.sen, def.block, block), ...(l.wholeSen === undefined ? {} : { wholeSen: senIn(l.wholeSen, def.block, block) }),
     })));
     journals.push(...got.journals);
+    old = got.old ?? old;
   }
   const out = await linesBody(sb, companyId, lines, journals);
-  return out.ok ? c.json({ ...out.body, releaseEstimate: est.release }) : fail(c, 'documents', out.reason);
+  if (!out.ok) return fail(c, 'documents', out.reason);
+  const oldOrders = old && setup.booksStart !== null ? { soldBefore: setup.booksStart, ...bodyOf(old, new Map()) } : null;
+  return c.json({ ...out.body, releaseEstimate: est.release, oldOrders });
 };
 
 const bpOfPct = (pct: unknown): number | null => {

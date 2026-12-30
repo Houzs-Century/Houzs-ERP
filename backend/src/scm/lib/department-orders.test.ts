@@ -52,7 +52,7 @@ describe('readOrdersBehind', () => {
     const read = await readOrdersBehind(world(), 2, at);
     expect(read).toEqual({ ok: true, orders: [
       { doc: 'S-3', day: '2026-09-02', customer: null, dept: 'showroom', sen: 300 }, { doc: 'S-1', day: '2026-09-30', customer: 'BUYER ONE', dept: 'showroom', sen: 100 },
-    ] });
+    ], old: [] });
     const one = await readOrdersBehind(world(), 2, { ...at, placeOf: (o) => ({ dept: o.project_id === 9 ? 'exhibition' : 'showroom', unit: null }), here: (p) => p.dept === 'exhibition' });
     expect(one.ok && one.orders.map((o) => o.doc)).toEqual(['S-3']);
   });

@@ -75,7 +75,7 @@ import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
 import { monthsIn, othersHold, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, withNames, type PageFigures } from './departmentPnlPage';
 import {
-  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole,
+  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, ordersFromWords, pctText, rateText, short, spanText, whole,
   withEstimateMeta, type Mode,
 } from './departmentPnlParts';
 import shell from './reports/ReportShell.module.css';
@@ -285,6 +285,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   const words: string[] = [];
   if (at.orders) {
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost — ${at.orders.counted.toLocaleString('en-US')} orders, ${at.orders.notDelivered.toLocaleString('en-US')} not yet delivered.`);
+    if (p.ordersFrom) words.push(ordersFromWords(p.ordersFrom));
     const other = notAsBooked(p);
     words.push(`Expenses: what the ${p.label} department booked, by journal date${other ? `, ${other}` : ''}.`);
     if (Object.values(p.tree).flat().flatMap(leafKeys).some(isRebateKey)) {
