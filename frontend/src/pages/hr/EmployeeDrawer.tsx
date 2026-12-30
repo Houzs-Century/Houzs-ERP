@@ -273,7 +273,7 @@ export function EmployeeDrawer({ employee, canManage, onClose, onSaved }: { empl
           <Field label="Nationality">
             <input className={inputCls} value={d.nationality} onChange={(e) => set("nationality", e.target.value)} />
           </Field>
-          <Field label="IC number">
+          <Field label="IC number" hint="Its first six digits are the birth date. EPF, SOCSO and EIS change the month after they turn 60.">
             <input className={inputCls} value={d.icNumber} onChange={(e) => set("icNumber", e.target.value)} />
           </Field>
           <Field label="Passport number">

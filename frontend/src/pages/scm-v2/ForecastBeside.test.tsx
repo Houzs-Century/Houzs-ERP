@@ -67,7 +67,7 @@ const STORED: ForecastResponse = {
 };
 const SPLIT: ForecastActualDepartmentsResponse = {
   departments: {
-    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: [],
+    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: [], places: null,
     columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label: 'G&A' }],
     lines: { '500-0003': { exhibition: 4_000_000 }, '601-0003': { exhibition: 2_400_000 }, '900-S001': { ga: 1_000_000 } },
     homes: { '500-0003': 'exhibition', '601-0003': 'exhibition', '900-S001': 'ga' },
@@ -137,7 +137,7 @@ const node = (n: Pick<DeptNode, 'id' | 'label'> & Partial<DeptNode>): DeptNode =
 const GA: DepartmentView = {
   from: '2026-09-01', to: '2026-12-31', dept: 'ga', label: 'G&A', months: ['2026-09', '2026-10', '2026-11', '2026-12'], basis: 'actual',
   rates: {} as DepartmentView['rates'], selling: 'exhibition', orders: null, merchandiseAccounts: [], rebateRules: null, logisticsProblem: null,
-  releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, showrooms: null, betweenRows: [],
+  releaseEstimate: null, commissionBills: false, commissionStandIn: null, boothSetup: null, operating: null, showrooms: null, betweenRows: [],
   perMonth: ['2026-09', '2026-10', '2026-11', '2026-12'].map((month, i) => ({
     month, salesSen: 0, costOfSalesSen: 0, grossSen: 0, otherIncomeSen: 0, expensesSen: [400_000, 450_000, 480_000, 0][i]!, taxationSen: 0,
     betweenSen: [300_000, 300_000, 300_000, 100_000][i]!, baseSen: 0, netSen: [-100_000, -150_000, -180_000, 100_000][i]!,
@@ -224,7 +224,11 @@ const open = async (search = '') => {
 };
 const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
-const toggle = () => fireEvent.click(screen.getByRole('switch', { name: 'Actual beside' }));
+const theSwitch = () => {
+  if (screen.queryByRole('dialog', { name: 'Display' }) == null) press('Display');
+  return screen.queryByRole('switch', { name: 'Actual beside' });
+};
+const toggle = () => fireEvent.click(theSwitch()!);
 const box = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const type = (label: string, value: string) => { const el = box(label); fireEvent.focus(el); fireEvent.change(el, { target: { value } }); fireEvent.blur(el); };
 const trio = (id: string, m: string) => { const at = AT.indexOf(m); return figures(id).slice(at - 1, at + 2); };
@@ -469,9 +473,10 @@ describe('a month gone by typed on its Forecast', () => {
 
   test('Add month with one gone by goes to its Forecast; one more than 12 months back is not offered', async () => {
     const add = (m: string) => {
+      press('Add month');
       fireEvent.change(screen.getByLabelText('Month to add'), { target: { value: 'other' } });
       fireEvent.change(screen.getByLabelText('Other month to add'), { target: { value: m } });
-      press('Add month');
+      press('Add');
     };
     draw('?fbeside=0');
     await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
@@ -482,6 +487,7 @@ describe('a month gone by typed on its Forecast', () => {
     expect(screen.queryByText('Unsaved changes')).toBeNull();
     add('2025-11');
     expect(screen.getByRole('alert').textContent).toBe('November 2025 has gone by, and only the last 12 months gone by can be typed.');
+    press('Add month');
     expect((screen.getByLabelText('Month to add') as HTMLSelectElement).options[0]!.value).toBe('2027-02');
   });
 });
@@ -512,7 +518,7 @@ describe('a department', () => {
 describe('the switch, the views and what fails', () => {
   test('Actual beside goes off and on, kept in the address; off, nothing of it is read', async () => {
     await open();
-    expect(screen.getByRole('switch', { name: 'Actual beside' }).getAttribute('aria-checked')).toBe('true');
+    expect(theSwitch()!.getAttribute('aria-checked')).toBe('true');
     toggle();
     expect(heads()).toEqual(ALONE);
     expect(figures('acc:500-0003')).toEqual(['150,000.00', '50,000.00', '100,000.00']);
@@ -523,7 +529,7 @@ describe('the switch, the views and what fails', () => {
     draw('?fbeside=0');
     await screen.findByRole('table', { name: /^Forecast P&L, Actual/ });
     expect(heads()).toEqual(ALONE);
-    expect(screen.getByRole('switch', { name: 'Actual beside' }).getAttribute('aria-checked')).toBe('false');
+    expect(theSwitch()!.getAttribute('aria-checked')).toBe('false');
     expect(asked.filter((p) => /forecast\/(kept|bought)|reports\/pnl|departments\/dept/.test(p))).toEqual([]);
   });
 
@@ -531,7 +537,7 @@ describe('the switch, the views and what fails', () => {
     await open();
     press('Whole range');
     expect(heads()).toEqual(['Account', 'TotalDec 2026 – Jan 2027']);
-    expect(screen.queryByRole('switch', { name: 'Actual beside' })).toBeNull();
+    expect(theSwitch()).toBeNull();
     press('By month');
     expect(heads()).toEqual(HEADS);
     cleanup();
@@ -540,7 +546,7 @@ describe('the switch, the views and what fails', () => {
     draw('?fdept=none');
     await screen.findByRole('table', { name: 'Forecast P&L, Actual, No department yet' });
     expect(heads()).toEqual(ALONE);
-    expect(screen.queryByRole('switch', { name: 'Actual beside' })).toBeNull();
+    expect(theSwitch()).toBeNull();
   });
 
   test('dates of their own: the months gone by in them, at most a year back; dates all ahead have none', async () => {

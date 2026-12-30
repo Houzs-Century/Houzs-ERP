@@ -241,6 +241,15 @@ describe('a figure never breaks over lines (owner 2026-12-21, the Cash Flow with
     ]);
   });
 
+  it('the PDF: a month straight over its columns, a showroom each and their Total, prints over them (owner 2026-12-29)', async () => {
+    const rooms = (m: string): SheetColumn[] => ['North', 'South', 'Total'].map((label) => ({ label, kind: 'amount' as const, over: m }));
+    await generateReportPdf(sheetOf(tableOf([...rooms('Dec 2026'), ...rooms('Jan 2027')])), { fileName: 'rooms.pdf' });
+    expect(paper.heads).toEqual([
+      [['', 1, 'left'], ['Dec 2026', 3, 'center'], ['Jan 2027', 3, 'center']],
+      Array.from({ length: 2 }, () => ['North', 'South', 'Total'].map((label) => [label, 1, 'right'])).flat(),
+    ]);
+  });
+
   it('the PDF: four columns with a % beside each outgrow the narrow page whole, not broken', async () => {
     const t = tableOf([...TOTAL, ...TOTAL, ...TOTAL, ...TOTAL]);
     await generateReportPdf(sheetOf(t), { fileName: 'four.pdf' });

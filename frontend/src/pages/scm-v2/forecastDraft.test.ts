@@ -6,7 +6,7 @@
    months gone by ForecastBeside.test.tsx. */
 import { describe, expect, test } from 'vitest';
 import {
-  draftOf, draftToSave, figuresAt, hasFigures, onGrid, sameDraft, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withPast, withoutMonth, withoutPast,
+  draftOf, draftToSave, figuresAt, hasFigures, onGrid, sameDraft, typedIn, withAuto, withCellUnder, withDriver, withLineTyped, withMonthAdded, withPast, withPlacesTyped, withoutMonth, withoutPast,
   type ForecastDraft, type TypedFigures,
 } from './forecastDraft';
 
@@ -39,6 +39,16 @@ describe('a line typed over', () => {
     const emptied = withLineTyped(FULL, '2026-12', '900-S001', 'all', null);
     expect(emptied.grid['2026-12']).toEqual({ '900-A001': { bp: 50 } });
     expect(emptied.departments['2026-12']).toEqual({ '900-A001': { ga: { bp: 10 } } });
+  });
+
+  /* Owner 2026-12-29: the showrooms each have their own page, and what was typed for them and Exhibition as one is theirs. */
+  test('for the places as the one department they were: each one’s own as it shows, one typed for itself its own; nothing to give out, the draft as it is', () => {
+    const asOne: ForecastDraft = { ...EMPTY, departments: { '2026-12': { '900-S001': { showroom: { bp: 500 }, 12: { amtSen: 7 }, ga: { bp: 20 } }, '900-A001': { showroom: { amtSen: 9 } } } } };
+    expect(withPlacesTyped(asOne, '2026-12', '900-S001', 'showroom', { exhibition: 40, 11: 0, 12: 7 }).departments).toEqual({
+      '2026-12': { '900-S001': { 12: { amtSen: 7 }, ga: { bp: 20 }, exhibition: { amtSen: 40 }, 11: { amtSen: 0 } }, '900-A001': { showroom: { amtSen: 9 } } },
+    });
+    expect(withPlacesTyped(FULL, '2026-12', '900-S001', 'showroom', { exhibition: 40 })).toBe(FULL);
+    expect(withPlacesTyped(EMPTY, '2026-12', '900-S001', 'showroom', {})).toBe(EMPTY);
   });
 
   test('emptied on All departments in a month the grid does not have: no empty month is left', () => {

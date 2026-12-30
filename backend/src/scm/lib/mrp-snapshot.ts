@@ -267,7 +267,7 @@ export const MRP_GATE_TABLES: readonly string[] = [
  * When no row of a table the plan is built from (MRP_GATE_TABLES) and no lead
  * buffer changed since the last full run (and that
  * run is under an hour old), the stored results are still right: only their
- * time moves to now, so the lists keep reading them (LIST_MRP_MAX_AGE_MS) with no MRP
+ * time moves to now, so the lists keep reading them (listMrpMaxAgeMs) with no MRP
  * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
  */
 export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: string): Promise<void> {

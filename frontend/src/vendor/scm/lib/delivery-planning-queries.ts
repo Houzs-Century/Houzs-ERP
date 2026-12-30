@@ -973,7 +973,6 @@ export function useAssignDoCrew() {
       if (res.crew) {
         rememberSavedCrew(vars.doId, res.crew);
         qc.setQueriesData<PlanningResponse>({ queryKey: ['delivery-planning'] }, (d) => withSavedCrew(d));
-        qc.setQueriesData<PlanningResponse>({ queryKey: ['mobile-delivery-planning'] }, (d) => withSavedCrew(d));
       }
       const docs = soDocsOfDo(qc, vars.doId);
       if (docs.length > 0) scheduleRowRefresh(qc, docs);

@@ -8,6 +8,7 @@ import {
   useCreatePiFromPcReceiveItems, useOutstandingPcReceiveItems, type OutstandingPcReceiveItem,
 } from '../../vendor/scm/lib/consignment-sold-queries';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
+import { billQtyProblem } from '../../lib/typedQty';
 import { BillDocPicker, type BillPick, type BillPickerAdapter, type BillPickerColumn } from '../../components/scm-v2/BillDocPicker';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
@@ -111,8 +112,9 @@ export const PurchaseInvoiceFromPcReceive = () => {
       return next;
     });
   const setQty = (l: OutstandingPcReceiveItem, qty: number) =>
-    setPicks((s) => ({ ...s, [l.receiveItemId]: { picked: true, qty: Math.min(l.toBill, Math.max(0, Math.floor(qty))) } }));
+    setPicks((s) => ({ ...s, [l.receiveItemId]: { picked: true, qty } }));
 
+  const hasQtyProblem = pickedList.some((l) => billQtyProblem(picks[l.receiveItemId]!.qty, l.toBill) !== null);
   const total = pickedList.reduce((a, l) => a + (picks[l.receiveItemId]?.qty ?? 0) * l.unitPriceSen, 0);
 
   const onCreate = () => {
@@ -138,7 +140,7 @@ export const PurchaseInvoiceFromPcReceive = () => {
             <Button variant="ghost" size="md" onClick={() => navigate('/scm/purchase-invoices')}>
               <X {...ICON} /> Cancel
             </Button>
-            <Button variant="primary" size="md" onClick={onCreate} disabled={pickedList.length === 0 || create.isPending} data-testid="pcr-create-pi">
+            <Button variant="primary" size="md" onClick={onCreate} disabled={pickedList.length === 0 || create.isPending || hasQtyProblem} data-testid="pcr-create-pi">
               <ArrowRight {...ICON} />
               {create.isPending ? 'Creating…' : pickedList.length === 0 ? 'Pick at least 1 line' : `Create draft Purchase Invoice (${pickedList.length} line${pickedList.length === 1 ? '' : 's'})`}
             </Button>
@@ -197,6 +199,7 @@ export const PurchaseInvoiceFromPcReceive = () => {
         onToggle={toggle}
         onToggleDoc={toggleDoc}
         onQty={setQty}
+        qtyProblem={billQtyProblem}
         lineAriaLabels
       />
     </div>

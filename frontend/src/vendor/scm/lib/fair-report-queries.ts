@@ -282,7 +282,6 @@ export const useFairReport = (stage: FairStage, filters: FairFilters, enabled = 
     queryKey: ['reports', 'fair-report', qs],
     queryFn: () => authedFetch<FairReportResponse>(`/reports/fair-report?${qs}`),
     enabled,
-    placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
 };

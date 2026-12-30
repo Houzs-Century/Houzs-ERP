@@ -12,6 +12,7 @@ import {
   exportAssrCases,
   issueSurveyToken,
   lookupSOItems,
+  scmSoCompanyId,
   addItems,
   removeItem,
   assrAttachmentKey,
@@ -55,6 +56,7 @@ import {
   assrUnrestricted, assrVisibleUserIds, assrVisibilityPredicateSql,
   assrCaseRowInScope, assrCallerIsScoped, stripCreditorFields, listMyCases,
 } from "../services/assrVisibility";
+import { caseWarningOnly, openCasesForAsker, repOrderSql, salesRepUserIds, searchMirrorOrders } from "../services/assrOrderReach";
 import { notifyServiceCaseResponsible } from "../services/assrNotify";
 import { grantCaseAccess, revokeCaseAccess } from "./assrAccess";
 import { isDirectorUser } from "../services/pmsAccess";
@@ -80,14 +82,16 @@ type HandlerCtx = Context<{ Bindings: Env }, "/:id/cost-suggestion">;
 const app = new Hono<{ Bindings: Env }>();
 
 const enforceCaseScope: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-  if (c.req.method === "GET") return next();
-  const id = Number(c.req.param("id"));
-  if (!Number.isInteger(id) || id <= 0) return next();
+  const raw = c.req.param("id") ?? "";
+  const id = Number.parseInt(raw, 10);
+  if (Number.isNaN(id)) return next();
+  if (!/^\d+$/.test(raw)) return c.json({ error: "Not found" }, 404);
+  if (c.req.method === "GET" || id <= 0) return next();
   if (!(await caseInCallerScope(c, id))) return c.json({ error: "Not found" }, 404);
   return next();
 };
-app.use("/:id{[0-9]+}", enforceCaseScope);
-app.use("/:id{[0-9]+}/*", enforceCaseScope);
+app.use("/:id", enforceCaseScope);
+app.use("/:id/*", enforceCaseScope);
 
 // ── Company access to Service Cases (owner rule 8, 2026-07;
 //    re-keyed from job title to the COMPANY grant 2026-08-20) ──
@@ -1038,6 +1042,11 @@ app.get("/export.csv", requireServiceCaseAccess(), async (c) => {
 
 app.get("/lookup-items/:docNo", requireServiceCaseAccess(), async (c) => {
   const docNo = c.req.param("docNo");
+  const allowed = assrCompanyIds(c);
+  if (allowed !== undefined) {
+    const company = (await scmSoCompanyId(c.env, docNo)) ?? houzsCompanyId(c);
+    if (company === undefined || !allowed.includes(company)) return c.json({ error: "Not found" }, 404);
+  }
   const items = await lookupSOItems(c.env, docNo);
   return c.json({ items });
 });
@@ -1081,19 +1090,8 @@ app.get("/search-so", requireServiceCaseAccess(), async (c) => {
   const allowed = assrCompanyIds(c);
   const includesHouzs = allowed === undefined
     || (houzsId != null && allowed.includes(houzsId));
-  const acRows = includesHouzs
-    ? await c.env.DB.prepare(
-        `SELECT doc_no, ref, debtor_name, phone, doc_date, sales_agent, 'HOUZS' AS company_code
-           FROM sales_orders
-          WHERE LOWER(doc_no) LIKE ?
-             OR LOWER(COALESCE(ref, '')) LIKE ?
-             OR LOWER(COALESCE(debtor_name, '')) LIKE ?
-          ORDER BY doc_date DESC
-          LIMIT 20`
-      )
-        .bind(pattern, pattern, pattern)
-        .all()
-    : { results: [] as Array<Record<string, unknown>> };
+  const repIds = await salesRepUserIds(c.env, c.get("user"));
+  const acRows = includesHouzs ? await searchMirrorOrders(c.env, q, repIds) : [];
 
   const coFilter = assrCompanySql(c, "so.company_id");
   // linked_ac_docno holds the migrated AutoCount number; customer_so_no holds the customer's own reference and is
@@ -1108,7 +1106,7 @@ app.get("/search-so", requireServiceCaseAccess(), async (c) => {
           OR LOWER(COALESCE(so.customer_so_no, '')) LIKE ?
           OR LOWER(COALESCE(so.debtor_name, '')) LIKE ?
           OR LOWER(COALESCE(so.linked_ac_docno, '')) LIKE ?)
-        AND so.status <> 'DRAFT' AND so.status <> 'CANCELLED'${coFilter}
+        AND so.status <> 'DRAFT' AND so.status <> 'CANCELLED'${coFilter}${repOrderSql(repIds, "so")}
       ORDER BY so.so_date DESC
       LIMIT 20`
   )
@@ -1118,7 +1116,7 @@ app.get("/search-so", requireServiceCaseAccess(), async (c) => {
   const seen = new Set<string>();
   const merged = [
     ...((scmRows.results ?? []) as Array<Record<string, unknown>>),
-    ...((acRows.results ?? []) as Array<Record<string, unknown>>),
+    ...acRows,
   ]
     .filter((r) => {
       const k = String(r.doc_no ?? "");
@@ -1184,8 +1182,8 @@ app.get("/so-cases/:docNo", requireServiceCaseAccess(), async (c) => {
       LIMIT 10`
   )
     .bind(docNo.toLowerCase())
-    .all();
-  return c.json({ cases: rows.results ?? [] });
+    .all<{ id: number }>();
+  return c.json({ cases: await openCasesForAsker(c, docNo, rows.results, caseWarningOnly) });
 });
 
 app.get("/delivery-issue/:issueId", requireServiceCaseAccess(["service_cases.create", "service_cases.write", "service_cases.manage"]), (c) => reportCaseDraftRoute(c));
@@ -1231,7 +1229,8 @@ app.post("/resync-so/:docNo", requirePermission("service_cases.write"), async (c
   )
     .bind(so.DocNo)
     .first();
-  return c.json({ ok: true, region, mirrored: row });
+  const repIds = await salesRepUserIds(c.env, c.get("user"));
+  return c.json({ ok: true, region, mirrored: repIds && row ? { doc_no: row.doc_no } : row });
 });
 
 app.get("/my-cases", requireServiceCaseAccess(), async (c) => {
@@ -1457,7 +1456,7 @@ app.post(
           message: existing.length === 1
             ? `Case #${existing[0]!.id} is already open on this SO for ${existing[0]!.items.join(", ")}. Please add to that case instead of opening a new one.`
             : `${existing.length} cases are already open on this SO for the item(s) you selected. Please add to one of them instead of opening a new one.`,
-          existing,
+          existing: await openCasesForAsker(c, body.doc_no, existing, (found) => ({ ...found, customerName: null })),
         }, 409);
       }
     }
@@ -1830,6 +1829,7 @@ app.post("/attachments/:attId/archive", requireAnyPermission(["service_cases.wri
   )
     .bind(attId)
     .first<{ assr_id: number | null; category: string | null; file_name: string | null }>();
+  if (att?.assr_id == null || !(await caseInCallerScope(c, att.assr_id))) return c.json({ error: "Not found" }, 404);
   const ok = await setArchived(
     c.env,
     "assr_attachments",
@@ -1839,18 +1839,16 @@ app.post("/attachments/:attId/archive", requireAnyPermission(["service_cases.wri
     true
   );
   if (!ok) return c.json({ error: "Not found" }, 404);
-  if (att?.assr_id != null) {
-    await logActivity(
-      c.env,
-      att.assr_id,
-      "attachment_removed",
-      att.file_name ?? null,
-      null,
-      `Removed ${att.category ?? "attachment"}${att.file_name ? ` (${att.file_name})` : ""}`,
-      userId || null,
-      { category: "service", source_channel: "app" }
-    );
-  }
+  await logActivity(
+    c.env,
+    att.assr_id,
+    "attachment_removed",
+    att.file_name ?? null,
+    null,
+    `Removed ${att.category ?? "attachment"}${att.file_name ? ` (${att.file_name})` : ""}`,
+    userId || null,
+    { category: "service", source_channel: "app" }
+  );
   return c.json({ ok: true });
 });
 
@@ -1862,11 +1860,11 @@ app.post("/activity/:actId/archive", requirePermission("service_cases.write"), a
   const userId = (c as any).get?.("userId") ?? 0;
 
   const row = await c.env.DB.prepare(
-    `SELECT action FROM assr_activity WHERE id = ?`
+    `SELECT action, assr_id FROM assr_activity WHERE id = ?`
   )
     .bind(actId)
-    .first<{ action: string }>();
-  if (!row) return c.json({ error: "Not found" }, 404);
+    .first<{ action: string; assr_id: number | null }>();
+  if (row?.assr_id == null || !(await caseInCallerScope(c, row.assr_id))) return c.json({ error: "Not found" }, 404);
   if (!ARCHIVABLE_ACTIONS.has(row.action)) {
     return c.json({ error: "This activity entry is part of the audit trail and cannot be archived" }, 403);
   }
@@ -1892,6 +1890,10 @@ app.patch("/attachments/:attId/visibility", requirePermission("service_cases.wri
   if (typeof body.visible_to_customer !== "boolean") {
     return c.json({ error: "Please choose whether this is visible to the customer." }, 400);
   }
+  const owner = await c.env.DB.prepare(`SELECT assr_id FROM assr_attachments WHERE id = ?`)
+    .bind(attId)
+    .first<{ assr_id: number | null }>();
+  if (owner?.assr_id == null || !(await caseInCallerScope(c, owner.assr_id))) return c.json({ error: "Not found" }, 404);
   const r = await c.env.DB.prepare(
     `UPDATE assr_attachments SET visible_to_customer = ? WHERE id = ?`
   )

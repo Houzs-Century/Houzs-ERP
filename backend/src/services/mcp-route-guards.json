@@ -208,6 +208,10 @@
     "kind": "scm",
     "area": "scm.finance.accounting"
   },
+  "/scm/board-report": {
+    "kind": "scm",
+    "area": "scm.finance.accounting"
+  },
   "/scm/cancel-requests": {
     "kind": "scm",
     "area": "scm",

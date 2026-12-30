@@ -18,10 +18,12 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   sql,
   type SQL,
 } from "drizzle-orm";
+import { hiddenActivityActions, visibleProjectActivity } from "./lib/project-activity-visibility";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -139,6 +141,9 @@ app.get("/", async (c) => {
       allowedCo.length > 0 ? inArray(projects.company_id, allowedCo) : sql`1=0`,
     );
   }
+
+  const hiddenActions = hiddenActivityActions(user);
+  if (hiddenActions.length > 0) scopeConds.push(notInArray(project_activity.action, hiddenActions));
 
   const feedConds = [
     isNull(projects.archived_at),
@@ -263,7 +268,7 @@ app.get("/", async (c) => {
     .then((r) => r[0]);
 
   return c.json({
-    feed: trimmedRows,
+    feed: await visibleProjectActivity(c.env, user, trimmedRows, (row) => row.project_id),
     unread_by_project,
     total_unread,
     has_more: hasMore,

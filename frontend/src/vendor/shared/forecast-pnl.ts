@@ -41,6 +41,7 @@
 // ----------------------------------------------------------------------------
 
 import { ofBp, workRebates, type RebateKind, type RebateTerms, type WorkedRebates } from './forecast-rebates';
+import type { OpexRate } from './opex-rate';
 
 export type ForecastCell = { bp: number } | { amtSen: number };
 /** One month's keyed lines: account code → the cell. A line not keyed is not a line. */
@@ -448,7 +449,8 @@ export type ForecastDepartments = {
     每个地方的sales 不一样」), each place a column of its own: `sell`, those whose sales are typed, in the page's order, `fairs`
     the one among them that is no showroom; `others`, what names no place; `department`, the one department Actual knows them
     all by; `service`, the sales accounts the rates between departments leave out; `groups`, the accounts a product group of
-    the orders sells and costs on. */
+    the orders sells and costs on; `opex`, the account its operating and logistics are on with the rates each place pays them at
+    (opex-rate.ts) and the accounts those cover beside it (`covers`), null where they are as booked. */
 export type ForecastPlaces = {
   sell: string[];
   fairs: string;
@@ -456,6 +458,7 @@ export type ForecastPlaces = {
   department: string;
   service: string[];
   groups: Record<string, { sales: string; cost: string }>;
+  opex: (OpexRate & { code: string; covers: string[] }) | null;
 };
 /** A supplier's rebates in the Performance view (owner 2026-12-28: by the month's own mattress cost), each kind on its line:
     its terms, the goods bought from it in basis points of the fairs' mattress & sofa cost, and its display discount in basis
@@ -697,6 +700,13 @@ export const addedUp = (x: Pick<DepartmentFigures, 'fairs' | 'lines' | 'figures'
   totalsOf((key) => [...x.fairs, ...x.lines, ...x.figures].reduce((s, y) => (y.block === key ? s + y.amountSen : s), 0));
 
 type OpenDepartment = Omit<DepartmentFigures, 'totals'>;
+/** A department with its totals, its profit after the charges between departments. */
+export function withTotals(x: OpenDepartment): DepartmentFigures {
+  const t = addedUp(x);
+  const betweenSen = x.between.reduce((s, b) => s + b.amountSen, 0);
+  const profitBeforeTaxSen = t.profitBeforeTaxSen + betweenSen;
+  return { ...x, totals: { ...t, betweenSen, profitBeforeTaxSen, netProfitSen: profitBeforeTaxSen - t.taxationSen } };
+}
 /** A month's departments being filled in, in the columns' order, any other a line goes to after them: `at` one of them,
     then `close` with the charges between them, each a rate of the sales its payer pays on (`baseOf`) or its average, and
     every one's totals. The charges come out even. */
@@ -721,12 +731,7 @@ export function departmentBook(columns: ForecastDepartments['columns'], fairs: r
       at(b.payee).between.push({ id: b.id, label: b.label, amountSen: sen, averaged: b.bp === null });
       at(b.payer).between.push({ id: b.id, label: b.label, amountSen: -sen, averaged: b.bp === null });
     }
-    return [...by.values()].map((x): DepartmentFigures => {
-      const t = addedUp(x);
-      const betweenSen = x.between.reduce((s, b) => s + b.amountSen, 0);
-      const profitBeforeTaxSen = t.profitBeforeTaxSen + betweenSen;
-      return { ...x, totals: { ...t, betweenSen, profitBeforeTaxSen, netProfitSen: profitBeforeTaxSen - t.taxationSen } };
-    });
+    return [...by.values()].map(withTotals);
   };
   return { at, close };
 }

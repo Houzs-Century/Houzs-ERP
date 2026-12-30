@@ -3,7 +3,7 @@
 // Ported from HOOKKA (src/api/lib/agent-scheduler.ts + the heartbeat route's
 // execution loop; owner OK 2026-07-13).
 //
-// A dumb heartbeat (the existing `*/30 * * * *` Worker cron) beats; nothing
+// A dumb heartbeat (the existing `3,33 * * * *` Worker cron) beats; nothing
 // about cadence lives in the cron. Each beat, decideAgentRuns() looks at the
 // business's own pulse and decides which agents should run right now:
 //

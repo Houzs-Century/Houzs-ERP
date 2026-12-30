@@ -1,7 +1,8 @@
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
-import { scopeToCompany } from './companyScope';
-import { chunkIn, UUID_CHUNK } from './paginate-all';
+import { rowsInCompany, scopeToCompany } from './companyScope';
+import { chunkIn } from './paginate-all';
+import type { SoFlowReads } from './so-flow-docs';
 
 /** One delivery order as the SO card reads it. */
 export type SoCardDo = {
@@ -123,48 +124,41 @@ export function assembleSoCardFacts(input: {
   return out;
 }
 
-/** Read the rows the card facts need for one page of sales orders and assemble them. */
+/** Assemble the card facts of one page of sales orders from the list's own reads
+ *  (`shared`), reading only the open cancel requests here. */
 export async function loadSoCardFacts(
   sb: Variables['supabase'],
   c: Context<{ Bindings: Env; Variables: Variables }>,
   docNos: readonly string[],
   items: readonly SoCardItemRow[],
+  shared: {
+    flow: SoFlowReads;
+    headers: PromiseLike<ReadonlyArray<SoCardHeaderRow & { company_id: number | null }>>;
+    doLines: PromiseLike<ReadonlyArray<SoCardDeliveredLine & { delivery_order_id: string | null; company_id: number | null }>>;
+  },
 ): Promise<Map<string, SoCardFacts>> {
   if (docNos.length === 0) return new Map();
-  const [doRes, headerRes, cancelRes] = await Promise.all([
-    chunkIn<SoCardDoRow>(docNos, (batch, from, to) => scopeToCompany(sb.from('delivery_orders')
-      .select('id, so_doc_no, do_number, status, dispatched_at, delivered_at, created_at')
-      .in('so_doc_no', batch), c).order('id').range(from, to)),
-    chunkIn<SoCardHeaderRow>(docNos, (batch, from, to) => scopeToCompany(sb.from('mfg_sales_orders')
-      .select('doc_no, on_hold, hold_reason, delivery_message_status')
-      .in('doc_no', batch), c).order('doc_no').range(from, to)),
+  const [cancelRes, dos, returns, headers, doLines] = await Promise.all([
     chunkIn<{ doc_number: string }>(docNos, (batch, from, to) => scopeToCompany(sb.from('document_cancel_requests')
       .select('doc_number')
       .eq('doc_type', 'SO').eq('status', 'REQUESTED')
       .in('doc_number', batch), c).order('id').range(from, to)),
+    shared.flow.dos,
+    shared.flow.returns,
+    shared.headers,
+    shared.doLines,
   ]);
-  const deliveryOrders = doRes.data;
-  const doIds = deliveryOrders.map((d) => d.id);
-  const deliveredDoIds = deliveryOrders.filter((d) => (d.status ?? '').toUpperCase() === 'DELIVERED').map((d) => d.id);
+  const deliveryOrders = rowsInCompany(dos.data, c);
+  const delivered = new Set(deliveryOrders.filter((d) => (d.status ?? '').toUpperCase() === 'DELIVERED').map((d) => d.id));
   const serviceItemIds = new Set(items.filter((it) => isService(it.item_group)).map((it) => it.id));
-  const [returnRes, deliveredRes] = await Promise.all([
-    chunkIn<{ delivery_order_id: string }>(doIds, (batch, from, to) => scopeToCompany(sb.from('delivery_returns')
-      .select('delivery_order_id')
-      .neq('status', 'CANCELLED')
-      .in('delivery_order_id', batch), c).order('id').range(from, to), UUID_CHUNK),
-    serviceItemIds.size === 0
-      ? Promise.resolve({ data: [] as Array<SoCardDeliveredLine & { id: string }> })
-      : chunkIn<SoCardDeliveredLine & { id: string }>(deliveredDoIds, (batch, from, to) => scopeToCompany(sb.from('delivery_order_items')
-        .select('id, so_item_id, qty')
-        .in('delivery_order_id', batch), c).order('id').range(from, to), UUID_CHUNK),
-  ]);
   return assembleSoCardFacts({
     docNos,
     items,
     deliveryOrders,
-    headers: headerRes.data,
+    headers: rowsInCompany(headers, c),
     cancelRequestedDocNos: new Set(cancelRes.data.map((r) => r.doc_number)),
-    returnedDoIds: new Set(returnRes.data.map((r) => r.delivery_order_id)),
-    deliveredServiceLines: deliveredRes.data.filter((l) => l.so_item_id != null && serviceItemIds.has(l.so_item_id)),
+    returnedDoIds: new Set(rowsInCompany(returns.data, c).map((r) => r.delivery_order_id ?? '')),
+    deliveredServiceLines: rowsInCompany(doLines, c).filter((l) => l.so_item_id != null && serviceItemIds.has(l.so_item_id)
+      && l.delivery_order_id != null && delivered.has(l.delivery_order_id)),
   });
 }
