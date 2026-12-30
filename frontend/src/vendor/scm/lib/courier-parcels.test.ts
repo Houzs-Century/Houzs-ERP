@@ -4,7 +4,7 @@ const send = vi.hoisted(() => vi.fn());
 vi.mock('../../../lib/tmsClient', () => ({ tms: { get: send } }));
 
 import {
-  courierTabOf, fetchAllParcels, otherSos, parcelFee, parcelIsRed, parcelPill, parcelPlace, parcelsPath, parcelWeight, slotText, statusSummary,
+  courierTabOf, fetchAllParcels, lateBy, otherSos, parcelFee, parcelIsRed, parcelPill, parcelPlace, parcelsPath, parcelWeight, slotText, statusSummary,
   type ParcelList,
 } from './courier-parcels';
 import { parcel } from './courier-parcels.fixture';
@@ -34,6 +34,20 @@ describe('courierTabOf', () => {
   it('opens the first tab for an unknown name', () => {
     expect(courierTabOf('nope')).toBe('ready');
     expect(courierTabOf('pickup-failed')).toBe('pickup-failed');
+  });
+});
+
+describe('lateBy', () => {
+  const now = Date.parse('2026-12-29T12:00:00Z');
+  const slot = { start: '2026-12-26T06:00:00Z', end: '2026-12-26T10:00:00Z' };
+  it('counts whole days from the end of the pickup slot, or from the packing when that is later', () => {
+    expect(lateBy({ pickupSlot: slot, statusAt: '2026-12-26T01:00:00Z' }, now)).toBe('3 days');
+    expect(lateBy({ pickupSlot: slot, statusAt: '2026-12-28T09:00:00Z' }, now)).toBe('1 day');
+  });
+  it('counts from the packing without a slot, and never shows less than a day', () => {
+    expect(lateBy({ pickupSlot: null, statusAt: '2026-12-27T10:00:00Z' }, now)).toBe('2 days');
+    expect(lateBy({ pickupSlot: null, statusAt: '2026-12-29T11:00:00Z' }, now)).toBe('1 day');
+    expect(lateBy({ pickupSlot: null, statusAt: null }, now)).toBe('-');
   });
 });
 

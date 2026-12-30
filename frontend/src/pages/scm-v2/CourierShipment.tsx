@@ -9,7 +9,7 @@ import { useAuth } from '../../auth/AuthContext';
 import { canManageCourier, canOperateDeliveryOrders } from '../../auth/salesAccess';
 import { cn } from '../../lib/utils';
 import {
-  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, otherSos, pageCount, parcelFee,
+  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, PICKUP_LATE_HELP, PICKUP_LATE_TITLE, SO_NUMBERS_INCOMPLETE, courierTabOf, fetchAllParcels, groupedParcelName, lateBy, otherSos, pageCount, parcelFee,
   parcelIsRed, parcelPill, parcelsWord, parcelWeight, shipTo, slotText, statusSummary, useCourierParcels,
   type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../../vendor/scm/lib/courier-parcels';
@@ -48,14 +48,16 @@ const SoLink = ({ soNumber }: { soNumber: string | null }) => (
 );
 
 const PICKUP_FAILED_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Status', 'Pickup slot booked'];
+const PICKUP_LATE_COLUMNS = [...PICKUP_FAILED_COLUMNS, 'Late by'];
 const PARCEL_COLUMNS = ['SO No.', 'Customer', 'Postage DO', 'Tracking No.', 'Weight', 'Status', 'Fee est. / charged'];
-const columnsOf = (tab: CourierTab) => (tab === 'pickup-failed' ? PICKUP_FAILED_COLUMNS : PARCEL_COLUMNS);
+const isPickupTab = (tab: CourierTab) => tab === 'pickup-failed' || tab === 'pickup-late';
+const columnsOf = (tab: CourierTab) => (tab === 'pickup-late' ? PICKUP_LATE_COLUMNS : isPickupTab(tab) ? PICKUP_FAILED_COLUMNS : PARCEL_COLUMNS);
 
 const TickBox = ({ name, parcels, ticks }: { name: string; parcels: readonly Parcel[]; ticks: ParcelTicks }) => (
   <input type="checkbox" aria-label={`Select ${name}`} disabled={!parcels.some(ticks.canTick)} checked={ticks.allTicked(parcels)} onChange={() => ticks.toggle(parcels)} />
 );
 
-function ParcelRow({ p, tab, soNumber, inGroup, booking, ticks }: { ticks: ParcelTicks | null; p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
+function ParcelRow({ p, tab, asOf, soNumber, inGroup, booking, ticks }: { asOf: number; ticks: ParcelTicks | null; p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -72,23 +74,24 @@ function ParcelRow({ p, tab, soNumber, inGroup, booking, ticks }: { ticks: Parce
       </td>
       <td className={TD}><Link to={`/scm/delivery-orders/${p.doId}`} className={LINK}>{p.doNumber}</Link></td>
       <td className={TD}>{p.trackingNo ? <span className="font-mono text-[#d23c1d]">{p.trackingNo}</span> : '-'}</td>
-      {tab !== 'pickup-failed' && <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>}
+      {!isPickupTab(tab) && <td className={TD}>{weight.text}{weight.note && <Note red={false}>{weight.note}</Note>}</td>}
       <td className={TD}>
         <span className={cn('inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wider', PILL[pill.tone])}>{pill.text}</span>
         {p.statusAt && <Note red={false}>{fmtDateTime(p.statusAt)}</Note>}
         {p.lastError && <div className="w-[230px] whitespace-normal"><Note red>{p.lastError.message}</Note></div>}
         {booking && canFinishNow(p) && <button type="button" className="mt-1 text-[12px] font-semibold text-primary underline disabled:opacity-50" disabled={booking.busy} onClick={() => booking.tryAgainNow([p.doId])}>Try again now</button>}
       </td>
-      {tab === 'pickup-failed'
+      {isPickupTab(tab)
         ? <td className={TD}>{slotText(p.pickupSlot)}</td>
         : <td className={TD}><span className={fee.over ? 'text-err' : undefined}>{fee.text}</span>{fee.note && <Note red={fee.over}>{fee.note}</Note>}</td>}
+      {tab === 'pickup-late' && <td className={cn(TD, 'whitespace-nowrap font-semibold')}>{lateBy(p, asOf)}</td>}
     </tr>
   );
 }
 
-function SoRows({ so, tab, folded, onFold, booking, ticks }: { ticks: ParcelTicks | null; so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
+function SoRows({ so, tab, asOf, folded, onFold, booking, ticks }: { asOf: number; ticks: ParcelTicks | null; so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
   const [first] = so.parcels;
-  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} soNumber={so.soNumber} inGroup={false} booking={booking} ticks={ticks} />;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup={false} booking={booking} ticks={ticks} />;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
     <>
@@ -107,7 +110,7 @@ function SoRows({ so, tab, folded, onFold, booking, ticks }: { ticks: ParcelTick
           </div>
         </td>
       </tr>
-      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} soNumber={so.soNumber} inGroup booking={booking} ticks={ticks} />)}
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup booking={booking} ticks={ticks} />)}
     </>
   );
 }
@@ -200,6 +203,7 @@ export function CourierShipment() {
       <BookingResultBox booking={booking} />
       <LabelResultBox printing={printing} />
       {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <CourierTestBar list={data} />}
+      {tab === 'pickup-late' && <Box tone="amber"><b>{PICKUP_LATE_TITLE}</b> {PICKUP_LATE_HELP}</Box>}
       {tab === 'pickup-failed' && <Box tone="red"><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</Box>}
       {tab !== 'pickup-failed' && red > 0 && (
         <Box tone="red"><b>{parcelsWord(red)} on this page need{red === 1 ? 's' : ''} action.</b> A problem from SPX is shown in red, and so is a fee charged more than 20% above the estimate.</Box>
@@ -225,7 +229,7 @@ export function CourierShipment() {
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} tab={tab} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} asOf={data.loadedAt} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
                 <tr><td colSpan={columnsOf(tab).length + (ticks ? 1 : 0)} className="px-3 py-10 text-center text-[13px] text-ink-muted">
