@@ -171,6 +171,7 @@ import contentReports from "./routes/content-reports";
 import { storeReviewDemoOnly, storeReviewGate } from "./services/storeReviewGate";
 import { companyContext } from "./middleware/companyContext";
 import { publicDoScan } from "./routes/publicDoScan";
+import { publicOrderTracking } from "./routes/publicOrderTracking";
 import { tmsForward } from "./routes/tmsForward";
 import { printPreviewUpload, publicPrintPreview, sweepExpiredPrintPreviews } from "./routes/printPreview";
 import { publicContractorCalendar } from "./routes/publicContractorCalendar";
@@ -360,6 +361,7 @@ app.route("/api/scm", publicScmImages);
 // company is taken from the row the token resolves to, never from the request.
 // See routes/publicDoScan.ts and backend/tests/publicDoScan*.test.ts.
 app.route("/api/public/do-scan", publicDoScan);
+app.route("/api/public/track-order", publicOrderTracking);
 
 app.route("/api/public/contractor-calendar", publicContractorCalendar);
 app.route("/api/public/brand-calendar", publicBrandCalendar);
