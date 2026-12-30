@@ -274,6 +274,19 @@ export async function callClaudeGrExtract(
   return { parsed, errorMsg, timedOut, claudeText, cacheHit, truncated };
 }
 
+/** The past reads as the reader is shown them. '' when there are none. */
+export function grnExamplesText(rows: Array<{ corrected?: unknown; extracted?: unknown }>): string {
+  const examples = rows
+    .map((row) => (row.corrected ?? row.extracted))
+    .filter((v) => v && typeof v === 'object')
+    .map((v, i) => `EXAMPLE ${i + 1} (a delivery order previously read and confirmed correct):\n${JSON.stringify(v)}`);
+  if (examples.length === 0) return '';
+  return (
+    'Here are past delivery orders read and confirmed by an operator. Use them to match this document\'s layout and coding conventions:\n\n' +
+    examples.join('\n\n')
+  );
+}
+
 export async function loadGrnFewShot(svc: SupabaseClient): Promise<string> {
   try {
     const { data, error } = await svc
@@ -285,15 +298,7 @@ export async function loadGrnFewShot(svc: SupabaseClient): Promise<string> {
       .order('created_at', { ascending: false })
       .limit(5);
     if (error || !Array.isArray(data) || data.length === 0) return '';
-    const examples = (data as Array<Record<string, unknown>>)
-      .map((row) => (row.corrected ?? row.extracted))
-      .filter((v) => v && typeof v === 'object')
-      .map((v, i) => `EXAMPLE ${i + 1} (a delivery order previously read and confirmed correct):\n${JSON.stringify(v)}`);
-    if (examples.length === 0) return '';
-    return (
-      'Here are past delivery orders read and confirmed by an operator. Use them to match this document\'s layout and coding conventions:\n\n' +
-      examples.join('\n\n')
-    );
+    return grnExamplesText(data);
   } catch {
     return '';
   }
