@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it('an SO with all its accessories in stock is sent and lands on Done Postage, which holds the stock', async () => {
+it('an SO with its accessories in stock is sent and lands on Done Postage, which holds the stock', async () => {
   so('SO-1');
   item('a', 'SO-1', 2, 'READY', 2);
   const { status, body } = await send(['SO-1']);
