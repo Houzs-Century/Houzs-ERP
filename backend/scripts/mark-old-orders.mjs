@@ -38,6 +38,9 @@ const OLD = WORD === 'true';
 const ACTOR = String(process.env.ACTOR ?? '').trim() || 'Finance (owner 2026-12-30, the old orders keyed in again)';
 const AIM = OLD ? 'marked as old' : 'not marked';
 const say = (s) => console.log(s);
+// A date reaches the handler as the text PostgREST answers on the site, not as a Date.
+const DATE_AS_TEXT = { dateText: { to: 1082, from: [1082], serialize: (x) => x, parse: (x) => x } };
+const connect = () => postgres(process.env.DATABASE_URL, { max: 1, prepare: false, types: DATE_AS_TEXT });
 
 /** The orders of DOCS that carry the mark. */
 const markedOf = async (sql) => new Set((await sql`
@@ -47,7 +50,7 @@ async function main() {
   if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set.'); process.exit(2); }
   if (DOCS.length === 0) { console.error('DOCS is required — nothing was written.'); process.exit(2); }
   if (WORD !== 'true' && WORD !== 'false') { console.error('OLD is true or false — nothing was written.'); process.exit(2); }
-  const sql = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+  const sql = connect();
   try {
     say(`mark-old-orders   company ${CO}   mode ${APPLY ? 'APPLY' : 'PLAN'}   ${DOCS.length} order(s) to be ${AIM}`);
     const orders = await sql`
@@ -81,7 +84,7 @@ async function main() {
     say(`\n   changed ${done} of ${todo.length}`);
     if (sb.__gaps.length > 0) { say(`   the database layer lacks: ${sb.__gaps.join('; ')}`); process.exitCode = 1; }
 
-    const check = postgres(process.env.DATABASE_URL, { max: 1, prepare: false });
+    const check = connect();
     try {
       const now = await markedOf(check);
       const wrong = DOCS.filter((d) => now.has(d) !== OLD);
