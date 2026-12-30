@@ -4,6 +4,7 @@ import { dbInject } from '../../middleware/db';
 import { withAfterResponse } from '../../lib/after-response';
 import { requestLog } from '../../middleware/requestLog';
 import { captureError, describeErrorForLog } from '../../services/errorTracking';
+import { ringItWhenTmsIsRefused } from '../lib/tms-refusal-bell';
 import { tmsInternal } from './tms-internal';
 
 /**
@@ -20,6 +21,7 @@ tmsInternalApp.use('*', async (c, next) => {
   return waitUntil ? withAfterResponse(waitUntil, () => next()) : next();
 });
 tmsInternalApp.use('*', dbInject);
+tmsInternalApp.use('*', ringItWhenTmsIsRefused);
 tmsInternalApp.route('/internal/tms', tmsInternal);
 tmsInternalApp.notFound((c) => c.json({ error: 'not_found', message: 'No such TMS endpoint' }, 404));
 tmsInternalApp.onError((err, c) => {
