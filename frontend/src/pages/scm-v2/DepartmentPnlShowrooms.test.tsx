@@ -168,7 +168,9 @@ describe('the Showroom, showroom by showroom', () => {
     const charge = await screen.findByRole('region', { name: 'Lines of G&A — 8% of sales excluding service' });
     expect(within(charge).getByText("8% of the month's sales excluding service, 10,000.01")).toBeTruthy();
     expect(within(charge).getByText("8% of the month's sales excluding service, 27,500.00")).toBeTruthy();
-    expect(within(rowOf(table, 'Sofa')).queryAllByRole('button')).toHaveLength(0);
+    fireEvent.click(within(rowOf(table, 'Total sales')).getByRole('button', { name: '7,500.00' }));
+    await screen.findByRole('region', { name: 'Lines of Total sales' });
+    expect(lastLines()).toEqual({ view: 'dept', dbasis: 'performance', from: '2026-09-01', to: '2026-10-31', block: 'tradingIncome', d: 'showroom', showrooms: '11', keys: SHOWROOM.showrooms.tree.tradingIncome.map((n) => n.key).join(',') });
   });
 
   test('by month the Total then each month, the newest leftmost; split, each month by showroom', async () => {
