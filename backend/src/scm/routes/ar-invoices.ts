@@ -137,11 +137,21 @@ export const listArInvoicesHandler = async (c: any): Promise<Response> => {
   const sb = c.get('supabase');
   const docKind = String(c.req.query('docKind') ?? '').trim().toUpperCase();
 
+  const readBills = () => {
+    const q = scopeToCompany(sb.from('acc_debtor_bills').select(BILL_COLS), c);
+    return (docKind === 'DN' || docKind === 'INV' ? q.eq('doc_kind', docKind) : q).order('bill_date', { ascending: false }).limit(500);
+  };
+  const readInvoices = () => scopeToCompany(
+    sb.from('sales_invoices').select(SI_COLS).in('status', [...SI_MIRROR_STATUSES]), c,
+  ).order('invoice_date', { ascending: false }).limit(500);
+  const [billsRead, invoicesRead] = await Promise.all([
+    kind === 'ALL' || kind === 'ODB' ? readBills() : null,
+    (kind === 'ALL' || kind === 'SI') && docKind !== 'DN' ? readInvoices() : null,
+  ]);
+
   const rows: ArListRow[] = [];
-  if (kind === 'ALL' || kind === 'ODB') {
-    let q = scopeToCompany(sb.from('acc_debtor_bills').select(BILL_COLS), c);
-    if (docKind === 'DN' || docKind === 'INV') q = q.eq('doc_kind', docKind);
-    const { data, error } = await q.order('bill_date', { ascending: false }).limit(500);
+  if (billsRead) {
+    const { data, error } = billsRead;
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     const bills = (data ?? []) as Row[];
     const who = new Map<string, { name: string; code: string | null }>();
@@ -156,10 +166,8 @@ export const listArInvoicesHandler = async (c: any): Promise<Response> => {
       rows.push(shapeBill(b, d?.name ?? null, d?.code ?? null));
     }
   }
-  if ((kind === 'ALL' || kind === 'SI') && docKind !== 'DN') {
-    const { data, error } = await scopeToCompany(
-      sb.from('sales_invoices').select(SI_COLS).in('status', [...SI_MIRROR_STATUSES]), c,
-    ).order('invoice_date', { ascending: false }).limit(500);
+  if (invoicesRead) {
+    const { data, error } = invoicesRead;
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     await stampOrderDeposit(sb, data, co.companyId);
     for (const r of (data ?? []) as Row[]) rows.push(shapeSi(r));
