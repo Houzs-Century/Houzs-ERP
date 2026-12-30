@@ -1,14 +1,14 @@
 import { DELIVERY_STATES, DELIVERY_STATE_LABEL } from '../lib/delivery-planning-queries';
 import { POSTAGE_TAB, POSTAGE_TAB_LABEL } from '../lib/postage-planning';
 
-/** The tab row of Delivery Planning: the lorry tabs, then Postage Planning. `postageCount` null = not counted yet. */
-export function DeliveryStateTabs({ active, counts, postageCount, onChange }: {
-  active: string; counts: Partial<Record<string, number>>; postageCount: number | null; onChange: (state: string) => void;
+/** The tab row of Delivery Planning: the lorry tabs, then Postage Planning unless `postage` is null (turned off). Its `count` null = not counted yet. */
+export function DeliveryStateTabs({ active, counts, postage, onChange }: {
+  active: string; counts: Partial<Record<string, number>>; postage: { count: number | null } | null; onChange: (state: string) => void;
 }) {
   const tabs = [
     { key: 'ALL', label: 'All', count: counts.ALL ?? 0 },
     ...DELIVERY_STATES.map((s) => ({ key: s as string, label: DELIVERY_STATE_LABEL[s], count: counts[s] ?? 0 })),
-    { key: POSTAGE_TAB, label: POSTAGE_TAB_LABEL, count: postageCount },
+    ...(postage ? [{ key: POSTAGE_TAB, label: POSTAGE_TAB_LABEL, count: postage.count }] : []),
   ];
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-border pb-0.5">

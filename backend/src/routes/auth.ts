@@ -23,6 +23,7 @@ import { isFinanceViewer, isProductCostViewer } from "../services/pmsAccess";
 import { userCanWriteScmConfig } from "../services/positionPolicy";
 import { resolveCapabilities } from "../services/capabilities";
 import { isCostingDisplayEnabled } from "../scm/lib/costing-enabled";
+import { postageShownInErp } from "../scm/lib/postage-switch";
 import { sendEmail, publicUrl, resetEmailHtml, inviteEmailHtml, erpProductName, isChannelEnabled, mailHeldByLimit } from "../services/email";
 import { getBrandingForCompany } from "../services/branding";
 import { defaultCompanyCodeForHost } from "../middleware/companyContext";
@@ -652,7 +653,7 @@ app.get("/me", async (c) => {
         permissions: [],
         capabilities: resolveCapabilities(
           { permissions: [] },
-          { costingDisplayEnabled: isCostingDisplayEnabled(c.env) },
+          { costingDisplayEnabled: isCostingDisplayEnabled(c.env), postageOn: false },
         ),
       },
     });
@@ -661,6 +662,7 @@ app.get("/me", async (c) => {
   const user = await getUserBySession(c.env, token);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
 
+  const postageOn = postageShownInErp(c.env);
   const prune = pruneExpiredSessions(c.env).catch(() => {});
   try {
     c.executionCtx.waitUntil(prune);
@@ -701,6 +703,7 @@ app.get("/me", async (c) => {
       scm_config_writer: userCanWriteScmConfig(user),
       capabilities: resolveCapabilities(user, {
         costingDisplayEnabled: isCostingDisplayEnabled(c.env),
+        postageOn: await postageOn,
       }),
     },
   });

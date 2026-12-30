@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), ask: vi.fn(), erp: vi
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post, ask: h.ask } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: h.erp }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks, capabilities: { 'scm.postage.on': true } }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: h.confirm }));
 

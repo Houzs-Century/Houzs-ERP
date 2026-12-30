@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env, Variables } from '../env';
-import { fakeSb, type Row } from '../lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next(), SCM_SYSTEM_STAFF_ID: 'sys' }));
 vi.mock('../../db/pg', () => ({ resolveDatabaseUrl: () => '', getSql: () => ({ unsafe: () => Promise.reject(new Error('no pool')) }) }));
@@ -74,6 +74,7 @@ beforeEach(() => {
     'delivery_return_items', 'wa_message_log', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
   tables.warehouses = [{ id: 'WH', code: 'KL', name: 'KL WAREHOUSE', type: 'WAREHOUSE', company_id: 1 }];
   tables.stock_allocation_recompute_lock = [{ lock_key: 'GLOBAL', locked_by: null, locked_until: null }];
+  tables.app_config = [POSTAGE_ON];
 });
 
 describe('the list of SOs locked for postage', () => {

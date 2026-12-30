@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env, Variables } from '../env';
-import { fakeSb, type Row } from '../lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 import { sosOnlyToPost } from '../lib/postage-planning';
 
 vi.mock('../middleware/auth', () => ({ supabaseAuth: async (_c: unknown, next: () => Promise<void>) => next(), SCM_SYSTEM_STAFF_ID: 'sys' }));
@@ -58,6 +58,7 @@ afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
   tables = Object.fromEntries(['mfg_sales_orders', 'mfg_sales_order_items', 'delivery_orders', 'delivery_order_items', 'delivery_returns', 'delivery_return_items', 'delivery_order_crew',
     'warehouses', 'drivers', 'helpers', 'trip_stops', 'trips', 'dp_orders', 'mfg_sales_orders_with_payment_totals', 'purchase_order_items', 'purchase_orders', 'mfg_products'].map((t) => [t, []]));
+  tables.app_config = [POSTAGE_ON];
 });
 
 describe('an order is on the lorry board or in Postage Planning, never both or neither', () => {
@@ -88,6 +89,14 @@ describe('an order is on the lorry board or in Postage Planning, never both or n
     build();
     expect({ board: await onBoard(), tab: await onTab() }).toEqual({ board, tab: [] });
     expect((await call('/board?counts_only=1')).postage_by_region.ALL ?? 0).toBe(0);
+  });
+
+  it.each<[string, Row]>([['', {}], [' and converted earlier', { postage_converted_at: '2026-12-28T02:00:00Z' }]])('accessories only%s: back on the lorry board while postage by SPX is off', async (_name, extra) => {
+    so('SO-1', extra);
+    item('a', 'SO-1', 'accessory');
+    tables.app_config = [];
+    expect(await onBoard()).toEqual(['SO-1']);
+    expect(Object.values((await call('/board?counts_only=1')).postage_by_region).filter((n) => n !== 0)).toEqual([]);
   });
 
   it('another company keeps its accessories on the board', async () => {

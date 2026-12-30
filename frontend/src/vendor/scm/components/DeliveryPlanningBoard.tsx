@@ -776,7 +776,7 @@ type ContextMenuItems = GridContextMenuItem[];
 
 export type DeliveryBoardStateTabs = {
   activeState: string;
-  postageCount: number | null;
+  postage: { count: number | null } | null;
   onStateChange: (state: string) => void;
 };
 
@@ -1687,7 +1687,7 @@ export function DeliveryPlanningBoard({
   return (
     <div className="space-y-4">
       {viewsBar}
-      {stateTabs && <DeliveryStateTabs active={activeState} counts={counts} postageCount={stateTabs.postageCount} onChange={stateTabs.onStateChange} />}
+      {stateTabs && <DeliveryStateTabs active={activeState} counts={counts} postage={stateTabs.postage} onChange={stateTabs.onStateChange} />}
 
       {stateTabs && activeState === 'PENDING_SCHEDULE' && (
         <div className="text-[12px] text-ink-muted">

@@ -124,6 +124,7 @@ import { latestLiveDoIdForSo, applyScheduleCrew, assignSoCrew, setAssrLegCrew, t
 import { isPostageDo, lorryDosOnly, postageRefusal } from '../lib/delivery-type';
 import { linesNotPosted, sosGoneByPost } from '../lib/so-gone-by-post';
 import { sosOnlyToPost } from '../lib/postage-planning';
+import { postageIsOn } from '../lib/postage-switch';
 import { grantedDo, orDocs, plannedDateOf, settleDosBeforeSoDate, soDateOf, soDocsByDoOwnDate, writeSoOrRestoreDo } from '../lib/do-own-date';
 import { countDeliveredPerDo } from '../lib/delivery-board-split';
 import { linesOfRow } from '../lib/delivery-row-lines';
@@ -326,6 +327,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   /* OPEN-TIME (owner 2026-10-20 "开得慢"): the per-SO reads (balance, lines, deliverable
      sums, DOs, PO numbers) start together and overlap the sub-board reads below; on the
      sql path they are one statement instead (loadBoardMaps). */
+  const postageRead = postageIsOn(sb).catch((e: Error) => e);
   const restReads = kickOffRestBoardReads(sb, source, docNos, soRows, !countsOnly);
   // A closed service case's done legs stay on the Delivered tab 30 days, then drop off; open
   // cases are never time-bound (owner 2026-11-06: 90 -> 30). Separate from the SO 90-day rule.
@@ -337,7 +339,9 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const maps = mapsRes.ok;
 
   const codeMap = companyCodeMap(c);
-  const rowCtx = { today, want: 'lorry' as const, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
+  const postageOn = await postageRead;
+  if (postageOn instanceof Error) return c.json(readFailure('postage_switch', postageOn), 500);
+  const rowCtx = { today, want: 'lorry' as const, postageOn, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
   const orders: Array<ReturnType<typeof assembleSoOrders>[number] & { transfer_pending?: string }> = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
   if (waitingRead) {
     const waiting = (await waitingRead)();
@@ -850,7 +854,7 @@ deliveryPlanning.get('/geo', async (c) => {
   if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
   docNos = docNos.filter((dn) => !byPost.has(dn));
 
-  const waiting = await sosOnlyToPost(c, sb, dayRows.map((r) => ({ docNo: String(r.docNo ?? r.doc_no ?? ''), companyId: r.companyId ?? r.company_id, status: r.status }))).catch((e: Error) => e);
+  const waiting = await postageIsOn(sb).then((on) => sosOnlyToPost(c, sb, on ? dayRows.map((r) => ({ docNo: String(r.docNo ?? r.doc_no ?? ''), companyId: r.companyId ?? r.company_id, status: r.status })) : [])).catch((e: Error) => e);
   if (waiting instanceof Error) return c.json({ error: 'load_failed', reason: waiting.message }, 500);
   docNos = docNos.filter((dn) => !waiting.has(dn));
 

@@ -14,6 +14,7 @@ import { useDialog } from "../hooks/useDialog";
 import { pageSizePreference, useIdentityPreference } from "../hooks/useIdentityPreference";
 import { useStickyFilters } from "../hooks/useStickyFilters";
 import { useAuth } from "../auth/AuthContext";
+import { capability } from "../auth/capabilities";
 import { usePageAccess } from "../auth/PageGuard";
 import { api, buildQuery } from "../api/client";
 import { invalidate } from "../api/cache";
@@ -48,6 +49,7 @@ export function Settings() {
 
   const raw = params.get("tab");
   const seesAllTabs = usePageAccess("settings") === "full";
+  const { user } = useAuth();
   const tabs: TabOption<SettingsTab>[] = [
     { value: "connection", label: "Connection" },
     { value: "sync", label: "Sync" },
@@ -57,7 +59,8 @@ export function Settings() {
     { value: "courier", label: "Courier" },
     { value: "logs", label: "Activity Log" },
   ];
-  const openTabs = tabs.filter((t) => seesAllTabs || t.value === "courier");
+  const courierShown = capability(user, "scm.postage.on") || capability(user, "scm.courierSettings.open");
+  const openTabs = tabs.filter((t) => (t.value === "courier" ? courierShown : seesAllTabs));
   const active: SettingsTab = openTabs.find((t) => t.value === raw)?.value ?? openTabs[0].value;
 
   function setTab(next: SettingsTab) {

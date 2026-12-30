@@ -131,6 +131,7 @@ export const SCM_UNGUARDED_PREFIXES: readonly string[] = [
   "/personal-quick-picks",
   "/sales-analysis",
   "/state-warehouse-mappings",
+  "/postage-switch",
   "/entity-audit-log",
   "/change-log",
   "/autocount-outbox",

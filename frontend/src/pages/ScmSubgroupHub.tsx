@@ -3,6 +3,7 @@ import { PageHeader } from "../components/Layout";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { HubGrid, type HubCard } from "../components/HubGrid";
 import { useAuth } from "../auth/AuthContext";
+import { capability } from "../auth/capabilities";
 import { collapsedEntryTo, navPermsFor, type NavFilterCtx } from "../components/navFilter";
 import { canViewFairReport } from "../auth/salesAccess";
 
@@ -135,6 +136,7 @@ export function emptyHubText(groupId: string, label: string): string {
 export function subgroupHubEntries(groupId: string, ctx: NavFilterCtx): { group: NavTab | undefined; kids: NavTab[] } {
   const { user, can, pageAccess } = ctx;
   const visible = (t: NavTab): boolean => {
+    if (t.requireCapability && !capability(user, t.requireCapability)) return false;
     if (t.perm && !can(t.perm)) return false;
     if (t.anyPerm || t.anyAccess) {
       const perms = navPermsFor(user, t);

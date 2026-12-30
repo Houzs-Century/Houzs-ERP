@@ -136,14 +136,14 @@ export function useSkuGridOrder(rows: MfgProductRow[]) {
 }
 
 export const ProductRow = memo(({
-  row, editMode, isSofaView, isMattressView, isAccessoryView, sofaSizes, tier, onOpenSuppliers,
+  row, editMode, isSofaView, isMattressView, showPack, sofaSizes, tier, onOpenSuppliers,
   selected, onToggleSelected, patch, onStage, brandingPool,
 }: {
   row: MfgProductRow;
   editMode: boolean;
   isSofaView: boolean;
   isMattressView: boolean;
-  isAccessoryView: boolean;
+  showPack: boolean;
   sofaSizes: string[];
   tier: Tier;
   onOpenSuppliers?: (row: MfgProductRow) => void;
@@ -346,7 +346,7 @@ export const ProductRow = memo(({
           </td>
         </>
       )}
-      {isAccessoryView && <PackCells row={row} patch={patch} onStage={onStage} />}
+      {showPack && <PackCells row={row} patch={patch} onStage={onStage} />}
       <td className={styles.numCell}>{fmtUnit(row.unit_m3_milli)}</td>
     </tr>
   );

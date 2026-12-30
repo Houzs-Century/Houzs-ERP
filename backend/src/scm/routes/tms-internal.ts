@@ -20,6 +20,7 @@ import { parseDoIds, readPostageDoLines } from '../lib/tms-postage-do-lines';
 import { readCompanyWarehouses } from '../lib/tms-warehouses';
 import { readSoPostageDos } from '../lib/tms-so-postage-dos';
 import { parseTmsAlert, raiseTmsAlert } from '../lib/tms-alerts';
+import { POSTAGE_OFF, postageIsOn } from '../lib/postage-switch';
 
 /** What every /internal/tms handler knows about the call. */
 export type TmsInternalVars = {
@@ -135,7 +136,12 @@ const alreadyMade: MiddlewareHandler<DraftsEnv> = async (c, next) => {
   return next();
 };
 
-tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, idempotency as unknown as MiddlewareHandler<DraftsEnv>, async (c) => {
+const onlyWhileOn: MiddlewareHandler<DraftsEnv> = async (c, next) => {
+  if (!(await postageIsOn(c.get('draftDeps').sb))) return c.json(POSTAGE_OFF, 409);
+  return next();
+};
+
+tmsInternal.post('/delivery-orders/postage-drafts', createKey, alreadyMade, onlyWhileOn, idempotency as unknown as MiddlewareHandler<DraftsEnv>, async (c) => {
   markIdempotencyNoWrite(c);
   const result = await createPostageDrafts(c.get('draftDeps'), c.get('parcels'));
   if (!result.ok) return c.json(result.body, result.status);

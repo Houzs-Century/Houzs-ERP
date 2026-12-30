@@ -10,6 +10,7 @@ import { myDayWindow, oneTracker, type Fix } from '../lib/lorry-km';
 import { roadTrack } from '../lib/gps-road-track';
 import { edgeChunkCache } from '../lib/gps-road-cache';
 import { readSoParcels } from '../lib/so-parcels';
+import { postageIsOn } from '../lib/postage-switch';
 import { composeAddress, geocodeAddressCached } from '../lib/geocode';
 import {
   doTrackState, earlierStops, lorryStartedAt, unloadLeftMin, unloadRuleMin,
@@ -72,7 +73,8 @@ soLiveLorries.get('/:docNo/parcels', async (c) => {
   const so = await visibleSo(c, docNo);
   if ('refused' in so) return so.refused;
   try {
-    return c.json({ parcels: await readSoParcels(c.get('supabase'), c.env, so.companyId, docNo) });
+    const shown = await postageIsOn(c.get('supabase'));
+    return c.json({ parcels: shown ? await readSoParcels(c.get('supabase'), c.env, so.companyId, docNo) : [] });
   } catch (e) {
     return c.json({ error: 'load_failed', reason: (e as Error).message }, 500);
   }

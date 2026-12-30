@@ -41,6 +41,7 @@ import {
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
 import { checkPostageConfirm, type PostageNotSent } from '../lib/postage-confirm-check';
+import { POSTAGE_OFF, postageIsOn } from '../lib/postage-switch';
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
 import { todayMyt } from '../lib/my-time';
 import { pickedDoDates } from '../lib/do-own-date';
@@ -518,6 +519,9 @@ deliveryMessages.post('/send', async (c) => {
 
   let postageNotSent: PostageNotSent[] = [];
   if (kind === 'postage') {
+    const on = await postageIsOn(c.get('supabase')).catch((e: Error) => e);
+    if (on instanceof Error) return c.json({ error: 'load_failed', reason: `Nothing was sent. ${on.message.slice(0, 200)}` }, 500);
+    if (!on) return c.json({ error: POSTAGE_OFF.error, message: `Nothing was sent. ${POSTAGE_OFF.message}` }, 409);
     const checked = await checkPostageConfirm(c, soDocNos.filter((d) => !parseDpRowKey(d))).catch((e: Error) => ({ ok: false as const, what: e.message }));
     if (!checked.ok) return c.json({ error: 'load_failed', reason: `Nothing was sent. Could not read ${checked.what.slice(0, 200)}.` }, 500);
     const { send } = checked;

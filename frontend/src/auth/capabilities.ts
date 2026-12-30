@@ -77,6 +77,8 @@ export const CAPABILITY_KEYS = [
   "scm.maintenance.open",
   "scm.money.move",
   "scm.orderCosts.open",
+  "scm.postage.on",
+  "scm.postage.switch",
   "scm.productCost.view",
   "scm.sales.viewAll",
   "scm.so.viewAll",

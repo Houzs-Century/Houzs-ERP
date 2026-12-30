@@ -100,6 +100,7 @@ import { buildSkuImportRows, gridToSkuRecords, importFailureMessage, priceSheetR
 import { readImportGrid } from '../../lib/import-sheet';
 import { ProductRow, fmtRm, fmtUnit, priceForHeightTier, useSkuGridOrder, saveStagedEdits, stageRowEdit, type ProductEditPatch } from './products/SkuEditRow';
 import { fmtCostPct } from '../../vendor/scm/lib/cost-pct';
+import { useCapability } from '../../auth/capabilities';
 import { kgText, sizeText } from '../../vendor/scm/lib/pack-measures';
 import { PACK_HINT, PACK_SIZE, PACK_WEIGHT, packSizeOf } from './products/PackCells';
 import { renameCompartmentMeta } from './compartmentRename';
@@ -279,7 +280,7 @@ const SkuMasterTab = () => {
   useEffect(() => { rowsByIdRef.current = new Map(allRows.map((r) => [r.id, r])); }, [allRows]);
   const isSofaView = category === 'SOFA';
   const isMattressView = category === 'MATTRESS';
-  const isAccessoryView = category === 'ACCESSORY';
+  const showPack = useCapability('scm.postage.on') && category === 'ACCESSORY';
   const sofaSizes = useMemo(
     () => (config.data?.data?.sofaSizes ? maintValues(config.data.data.sofaSizes) : ['24', '26', '28', '30', '32', '35']),
     [config.data],
@@ -454,7 +455,7 @@ const SkuMasterTab = () => {
     ? 3 + sofaSizes.length + 1
     : isMattressView
       ? 6
-      : isAccessoryView ? 10 : 8);
+      : showPack ? 10 : 8);
 
   const canVirtualize = editMode && !isLoading && !error && shownRows.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
@@ -675,7 +676,7 @@ const SkuMasterTab = () => {
         },
       );
     }
-    if (isAccessoryView) {
+    if (showPack) {
       cols.push(
         {
           key: 'pack_weight', label: PACK_WEIGHT, width: '130px', align: 'right',
@@ -717,7 +718,7 @@ const SkuMasterTab = () => {
       },
     );
     return withSkuImportHeaders(cols);
-  }, [isSofaView, isMattressView, isAccessoryView, sofaSizes, tier]);
+  }, [isSofaView, isMattressView, showPack, sofaSizes, tier]);
 
   const gridTableId = `products-sku-${isSofaView ? 'sofa' : isMattressView ? 'mattress' : 'default'}`;
 
@@ -933,7 +934,7 @@ const SkuMasterTab = () => {
                   <th style={{ textAlign: 'right' }} title="Cost as a % of the selling amount, for a product with no fixed cost">Cost %</th>
                 </>
               )}
-              {isAccessoryView && [PACK_WEIGHT, PACK_SIZE].map((h) => <th key={h} style={{ textAlign: 'right' }} title={PACK_HINT}>{h}</th>)}
+              {showPack && [PACK_WEIGHT, PACK_SIZE].map((h) => <th key={h} style={{ textAlign: 'right' }} title={PACK_HINT}>{h}</th>)}
               <th style={{ textAlign: 'right' }}>Unit (m³)</th>
             </tr>
           </thead>
@@ -951,7 +952,7 @@ const SkuMasterTab = () => {
                 editMode={editMode}
                 isSofaView={isSofaView}
                 isMattressView={isMattressView}
-                isAccessoryView={isAccessoryView}
+                showPack={showPack}
                 sofaSizes={sofaSizes}
                 tier={tier}
                 onOpenSuppliers={setSuppliersRow}

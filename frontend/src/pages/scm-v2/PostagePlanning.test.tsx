@@ -106,7 +106,7 @@ describe('Postage Planning on the phone', () => {
 describe('the tab row', () => {
   it('puts Postage Planning after Delivered, with no number before it is counted', () => {
     const onChange = vi.fn();
-    const tabs = (postageCount: number | null) => <DeliveryStateTabs active="ALL" counts={{ ALL: 7, DELIVERED: 3 }} postageCount={postageCount} onChange={onChange} />;
+    const tabs = (postageCount: number | null) => <DeliveryStateTabs active="ALL" counts={{ ALL: 7, DELIVERED: 3 }} postage={{ count: postageCount }} onChange={onChange} />;
     const { rerender } = render(tabs(null));
     const names = () => screen.getAllByRole('button').map((b) => b.textContent);
     expect(names()).toEqual(['All7', 'Pending Delivery0', 'Pending Schedule0', 'Overdue0', 'Delivered3', 'Postage Planning']);

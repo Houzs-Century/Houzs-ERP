@@ -82,6 +82,7 @@ import { deliveryOrderPostageAddress } from "./routes/delivery-order-postage-add
 import { deliveryOrderPostageConvert } from "./routes/delivery-order-postage-convert";
 import { deliveryOrderPostageLocks } from "./routes/delivery-order-postage-locks";
 import { deliveryOrderPostageReady } from "./routes/delivery-order-postage-ready";
+import { postageSwitch } from "./routes/postage-switch";
 import { deliveryOrderScanToken } from "./routes/delivery-order-scan-token";
 import { deliveryOrderItemPhotos } from "./routes/delivery-order-item-photos";
 import { deliveryOrderPodAttempts } from "./routes/delivery-order-pod-attempts";
@@ -395,6 +396,7 @@ scm.route("/cancel-requests", cancelRequestsInbox);
 scm.use("/payment-backdate-requests/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/payment-backdate-requests", paymentBackdateInbox);
 scm.route("/state-warehouse-mappings", stateWarehouseMappings);
+scm.route("/postage-switch", postageSwitch);
 scm.use(
   "/delivery-orders-mfg/*",
   scmAreaGuard("scm.sales.delivery", {

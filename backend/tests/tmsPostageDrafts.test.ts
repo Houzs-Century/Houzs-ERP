@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Env } from '../src/types';
-import { fakeSb } from '../src/scm/lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
@@ -104,6 +104,7 @@ beforeEach(() => {
   inLists.length = 0;
   Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0, onLock: null, onSoLock: null, courierColumns: true });
   Object.assign(tables, {
+    app_config: [POSTAGE_ON],
     companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }],
     warehouses: [{ id: WH_A, company_id: 1 }, { id: WH_B, company_id: 1 }, { id: WH_OTHER, company_id: 2 }],
     mfg_sales_orders: [so('SO-1'), so('SO-2'), so('SO-9', { company_id: 2 })], so_amendments: [],
@@ -130,6 +131,14 @@ describe('POST /internal/tms/delivery-orders/postage-drafts', () => {
       [r.json.parcels![0]!.doId, id(1), 2, 0, 1], [r.json.parcels![1]!.doId, id(1), 1, 0, 1], [r.json.parcels![1]!.doId, id(2), 1, 1, 1],
     ]);
     expect(doLines()[0]!.photo_urls).toEqual(['photo-1']);
+  });
+
+  test('while postage by SPX is off nothing is made, and a repeat of an earlier request still gets its DOs', async () => {
+    const first = await send(body({ lines: [[1, 1]] }));
+    tables.app_config = [];
+    expect((await send(body({ lines: [[1, 1]] }))).json).toEqual(first.json);
+    expect(await send(body({ lines: [[2, 1]] }), { key: '6f1c2a3e-0000-4000-8000-0000000000ff' })).toMatchObject({ status: 409, json: { error: 'postage_off' } });
+    expect(dos()).toHaveLength(1);
   });
 
   test.each<[string, Row]>([
