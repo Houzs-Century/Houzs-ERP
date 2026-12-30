@@ -67,9 +67,11 @@ export const CHAT_CALLBACK_PATH = '/api/chat-callback';
  *  only a last resort for an environment that forgot to. */
 export const DEFAULT_PUBLIC_APP_URL = 'https://erp.houzscentury.com';
 
+/** The ERP's own address, without a slash at the end. */
+export const publicAppUrl = (env: { PUBLIC_APP_URL?: string }): string => String(env.PUBLIC_APP_URL || DEFAULT_PUBLIC_APP_URL).replace(/\/+$/, '');
+
 export function chatCallbackUrl(env: { PUBLIC_APP_URL?: string }): string {
-  const base = String(env.PUBLIC_APP_URL || DEFAULT_PUBLIC_APP_URL).replace(/\/+$/, '');
-  return `${base}${CHAT_CALLBACK_PATH}`;
+  return `${publicAppUrl(env)}${CHAT_CALLBACK_PATH}`;
 }
 
 /** The figure the balance paragraph prints after "RM": sen → "1,500.00". */

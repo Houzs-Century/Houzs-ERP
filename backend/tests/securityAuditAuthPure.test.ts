@@ -13,6 +13,7 @@ describe("ERP-23: tokens in URL paths never reach the request log", () => {
     ["/api/auth/invite/abcDEF123_-xyz", "/api/auth/invite/:token"],
     ["/api/survey/Zx9", "/api/survey/:token"],
     ["/api/public/do-scan/ab12cd34ef/advance", "/api/public/do-scan/:token/advance"],
+    ["/api/public/track-order/q3J8vN2xT0aBcD4eFgH5iw", "/api/public/track-order/:token"],
     ["/api/public/region-calendar/tok123/events/9/schedule/s4", "/api/public/region-calendar/:token/events/9/schedule/s4"],
     ["/api/public/brand-calendar/tok", "/api/public/brand-calendar/:token"],
     ["/api/public/contractor-calendar/tok/ics", "/api/public/contractor-calendar/:token/ics"],

@@ -12,9 +12,10 @@ type CourierRow = { id: string; courier_tracking_no: string | null; courier_stat
 type LineRow = { id: string; delivery_order_id: string; so_item_id: string | null; item_code: string; description: string | null; qty: number };
 
 /** `fromCourier` is false when the TMS gave no steps: the status is then the one saved on the DO. `otherSo` names the SO of a line that is not this SO's. */
-export type SoParcel = Omit<TmsParcel, 'trackingNo' | 'status' | 'statusLabel'> & {
+export type SoParcel = Omit<TmsParcel, 'trackingNo' | 'trackingUrl' | 'status' | 'statusLabel'> & {
   doNumber: string;
   trackingNo: string | null;
+  trackingUrl: string | null;
   status: CourierStatus;
   statusLabel: string;
   fromCourier: boolean;
@@ -70,7 +71,7 @@ export async function readSoParcels(sb: Sb, env: Env, companyId: number, soDocNo
     const known = p?.status ? { status: p.status, statusLabel: p.statusLabel ?? p.status, statusAt: p.statusAt } : statusOfDo(d, courierOf.get(d.id));
     return {
       doId: d.id, doNumber: d.do_number,
-      courier: p?.courier ?? null, trackingNo: p?.trackingNo ?? courierOf.get(d.id)?.courier_tracking_no ?? null, ...known,
+      courier: p?.courier ?? null, trackingNo: p?.trackingNo ?? courierOf.get(d.id)?.courier_tracking_no ?? null, trackingUrl: p?.trackingUrl ?? null, ...known,
       bookedAt: p?.bookedAt ?? null, expectedDelivery: p?.expectedDelivery ?? null, steps: p?.steps ?? [], fromCourier: p !== undefined,
       items: lines.data.filter((l) => l.delivery_order_id === d.id).map((l) => {
         const so = l.so_item_id === null ? null : sos.bySoItem.get(l.so_item_id) ?? null;

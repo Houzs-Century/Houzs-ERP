@@ -315,6 +315,26 @@
       "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
       "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
+    },
+    {
+      "file": "frontend/src/portal/components/PortalFrame.tsx",
+      "text": "privacy: \"This page shows only the delivery status of your order, never your name, phone number, address or prices. The link stops working 30 days after everything has been delivered.\",",
+      "why": "States when the customer's link ends (owner's 30-day rule). It says nothing about whether this order is delivered."
+    },
+    {
+      "file": "frontend/src/portal/orderTrack.ts",
+      "text": "if (t.allDelivered) return { title: \"Everything has been delivered\", detail: \"Thank you for shopping with us.\" };",
+      "why": "One named SO, and only on the server's allDelivered: customer-tracking.ts counted its lines, none is left, at least one delivery exists and each is delivered. A failed or cut-off read answers 503, never allDelivered."
+    },
+    {
+      "file": "frontend/src/portal/pages/PortalOrderTrack.test.tsx",
+      "text": "[\"everything delivered\", { allDelivered: true, lorries: [lorry({ step: \"delivered\" })] }, \"Everything has been delivered\", \"Thank you for shopping with us.\"],",
+      "why": "The test that pins the reviewed headline in orderTrack.ts to the server's allDelivered."
+    },
+    {
+      "file": "frontend/src/portal/pages/PortalOrderTrack.test.tsx",
+      "text": "it(\"stops asking once all is delivered or the link is gone, and goes on after a failure\", () => {",
+      "why": "A test name about when the page stops refreshing; no user reads it."
     }
   ]
 }
