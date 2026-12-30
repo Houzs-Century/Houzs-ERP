@@ -229,7 +229,7 @@ export function CourierShipment() {
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} tab={tab} asOf={list.dataUpdatedAt} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} asOf={data.loadedAt} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
                 <tr><td colSpan={columnsOf(tab).length + (ticks ? 1 : 0)} className="px-3 py-10 text-center text-[13px] text-ink-muted">

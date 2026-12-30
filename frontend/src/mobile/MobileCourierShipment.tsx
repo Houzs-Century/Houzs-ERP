@@ -133,7 +133,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
         {tab !== 'ready' && list.isPending && <div style={{ fontSize: 12, color: 'var(--mut)' }}>Loading parcels...</div>}
         {data && data.salesOrders.length === 0 && <div style={{ fontSize: 12, color: 'var(--mut)' }}>{search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}</div>}
         <div style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} lateAsOf={tab === 'pickup-late' ? list.dataUpdatedAt : null} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} />)}
+          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} lateAsOf={tab === 'pickup-late' ? data.loadedAt : null} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} />)}
         </div>
         {tab !== 'ready' && (pages > 1 || page > 1) && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, fontSize: 12 }}>

@@ -44,6 +44,9 @@ export type ParcelList = {
   soNumbersComplete: boolean;
 };
 
+/** A page of the list and when it was read, which stays with its rows while the next page loads. */
+export type LoadedParcelList = ParcelList & { loadedAt: number };
+
 export type ParcelTone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
 
 const TONES: Record<CourierStatus, ParcelTone> = {
@@ -83,7 +86,7 @@ export const COURIER_PARCELS_KEY = ['courier-parcels'] as const;
 
 const listOptions = (query: ParcelQuery) => ({
   queryKey: [...COURIER_PARCELS_KEY, query.tab, parcelsPath(query)],
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcels(query, signal),
+  queryFn: async ({ signal }: { signal: AbortSignal }): Promise<LoadedParcelList> => ({ ...(await fetchParcels(query, signal)), loadedAt: Date.now() }),
   staleTime: 30_000,
   retry: retryUnlessClientError,
 });
@@ -96,7 +99,7 @@ const PAGED_TABS = COURIER_TABS.filter((t) => t.value !== 'ready');
  * same tab loads, the rows before it stay. `pageGone`: the list got shorter, and the page asked for is past its end.
  */
 export function useCourierParcels(open: ParcelQuery) {
-  const list = useQuery<ParcelList>({
+  const list = useQuery<LoadedParcelList>({
     ...listOptions(open),
     enabled: open.tab !== 'ready',
     placeholderData: (before, query) => (query?.queryKey[1] === open.tab ? before : undefined),

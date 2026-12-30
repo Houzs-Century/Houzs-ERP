@@ -187,6 +187,15 @@ describe('late pickups', () => {
     expect(screen.getByText('2 days')).toBeTruthy();
     expect(screen.queryByText('Fee est. / charged')).toBeNull();
   });
+  it('keeps the days right while the next page loads', async () => {
+    answer = () => ({ ...LATE, totalSalesOrders: 120 });
+    desktop('/scm/courier-shipment?tab=pickup-late');
+    await screen.findByText('2 days');
+    h.get.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(asked().some((q) => q.get('page') === '2')).toBe(true));
+    expect(screen.getByText('2 days')).toBeTruthy();
+  });
   it('lists them on the phone, and says how late only there', async () => {
     phone();
     expect(await screen.findByText('HC-DO-A')).toBeTruthy();
