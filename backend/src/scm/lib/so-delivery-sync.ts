@@ -44,32 +44,29 @@ export function emptyLiveDeliveries(dos: DoLineCensus[]): string[] {
 }
 
 async function loadEmptyLiveDeliveries(sb: SupabaseClient, docNo: string): Promise<string[]> {
-  try {
-    const { data: dosRaw, error } = await sb
-      .from('delivery_orders')
-      .select('id, do_number, status, line_count')
-      .eq('so_doc_no', docNo);
-    if (error || !dosRaw || dosRaw.length === 0) return [];
-    const dos = dosRaw as Array<{ id: string; do_number: string; status: string | null; line_count: number | null }>;
-    const { data: rowsRaw, error: rowsErr } = await sb
-      .from('delivery_order_items')
-      .select('delivery_order_id')
-      .in('delivery_order_id', dos.map((d) => d.id));
-    if (rowsErr) return [];
-    const rowsByDo = new Map<string, number>();
-    for (const r of (rowsRaw ?? []) as Array<{ delivery_order_id: string | null }>) {
-      if (!r.delivery_order_id) continue;
-      rowsByDo.set(r.delivery_order_id, (rowsByDo.get(r.delivery_order_id) ?? 0) + 1);
-    }
-    return emptyLiveDeliveries(dos.map((d) => ({
-      doNumber: d.do_number,
-      status: d.status,
-      lineCount: d.line_count,
-      rowCount: rowsByDo.get(d.id) ?? 0,
-    })));
-  } catch {
-    return [];
+  const { data: dosRaw, error } = await sb
+    .from('delivery_orders')
+    .select('id, do_number, status, line_count')
+    .eq('so_doc_no', docNo);
+  if (error) throw new Error(`delivery orders: ${error.message}`);
+  if (dosRaw.length === 0) return [];
+  const dos = dosRaw as Array<{ id: string; do_number: string; status: string | null; line_count: number | null }>;
+  const { data: rowsRaw, error: rowsErr } = await sb
+    .from('delivery_order_items')
+    .select('delivery_order_id')
+    .in('delivery_order_id', dos.map((d) => d.id));
+  if (rowsErr) throw new Error(`delivery order line count: ${rowsErr.message}`);
+  const rowsByDo = new Map<string, number>();
+  for (const r of rowsRaw as Array<{ delivery_order_id: string | null }>) {
+    if (!r.delivery_order_id) continue;
+    rowsByDo.set(r.delivery_order_id, (rowsByDo.get(r.delivery_order_id) ?? 0) + 1);
   }
+  return emptyLiveDeliveries(dos.map((d) => ({
+    doNumber: d.do_number,
+    status: d.status,
+    lineCount: d.line_count,
+    rowCount: rowsByDo.get(d.id) ?? 0,
+  })));
 }
 
 const RELEASE_REFUSED_ACTION = 'RELEASE_REFUSED';
@@ -172,9 +169,10 @@ export async function syncSoDeliveredFromDo(
       const canRelease = status === 'DELIVERED' || status === 'SHIPPED';
       if (!canAdvance && !canRelease) continue;
 
-      const { data: soItemsRaw } = await sb
+      const { data: soItemsRaw, error: soItemsErr } = await sb
         .from('mfg_sales_order_items').select('id, qty, item_code, item_group')
         .eq('doc_no', docNo).eq('cancelled', false);
+      if (soItemsErr) throw new Error(`order lines: ${soItemsErr.message}`);
       const soLines = ((soItemsRaw ?? []) as Array<{ id: string; qty: number; item_code: string | null; item_group: string | null }>)
         .map((l) => ({ id: l.id, qty: Number(l.qty), item_code: l.item_code, item_group: l.item_group }));
       if (soLines.length === 0) continue;
@@ -195,11 +193,12 @@ export async function syncSoDeliveredFromDo(
       // The HOLD is deliberately not read here (mig 0324): a held delivery's
       // goods have still left, and freezing its counts is exactly what #2661
       // avoided by leaving this site status-only.
-      const { data: doItemsRaw } = await sb
+      const { data: doItemsRaw, error: doItemsErr } = await sb
         .from('delivery_order_items')
         .select('id, so_item_id, qty, delivery_orders!inner(status)')
         .in('so_item_id', soLines.map((l) => l.id))
         .not('delivery_orders.status', 'in', DO_NOT_DELIVERED_IN_LIST);
+      if (doItemsErr) throw new Error(`delivery order lines: ${doItemsErr.message}`);
       const doItemRows = (doItemsRaw ?? []) as Array<{ id: string; so_item_id: string | null; qty: number }>;
       const doLines = doItemRows.map((d) => ({ soItemId: d.so_item_id, qty: Number(d.qty) }));
 
@@ -224,11 +223,12 @@ export async function syncSoDeliveredFromDo(
       const returnLines: DoLineQty[] = [];
       const doLineIds = doItemRows.map((d) => d.id);
       if (doLineIds.length > 0) {
-        const { data: drItemsRaw } = await sb
+        const { data: drItemsRaw, error: drItemsErr } = await sb
           .from('delivery_return_items')
           .select('do_item_id, qty_returned, delivery_returns!inner(status)')
           .in('do_item_id', doLineIds)
           .neq('delivery_returns.status', 'CANCELLED');
+        if (drItemsErr) throw new Error(`delivery return lines: ${drItemsErr.message}`);
         for (const r of (drItemsRaw ?? []) as Array<{ do_item_id: string | null; qty_returned: number }>) {
           if (!r.do_item_id) continue;
           const soItemId = doLineToSoItem.get(r.do_item_id) ?? null;
@@ -335,7 +335,8 @@ export async function syncSoDeliveredFromDo(
          later, when the daily local sweep (deliverDueShippedOrders) or, for East
          Malaysia, the sheet sync flips SHIPPED -> DELIVERED. */
       if (target === 'DELIVERED' || partDelivered) await invoiceIfDue();
-    } catch {
+    } catch (e) {
+      console.error(`[so-delivery-sync] ${docNo} left as it was:`, e instanceof Error ? e.message : e);
     }
   }
 }
