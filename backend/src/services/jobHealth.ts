@@ -4,8 +4,8 @@ export type Verdict = "ok" | "warning" | "critical";
 const DAY = 24 * 60;
 
 /** How often each job named in scheduled() (index.ts) is expected to start, in
- *  minutes. Jobs gated to one hour of a sub-daily slot (scan-so-warm,
- *  push-reminders, fair-reconcile) count as daily, or they would read as missed
+ *  minutes. Jobs gated to one hour of a sub-daily slot (push-reminders,
+ *  fair-reconcile) count as daily, or they would read as missed
  *  every night. mrp-snapshot runs every 30 min only in office hours
  *  (scm/lib/cron-cadence.ts), so it counts as hourly. AutoCount
  *  pulls only run while the sync kill switch is off. */
@@ -42,7 +42,6 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "meetings-directory": 60,
   "mrp-snapshot": 60,
   "procurement-overview": 60,
-  "scan-so-warm": DAY,
   "push-reminders": DAY,
   "fair-reconcile": DAY,
   "fair-claim": DAY,
@@ -76,9 +75,10 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
 
 /** Jobs that no longer run on a schedule. Their old job_runs rows stay as history, but a job that will never run again
  *  can never recover, so its last failure would keep System Health and the IT Hub critical for good. The AutoCount five
- *  were retired on 2026-12-27 (#6917); proj-reminders became a notice in the app on 2026-12-25 (#6856). */
+ *  were retired on 2026-12-27 (#6917); proj-reminders became a notice in the app on 2026-12-25 (#6856);
+ *  scan-so-warm stopped on 2026-12-30, no scan could use what it cached. */
 export const RETIRED_JOBS: ReadonlySet<string> = new Set([
-  "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders",
+  "do-mirror", "po-docs-pull", "po-pull", "ac-snapshot-so", "ac-snapshot-po", "proj-reminders", "scan-so-warm",
 ]);
 
 /** Jobs scheduled() starts only while AutoCount sync is on. While AUTOCOUNT_SYNC_DISABLED is "true" they are off on
