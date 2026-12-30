@@ -39,6 +39,7 @@ const UNREAD: SharedParcelResult = {
 
 const text = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim();
 const sameRecipient = (a: Row, b: Row): boolean => SHOWN.every((col) => text(a[col]) === text(b[col]));
+const sameRecipientButLine2 = (d: Row, so: Row): boolean => ['debtor_name', 'phone', 'address1', 'postcode'].every((col) => text(d[col]) === text(so[col]));
 const samePlace = (a: Row, b: Row): boolean => PLACE.every((col) => text(a[col]) === text(b[col]));
 const changedOnly = (was: Row, now: Row): Row => Object.fromEntries(Object.entries(now).filter(([col, v]) => text(v) !== text(was[col])));
 const shown = (row: Row): ParcelRecipient => {
@@ -119,7 +120,7 @@ export async function planSharedParcels(
   const questions: SharedParcelQuestion[] = [];
   for (const { d, otherSos } of shared) {
     if (samePlace(was, now) || sameRecipient(d, now)) {
-      plans.set(d.id, { row: sameRecipient(d, was) || sameRecipient(d, now) ? changedOnly(was, now) : null, note: null });
+      plans.set(d.id, { row: sameRecipientButLine2(d, was) || sameRecipient(d, now) ? changedOnly(was, now) : null, note: null });
       continue;
     }
     const answer = answers[d.id];

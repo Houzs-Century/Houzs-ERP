@@ -504,10 +504,10 @@ describe('an order whose parcel also carries another order\'s goods (owner 2026-
     expect(tables.delivery_orders[0]).toMatchObject(CONTACT);
   });
 
-  test('a new phone or email follows onto a shared parcel that already has this order\'s recipient', async () => {
-    share({ debtor_name: 'CHEW WEE LAU', phone: '+60162336952', address1: '1 Jalan Satu', city: 'Putrajaya', postcode: '62000' });
+  test.each([[null], ['Lot 5, typed on the DO']])('a new phone or email follows onto a shared parcel that already has this order\'s recipient (line 2: %s)', async (address2) => {
+    share({ debtor_name: 'CHEW WEE LAU', phone: '+60162336952', address1: '1 Jalan Satu', address2, city: 'Putrajaya', postcode: '62000' });
     expect(await (await call('PATCH', '', { ...CONTACT, afterDo: true, version: 4 })).json()).toMatchObject({ ok: true, doCopyFailed: [] });
-    expect(parcel()).toMatchObject({ ...CONTACT, address1: '1 Jalan Satu' });
+    expect(parcel()).toMatchObject({ ...CONTACT, address1: '1 Jalan Satu', address2 });
   });
 
   test('a save with line changes asks at the reservation and hands the answer back', async () => {
