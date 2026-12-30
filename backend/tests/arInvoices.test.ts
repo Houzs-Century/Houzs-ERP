@@ -44,11 +44,13 @@ class FakeQuery {
   }
 }
 
+const asked: string[] = [];
 function harness(tables: Record<string, Row[]>) {
+  asked.length = 0;
   const app = new Hono();
   app.onError((e, c) => c.json({ error: 'thrown', message: String((e as Error).stack ?? e) }, 500));
   app.use('*', async (c, next) => {
-    c.set('supabase' as never, { from: (t: string) => new FakeQuery(tables[t] ||= [], t) } as never);
+    c.set('supabase' as never, { from: (t: string) => { asked.push(t); return new FakeQuery(tables[t] ||= [], t); } } as never);
     c.set('companyId' as never, CO as never);
     /* The router carries the supabaseAuth bridge (docs/bugs/0648). The pinned
        system-staff id is the bridge's own "already translated" mark, so it steps
@@ -141,6 +143,15 @@ describe('the Finance list — both kinds', () => {
     t.acc_debtors[0].code = '305-A001';
     const b = await (await harness(t).request('/ar-invoices?kind=ODB')).json() as { rows: Row[] };
     expect(b.rows[0]).toMatchObject({ kind: 'ODB', partyKey: 'D:d1', partyCode: '305-A001', partyName: 'AHMAD BIN ALI' });
+  });
+
+  test('the bills and the sales invoices are asked for together, and a kind asks for its own only', async () => {
+    expect((await harness(tables()).request('/ar-invoices')).status).toBe(200);
+    expect(asked.slice(0, 3)).toEqual(['acc_debtor_bills', 'sales_invoices', 'acc_debtors']);
+    expect((await harness(tables()).request('/ar-invoices?kind=ODB')).status).toBe(200);
+    expect(asked).toEqual(['acc_debtor_bills', 'acc_debtors']);
+    expect((await harness(tables()).request('/ar-invoices?kind=SI')).status).toBe(200);
+    expect(asked).not.toContain('acc_debtor_bills');
   });
 
   test('an unknown kind is refused by name', async () => {
