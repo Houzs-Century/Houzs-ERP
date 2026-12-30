@@ -58,7 +58,7 @@ const DDL = `
   DROP TABLE IF EXISTS scm.delivery_planning_regions, scm.state_delivery_regions, scm.warehouses, scm.mfg_sales_orders,
     scm.mfg_sales_order_items, scm.mfg_products, scm.delivery_orders, scm.delivery_order_items, scm.delivery_returns,
     scm.delivery_return_items, scm.trip_stops, scm.trips, scm.delivery_order_crew, scm.purchase_order_items,
-    scm.purchase_orders, scm.dp_test_balances, scm.delivery_board_shadow_runs, public.sales_orders CASCADE;
+    scm.purchase_orders, scm.lorries, scm.dp_orders, scm.dp_test_balances, scm.delivery_board_shadow_runs, public.sales_orders CASCADE;
   CREATE TABLE scm.delivery_planning_regions (id text PRIMARY KEY, code text, name text, sort_order integer, active boolean, company_id bigint);
   CREATE TABLE scm.state_delivery_regions (id serial PRIMARY KEY, state_key text, country text, region_id text);
   CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, name text);
@@ -87,8 +87,10 @@ const DDL = `
   CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, delivery_order_id text, so_item_id text, item_code text, qty integer);
   CREATE TABLE scm.delivery_returns (id text PRIMARY KEY, status text);
   CREATE TABLE scm.delivery_return_items (id text PRIMARY KEY, delivery_return_id text, do_item_id text, qty_returned integer);
-  CREATE TABLE scm.trip_stops (id serial PRIMARY KEY, dp_no text, do_id text, trip_id text, stop_no integer, eta_offset_s integer);
-  CREATE TABLE scm.trips (id text PRIMARY KEY, trip_no text, trip_date date, status text);
+  CREATE TABLE scm.trip_stops (id serial PRIMARY KEY, dp_no text, do_id text, trip_id text, stop_no integer, eta_offset_s integer, assr_case_id bigint, stop_type text);
+  CREATE TABLE scm.trips (id text PRIMARY KEY, trip_no text, trip_date date, status text, driver_id text, helper_1_id text, helper_2_id text, lorry_id text);
+  CREATE TABLE scm.lorries (id text PRIMARY KEY, plate text);
+  CREATE TABLE scm.dp_orders (id bigint PRIMARY KEY, trip_id text);
   CREATE TABLE scm.delivery_order_crew (
     do_id text PRIMARY KEY, driver_1_id text, driver_2_id text, helper_1_id text, helper_2_id text, driver_1_name text,
     driver_1_ic text, driver_1_contact text, driver_2_name text, helper_1_name text, helper_2_name text, lorry_plate text
@@ -112,7 +114,7 @@ const PG_TABLE: Record<string, string> = {
 };
 
 async function seed(s: Sql, tables: Record<string, Row[]>): Promise<void> {
-  await s.unsafe(`TRUNCATE ${[...new Set(Object.values(PG_TABLE))].join(', ')}`);
+  await s.unsafe(`TRUNCATE ${[...new Set(Object.values(PG_TABLE))].join(', ')}, scm.dp_orders`);
   for (const [name, rows] of Object.entries(tables)) {
     const target = PG_TABLE[name];
     if (!target) continue; // read by the fake only (drivers, helpers, dp_orders)
@@ -247,6 +249,36 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(open1Rows.map((o) => [o.row_key, o.amended_delivery_date])).toEqual([['SO-OPEN-1', open1.amended_delivery_date], ['SO-OPEN-1#d-open1-second', '2026-11-20'], ['SO-OPEN-1#d-open1-draft', open1.amended_delivery_date], ['SO-OPEN-1#BALANCE', null]]);
     const open2 = (await board('', 'sql', 'office', tables)).orders.find((o) => o.so_doc_no === 'SO-OPEN-2')!;
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
+  });
+
+  test('a driver and a lorry account: the own-jobs statement picks the same rows as the PostgREST path', async () => {
+    const own = () => {
+      const t = richTables();
+      const dp = t.dp_orders![0]!;
+      const trip = (id: string, over: Row): Row => ({ id, trip_no: id, trip_date: '2026-11-12', status: 'PLANNED', driver_id: null, helper_1_id: null, helper_2_id: null, lorry_id: null, ...over });
+      t.drivers = [{ id: 'drv-1', user_id: 77, name: 'Ali' }, { id: 'drv-lorry', user_id: 88, name: 'VXX9' }];
+      t.lorries = [{ id: 'l-9', plate: 'vxx-9' }];
+      t.trips = [...t.trips!, trip('t-ali', { driver_id: 'drv-1' }), trip('t-plate', { driver_id: 'drv-x', lorry_id: 'l-9' })];
+      t.trip_stops = [...t.trip_stops!, { do_id: null, trip_id: 't-ali', assr_case_id: 1, stop_type: 'DELIVERY' }];
+      t.dp_orders = [{ ...dp, id: 5, trip_id: 't-ali' }, { ...dp, id: 6, trip_id: 't-plate' }, { ...dp, id: 7, trip_id: null }];
+      t.delivery_order_crew = t.delivery_order_crew!.map((r) => (r.do_id === 'd-45' ? { ...r, lorry_plate: 'VXX 9' } : r));
+      return t;
+    };
+    const tables = own();
+    await seed(client, tables);
+    await client.unsafe('INSERT INTO scm.lorries (id, plate) VALUES ($1, $2)', ['l-9', 'vxx-9'] as never[]);
+    for (const d of tables.dp_orders!) await client.unsafe('INSERT INTO scm.dp_orders (id, trip_id) VALUES ($1, $2)', [d.id, d.trip_id] as never[]);
+    warnings.length = 0;
+    const seen: Record<string, string[]> = {};
+    for (const caller of ['driver', 'lorry'] as const) {
+      for (const qs of ['', '?band=1&page=0', '?band=3&page=0', '?band=5&page=0']) {
+        const sql = await board(qs, 'sql', caller, own());
+        expect(instants(sql), `${caller} ${qs}`).toEqual(instants(await board(qs, null, caller, own())));
+        if (!qs) seen[caller] = sql.orders.map((o) => o.so_doc_no).sort();
+      }
+    }
+    expect(seen).toEqual({ driver: ['ASSR-001#delivery', 'DP:5', 'SO-DEL-OLD', 'SO-OPEN-2'], lorry: ['DP:6', 'SO-DEL-45'] });
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
   });
 
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {

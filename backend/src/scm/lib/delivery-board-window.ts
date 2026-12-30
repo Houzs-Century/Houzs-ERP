@@ -91,6 +91,16 @@ export function bandDateRanges(band: BandNo, today: string): { inside: Array<[st
   return { inside, outside: null };
 }
 
+/** Narrow the DP job read to the band its requested_date (the row's effective date) is in; every job without a band. */
+export function dpBandFilter<Q extends { or: (expr: string) => Q }>(q: Q, band: BandNo | null, today: string): Q {
+  if (band == null) return q;
+  const { inside, outside } = bandDateRanges(band, today);
+  const D = 'requested_date';
+  return q.or(inside
+    ? inside.map(([lo, hi]) => `and(${D}.gte.${lo},${D}.lte.${hi})`).join(',')
+    : `${D}.is.null,${D}.lt.${outside![0]},${D}.gt.${outside![1]}`);
+}
+
 /** Narrow the SO header read to a band; the whole board otherwise. */
 export function bandFilter<Q extends { or: (expr: string) => Q }>(q: Q, band: BandParams, today: string, orAlso: string): Q {
   return band && band !== 'invalid' ? q.or(`${bandHeaderOr(band.band, today)}${orAlso}`) : q;
@@ -182,11 +192,14 @@ export async function planBoardSoRows<T extends { doc_no: string | null; status:
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
   sb: any,
   _c: Context<{ Bindings: Env; Variables: Variables }>,
-  input: { rows: T[]; stateParam: string; scope: DeliveryScope; band: BandParams; countsOnly: boolean },
+  input: { rows: T[]; stateParam: string; scope: DeliveryScope; band: BandParams; countsOnly: boolean; ownDocs: ReadonlySet<string> | null },
 ): Promise<{ kept: T[]; skipped: T[]; pageCount: number | null } | { stage: string; err: unknown }> {
   const { stateParam, scope, band, countsOnly } = input;
   let { rows } = input;
-  if (scope.mode === 'self') {
+  if (input.ownDocs) {
+    const mine = input.ownDocs;
+    rows = rows.filter((r) => mine.has(String(r.doc_no ?? '')));
+  } else if (scope.mode === 'self') {
     const own = await ownSoDocs(sb, scope);
     if ('err' in own) return { stage: 'own_jobs', err: own.err };
     let ownDocs = own.ok;
