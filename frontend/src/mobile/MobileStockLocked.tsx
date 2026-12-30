@@ -9,8 +9,8 @@ const CARD = { border: '1px solid var(--line)', borderRadius: 12, background: 'v
 const LATE = { borderColor: 'rgba(184,51,31,.4)', background: 'linear-gradient(rgba(184,51,31,.05), rgba(184,51,31,.05)), var(--card)' } as const;
 const PILL = { fontSize: 11, fontWeight: 700, borderRadius: 999, padding: '2px 8px', whiteSpace: 'nowrap' } as const;
 const TONE = {
-  grey: { background: 'rgba(34,31,32,.08)', color: '#5b6055' }, green: { background: 'rgba(28,107,64,.12)', color: '#1c6b40' },
-  amber: { background: 'rgba(161,106,46,.14)', color: '#7a4f1f' }, red: { background: 'rgba(184,51,31,.1)', color: 'var(--red, #b8331f)' },
+  grey: { background: 'rgba(34,31,32,.08)', color: 'var(--hz-dk-ink-secondary, #5b6055)' }, green: { background: 'rgba(28,107,64,.12)', color: 'var(--hz-dk-synced, #1c6b40)' },
+  amber: { background: 'rgba(161,106,46,.14)', color: 'var(--hz-dk-warning-text, #7a4f1f)' }, red: { background: 'rgba(184,51,31,.1)', color: 'var(--red, #b8331f)' },
 } as const;
 const LINE = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' } as const;
 const OPEN = { display: 'block', width: '100%', background: 'none', border: 0, padding: 0, textAlign: 'left', fontFamily: 'inherit', color: 'inherit' } as const;

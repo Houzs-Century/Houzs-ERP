@@ -77,7 +77,7 @@ export function MobilePostagePlanning({ canConvert, onBack, onOpenSo }: { canCon
           <button type="button" aria-pressed={!onLocked} className={onLocked ? '' : 'on'} style={{ minHeight: 40 }} onClick={() => setOnLocked(false)}>To post{list.data && ` (${inRegion.length})`}</button>
           <button type="button" aria-pressed={onLocked} className={onLocked ? 'on' : ''} style={{ minHeight: 40 }} onClick={() => setOnLocked(true)}>
             Stock locked{locks.data && ` (${locks.data.locks.length})`}
-            {locks.data && late > 0 && <span title={overdueTitle(locks.data.maxDays)} style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: 'var(--red, #b8331f)', color: '#fff', fontSize: 11 }}>{late}</span>}
+            {locks.data && late > 0 && <span title={overdueTitle(locks.data.maxDays)} style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: '#b23a3a', color: '#fff', fontSize: 11 }}>{late}</span>}
           </button>
         </div>
         {!onLocked && <div className="chips" style={{ marginTop: 10 }}>
