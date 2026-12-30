@@ -58,6 +58,7 @@ import {
   useStockAdjustment,
   useStockAdjustmentDoc,
   useUpdateStockAdjustment,
+  isStaleAdjustmentError,
   useInventoryProductBreakdown,
   useInventoryBuckets,
   type StockAdjustmentDoc,
@@ -80,6 +81,7 @@ import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDial
 import { SkeletonDetailPage } from '../../vendor/scm/components/Skeleton';
 import { FreshMount } from '../../lib/freshMount';
 import { useAuth } from '../../auth/AuthContext';
+import { useIdempotencyKey } from '../../lib/idempotency';
 import { canViewProductCost } from '../../auth/salesAccess';
 import { VariantAxisFields } from '../../vendor/scm/components/VariantAxisFields';
 import { useVariantAxisData } from '../../vendor/scm/lib/variant-axis-data';
@@ -684,6 +686,7 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
   const navigate = useNavigate();
   const create = useStockAdjustment();
   const update = useUpdateStockAdjustment(existing?.id ?? '');
+  const idempotencyKey = useIdempotencyKey();
   const askConfirm = useConfirm();
   const notify = useNotify();
   const [saved, setSaved] = useState<{ id: string; adjustmentNo: string } | null>(null);
@@ -855,10 +858,10 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
     try {
       const body = { notes: notes.trim() || undefined, lines: validLines.map(lineInput) };
       if (existing) {
-        await update.mutateAsync({ ...body, notes: notes.trim() || null });
+        await update.mutateAsync({ ...body, notes: notes.trim() || null, expectedUpdatedAt: existing.updated_at });
         setSaved({ id: existing.id, adjustmentNo: existing.adjustment_no });
       } else {
-        const r = await create.mutateAsync({ warehouseId, ...body });
+        const r = await create.mutateAsync({ warehouseId, ...body, idempotencyKey });
         setSaved({ id: r.id, adjustmentNo: r.adjustmentNo });
         if (r.dsNumbers?.length) {
           void authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(r.id)}`)
@@ -867,6 +870,14 @@ const StockAdjustmentForm = ({ onStartNew, existing }: { onStartNew: () => void;
       }
       setResultOpen(true);
     } catch (err) {
+      if (existing && isStaleAdjustmentError(err)) {
+        void notify({
+          title: `${existing.adjustment_no} was changed by someone else`,
+          body: 'Your changes were not saved and no stock was moved. Reload the page to see the latest version, then make your edit again.',
+          tone: 'error',
+        });
+        return;
+      }
       void notify({
         title: existing ? `Couldn't save ${existing.adjustment_no}` : "Couldn't save this stock adjustment",
         body: `${err instanceof Error ? err.message : 'Something went wrong.'} No stock was moved and your entries are still on this screen — please try again.`,

@@ -55,6 +55,8 @@ import { mintMonthlyDocNo, insertWithDocNoRetry, docMonthTag } from '../lib/doc-
 import { paginateAll, chunkIn } from '../lib/paginate-all';
 import { mytDayWindow } from '../lib/my-time';
 import { linesUnreadableBody } from '../lib/failed-read-refusal';
+import { noWriteUntilMarked, writesFromHere } from '../lib/no-write-refusal';
+import { validateItemCodes } from '../lib/validate-item-codes';
 import {
   linesFromBody,
   parseAdjustmentLines,
@@ -320,6 +322,21 @@ async function writeAdjustmentDsTags(c: Ctx, companyId: number, header: { id: st
   })));
 }
 
+const sameInstant = (a: string, b: string): boolean => a === b || Date.parse(a) === Date.parse(b);
+
+const STALE_DOCUMENT = {
+  error: 'stale_document',
+  message: 'Someone else changed this stock adjustment after you opened it. Reload the page to see their changes, then make your edit again.',
+} as const;
+
+const notASku = (codes: string[]) => ({
+  error: 'unknown_item_code',
+  unknown: codes,
+  message: codes.length === 1
+    ? `${codes[0]} is not a SKU. Pick one from the list.`
+    : `${codes.slice(0, -1).join(', ')} and ${codes[codes.length - 1]} are not SKUs. Pick them from the list.`,
+});
+
 const lineSummary = (lines: ReadonlyArray<{ item_code: string; qty: number; reason_code: string | null }>) =>
   lines.map((l) => `${l.item_code} ${l.qty > 0 ? '+' : ''}${l.qty}${l.reason_code ? ` ${l.reason_code}` : ''}`).join('; ');
 
@@ -389,7 +406,7 @@ export function dsPairsOf(lines: ReadonlyArray<{ item_code: string; batch_no: st
   return [...seen.values()];
 }
 
-inventoryAdjustments.post('/', async (c) => {
+inventoryAdjustments.post('/', noWriteUntilMarked, async (c) => {
   const db = scmDb(c);
   let body: Record<string, unknown>;
   try { body = (await c.req.json()) as Record<string, unknown>; } catch { return c.json({ error: 'invalid_json' }, 400); }
@@ -409,6 +426,8 @@ inventoryAdjustments.post('/', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const whCheck = await assertWarehouseInCompany(c.get('supabase'), warehouseId, co.companyId);
   if (!whCheck.ok) return c.json(whCheck.body, whCheck.status);
+  const skuCheck = await validateItemCodes(c.get('supabase'), parsed.lines.map((l) => l.item_code), co.companyId);
+  if (!skuCheck.ok) return c.json(notASku(skuCheck.unknown), 400);
   await resolveIncreaseKeys(c.get('supabase'), co.companyId, warehouseId, parsed.lines);
   const typedDs = parsed.lines.find((l) => l.qty > 0 && isDsBatch(l.batch_no));
   if (typedDs) return c.json({ error: 'ds_typed', message: `${typedDs.item_code}: DS numbers are given by the system. Clear the batch and tick Give DS number.` }, 400);
@@ -446,6 +465,7 @@ inventoryAdjustments.post('/', async (c) => {
   const performedBy = await performerStaffId(c);
   const notes = String(body.notes ?? '').trim() || null;
 
+  writesFromHere(c);
   const { data: headerData, error: hErr } = await insertWithDocNoRetry<{ id: string; adjustment_no: string }>(
     () => nextAdjustmentNo(db, c),
     (adjustmentNo) => db.from('stock_adjustments', companyScope(c))
@@ -578,7 +598,10 @@ inventoryAdjustments.patch('/:id', async (c) => {
   if ((headerData as Record<string, unknown>).status === 'CANCELLED') {
     return c.json({ error: 'adjustment_cancelled', message: 'This adjustment is cancelled. Reopen it before editing.' }, 409);
   }
-  const header = headerData as unknown as { id: string; adjustment_no: string; warehouse_id: string; notes: string | null };
+  const header = headerData as unknown as { id: string; adjustment_no: string; warehouse_id: string; notes: string | null; updated_at: string };
+  const readVersion = header.updated_at;
+  const opened = typeof body.expectedUpdatedAt === 'string' ? body.expectedUpdatedAt : null;
+  if (opened && !sameInstant(opened, readVersion)) return c.json(STALE_DOCUMENT, 409);
 
   let lines: AdjustmentLine[] = [];
   let oldLines: Array<{ id: string; item_code: string; qty: number; reason_code: string | null; product_name: string | null; variants: Record<string, unknown> | null; description2: string | null }> = [];
@@ -612,6 +635,9 @@ inventoryAdjustments.patch('/:id', async (c) => {
     )).select('id, item_code, qty, reason_code, product_name, variants, description2').eq('stock_adjustment_id', id).order('line_no');
     if (olErr) return c.json({ error: 'load_failed', reason: olErr.message }, 500);
     oldLines = ol as unknown as typeof oldLines;
+    const held = new Set(oldLines.map((l) => l.item_code));
+    const skuCheck = await validateItemCodes(c.get('supabase'), parsed.lines.map((l) => l.item_code).filter((code) => !held.has(code)), co.companyId);
+    if (!skuCheck.ok) return c.json(notASku(skuCheck.unknown), 400);
 
     const { data: mv, error: mvErr } = await db.from('inventory_movements', companyScope(c))
       .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, unit_cost_sen, created_at, reverses_movement_id')
@@ -683,9 +709,23 @@ inventoryAdjustments.patch('/:id', async (c) => {
   } catch (e) {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
+
+  /* Compare-and-set on the version read above, before any movement: two saves of one version compute the same delta, and
+     only the one that gets the row may post it. */
+  const newNotes = hasNotes ? (String(body.notes ?? '').trim() || null) : header.notes;
+  const savedAt = new Date().toISOString();
+  const { data: claimed, error: claimErr } = await db.from('stock_adjustments', companyScope(c))
+    .update({ notes: newNotes, updated_at: savedAt }).eq('id', id).eq('updated_at', readVersion).select('id').maybeSingle();
+  if (claimErr) return c.json({ error: 'update_failed', reason: claimErr.message }, 500);
+  if (!claimed) return c.json(STALE_DOCUMENT, 409);
+
   if (movements.length) {
     const { error: mErr } = await db.from('inventory_movements', companyScope(c)).insert(movements);
-    if (mErr) return c.json({ error: 'update_failed', reason: mErr.message }, 500);
+    if (mErr) {
+      const { error: backErr } = await db.from('stock_adjustments', companyScope(c))
+        .update({ notes: header.notes, updated_at: readVersion }).eq('id', id).eq('updated_at', savedAt);
+      return c.json({ error: 'update_failed', reason: backErr ? `${mErr.message}; ${backErr.message}` : mErr.message }, 500);
+    }
   }
 
   if (raw) {
@@ -702,11 +742,6 @@ inventoryAdjustments.patch('/:id', async (c) => {
     const tagErr = await writeAdjustmentDsTags(c, co.companyId, header, header.warehouse_id, lines, dsBefore);
     if (tagErr) return c.json({ error: 'ds_tags_insert_failed', reason: tagErr, stockMoved: movements.length > 0 }, 500);
   }
-
-  const newNotes = hasNotes ? (String(body.notes ?? '').trim() || null) : header.notes;
-  const { error: upErr } = await db.from('stock_adjustments', companyScope(c))
-    .update({ notes: newNotes, updated_at: new Date().toISOString() }).eq('id', id);
-  if (upErr) return c.json({ error: 'update_failed', reason: upErr.message }, 500);
 
   if (movements.length) await reconcileUncostedAfterIn(c.get('supabase'), movements, performedBy);
   const rackErrors = raw ? await syncAdjustmentRacks(c, co.companyId, header.adjustment_no, header.warehouse_id, lines, performedBy) : [];

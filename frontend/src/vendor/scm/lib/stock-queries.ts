@@ -189,10 +189,9 @@ export function useStockAdjustmentDoc(id: string | null) {
 export function useStockAdjustment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { warehouseId: string; notes?: string; lines: StockAdjustmentLineInput[] }) =>
-      authedFetch<{ id: string; adjustmentNo: string; dsNumbers?: string[] } & InBandFailure>(`/inventory/adjustments`, {
-        method: 'POST', body: JSON.stringify(body),
-      }),
+    mutationFn: ({ idempotencyKey, ...body }: { warehouseId: string; notes?: string; lines: StockAdjustmentLineInput[]; idempotencyKey?: string }) =>
+      authedFetch<{ id: string; adjustmentNo: string; dsNumbers?: string[] } & InBandFailure>(`/inventory/adjustments`,
+        idempotentInit(idempotencyKey, { method: 'POST', body: JSON.stringify(body) })),
     onSuccess: (data) => {
       reportInBandFailure('Adjustment saved, but the racks were not updated', data);
       void qc.invalidateQueries({ queryKey: ['inventory'] });
@@ -204,7 +203,7 @@ export function useStockAdjustment() {
 export function useUpdateStockAdjustment(id: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { notes?: string | null; lines?: StockAdjustmentLineInput[] }) =>
+    mutationFn: (body: { notes?: string | null; lines?: StockAdjustmentLineInput[]; expectedUpdatedAt: string }) =>
       authedFetch<{ adjustment: Omit<StockAdjustmentDoc, 'lines'>; movedBuckets: number } & InBandFailure>(`/inventory/adjustments/${id}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
@@ -213,6 +212,11 @@ export function useUpdateStockAdjustment(id: string) {
       void qc.invalidateQueries({ queryKey: ['inventory'] });
     },
   });
+}
+
+export function isStaleAdjustmentError(err: unknown): boolean {
+  const e = err as { status?: number; body?: string } | null;
+  return e?.status === 409 && typeof e.body === 'string' && e.body.includes('"stale_document"');
 }
 
 export type AdjustmentCancelPreview = {
