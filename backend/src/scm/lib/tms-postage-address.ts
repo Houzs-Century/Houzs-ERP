@@ -1,4 +1,5 @@
-import { addressLineTwoView } from '../shared/address-two-lines';
+import { DO_ADDRESS_LINE_MAX } from '../shared/do-address-limit';
+import { soDoAddress2Unasked } from '../shared/so-after-do-edit';
 import type { PostageParcel } from './tms-postage-drafts-parse';
 import { refuse, type PostageDraftRefusal } from './tms-postage-refusal';
 
@@ -18,27 +19,6 @@ export type SoAddress = {
 
 const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
 
-/** The longest address line a DO takes. */
-export const DO_ADDRESS_LINE_MAX = 150;
-
-const namesOnlyAnotherPostcode = (head: SoHead): boolean => {
-  const own = text(head.postcode)?.trim();
-  const named = [head.address1, head.address2, head.address3, head.address4].flatMap((v) => text(v)?.match(/\b\d{5}\b/g) ?? []);
-  return own !== undefined && named.length > 0 && !named.includes(own);
-};
-
-/**
- * Address line 2 of the DO: the SO's lines 2, 3 and 4 as the SO form shows them,
- * so no part of the address is lost. Lines 3 and 4 are left out when the address
- * names a postcode and never the SO's own: they are an old town, the Delivery
- * Sheet's rule (owner, 2026-12-24).
- */
-export function doAddress2(head: SoHead): string | null {
-  const old = namesOnlyAnotherPostcode(head);
-  return text(addressLineTwoView(text(head.address2), old ? null : text(head.address3), old ? null : text(head.address4),
-    { postcode: text(head.postcode), city: text(head.city), state: text(head.customer_state) }));
-}
-
 /** The address fields of one SO header. */
 export function soAddressOf(head: SoHead): SoAddress {
   return {
@@ -46,7 +26,7 @@ export function soAddressOf(head: SoHead): SoAddress {
     customerName: text(head.debtor_name),
     phone: text(head.phone),
     address1: text(head.address1),
-    address2: doAddress2(head),
+    address2: soDoAddress2Unasked(head),
     city: text(head.city),
     state: text(head.customer_state),
     postcode: text(head.postcode),
