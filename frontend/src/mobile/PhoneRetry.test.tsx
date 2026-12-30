@@ -75,5 +75,5 @@ it("no phone screen tells people to pull down, which reloads nothing in the phon
   const dir = resolve(process.cwd(), "src/mobile");
   const screens = readdirSync(dir).filter((f) => f.endsWith(".tsx") && !f.includes(".test."));
   expect(screens.length).toBeGreaterThan(50);
-  expect(screens.filter((f) => /pull down/i.test(readFileSync(resolve(dir, f), "utf8")))).toEqual([]);
+  expect(screens.filter((f) => /pull (down|to refresh)/i.test(readFileSync(resolve(dir, f), "utf8")))).toEqual([]);
 });
