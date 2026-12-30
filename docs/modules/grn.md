@@ -124,6 +124,8 @@ go through `/api/scm/grns`.
 - `grnReverseWouldGoNegative` blocks cancel and warehouse relocation once the
   received stock has been consumed downstream (shipped/used) — directs the
   operator to a Purchase Return instead.
+  A bucket short on hand still passes when this GRN's own lots hold the full
+  quantity: it was below zero before the receipt and nobody drew on it.
 - Header PATCH: once a live PI/PR exists, `supplier_id` / `currency` /
   `exchange_rate` / `allocation_method` freeze (`409 grn_header_inherited_locked`);
   other header fields, including warehouse, stay editable — a warehouse change on
