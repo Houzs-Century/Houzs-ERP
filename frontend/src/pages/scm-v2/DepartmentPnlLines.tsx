@@ -4,7 +4,8 @@
 // with the row, the column and its period, "Open in General ledger ›" (Back
 // returns here) and ×, then the lines, totalled — the total IS the figure. A line's
 // document — the bill, the voucher, the note — opens its own page (owner 2026-12-29:
-// 「点开看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么」).
+// 「点开看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么」); on orders, sales
+// and cost of sales list their sales orders the same way (owner 2026-12-30).
 // The Operation sheet's lines come with the report (its rows are them added up);
 // a department's own P&L and G&A read theirs when a figure is opened
 // (GET /acc-events/departments/lines), split by the rules that made the figure.
@@ -118,7 +119,7 @@ const estimateTextOf = (e: DeptEntry, release: ReleaseEstimate | null): string =
   (release && release.code === e.accountCode ? releaseLineText(e.month, release.standIn) : estimateLineText(e.month));
 const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow => ({
   id: e.id, day: e.day, month: e.month, row: null, region: null, doc: e.doc, document: e.document, ref: e.ref,
-  account: `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
+  account: e.source === 'order' ? null : `${e.accountCode}${e.accountName ? ` · ${e.accountName}` : ''}`, text: e.source === 'estimate' ? estimateTextOf(e, release) : e.text,
   how: e.source === 'bill' ? `The commission bill for ${monthName(`${e.month}-01`)}, in place of the monthly release`
     : e.source === 'stand_in' ? `${monthName(`${e.month}-01`)}'s orders at their Event Commission amounts, in place of the commission bill not keyed yet`
     : e.source === 'rate' ? `${monthName(`${e.month}-01`)}: at its rate, in place of what was booked`

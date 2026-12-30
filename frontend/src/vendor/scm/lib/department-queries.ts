@@ -203,8 +203,9 @@ export type SupplierRebateRule = {
 
 /** One line behind a figure: a ledger line, the stock engine's opening / closing stock, a
     commission bill (the selling department's commission on orders, in the month the bill pays
-    for), a month's merchandise at its rate, a supplier rebate's working, an estimate, or a fair's
-    booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's).
+    for), a month's merchandise at its rate, a supplier rebate's working, an estimate, a fair's
+    booth setup on the day it starts (its own figure, its typed Forecast, the last same fair's), or
+    a sales order's own sales or cost, under its customer's name.
     `sen` in the figure's sign; `wholeSen` the whole ledger line's, there when only part of it is
     this figure's. `ref`: the journal it is in; `doc`: the document it is filed under, by its
     number or its words, and `document` the page that opens. */
@@ -212,12 +213,12 @@ export type DeptEntry = {
   id: string; month: string; day: string | null; accountCode: string; accountName: string | null;
   ref: string | null; doc: string | null; document: JournalDocument | null; text: string | null; dept: AllColumnKey | 'all'; team: GaTeam | null;
   sen: number; wholeSen?: number;
-  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event';
+  source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event' | 'order';
 };
 export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column
-    (`all`: All's Total, Actual only), the block, the months and the keys under the row (an
-    account's code, team:<TEAM> on G&A, a rebate's figure). `showrooms`: only these parts of the
+    (`all`: All's Total), the block, the months and the keys under the row (an account's code,
+    team:<TEAM> on G&A, a rebate's figure, order:<group> of the orders' own). `showrooms`: only these parts of the
     Showroom; null: the whole column. */
 export type DeptLinesAsk = {
   view: 'dept' | 'ga' | 'all'; basis: DeptBasis; d: AllColumnKey | 'all'; block: DeptBlock; from: string; to: string; keys: string[];

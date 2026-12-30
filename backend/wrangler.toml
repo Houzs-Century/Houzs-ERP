@@ -325,8 +325,8 @@ dataset = "houzs_erp_metrics"
 #   */5    → Hyperdrive keep-warm ping + durable email-outbox drain
 #   */15   → MRP stored-planning snapshot refresh, per company (option B,
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
-#            Every 30 min in office hours (Mon-Sat 08:00-20:00 MYT), hourly
-#            otherwise; the Procurement Overview hourly (scm/lib/cron-cadence.ts)
+#            At :15 and :45 in office hours (Mon-Sat 07:45-19:45 MYT), :45
+#            otherwise; the Procurement Overview at :00 (scm/lib/cron-cadence.ts)
 #   3,33   → (minutes 3 and 33, so it does not start in the same second as
 #            the */5 and */15 groups and slow the staff's own reads)
 #            ASSR per-stage alert scan + scheduled lead-time activations

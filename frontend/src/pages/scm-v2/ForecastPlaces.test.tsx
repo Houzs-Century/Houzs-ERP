@@ -15,7 +15,9 @@
      • operating and logistics (owner 2026-12-29) are in grey at the month's rate of each place's own sales, following what is
        typed, or Finance's figure on Actual given out by them;
      • a month with Auto off on Actual counts only what is typed, and the page says which;
-     • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in;
+     • a figure opens the places it adds up, and the booked lines of the months averaged under the department they are in,
+       All departments' too, the sales and the cost of a product their orders' (owner 2026-12-30: 「我说的点不开是点不开看detail
+       ledger」);
      • the files hold the places as the page does, a place's named after it;
      • a line is dragged by its name here too, a product with its places, no place by itself;
      • no Showroom project yet: said, no table; someone who may not write sees no box.
@@ -420,6 +422,57 @@ describe('any other line', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Where RENTAL NORTH, Dec 2026 comes from' }));
     fireEvent.click(screen.getByRole('button', { name: 'Show the lines booked over Sep 2026 – Nov 2026' }));
     await waitFor(() => expect(asked.at(-1)).toBe('/acc-events/departments/lines?view=dept&dbasis=performance&from=2026-09-01&to=2026-11-30&block=expenses&d=showroom&showrooms=11&keys=900-R048'));
+  });
+});
+
+describe('the lines behind an average, on every figure at one', () => {
+  const lines = (at: string) => `/acc-events/departments/lines?${at.replace('&', '&dbasis=performance&from=2026-09-01&to=2026-11-30&')}`;
+  const open = (id: string, on: string | null = null) => fireEvent.click(within(cellAt(id, on === null ? '2026-12' : `${on}|2026-12`)).getByRole('button'));
+  const pressed = () => screen.queryAllByRole('button', { name: /^Show the / }).map((b) => b.textContent);
+  const ORDERS = 'Show the orders of Sep 2026 – Nov 2026';
+  const BOOKED = 'Show the lines booked over Sep 2026 – Nov 2026';
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  test("All departments: a product's sales and cost list the orders, any other line what was booked, of the whole company", async () => {
+    await draw();
+    open('acc:500-0003');
+    press(ORDERS);
+    await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=tradingIncome&d=all&keys=500-0003%2Corder%3Asofa')));
+    expect(screen.getByText(/^· orders of Sep 2026 – Nov 2026, the months averaged/)).toBeTruthy();
+    open('acc:601-0001');
+    press(ORDERS);
+    await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=costOfSales&d=all&keys=601-0001%2Corder%3Amattress%2Corder%3Abedframe%2Corder%3Aservice')));
+    open('acc:900-R044');
+    press(BOOKED);
+    await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=expenses&d=all&keys=900-R044')));
+    expect(screen.getByText(/^· booked over Sep 2026 – Nov 2026, the months averaged/)).toBeTruthy();
+  });
+
+  test("a place: its own orders; the cost of sales typed there, the orders its share is of; typed, or never sold there, none", async () => {
+    await draw();
+    type(`2026-12 ${SOFA}, North amount`, '40000');
+    type(`2026-12 ${SOFA}, South amount`, '10000');
+    department('Showroom');
+    open('acc:500-0003', '11');
+    expect(pressed()).toEqual([]);
+    open('acc:601-0003', '12');
+    expect(pressed()).toEqual([]);
+    open('acc:601-0003', '11');
+    expect(pressed()).toEqual([ORDERS]);
+    press(ORDERS);
+    await waitFor(() => expect(asked).toContain(lines('view=dept&block=costOfSales&d=showroom&showrooms=11&keys=601-0003%2Corder%3Asofa')));
+  });
+
+  test("a product's line the layout has in another block opens no orders; any other opens in the block it stands in", async () => {
+    const placed = (...codes: string[]) => codes.map((code) => ({ kind: 'account' as const, code }));
+    forecast = { ...forecast, layout: { stored: true, blocks: { ...LAYOUT.blocks, otherIncome: placed('500-0003', '900-R044') } } };
+    await draw();
+    open('acc:500-0003');
+    expect(pressed()).toEqual([]);
+    open('acc:900-R044');
+    expect(pressed()).toEqual([BOOKED]);
+    press(BOOKED);
+    await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=otherIncome&d=all&keys=900-R044')));
   });
 });
 
