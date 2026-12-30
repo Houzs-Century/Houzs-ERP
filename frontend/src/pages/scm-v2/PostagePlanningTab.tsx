@@ -1,14 +1,16 @@
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
 import { addressStatus, itemsCount, searchPostage, shipToPostage, toUpdate, type PostageRow } from '../../vendor/scm/lib/postage-planning';
 import { MOST_CONVERTED } from '../../vendor/scm/lib/postage-convert';
 import { itemsText } from '../../vendor/scm/lib/spx-parcels';
 import { UPDATE_ADDRESS } from '../../vendor/scm/lib/postage-address-update';
+import { LOCKED_VIEW, overdueCount, overdueTitle, POSTAGE_VIEW_PARAM, usePostageLocks } from '../../vendor/scm/lib/postage-locks';
 import { ConvertToPostageDrawer } from './ConvertToPostageDrawer';
+import { StockLockedList } from './StockLockedList';
 import { UpdateAddressDrawer } from './UpdateAddressDrawer';
-import { primaryBtn, secondaryBtn } from './fleet/ui';
+import { primaryBtn, secondaryBtn, Segmented } from './fleet/ui';
 
 const TH = 'whitespace-nowrap border-b-2 border-border bg-surface-dim px-3 py-2 text-left text-[11.5px] font-semibold leading-tight text-ink';
 const TD = 'border-b border-border-subtle px-3 py-2 align-middle text-[13px] leading-tight text-ink';
@@ -19,7 +21,7 @@ const COLUMNS = ['Address Status', 'SO No.', 'Customer', 'Ship to', 'Items', 'Va
 
 const Two = ({ top, sub }: { top: ReactNode; sub: ReactNode }) => <div className="whitespace-nowrap"><div className="font-medium">{top}</div><div className={SMALL}>{sub}</div></div>;
 
-/** Postage Planning: the SOs with only accessories left to deliver. `rows` null = not loaded yet. */
+/** Postage Planning: the SOs with only accessories left to deliver, and behind the switch the SOs whose stock is locked. `rows` null = not loaded yet. */
 export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canConvert }: {
   rows: readonly PostageRow[] | null; error: Error | null; onRetry: () => void;
   ticked: ReadonlySet<string>; onTick: (next: ReadonlySet<string>) => void; canConvert: boolean;
@@ -27,11 +29,24 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canCo
   const [converting, setConverting] = useState<readonly string[] | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [params, setParams] = useSearchParams();
+  const locks = usePostageLocks();
   const shown = searchPostage(rows ?? [], search);
   const numbers = shown.map((o) => o.so_doc_no);
   const allShown = numbers.length > 0 && numbers.every((n) => ticked.has(n));
   const tick = (docs: readonly string[], on: boolean) => onTick(new Set(on ? [...ticked, ...docs] : [...ticked].filter((n) => !docs.includes(n))));
   const selected = (rows ?? []).filter((o) => ticked.has(o.so_doc_no));
+  const view = params.get(POSTAGE_VIEW_PARAM) === LOCKED_VIEW ? LOCKED_VIEW : 'post';
+  const late = overdueCount(locks.data?.locks ?? []);
+  const toggle = (
+    <Segmented label="Postage Planning view" value={view}
+      options={[
+        ['post', `To post${rows ? ` (${rows.length})` : ''}`],
+        [LOCKED_VIEW, <>Stock locked{locks.data && ` (${locks.data.locks.length})`}{locks.data && late > 0 && <span title={overdueTitle(locks.data.maxDays)} className="ml-1.5 rounded-full bg-err px-1.5 text-[11px] font-bold text-white">{late}</span>}</>],
+      ]}
+      onChange={(to) => setParams((was) => { const next = new URLSearchParams(was); if (to === LOCKED_VIEW) next.set(POSTAGE_VIEW_PARAM, to); else next.delete(POSTAGE_VIEW_PARAM); return next; }, { replace: true })} />
+  );
+  if (view === LOCKED_VIEW) return <StockLockedList query={locks} toggle={toggle} canRelease={canConvert} />;
   return (
     <div className="space-y-3">
       {error && (
@@ -40,6 +55,7 @@ export function PostagePlanningTab({ rows, error, onRetry, ticked, onTick, canCo
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2">
+        {toggle}
         <input type="search" value={search} maxLength={100} onChange={(e) => setSearch(e.target.value)} aria-label="Search Postage Planning"
           placeholder="Search SO / ref / customer / phone..." className="h-9 w-full rounded-md border border-border bg-surface px-3 text-[13px] text-ink outline-none focus:border-primary sm:w-72" />
         {rows && <span className="text-[12px] text-ink-muted">{shown.length} SO{shown.length === 1 ? '' : 's'}</span>}

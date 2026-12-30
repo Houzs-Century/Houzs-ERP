@@ -19,15 +19,22 @@ function numbersOf(raw: unknown): string[] | null {
   return numbers.length > 0 && numbers.length <= MOST_SOS ? numbers : null;
 }
 
-/** The postage company and the caller's sales scope, or the answer to a caller who is not in that company. */
-export async function postageCaller(c: Ctx) {
+/** The postage company, or the answer to a caller who is not in it. */
+export function postageCompany(c: Ctx) {
   const companyId = houzsCompanyId(c);
   const allowed = c.get('allowedCompanyIds');
   if (companyId === undefined || (allowed !== undefined && !allowed.includes(companyId))) {
     return { ok: false as const, answer: c.json({ error: 'wrong_company', message: 'Only Houzs Century SOs go by postage.' }, 409) };
   }
+  return { ok: true as const, companyId };
+}
+
+/** The postage company and the caller's sales scope, or the answer to a caller who is not in that company. */
+export async function postageCaller(c: Ctx) {
+  const company = postageCompany(c);
+  if (!company.ok) return company;
   const salespeople = await resolveSalesScopeIds(c.get('supabase'), c.env, c.get('houzsUser')?.id, canViewAllSales(c));
-  return { ok: true as const, companyId, salespeople };
+  return { ...company, salespeople };
 }
 
 async function run<T extends { ok: true }>(c: Ctx, raw: unknown, work: Work<T>) {

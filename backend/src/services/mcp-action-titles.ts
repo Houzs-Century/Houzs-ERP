@@ -620,6 +620,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "POST /api/scm/delivery-orders-mfg/postage-address": "Mark the postage address of a sales order as confirmed",
   "POST /api/scm/delivery-orders-mfg/postage-convert": "Convert sales orders to postage",
   "POST /api/scm/delivery-orders-mfg/postage-convert/undo": "Move sales orders back from postage to Postage Planning",
+  "POST /api/scm/delivery-orders-mfg/postage-locks/release": "Release the stock locked for postage",
   "POST /api/scm/delivery-places": "Add delivery places to a zone",
   "DELETE /api/scm/delivery-places/:id": "Delete delivery place {x}",
   "PATCH /api/scm/delivery-places/:id": "Change the zone of delivery place {x}",

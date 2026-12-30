@@ -66,6 +66,7 @@ beforeEach(() => {
   h.confirm.mockReset().mockResolvedValue(true);
   h.erp.mockReset().mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
     if (path === '/delivery-planning/postage') return { rows: checks.map((c) => row(c.soNumber)), regions: [] };
+    if (path === '/delivery-orders-mfg/postage-locks') return { locks: [], maxDays: 7 };
     if (path.startsWith('/localities')) return { localities: LOCALITIES };
     if (path.endsWith('/amendments') && !mayApprove) checks = checks.map((c) => ({ ...c, refusal: 'A new name, phone or address of SO-1 waits for approval in SO Amendments.' }));
     if (path.endsWith('/amendments')) return { amendment: { id: 'am-1' }, amendments: [{ id: 'am-1' }], selfApprovable: mayApprove ? ['am-1'] : [] };
