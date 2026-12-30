@@ -161,13 +161,12 @@ export function soDocNosWithDownstream(
   return out;
 }
 
-/** An SO locks on any live Delivery Order or Sales Invoice against it. */
+/** An SO locks on any live Delivery Order or Sales Invoice against it, found by header or by line: the header of a
+ *  document raised from several orders names only the first one. */
 export async function soHasDownstream(sb: Sb, soDocNo: string): Promise<DownstreamRefusal | null> {
-  const [deliveryOrders, salesInvoices] = await Promise.all([
-    liveCount(sb, 'delivery_orders', 'so_doc_no', soDocNo),
-    liveCount(sb, 'sales_invoices', 'so_doc_no', soDocNo),
-  ]);
-  return verdictFromReads('SO', [['deliveryOrders', deliveryOrders], ['salesInvoices', salesInvoices]]);
+  const read = await readSoLineFreeze(sb, soDocNo);
+  if (!read.ok) return read.refusal;
+  return read.freeze.hasLiveDownstream ? REFUSALS.SO : null;
 }
 
 /* ── PER-LINE: which SO lines a later document already carries ─────────────
@@ -181,6 +180,8 @@ export type SoLineFreezeRead =
       freeze: SoLineFreeze;
       lines: Array<{ id: string; cancelled: boolean; buildKey: string | null }>;
       fullyFrozen: boolean;
+      /** A live Delivery Order carries one of the order's lines, or names the order. */
+      onLiveDo: boolean;
     }
   | { ok: false; refusal: DownstreamRefusal };
 
@@ -263,7 +264,8 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   ];
   const freeze = soLineFreezeFrom(downstream, liveDocumentCount);
   const fullyFrozen = soOrderFullyFrozen(freeze, lines.filter((l) => !l.cancelled).map((l) => l.id));
-  return { ok: true, freeze, lines, fullyFrozen };
+  const onLiveDo = ownDos.some((d) => isLive(d.status)) || doLines.some((l) => isLive(doStatus.get(l.delivery_order_id) ?? null));
+  return { ok: true, freeze, lines, fullyFrozen, onLiveDo };
 }
 
 /** The line-write gate: refuse when the read failed, or when any of `lineIds`

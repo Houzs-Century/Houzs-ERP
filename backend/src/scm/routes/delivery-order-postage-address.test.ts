@@ -77,6 +77,13 @@ describe('Update delivery address', () => {
     expect(row()).toMatchObject({ address1: '12 Jalan ABC', debtor_name: 'Tan', postage_address: { ...NEW, name: 'Lim', phone: '+60123456789', country: 'Malaysia' } });
   });
 
+  it.each([['LOADED', true], ['CANCELLED', false]])('counts a %s DO that carries its goods and names another SO', async (status, parcelOnly) => {
+    parcel('SO-2', status);
+    Object.assign(tables.delivery_order_items!.at(-1)!, { so_item_id: 'i-SO-1' });
+    tables.delivery_orders!.at(-1)!.delivery_type = 'LORRY';
+    expect((await check()).salesOrder).toMatchObject({ parcelOnly, openDos: [] });
+  });
+
   it('refuses a parcel address for an SO that can be corrected itself', async () => {
     expect(await save({ address: NEW })).toMatchObject({ status: 409, message: expect.stringContaining('corrected on the SO') });
     expect(row().postage_address_status).toBe('TO_UPDATE');

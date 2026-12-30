@@ -72,8 +72,8 @@ describe('the save asks once, and pays for the downstream read only when it must
   const sb = (hasDownstream: boolean) => ({
     from: vi.fn(() => {
       const q: any = {
-        select: () => q, eq: () => q, in: () => q, is: () => q, not: () => q, neq: () => q,
-        then: (r: (v: unknown) => unknown) => Promise.resolve({ data: hasDownstream ? [{ id: 'x' }] : [], count: hasDownstream ? 1 : 0, error: null }).then(r),
+        select: () => q, eq: () => q, in: () => q, is: () => q, not: () => q, neq: () => q, range: () => q,
+        then: (r: (v: unknown) => unknown) => Promise.resolve({ data: hasDownstream ? [{ id: 'x', status: 'LOADED' }] : [], error: null }).then(r),
       };
       return q;
     }),

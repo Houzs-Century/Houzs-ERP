@@ -13,6 +13,7 @@ import {
   downstreamVerdict,
   isEditable,
   soHasDownstream,
+  readSoLineFreeze,
   poHasDownstream,
   doHasDownstream,
   grnHasDownstream,
@@ -105,6 +106,30 @@ describe('a shipped Sales Order can be neither cancelled nor edited', () => {
       sales_invoices: [],
     });
     expect(await soHasDownstream(sb, 'HC-SO-1')).toBeNull();
+  });
+});
+
+describe('an SO whose goods are on a document that names another SO (HC-DO-2612-363)', () => {
+  const lines = { mfg_sales_order_items: [{ id: 'a-1', doc_no: 'HC-SO-1' }, { id: 'b-1', doc_no: 'HC-SO-2' }, { id: 'b-2', doc_no: 'HC-SO-2' }] };
+  const onDo = (status: string) => fakeSb({
+    ...lines,
+    delivery_orders: [{ id: 'do-1', so_doc_no: 'HC-SO-1', status }],
+    delivery_order_items: [{ delivery_order_id: 'do-1', so_item_id: 'a-1' }, { delivery_order_id: 'do-1', so_item_id: 'b-1' }],
+  });
+
+  test('a live DO locks the second SO too, and a cancelled one frees it', async () => {
+    expect((await soHasDownstream(onDo('DRAFT'), 'HC-SO-2'))?.error).toBe('so_has_downstream');
+    expect(await soHasDownstream(onDo('CANCELLED'), 'HC-SO-2')).toBeNull();
+    expect(await readSoLineFreeze(onDo('DRAFT'), 'HC-SO-2')).toMatchObject({ onLiveDo: true, fullyFrozen: false });
+  });
+
+  test.each([[false, 'so_has_downstream'], [true, undefined]])('an invoice line locks it, unless the gift is still to follow (%s)', async (to_follow, error) => {
+    const sb = fakeSb({
+      ...lines,
+      sales_invoices: [{ id: 'si-1', so_doc_no: 'HC-SO-1', status: 'SENT' }],
+      sales_invoice_items: [{ sales_invoice_id: 'si-1', so_item_id: 'b-1', do_item_id: null, to_follow }],
+    });
+    expect((await soHasDownstream(sb, 'HC-SO-2'))?.error).toBe(error);
   });
 });
 

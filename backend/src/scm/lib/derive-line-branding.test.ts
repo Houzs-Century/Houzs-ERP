@@ -126,7 +126,7 @@ describe('restampHeaderBranding', () => {
       { code: 'BF1', branding: 'BEDFRAME', category: 'BEDFRAME', company_id: 1 },
       { code: 'DUN-Q', branding: 'DUNLOPILLO', category: 'MATTRESS', company_id: 1 },
     ];
-    const lines = [{ item_code: 'DUN-Q', item_group: 'MATTRESS', branding: 'BEDFRAME', company_id: 1 }];
+    const lines = [{ id: 'l-1', item_code: 'DUN-Q', item_group: 'MATTRESS', branding: 'BEDFRAME', company_id: 1 }];
     const from = (table: string) => {
       let rows: Array<Record<string, unknown>> = table === 'mfg_products' ? products.slice() : [];
       let patch: Record<string, unknown> | null = null;
@@ -135,8 +135,7 @@ describe('restampHeaderBranding', () => {
           if (patch) { updates.push(patch); return { data: null, error: null }; }
           return { data: head, error: null };
         }
-        if (table === 'delivery_orders') return { count: liveDos, error: null };
-        if (table === 'sales_invoices') return { count: 0, error: null };
+        if (table === 'delivery_orders') return { data: Array.from({ length: liveDos }, (_, i) => ({ id: `do-${i}`, status: 'LOADED' })), error: null };
         if (table === 'mfg_sales_order_items') return { data: lines, error: null };
         return { data: rows, error: null };
       };
@@ -147,6 +146,7 @@ describe('restampHeaderBranding', () => {
         eq: (col: string, v: unknown) => { if (table === 'mfg_products') rows = rows.filter((r) => r[col] === v); return q; },
         neq: () => q,
         order: () => q,
+        range: () => q,
         maybeSingle: () => Promise.resolve(result()),
         then: (resolve: (v: unknown) => unknown) => resolve(result()),
       };
