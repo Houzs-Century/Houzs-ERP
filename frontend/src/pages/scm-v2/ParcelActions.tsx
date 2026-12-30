@@ -1,15 +1,15 @@
 import { useState } from 'react';
 import { parcelPill, type Parcel } from '../../vendor/scm/lib/courier-parcels';
-import { CANCEL_ONE_ONLY, CANCEL_STEPS, REASON_MAX, canCancelParcel, useCancelParcel } from '../../vendor/scm/lib/courier-cancel';
+import { CANCEL_FORM, CANCEL_ONE_ONLY, REASON_MAX, canCancelParcel, useCancelParcel, type ReasonForm } from '../../vendor/scm/lib/courier-cancel';
+import { MARK_FORM, useMarkPickedUp } from '../../vendor/scm/lib/courier-mark-picked-up';
 import { LABELS_MAX, TOO_MANY_LABELS, canPrintLabel, labelWords, useShowResult, type LabelPrinting } from '../../vendor/scm/lib/courier-labels';
 import type { ParcelTicks } from '../../vendor/scm/lib/courier-ticks';
 import { Drawer } from './SpxOrderDrawers';
 import { cn } from '../../lib/utils';
 import { dangerBtn, primaryBtn, secondaryBtn } from './fleet/ui';
 
-function CancelSpxOrder({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel: Parcel; onClose: () => void; onAnswered: () => void; onMaybeCancelled: (doId: string) => void }) {
+function ReasonDrawer({ form, parcel, busy, onClose, onSend }: { form: ReasonForm; parcel: Parcel; busy: boolean; onClose: () => void; onSend: (reason: string) => void }) {
   const [reason, setReason] = useState('');
-  const { cancel, cancelling } = useCancelParcel({ onAnswered, onMaybeCancelled });
   const facts = [
     ['Postage DO', <b key="do" className="font-mono">{parcel.doNumber}</b>],
     ['SO', [...parcel.soNumbers, parcel.customerName].join(', ')],
@@ -17,22 +17,32 @@ function CancelSpxOrder({ parcel, onClose, onAnswered, onMaybeCancelled }: { par
     ['Status', parcelPill(parcel).text],
   ] as const;
   return (
-    <Drawer title="Cancel SPX order" onClose={() => { if (!cancelling) onClose(); }} footer={<>
-      <button type="button" className={secondaryBtn} disabled={cancelling} onClick={onClose}>Keep the order</button>
-      <button type="button" className="h-9 rounded-md bg-err px-4 text-[13px] font-semibold text-white disabled:opacity-50" disabled={cancelling || reason.trim() === ''} onClick={() => cancel({ parcel, reason })}>{cancelling ? 'Asking SPX...' : 'Cancel SPX order'}</button>
+    <Drawer title={form.title} onClose={() => { if (!busy) onClose(); }} footer={<>
+      <button type="button" className={secondaryBtn} disabled={busy} onClick={onClose}>{form.keep}</button>
+      <button type="button" className={form.danger ? 'h-9 rounded-md bg-err px-4 text-[13px] font-semibold text-white disabled:opacity-50' : primaryBtn} disabled={busy || reason.trim() === ''} onClick={() => onSend(reason)}>{busy ? form.busy : form.act}</button>
     </>}>
       <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 text-[13px] text-ink">
         {facts.map(([label, value]) => <div key={label} className="contents"><dt className="text-ink-muted">{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      <label className="block text-[12px] font-semibold text-ink">Reason (required)
-        <textarea value={reason} maxLength={REASON_MAX} rows={3} disabled={cancelling} onChange={(e) => setReason(e.target.value)} placeholder="Why is this order cancelled?"
+      <label className="block text-[12px] font-semibold text-ink">{form.label}
+        <textarea value={reason} maxLength={REASON_MAX} rows={3} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder={form.placeholder}
           className="mt-1 block w-full rounded-md border border-border bg-surface px-3 py-2 text-[13px] font-normal text-ink outline-none focus:border-primary" />
       </label>
       <div className="rounded-md border border-warning-text/30 bg-warning-bg px-3 py-2 text-[12.5px] leading-relaxed text-warning-text">
-        <b>What happens:</b><ol className="list-decimal pl-5">{CANCEL_STEPS.map((s) => <li key={s}>{s}</li>)}</ol>
+        <b>What happens:</b><ol className="list-decimal pl-5">{form.steps.map((s) => <li key={s}>{s}</li>)}</ol>
       </div>
     </Drawer>
   );
+}
+
+function CancelSpxOrder({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel: Parcel; onClose: () => void; onAnswered: () => void; onMaybeCancelled: (doId: string) => void }) {
+  const { cancel, cancelling } = useCancelParcel({ onAnswered, onMaybeCancelled });
+  return <ReasonDrawer form={CANCEL_FORM} parcel={parcel} busy={cancelling} onClose={onClose} onSend={(reason) => cancel({ parcel, reason })} />;
+}
+
+export function MarkPickedUp({ parcel, onClose, onAnswered }: { parcel: Parcel; onClose: () => void; onAnswered: () => void }) {
+  const { mark, marking } = useMarkPickedUp(onAnswered);
+  return <ReasonDrawer form={MARK_FORM} parcel={parcel} busy={marking} onClose={onClose} onSend={(reason) => mark({ parcel, reason })} />;
 }
 
 /** What the last press of Print labels gave. It stays above the list until staff close it. */

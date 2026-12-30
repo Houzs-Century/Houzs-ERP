@@ -8,7 +8,8 @@ import {
 import { canFinishNow, useBooking, useReadyTab, type Booking } from '../vendor/scm/lib/courier-booking';
 import { canTickParcel, usePrintLabels } from '../vendor/scm/lib/courier-labels';
 import { useParcelTicks, type ParcelTicks } from '../vendor/scm/lib/courier-ticks';
-import { MobileLabelResult, MobileParcelActionBar } from './MobileParcelActions';
+import { MARK_PICKED_UP } from '../vendor/scm/lib/courier-mark-picked-up';
+import { MobileLabelResult, MobileMarkPickedUp, MobileParcelActionBar } from './MobileParcelActions';
 import { isTestSite } from '../vendor/scm/lib/courier-test';
 import { MobileCourierTestBar } from './MobileCourierTestBar';
 import { MobileBookingResult, MobileSpxReady } from './MobileSpxOrders';
@@ -27,7 +28,7 @@ const PANEL = { border: '1px solid var(--line)', borderRadius: 10, padding: 11, 
 
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'The parcels could not be loaded.');
 
-function ParcelCard({ p, lateAsOf, soNumber, onOpenDo, booking, ticks }: { lateAsOf: number | null; ticks: ParcelTicks | null; p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void; booking: Booking | null }) {
+function ParcelCard({ p, lateAsOf, soNumber, onOpenDo, booking, ticks, onMark }: { onMark: ((p: Parcel) => void) | null; lateAsOf: number | null; ticks: ParcelTicks | null; p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -60,11 +61,12 @@ function ParcelCard({ p, lateAsOf, soNumber, onOpenDo, booking, ticks }: { lateA
           </div>
         ))}
       </dl>
+      {onMark && lateAsOf !== null && p.canMarkPickedUp && <div style={{ textAlign: 'right' }}><button type="button" aria-label={`${MARK_PICKED_UP} ${p.doNumber}`} style={{ ...LINK, minHeight: 32, fontSize: 12, fontWeight: 400, color: 'var(--mut)', textDecoration: 'underline' }} onClick={() => onMark(p)}>{MARK_PICKED_UP}</button></div>}
     </div>
   );
 }
 
-function SoCard({ so, lateAsOf, onOpenSo, onOpenDo, booking, ticks }: { lateAsOf: number | null; ticks: ParcelTicks | null; so: SalesOrderParcels; booking: Booking | null; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
+function SoCard({ so, lateAsOf, onOpenSo, onOpenDo, booking, ticks, onMark }: { onMark: ((p: Parcel) => void) | null; lateAsOf: number | null; ticks: ParcelTicks | null; so: SalesOrderParcels; booking: Booking | null; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
   const first = so.parcels[0]!;
   return (
     <section style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px 2px', marginBottom: 10 }}>
@@ -74,7 +76,7 @@ function SoCard({ so, lateAsOf, onOpenSo, onOpenDo, booking, ticks }: { lateAsOf
       </div>
       <div style={{ fontSize: 14, fontWeight: 700 }}>{first.customerName}</div>
       <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 8 }}>{shipTo(first)}</div>
-      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} lateAsOf={lateAsOf} soNumber={so.soNumber} onOpenDo={onOpenDo} booking={booking} ticks={ticks} />)}
+      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} lateAsOf={lateAsOf} soNumber={so.soNumber} onOpenDo={onOpenDo} booking={booking} ticks={ticks} onMark={onMark} />)}
     </section>
   );
 }
@@ -85,6 +87,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
 }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [marking, setMarking] = useState<Parcel | null>(null);
   const { requestTerm } = useDebouncedSearchTerm(search);
   const { list, counts, pageGone } = useCourierParcels({ tab, search: requestTerm, page });
   const { data } = list;
@@ -133,7 +136,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
         {tab !== 'ready' && list.isPending && <div style={{ fontSize: 12, color: 'var(--mut)' }}>Loading parcels...</div>}
         {data && data.salesOrders.length === 0 && <div style={{ fontSize: 12, color: 'var(--mut)' }}>{search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}</div>}
         <div style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} lateAsOf={tab === 'pickup-late' ? data.loadedAt : null} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} />)}
+          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} lateAsOf={tab === 'pickup-late' ? data.loadedAt : null} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} onMark={canBook ? setMarking : null} />)}
         </div>
         {tab !== 'ready' && (pages > 1 || page > 1) && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, fontSize: 12 }}>
@@ -143,6 +146,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
           </div>
         )}
       </div>
+      {marking && <MobileMarkPickedUp parcel={marking} onClose={() => setMarking(null)} onAnswered={() => { setMarking(null); ticks.clear(); }} />}
       {canBook && tab !== 'ready' && <MobileParcelActionBar ticks={ticks} printing={printing} />}
     </div>
   );
