@@ -1,8 +1,11 @@
 import { fmtDate, fmtDateTime } from '../../../../../shared/src/vendor/shared/format';
 import type { PickupSlot } from './courier-parcels';
+import { EMPTY, fillFor, measureNote, refilled, scaled, type ItemMeasures, type MeasureNote, type Measures } from './pack-measures';
+
+export type { Measures } from './pack-measures';
 
 /** One SO line of `GET /delivery-orders-mfg/postage-ready`: all of what is left of it goes by post. */
-export type ReadyLine = {
+export type ReadyLine = ItemMeasures & {
   soItemId: string; itemCode: string; description: string | null; qty: number; valueSen: number; warehouseId: string | null; warehouseName: string | null;
 };
 
@@ -33,8 +36,6 @@ export type ParcelDetails = {
 
 export type NewParcel = { warehouseId: string; addressSoNumber?: string; lines: Array<{ soItemId: string; qty: number }>; details: ParcelDetails };
 
-/** What staff key in for one parcel. */
-export type Measures = { kg: string; size: readonly [string, string, string] };
 /** `key` is unique in the whole form. `lineIds` may hold goods of other SOs of the customer. `addressSo`: the SO staff picked when the addresses differ. */
 export type ParcelPlan = Measures & { key: number; lineIds: readonly string[]; addressSo: string | null };
 /** An SO with the parcels shown on it. It has none when all its goods go in other SOs' parcels. */
@@ -46,12 +47,6 @@ export const MOST_PARCELS = 100;
 const OVER_G = 100;
 const MOST_G = 30_000;
 const MOST_MM = 1_250;
-const EMPTY: Measures = { kg: '', size: ['', '', ''] };
-
-const scaled = (text: string, by: number): number | null => {
-  const t = text.trim().replace(',', '.');
-  return /^\d+(\.\d+)?$/.test(t) ? Math.round(Number(t) * by) : null;
-};
 
 export type Measured = { weightG: number; lengthMm: number | null; widthMm: number | null; heightMm: number | null };
 
@@ -78,7 +73,11 @@ export const valueOf = (lines: readonly ReadyLine[]): number => lines.reduce((su
 export const warehousesOf = (lines: readonly ReadyLine[]): string[] => [...new Set(lines.map((l) => l.warehouseName ?? '-'))];
 export const shipToReady = (so: Pick<ReadySo, 'state' | 'postcode'>): string => [so.state, so.postcode].filter(Boolean).join(' ') || '-';
 
-const emptyParcel = (key: number, lineIds: readonly string[]): ParcelPlan => ({ ...EMPTY, key, lineIds, addressSo: null });
+const emptyParcel = (key: number): ParcelPlan => ({ ...EMPTY, key, lineIds: [], addressSo: null });
+const parcelWith = (key: number, lines: readonly ReadyLine[]): ParcelPlan => {
+  const { kg, size } = fillFor(lines);
+  return { kg, size, key, lineIds: lines.map((l) => l.soItemId), addressSo: null };
+};
 const nextKey = (plans: readonly SoPlan[]): number => Math.max(-1, ...plans.flatMap((p) => p.parcels.map((x) => x.key))) + 1;
 const eachParcel = (plans: readonly SoPlan[], change: (p: ParcelPlan) => ParcelPlan): SoPlan[] =>
   plans.map((plan) => ({ ...plan, parcels: plan.parcels.map(change) }));
@@ -91,7 +90,7 @@ export function plansFor(sos: readonly ReadySo[]): SoPlan[] {
   return sos.map((so) => ({
     so,
     parcels: [...new Set(so.lines.map((l) => l.warehouseId))]
-      .map((w) => emptyParcel(key++, so.lines.filter((l) => l.warehouseId === w).map((l) => l.soItemId))),
+      .map((w) => parcelWith(key++, so.lines.filter((l) => l.warehouseId === w))),
   }));
 }
 
@@ -117,13 +116,14 @@ function onAnSoInIt(plans: readonly SoPlan[]): SoPlan[] {
 function moved(plans: readonly SoPlan[], soItemId: string, to: number): SoPlan[] {
   const own = plans.find(({ so }) => so.lines.some((l) => l.soItemId === soItemId))!;
   const target = to === OWN_PARCEL ? nextKey(plans) : to;
-  const start = to === OWN_PARCEL ? withParcel(plans, own.so.soNumber, emptyParcel(target, [])) : plans;
+  const start = to === OWN_PARCEL ? withParcel(plans, own.so.soNumber, emptyParcel(target)) : plans;
   const changed = eachParcel(start, (p) => {
     const rest = p.lineIds.filter((id) => id !== soItemId);
     if (p.key !== target && rest.length === p.lineIds.length) return p;
     const lineIds = p.key === target ? [...rest, soItemId] : rest;
     const isShared = [p.lineIds, lineIds].some((ids) => goodsIn(plans, { lineIds: ids }).length > 1);
-    return { ...p, ...(isShared ? EMPTY : {}), lineIds, addressSo: null };
+    const before = linesIn(plans, p);
+    return { ...p, ...refilled(isShared ? fillFor(before) : p, before, linesIn(plans, { lineIds })), lineIds, addressSo: null };
   });
   const leftItsSo = own.parcels.every((p) => p.key !== target);
   return onAnSoInIt(leftItsSo ? changed.map((plan) => ({ ...plan, parcels: plan.parcels.filter((p) => p.lineIds.length > 0) })) : changed);
@@ -134,7 +134,7 @@ export function editPlans(plans: readonly SoPlan[], e: PlanEdit): SoPlan[] {
     case 'move':
       return moved(plans, e.soItemId, e.to);
     case 'add':
-      return withParcel(plans, e.soNumber, emptyParcel(nextKey(plans), []));
+      return withParcel(plans, e.soNumber, emptyParcel(nextKey(plans)));
     case 'remove':
       return plans.map((plan) => ({ ...plan, parcels: plan.parcels.filter((p) => p.key !== e.key || p.lineIds.length > 0) }));
     case 'measure':
@@ -169,6 +169,18 @@ export function parcelProblem(plans: readonly SoPlan[], p: ParcelPlan): string |
   const m = measured(p);
   return 'problem' in m ? m.problem : null;
 }
+
+/** What to show under a parcel's weight and size: its problem, and where the numbers come from. */
+export function parcelWords(plans: readonly SoPlan[], p: ParcelPlan): { problem: string | null; badWeight: boolean; note: MeasureNote | null } {
+  const problem = parcelProblem(plans, p);
+  const note = measureNote(p, linesIn(plans, p));
+  const badWeight = problem?.startsWith('Weight') === true;
+  return { problem: badWeight && note?.tone === 'missing' ? null : problem, badWeight, note };
+}
+
+/** True when staff typed a weight themselves; a filled one comes back by itself. */
+export const hasTypedWeight = (plans: readonly SoPlan[]): boolean =>
+  plans.some(({ parcels }) => parcels.some((p) => p.kg !== '' && p.kg !== fillFor(linesIn(plans, p)).kg));
 
 /** `sos`: every SO with goods in it. `shipTo`: the SO whose address the parcel uses. */
 export type PlannedParcel = { plan: ParcelPlan; place: string; sos: ReadySo[]; lines: ReadyLine[]; shipTo: ReadySo };
@@ -232,13 +244,13 @@ export const withAddressOf = (plans: readonly SoPlan[], key: number, soNumber: s
   eachParcel(plans, (p) => (p.key === key ? { ...p, addressSo: soNumber } : p));
 export const withoutAddresses = (plans: readonly SoPlan[]): SoPlan[] => eachParcel(plans, (p) => ({ ...p, addressSo: null }));
 
-/** Gives each SO of a parcel its own parcel. The weight was for all the goods, so it is asked again. */
+/** Gives each SO of a parcel its own parcel. The weight was for all the goods, so it is filled in or asked again. */
 export function splitBySo(plans: readonly SoPlan[], key: number): SoPlan[] {
   const parcel = plans.flatMap((p) => p.parcels).find((p) => p.key === key);
   if (!parcel) return [...plans];
   const without = plans.map((plan) => ({ ...plan, parcels: plan.parcels.filter((p) => p.key !== key) }));
   const first = nextKey(plans);
-  return goodsIn(plans, parcel).reduce<SoPlan[]>((now, { so, lines }, i) => withParcel(now, so.soNumber, emptyParcel(first + i, lines.map((l) => l.soItemId))), without);
+  return goodsIn(plans, parcel).reduce<SoPlan[]>((now, { so, lines }, i) => withParcel(now, so.soNumber, parcelWith(first + i, lines)), without);
 }
 
 export const slotKey = (s: PickupSlot): string => `${s.start}|${s.end}`;

@@ -7,6 +7,7 @@ import { scopeToCompanyId, type CompanyScopeCtx } from './companyScope';
 import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
+import { readItemMeasures, type ItemMeasures } from './pack-measures';
 import { chunkIn, paginateAll } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
 import { addressToUpdate } from './postage-converted';
@@ -47,7 +48,7 @@ export type ReadySo = {
   postcode: string | null;
   addressStatus: PostageAddressStatus | null;
   problem: string | null;
-  lines: ReadyLine[];
+  lines: Array<ReadyLine & ItemMeasures>;
 };
 
 /** PURE. The goods still to deliver of each SO with nothing left but accessories; a service line is not goods. */
@@ -162,12 +163,15 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
   const isConverted = new Set((converted.data ?? []).map((s) => s.doc_no));
   const read = await readPostageSos(sb, c, sql, companyId, open.docNos.filter((d) => isConverted.has(d)), salespeople);
   if (!read.ok) return read;
-  const salesOrders = [...read.sos].filter(([, so]) => !so.closed)
+  const live = [...read.sos].filter(([, so]) => !so.closed);
+  const measuresOf = await readItemMeasures(sb, companyId, live.flatMap(([, so]) => so.lines.map((l) => l.itemCode)));
+  if (!measuresOf) return { ok: false, what: 'the weights of the goods' };
+  const salesOrders = live
     .map(([soNumber, so]): ReadySo => {
       const to = soAddressOf(so.head);
       const { customerName, phone, state, postcode } = to;
       const customer = customerOf({ debtorCode: textOf(so.head.debtor_code), debtorName: textOf(so.head.debtor_name) });
-      return { soNumber, customer, customerName, phone, address: addressTextOf(to), state, postcode, addressStatus: so.addressStatus, problem: so.stop ?? (so.addressStatus === 'TO_UPDATE' ? addressToUpdate(soNumber) : so.problem), lines: so.lines };
+      return { soNumber, customer, customerName, phone, address: addressTextOf(to), state, postcode, addressStatus: so.addressStatus, problem: so.stop ?? (so.addressStatus === 'TO_UPDATE' ? addressToUpdate(soNumber) : so.problem), lines: so.lines.map((l) => ({ ...l, ...measuresOf(l.itemCode) })) };
     })
     .sort((a, b) => b.soNumber.localeCompare(a.soNumber));
   const addressUpdates = await unlistedReplies(sb, companyId, salespeople, new Set(salesOrders.map((s) => s.soNumber)), inPlanning);

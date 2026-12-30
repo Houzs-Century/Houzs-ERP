@@ -8,7 +8,7 @@ import { COURIER_PARCELS_KEY, fetchAllParcels, type CourierError, type Parcel, t
 import { writeFailedAs } from './mutation-error';
 import { serviceConfirm } from './dialog-service';
 import { useFeeEstimates } from './spx-fees';
-import { addressQuestion, editPlans, findReady, itemsText, measured, newParcels, plansFor, readyAddress, slotKey, slotsOn, splitBySo, valueOf, withAddressOf, withoutAddresses, type AddressUpdate, type Measures, type NewParcel, type ParcelDetails, type PlanEdit, type ReadySo, type SoPlan } from './spx-parcels';
+import { addressQuestion, editPlans, findReady, hasTypedWeight, itemsText, measured, newParcels, plansFor, readyAddress, slotKey, slotsOn, splitBySo, valueOf, withAddressOf, withoutAddresses, type AddressUpdate, type Measures, type NewParcel, type ParcelDetails, type PlanEdit, type ReadySo, type SoPlan } from './spx-parcels';
 
 export type BookingResult = {
   doId: string;
@@ -241,8 +241,7 @@ export function useCreateForm(sos: readonly ReadySo[], book: Booking['book'], on
     },
     close: async () => {
       if (creating) return;
-      const typed = plans.some((p) => p.parcels.some(({ kg }) => kg !== ''));
-      if (typed && !await serviceConfirm({ title: 'Close without creating?', body: 'The weights you keyed in will be lost.', confirmLabel: 'Close' })) return;
+      if (hasTypedWeight(plans) && !await serviceConfirm({ title: 'Close without creating?', body: 'The weights you keyed in will be lost.', confirmLabel: 'Close' })) return;
       onClose();
     },
   };

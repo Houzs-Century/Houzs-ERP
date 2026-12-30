@@ -7,7 +7,7 @@ import { otherSos, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/li
 import { useCreateForm, useRetryDrafts, useSlotChoice, type Booking, type SlotChoice } from '../../vendor/scm/lib/courier-booking';
 import { FEE_HINT, FEE_TOTAL } from '../../vendor/scm/lib/spx-fees';
 import {
-  ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelWords, plannedParcels, plansProblem, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../../vendor/scm/lib/spx-parcels';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
@@ -49,6 +49,8 @@ function MeasureInputs({ name, value, onChange, badWeight }: { name: string; val
   );
 }
 
+const NOTE = { filled: 'text-primary', typed: 'text-ink-muted', missing: 'text-err' } as const;
+
 function SoCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[]; edit: (e: PlanEdit) => void }) {
   const { so, parcels } = plan;
   return (
@@ -68,17 +70,18 @@ function SoCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[];
         </label>
       ))}
       {parcels.map((p, i) => {
-        const problem = parcelProblem(plans, p);
+        const { problem, badWeight, note } = parcelWords(plans, p);
         const name = `parcel ${i + 1} of ${so.soNumber}`;
         return (
           <div key={p.key} className="mt-2 flex flex-wrap items-end gap-3 border-t border-border-subtle pt-3">
             <div className="min-w-[150px] flex-1 self-center text-[13px]"><b className="text-ink">Parcel {i + 1} of {parcels.length}</b>{p.lineIds.length === 0 && <div className="text-[12px] text-ink-secondary">No items</div>}
               {goodsIn(plans, p).map((g, _, all) => <div key={g.so.soNumber} className="text-[12px] text-ink-secondary">{all.length > 1 && `${g.so.soNumber}: `}{itemsText(g.lines)}</div>)}</div>
-            <MeasureInputs name={name} value={p} badWeight={problem?.startsWith('Weight') === true} onChange={(to) => edit({ t: 'measure', key: p.key, to })} />
+            <MeasureInputs name={name} value={p} badWeight={badWeight} onChange={(to) => edit({ t: 'measure', key: p.key, to })} />
             <div className="w-[150px] self-center text-[12px] font-semibold text-err">
               {problem}
               {p.lineIds.length === 0 && <button type="button" className={cn(secondaryBtn, 'mt-1 block')} onClick={() => edit({ t: 'remove', key: p.key })}>Remove</button>}
             </div>
+            {note && <div className={cn('basis-full text-right text-[11.5px] font-semibold', NOTE[note.tone])}>{note.text}</div>}
           </div>
         );
       })}
@@ -148,7 +151,7 @@ export function CreateSpxOrders({ sos, booking, onClose, onCreated }: { sos: rea
       </>}>
         <div className={LABEL}>Step 1 of 2 - check the parcels. One parcel = one postage DO = one SPX order.</div>
         {plans.map((p) => <SoCard key={p.so.soNumber} plan={p} plans={plans} edit={edit} />)}
-        <p className="text-[12px] text-ink-muted">Weight over 0.1 and up to 30 kg, each side at most 125 cm, size can be left empty. All items of one parcel must be in the same warehouse.{canShare(plans) && ` ${SHARE_HINT}`}</p>
+        <p className="text-[12px] text-ink-muted">Weight over 0.1 and up to 30 kg, each side at most 125 cm, size can be left empty. You can change every filled number. All items of one parcel must be in the same warehouse.{canShare(plans) && ` ${SHARE_HINT}`}</p>
       </Drawer>
     );
   }

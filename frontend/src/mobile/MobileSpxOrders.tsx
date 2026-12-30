@@ -8,7 +8,7 @@ import {
 } from '../vendor/scm/lib/courier-booking';
 import { FEE_HINT, FEE_TOTAL } from '../vendor/scm/lib/spx-fees';
 import {
-  ADDRESS_TO_UPDATE, ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, readyAddress, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
+  ADDRESS_TO_UPDATE, ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelWords, plannedParcels, plansProblem, readyAddress, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
   slotsOn, unlistedWhy, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
 import { UPDATE_ADDRESS } from '../vendor/scm/lib/postage-address-update';
@@ -56,6 +56,8 @@ function MeasureFields({ name, value, onChange }: { name: string; value: Measure
   );
 }
 
+const NOTE = { filled: 'var(--teal)', typed: 'var(--mut)', missing: RED } as const;
+
 function PlanCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[]; edit: (e: PlanEdit) => void }) {
   const { so, parcels } = plan;
   return (
@@ -74,13 +76,14 @@ function PlanCard({ plan, plans, edit }: { plan: SoPlan; plans: readonly SoPlan[
         </label>
       ))}
       {parcels.map((p, i) => {
-        const problem = parcelProblem(plans, p);
+        const { problem, note } = parcelWords(plans, p);
         return (
           <div key={p.key} style={{ borderTop: '1px solid var(--line)', marginTop: 10, paddingTop: 10 }}>
             <div style={{ fontSize: 13, fontWeight: 700 }}>Parcel {i + 1} of {parcels.length}</div>
             {p.lineIds.length === 0 && <div style={MUTED}>No items</div>}
             {goodsIn(plans, p).map((g, _, all) => <div key={g.so.soNumber} style={MUTED}>{all.length > 1 && `${g.so.soNumber}: `}{itemsText(g.lines)}</div>)}
             <MeasureFields name={`parcel ${i + 1} of ${so.soNumber}`} value={p} onChange={(to) => edit({ t: 'measure', key: p.key, to })} />
+            {note && <div style={{ fontSize: 12, fontWeight: 600, color: NOTE[note.tone], marginTop: 6 }}>{note.text}</div>}
             {problem && <div style={{ fontSize: 12, fontWeight: 600, color: RED, marginTop: 6 }}>{problem}</div>}
             {p.lineIds.length === 0 && <button type="button" style={LINK} onClick={() => edit({ t: 'remove', key: p.key })}>Remove</button>}
           </div>
@@ -140,7 +143,7 @@ function CreateSheet({ sos, booking, onClose, onCreated }: { sos: readonly Ready
   if (step === 1) {
     return (
       <Sheet title="Create SPX Orders - parcels" onClose={() => void close()} footer={<button type="button" className="btn" style={{ flex: 1, ...(problem ? { opacity: 0.5 } : {}) }} disabled={problem !== null} onClick={next}>Next: pickup and fee</button>}>
-        <div style={MUTED}>Step 1 of 2. One parcel = one postage DO = one SPX order. Weight over 0.1 and up to 30 kg. Size can be left empty.</div>
+        <div style={MUTED}>Step 1 of 2. One parcel = one postage DO = one SPX order. Weight over 0.1 and up to 30 kg. Size can be left empty. You can change every filled number.</div>
         {plans.map((p) => <PlanCard key={p.so.soNumber} plan={p} plans={plans} edit={edit} />)}
         {canShare(plans) && <div style={MUTED}>{SHARE_HINT}</div>}
         {problem && <div style={MUTED}>{problem}</div>}

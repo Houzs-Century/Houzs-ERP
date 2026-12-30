@@ -8,13 +8,13 @@ import type { BookingJob, BookingResult } from '../../vendor/scm/lib/courier-boo
 import type { AddressUpdate, ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), ask: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), ask: vi.fn(), erp: vi.fn(), notify: vi.fn(), confirm: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
 vi.mock('../../lib/csv', async (orig) => ({ ...(await orig<typeof import('../../lib/csv')>()), downloadCSV: h.csv }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post, ask: h.ask } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: h.erp }));
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
-vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: async () => true }));
+vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: h.confirm }));
 
 import { CourierShipment } from './CourierShipment';
 import { MobileCourierShipment } from '../../mobile/MobileCourierShipment';
@@ -78,6 +78,7 @@ beforeEach(() => {
   h.ticks = ['scm.do.courier_manage'];
   refusedBack = [];
   h.notify.mockReset();
+  h.confirm.mockReset().mockResolvedValue(true);
   h.erp.mockReset().mockImplementation(async (path: string) => (path.endsWith('/undo') ? { done: [], refused: refusedBack } : path.endsWith('/postage-ready')
     ? { salesOrders: ready, addressUpdates } : { deliveryOrder: { warehouse_id: 'wh-PG' }, items: [{ line_total_sen: 5000 }, { line_total_sen: 200 }] }));
   h.get.mockReset().mockImplementation(async (path: string) => {
@@ -114,6 +115,20 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
       expect(screen.getByText(u.words)).toBeTruthy();
       expect(screen.getByRole('button', { name: `Update address of ${u.soNumber}, on no list` })).toBeTruthy();
     }
+  });
+  it('asks before closing only when staff typed a weight themselves', async () => {
+    ready = [so('SO-1', { lines: [{ ...line('a', 'PG'), pack: { weightG: 1400, sizeMm: null } }] })];
+    open();
+    const start = async () => { press('Create SPX Orders (1)'); await screen.findByText('Weight from product data: 2 x 1.40 kg'); };
+    const shut = async () => { fireEvent.click(screen.getAllByRole('button', { name: /^(Cancel|Close)$/ }).at(-1)!); await waitFor(() => expect(screen.queryByLabelText('Weight of parcel 1 of SO-1 (kg)')).toBeNull()); };
+    fireEvent.click(await screen.findByLabelText('Select SO-1'));
+    await start();
+    await shut();
+    expect(h.confirm).not.toHaveBeenCalled();
+    await start();
+    type('Weight of parcel 1 of SO-1 (kg)', '1.5');
+    await shut();
+    expect(h.confirm).toHaveBeenCalledTimes(1);
   });
   it('makes the drafts, books them with the slot picked, and shows the created orders', async () => {
     open();
