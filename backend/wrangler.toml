@@ -487,9 +487,10 @@ id = "5f33988b7dc64e96837a1d76eec615e8"
 [env.staging.triggers]
 crons = []
 
-# ── Store-review copy (src/review/). NOTHING DEPLOYS THIS: no workflow or npm
-# script names `--env review`. It answers 503 until it has its own Hyperdrive,
-# KV namespace, project ref and secrets, so none of those is written here yet.
+# ── Store-review copy (src/review/). Deployed only by the workflow "Store review
+# copy (rebuild)", mode apply, together with its database. Its Supabase project
+# ref, address, keys and sign-in address are Worker secrets (docs/modules/
+# store-review-copy.md). Without any one of them it answers 503.
 # Reached only through the Pages service binding, so no route and no
 # workers.dev address. Crons are inherited from the top level unless emptied.
 [env.review]
@@ -522,3 +523,11 @@ bucket_name = "houzs-erp-review"
 [[env.review.r2_buckets]]
 binding = "SLIPS"
 bucket_name = "houzs-erp-review"
+
+[[env.review.hyperdrive]]
+binding = "HYPERDRIVE"
+id = "9655b70052834fe0916aa24f77fc83bd"
+
+[[env.review.kv_namespaces]]
+binding = "SESSION_CACHE"
+id = "8abf98e9188e4d2994bc349bca622703"

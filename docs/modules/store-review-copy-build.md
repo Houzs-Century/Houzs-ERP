@@ -47,6 +47,10 @@ database address.
 | `plan` (default) | rehearsal, then the whole build in one transaction, rolled back | rehearsal, then read-only checks |
 | `apply` | rehearsal, then builds | rehearsal, then empties the two schemas and builds |
 
+`apply` ends by deploying the review Worker from the same commit. The website keeps
+moving with `main` while the copy stays at its last build: run `apply` again before
+a submission, and during a review when a change to `main` alters an API a screen reads.
+
 `apply` needs the phrase `REBUILD THE REVIEW COPY`. The marker is written in the
 last transaction, so a build that stops half way is refused by the Worker; run
 it again.
@@ -56,7 +60,7 @@ it again.
 GitHub secrets `DATABASE_URL`, `REVIEW_DATABASE_URL`, `REVIEW_PASSWORD_HASH`
 and `STORE_REVIEW_COPY_EMAIL`. `apply` also uses `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` to put the invented pictures in the copy's bucket
-(`upload-pictures.mjs`).
+(`upload-pictures.mjs`) and to deploy the review Worker.
 
 ## The invented records
 
