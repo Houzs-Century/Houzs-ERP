@@ -172,3 +172,28 @@ describe('Courier Shipment on the phone', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('Courier is not available yet, please contact IT.');
   });
 });
+
+describe('late pickups', () => {
+  const LATE = listOf({ totalSalesOrders: 1, salesOrders: [{ soNumber: 'HC-SO-2612-077', parcels: [parcel({
+    doId: 'late', doNumber: 'HC-DO-LATE', status: 'PACKED', statusLabel: 'Packed', statusAt: new Date(Date.now() - 80 * 3_600_000).toISOString(), pickupSlot: { start: new Date(Date.now() - 60 * 3_600_000).toISOString(), end: new Date(Date.now() - 56 * 3_600_000).toISOString() },
+  })] }] });
+  beforeEach(() => { answer = (q) => (q.get('status') === 'PICKUP_LATE' ? LATE : listOf({})); });
+
+  it('lists them on the desktop with what to do and how late they are', async () => {
+    desktop('/scm/courier-shipment?tab=pickup-late');
+    expect(await screen.findByText('HC-DO-LATE')).toBeTruthy();
+    expect(screen.getByText(/SPX has not said that it collected them/)).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'Late by' })).toBeTruthy();
+    expect(screen.getByText('2 days')).toBeTruthy();
+    expect(screen.queryByText('Fee est. / charged')).toBeNull();
+  });
+  it('lists them on the phone, and says how late only there', async () => {
+    phone();
+    expect(await screen.findByText('HC-DO-A')).toBeTruthy();
+    expect(screen.queryByText('Late by')).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'Pickup late (1)' }));
+    expect(await screen.findByText('HC-DO-LATE')).toBeTruthy();
+    expect(screen.getByText('Late by')).toBeTruthy();
+    expect(screen.getByText('2 days')).toBeTruthy();
+  });
+});

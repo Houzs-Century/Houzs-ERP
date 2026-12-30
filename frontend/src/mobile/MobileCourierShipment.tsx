@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { fmtDateTime } from '@2990s/shared';
 import { useDebouncedSearchTerm } from '../hooks/useServerSearch';
 import {
-  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, SO_NUMBERS_INCOMPLETE, otherSos, pageCount, parcelFee, parcelIsRed, parcelPill, parcelPlace,
+  COURIER_EMPTY, COURIER_TABS, PICKUP_FAILED_HELP, PICKUP_LATE_HELP, PICKUP_LATE_TITLE, SO_NUMBERS_INCOMPLETE, lateBy, otherSos, pageCount, parcelFee, parcelIsRed, parcelPill, parcelPlace,
   parcelsWord, parcelWeight, shipTo, slotText, useCourierParcels, type CourierTab, type Parcel, type ParcelTone, type SalesOrderParcels,
 } from '../vendor/scm/lib/courier-parcels';
 import { canFinishNow, useBooking, useReadyTab, type Booking } from '../vendor/scm/lib/courier-booking';
@@ -27,7 +27,7 @@ const PANEL = { border: '1px solid var(--line)', borderRadius: 10, padding: 11, 
 
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'The parcels could not be loaded.');
 
-function ParcelCard({ p, soNumber, onOpenDo, booking, ticks }: { ticks: ParcelTicks | null; p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void; booking: Booking | null }) {
+function ParcelCard({ p, lateAsOf, soNumber, onOpenDo, booking, ticks }: { lateAsOf: number | null; ticks: ParcelTicks | null; p: Parcel; soNumber: string | null; onOpenDo: (id: string) => void; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -37,6 +37,7 @@ function ParcelCard({ p, soNumber, onOpenDo, booking, ticks }: { ticks: ParcelTi
     ['Tracking No.', p.trackingNo ?? '-', false],
     ['Weight', weight.note ? `${weight.text} (${weight.note})` : weight.text, false],
     ['Pickup slot', slotText(p.pickupSlot), false],
+    ...(lateAsOf === null ? [] : [['Late by', lateBy(p, lateAsOf), false] satisfies [string, string, boolean]]),
     ['Fee est. / charged', fee.note ? `${fee.text} (${fee.note})` : fee.text, fee.over],
   ];
   return (
@@ -63,7 +64,7 @@ function ParcelCard({ p, soNumber, onOpenDo, booking, ticks }: { ticks: ParcelTi
   );
 }
 
-function SoCard({ so, onOpenSo, onOpenDo, booking, ticks }: { ticks: ParcelTicks | null; so: SalesOrderParcels; booking: Booking | null; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
+function SoCard({ so, lateAsOf, onOpenSo, onOpenDo, booking, ticks }: { lateAsOf: number | null; ticks: ParcelTicks | null; so: SalesOrderParcels; booking: Booking | null; onOpenSo: (docNo: string) => void; onOpenDo: (id: string) => void }) {
   const first = so.parcels[0]!;
   return (
     <section style={{ border: '1px solid var(--line)', borderRadius: 12, background: 'var(--card)', padding: '11px 12px 2px', marginBottom: 10 }}>
@@ -73,7 +74,7 @@ function SoCard({ so, onOpenSo, onOpenDo, booking, ticks }: { ticks: ParcelTicks
       </div>
       <div style={{ fontSize: 14, fontWeight: 700 }}>{first.customerName}</div>
       <div style={{ fontSize: 12, color: 'var(--mut)', marginBottom: 8 }}>{shipTo(first)}</div>
-      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} soNumber={so.soNumber} onOpenDo={onOpenDo} booking={booking} ticks={ticks} />)}
+      {so.parcels.map((p) => <ParcelCard key={p.doId} p={p} lateAsOf={lateAsOf} soNumber={so.soNumber} onOpenDo={onOpenDo} booking={booking} ticks={ticks} />)}
     </section>
   );
 }
@@ -121,6 +122,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
         <MobileLabelResult printing={printing} />
         {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <MobileCourierTestBar list={data} />}
         {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} canMoveBack={canMoveBack} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
+        {tab === 'pickup-late' && <div style={PANEL}><b>{PICKUP_LATE_TITLE}</b> {PICKUP_LATE_HELP}</div>}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
           <div style={PANEL}>{SO_NUMBERS_INCOMPLETE} <button type="button" style={LINK} onClick={() => void list.refetch()}>Load again</button></div>
@@ -131,7 +133,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
         {tab !== 'ready' && list.isPending && <div style={{ fontSize: 12, color: 'var(--mut)' }}>Loading parcels...</div>}
         {data && data.salesOrders.length === 0 && <div style={{ fontSize: 12, color: 'var(--mut)' }}>{search ? 'No parcel matches this search.' : COURIER_EMPTY[tab]}</div>}
         <div style={{ opacity: list.isPlaceholderData ? 0.6 : 1 }}>
-          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} />)}
+          {data?.salesOrders.map((so) => <SoCard key={so.soNumber ?? so.parcels[0]!.doId} so={so} lateAsOf={tab === 'pickup-late' ? list.dataUpdatedAt : null} onOpenSo={onOpenSo} onOpenDo={onOpenDo} booking={canBook ? booking : null} ticks={canBook ? ticks : null} />)}
         </div>
         {tab !== 'ready' && (pages > 1 || page > 1) && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr auto 1fr', alignItems: 'center', gap: 10, fontSize: 12 }}>

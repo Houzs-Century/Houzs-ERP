@@ -5,7 +5,7 @@ import { tms } from '../../../lib/tmsClient';
 
 /** The words of `contracts/tms.openapi.json` in the TMS repository, `GET /parcels`. */
 export type CourierStatus = 'BOOKED' | 'PACKED' | 'IN_TRANSIT' | 'DELIVERING' | 'DELIVERED' | 'PROBLEM' | 'CANCELLED';
-export type ParcelStatusFilter = CourierStatus | 'NOT_BOOKED' | 'PICKUP_FAILED';
+export type ParcelStatusFilter = CourierStatus | 'NOT_BOOKED' | 'PICKUP_FAILED' | 'PICKUP_LATE';
 export type PickupSlot = { start: string; end: string };
 export type CourierError = { kind: 'DATA' | 'SYSTEM'; message: string };
 
@@ -50,11 +50,12 @@ const TONES: Record<CourierStatus, ParcelTone> = {
   BOOKED: 'amber', PACKED: 'blue', IN_TRANSIT: 'blue', DELIVERING: 'blue', DELIVERED: 'green', PROBLEM: 'red', CANCELLED: 'grey',
 };
 
-export type CourierTab = 'ready' | 'created' | 'pickup-failed' | 'all';
+export type CourierTab = 'ready' | 'created' | 'pickup-late' | 'pickup-failed' | 'all';
 
 export const COURIER_TABS: ReadonlyArray<{ value: CourierTab; label: string; statuses: readonly ParcelStatusFilter[] }> = [
   { value: 'ready', label: 'Address confirmed', statuses: ['NOT_BOOKED'] },
   { value: 'created', label: 'SPX order created', statuses: (Object.keys(TONES) as CourierStatus[]).filter((s) => s !== 'CANCELLED') },
+  { value: 'pickup-late', label: 'Pickup late', statuses: ['PICKUP_LATE'] },
   { value: 'pickup-failed', label: 'Pickup failed', statuses: ['PICKUP_FAILED'] },
   { value: 'all', label: 'All', statuses: [] },
 ];
@@ -167,6 +168,16 @@ export function slotText(slot: PickupSlot | null): string {
   return `${fmtDateTime(slot.start)} - ${fmtDate(slot.start) === fmtDate(slot.end) ? end.split(' ')[1] : end}`;
 }
 
+const DAY_MS = 86_400_000;
+
+/** "2 days": how long a packed parcel waits since its pickup slot ended, or since it was packed when that is later. The TMS decides which parcels are late, never below a day. */
+export function lateBy(p: Pick<Parcel, 'pickupSlot' | 'statusAt'>, asOf: number): string {
+  const since = [p.pickupSlot?.end, p.statusAt].flatMap((at) => (at ? [Date.parse(at)] : []));
+  if (since.length === 0) return '-';
+  const days = Math.max(1, Math.floor((asOf - Math.max(...since)) / DAY_MS));
+  return `${days} day${days === 1 ? '' : 's'}`;
+}
+
 /** How many parcels of each status an SO has, for a closed group: "1 Delivered, 1 In Transit". */
 export function statusSummary(parcels: readonly Parcel[]): string {
   const n = new Map<string, number>();
@@ -177,9 +188,11 @@ export function statusSummary(parcels: readonly Parcel[]): string {
 export const parcelsWord = (n: number): string => `${n.toLocaleString('en-MY')} parcel${n === 1 ? '' : 's'}`;
 export const pageCount = (list: Pick<ParcelList, 'totalSalesOrders' | 'pageSize'>): number => Math.max(1, Math.ceil(list.totalSalesOrders / list.pageSize));
 
+export const PICKUP_LATE_TITLE = 'These parcels are packed, but SPX has not said that it collected them.';
+export const PICKUP_LATE_HELP = 'Check whether each parcel is still in the warehouse, then ask SPX. When SPX collects a parcel, it leaves this list by itself.';
 export const PICKUP_FAILED_HELP = 'When SPX tries again and picks a parcel up, it moves to In Transit by itself. After 2 failed pickups, contact the SPX account manager.';
 export const SO_NUMBERS_INCOMPLETE = 'The ERP did not answer in time, so a parcel with goods of several SOs may show only one of them.';
 export const COURIER_EMPTY: Record<CourierTab, string> = {
   ready: 'No SO can go by courier now. An SO is listed here after it is converted to postage in Delivery Planning, Postage Planning.',
-  created: 'No parcels with an SPX order yet.', 'pickup-failed': 'No failed pickups.', all: 'No parcels yet.',
+  created: 'No parcels with an SPX order yet.', 'pickup-late': 'No late pickups.', 'pickup-failed': 'No failed pickups.', all: 'No parcels yet.',
 };
