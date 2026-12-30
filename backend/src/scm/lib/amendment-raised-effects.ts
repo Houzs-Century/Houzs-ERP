@@ -21,7 +21,7 @@ export async function recordAmendmentRequested(
     docNo: string;
     amendmentNo: string;
     lane: string;
-    actorId: string;
+    actorId: string | null;
     actorName: string | null;
     reason?: string | null;
     headerKeys: string[];

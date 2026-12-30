@@ -10,7 +10,7 @@ import { chunkIn } from './paginate-all';
 import { draftQtyByDoc } from './so-gone-by-post';
 
 /** The company whose accessories go by courier (TMS Backend requirements, section 3). */
-export const POSTAGE_COMPANY_CODE = 'HOUZS';
+export const POSTAGE_COMPANY_CODE = 'HOUZS' as const;
 
 const ARRIVED = new Set<string>(DO_ARRIVED_STATES);
 

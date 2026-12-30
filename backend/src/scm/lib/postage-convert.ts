@@ -8,6 +8,8 @@ import { resolveDeliveryScope } from './deliveryScope';
 import { chunkIn } from './paginate-all';
 import { addressLocks } from './postage-address-locks';
 import { asHouzs, docsInPostagePlanning } from './postage-planning-rows';
+import { addressToUpdate } from './postage-converted';
+import type { PostageAddressStatus } from './postage-customer-reply';
 import { parcelAddressText, parcelLineTooLong, withParcelAddress, type ParcelAddress, type TypedAddress } from './postage-parcel-address';
 import { problemOf, readPostageSos, type PostageSo, type ReadyLine } from './postage-ready-sos';
 import { deriveCountryFromState } from './sales-doc-derive';
@@ -37,10 +39,10 @@ export type ConvertAnswer = { ok: true; done: string[]; refused: Array<{ soNumbe
 
 const CALLS_AT_ONCE = 6;
 const CONFLICT_RETRIES = 2;
-const OTHER_COMPANY = 'Switch to Houzs Century to change the address.';
+export const OTHER_COMPANY = 'Switch to Houzs Century to change the address.';
 const NOT_HERE = 'is not in Postage Planning any more, or it is an SO of a salesperson you cannot see. Close this panel and refresh the page.';
-const NOT_PARCEL_ONLY = 'has no DO or invoice any more, so its address is corrected on the SO. Close this panel and open it again.';
-const NOT_WRITTEN = {
+export const NOT_PARCEL_ONLY = 'has no DO or invoice any more, so its address is corrected on the SO. Close this panel and open it again.';
+export const NOT_WRITTEN = {
   not_found: 'was not found.',
   lease: 'is being edited by someone else. Try again when they have finished.',
   conflict: 'was changed by someone else just now. Please try again.',
@@ -58,7 +60,7 @@ async function readForConversion(c: Ctx, companyId: number, docNos: string[], sa
   ]);
   if ('err' in inTab) return { ok: false, what: 'Postage Planning' };
   if (!read.ok) return read;
-  return { ok: true, sos: [...read.sos].map(([docNo, so]) => ({ ...so, docNo, refusal: inTab.ok.has(docNo) ? so.stop : `${docNo} ${NOT_HERE}` })) };
+  return { ok: true, sos: [...read.sos].map(([docNo, so]) => ({ ...so, docNo, refusal: inTab.ok.has(docNo) ? so.stop ?? (so.addressStatus === 'TO_UPDATE' ? addressToUpdate(docNo) : null) : `${docNo} ${NOT_HERE}` })) };
 }
 
 /** Whether each of these SOs can be converted to postage now, with the address the parcel would use. */
@@ -81,14 +83,17 @@ export async function checkConversion(c: Ctx, companyId: number, docNos: string[
   }) };
 }
 
-type Conversion = { at: string | null; address: ParcelAddress | null };
+type Conversion = { at: string | null; address: ParcelAddress | null; status: PostageAddressStatus | null | 'as it is' };
 type Wanted = { docNo: string; refusal: string | null; before: Conversion; after: Conversion };
 
 async function writeConversion(c: Ctx, { docNo, before, after }: Wanted): Promise<string | null> {
   const sb = c.get('supabase');
   let reason: keyof typeof NOT_WRITTEN = 'conflict';
   for (let attempt = 0; attempt <= CONFLICT_RETRIES && reason === 'conflict'; attempt++) {
-    const saved = await advanceSoGeneration(sb, docNo, { postage_converted_at: after.at, postage_address: after.address }).catch((e: unknown) => {
+    const saved = await advanceSoGeneration(sb, docNo, {
+      postage_converted_at: after.at, ...(before.address || after.address ? { postage_address: after.address } : {}),
+      ...(after.status === 'as it is' ? {} : { postage_address_status: after.status }),
+    }).catch((e: unknown) => {
       console.error(`[postage-convert] ${docNo} not saved:`, e);
       return null;
     });
@@ -137,19 +142,19 @@ export async function convertToPostage(c: Ctx, companyId: number, docNos: string
     const address = addresses.get(docNo) ?? null;
     const refusal = !s ? `${docNo} ${NOT_HERE}`
       : s.refusal ?? (address && !locks.delivered.has(docNo) ? `${docNo} ${NOT_PARCEL_ONLY}` : (address && parcelLineTooLong(docNo, address)) ?? problemOf(docNo, withParcelAddress(s.head, address), s.lines));
-    return { docNo, refusal, before: { at: null, address: null }, after: { at, address } };
+    return { docNo, refusal, before: { at: null, address: null, status: 'as it is' }, after: { at, address, status: 'as it is' } };
   }));
 }
 
-/** Undo a conversion: the SO goes back to Postage Planning. Parcels already made keep their goods. */
+/** Undo a conversion: the SO goes back to Postage Planning, still marked when its customer's reply waits for staff. Parcels already made keep their goods. */
 export async function moveBackToPlanning(c: Ctx, companyId: number, docNos: string[], salespeople: string[] | null): Promise<ConvertAnswer | Unread> {
   const sb = c.get('supabase');
-  const rows = await chunkIn<{ doc_no: string; postage_converted_at: string | null; postage_address: ParcelAddress | null }>(docNos, (batch, from, to) =>
-    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, postage_converted_at, postage_address'), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to));
+  const rows = await chunkIn<{ doc_no: string; postage_converted_at: string | null; postage_address: ParcelAddress | null; postage_address_status: PostageAddressStatus | null }>(docNos, (batch, from, to) =>
+    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, postage_converted_at, postage_address, postage_address_status'), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to));
   if (rows.error || rows.truncated) return { ok: false, what: 'the SOs' };
-  const was = new Map(rows.data.map((r) => [r.doc_no, { at: r.postage_converted_at, address: r.postage_address ?? null }]));
+  const was = new Map(rows.data.map((r) => [r.doc_no, { at: r.postage_converted_at, address: r.postage_address ?? null, status: r.postage_address_status ?? null }]));
   return writeAll(c, docNos.map((docNo) => {
-    const before = was.get(docNo) ?? { at: null, address: null };
-    return { docNo, refusal: before.at ? null : `${docNo} is not in "Address confirmed" any more. Refresh the page.`, before, after: { at: null, address: null } };
+    const before = was.get(docNo) ?? { at: null, address: null, status: null };
+    return { docNo, refusal: before.at ? null : `${docNo} is not in "Address confirmed" any more. Refresh the page.`, before, after: { at: null, address: null, status: before.status === 'TO_UPDATE' ? 'TO_UPDATE' : null } };
   }));
 }

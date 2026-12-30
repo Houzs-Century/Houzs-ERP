@@ -2,14 +2,16 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { DELIVERY_STATES, daysBetween, derivePlanningState } from '../routes/delivery-planning';
 import { isServiceLine } from '../shared';
-import { companyCodeMap, houzsCompanyId, type CompanyScopeCtx } from './companyScope';
+import { companyCodeMap, houzsCompanyId, scopeToCompanyId, type CompanyScopeCtx } from './companyScope';
 import { withDiningRegion, type RegionConfig } from './delivery-board-regions';
 import { assembleSoOrders, type SoBoardRow, type SoHeaderRow } from './delivery-board-so-rows';
 import { boardSourceOf, boardSql, kickOffRestBoardReads, loadBoardHead, loadBoardMaps } from './delivery-board-source';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { todayMyt } from './my-time';
+import type { PostageAddressStatus } from './postage-customer-reply';
 import { valueOf } from './postage-ready-sos';
+import { chunkIn } from './paginate-all';
 import { leftToDeliver, takenByDos } from './tms-postage-taken';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -24,6 +26,7 @@ export type PostagePlanningRow = SoBoardRow & {
   items_left: PostageItem[];
   items_left_sen: number;
   accessories_left: boolean;
+  postage_address_status: PostageAddressStatus | null;
 };
 
 const noLap = () => undefined;
@@ -84,6 +87,11 @@ export async function postagePlanningRows(c: Ctx): Promise<{ ok: { rows: Postage
   const taken = await takenByDos(sb, companyId, [...goods.values()].flat().map((l) => l.soItemId), []);
   if (!taken) return { stage: 'delivery_orders', err: new Error('Could not read the DOs of these SOs.') };
 
+  const replied = await chunkIn<{ doc_no: string; postage_address_status: PostageAddressStatus | null }>(docNos, (batch, from, to) =>
+    scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, postage_address_status'), companyId).in('doc_no', batch).not('postage_address_status', 'is', null).order('doc_no').range(from, to));
+  if (replied.error || replied.truncated) return { stage: 'postage_replies', err: replied.error ?? new Error('Too many SOs to read.') };
+  const statusOf = new Map(replied.data.map((r) => [r.doc_no, r.postage_address_status]));
+
   const { orders, maps, regionCfg } = full.ok;
   const rows = orders.map((o): PostagePlanningRow => {
     const items = itemsOf(goods.get(o.so_doc_no) ?? [], taken);
@@ -94,6 +102,7 @@ export async function postagePlanningRows(c: Ctx): Promise<{ ok: { rows: Postage
     return {
       ...o, ac_sales_exemption_expiry: maps.acExpiryByDoc.get(o.so_doc_no) ?? null, po_nos: maps.poNosByDoc.get(o.so_doc_no) ?? [],
       items_left: items, items_left_sen: items.reduce((sum, i) => sum + i.valueSen, 0), accessories_left: hadLorryGoods,
+      postage_address_status: statusOf.get(o.so_doc_no) ?? null,
     };
   });
   return { ok: { rows, regions: regionCfg.regions } };

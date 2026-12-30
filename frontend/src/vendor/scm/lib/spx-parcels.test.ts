@@ -4,7 +4,7 @@ import { OWN_PARCEL, addressQuestion, editPlans, findReady, measured, newParcels
 const line = (soItemId: string, over: Partial<ReadyLine> = {}): ReadyLine => ({
   soItemId, itemCode: `PIL-${soItemId}`, description: `Pillow ${soItemId}`, qty: 2, valueSen: 5000, warehouseId: 'wh-a', warehouseName: 'PG Warehouse', ...over,
 });
-const so = (soNumber: string, lines: ReadyLine[]): ReadySo => ({ soNumber, customer: 'code:C-1', customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor', state: 'Johor', postcode: '81300', problem: null, lines });
+const so = (soNumber: string, lines: ReadyLine[]): ReadySo => ({ soNumber, customer: 'code:C-1', customerName: 'Tan Mei Ling', phone: '0123456789', address: '12 Jalan ABC, Johor', state: 'Johor', postcode: '81300', addressStatus: null, problem: null, lines });
 const KL = { warehouseId: 'wh-b', warehouseName: 'KL Warehouse' };
 
 describe('measured', () => {
