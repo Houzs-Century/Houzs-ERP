@@ -6,10 +6,10 @@ import { scopeToCompanyId } from './companyScope';
 import { doHasDownstream } from './downstream-lock';
 import { compactChanges, fieldChange, recordEntityAudit, type AuditActor } from './entity-audit';
 import { chunkIn } from './paginate-all';
-import { courierGuard, type CourierGuard } from './postage-courier-lock';
+import { courierGuard, type CourierGuard, type Db } from './postage-courier-lock';
 import { syncSoDeliveredFromDo } from './so-delivery-sync';
 import { recomputeAllocationAfterSave } from './stock-allocation-job';
-import type { StockTx, StockTxClient } from './stock-post-tx';
+import type { StockTx } from './stock-post-tx';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -167,13 +167,13 @@ export async function cancelPostageDrafts(
   if (drafts.length === 0) return null;
   const at = new Date().toISOString();
   const reason = `The goods go by lorry on ${newDoNumber}`;
-  const work = async (db: StockTxClient | Sb): Promise<Flipped> => {
+  const work = async (db: Db): Promise<Flipped> => {
     for (const d of drafts) {
-      const write = scopeToCompanyId((db as Sb).from('delivery_orders').update({ status: 'CANCELLED', updated_at: at }).eq('id', d.id), companyId).eq('status', 'DRAFT');
-      const { data, error } = await d.guard.whileUnlocked(write as never as Parameters<typeof d.guard.whileUnlocked>[0] & typeof write).select('id');
+      const write = scopeToCompanyId(db.from('delivery_orders').update({ status: 'CANCELLED', updated_at: at }).eq('id', d.id), companyId).eq('status', 'DRAFT');
+      const { data, error } = await d.guard.whileUnlocked(write).select('id') as { data: { id: string }[] | null; error: { message: string } | null };
       if (error) return { ok: false, missed: null, reason: error.message };
-      if (data.length === 0) return { ok: false, missed: d, reason: 'status_changed' };
-      const audit = await recordEntityAudit(db as unknown as Parameters<typeof recordEntityAudit>[0], {
+      if (!data?.length) return { ok: false, missed: d, reason: 'status_changed' };
+      const audit = await recordEntityAudit(db, {
         entityType: 'DELIVERY_ORDER', entityId: d.id, entityDocNo: d.doNumber, action: 'CANCEL', actor, companyId,
         statusSnapshot: 'CANCELLED', source: 'web', note: reason, fieldChanges: compactChanges([fieldChange('status', 'DRAFT', 'CANCELLED')]),
       });
