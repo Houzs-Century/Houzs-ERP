@@ -83,6 +83,17 @@ describe('moving goods to the counted rack at post', () => {
     expect(plan.skippedCodes).toEqual([]);
   });
 
+  test('a variant the take did not count keeps its rack; one counted as 0 or placed without a variant does not', () => {
+    const at = (id: string, variant_key: string) => ({ id, rack_id: 'r9', item_code: 'BED', variant_key, product_name: 'Bed', qty: 1 });
+    const plan = planStockTakeRackMoves([
+      { item_code: 'BED', variant_key: 'f=1', product_name: 'Bed', counted_qty: 2, rack_id: 'r1' },
+      { item_code: 'BED', variant_key: 'f=2', product_name: 'Bed', counted_qty: 0, rack_id: null },
+      { item_code: 'BED', variant_key: 'f=4', product_name: 'Bed', counted_qty: null, rack_id: null },
+    ], [at('mine', 'f=1'), at('zero', 'f=2'), at('notInTake', 'f=3'), at('notCounted', 'f=4'), at('old', '')]);
+    expect(plan.remove.map((p) => p.id)).toEqual(['mine', 'zero', 'old']);
+    expect(plan.place).toEqual([{ rack_id: 'r1', variant_key: 'f=1', qty: 2, item_code: 'BED', product_name: 'Bed' }]);
+  });
+
   test('a code with a counted line WITHOUT a rack is left alone, and named', () => {
     const plan = planStockTakeRackMoves([
       { item_code: 'BED', variant_key: '', product_name: 'Bed', counted_qty: 2, rack_id: 'r1' },
