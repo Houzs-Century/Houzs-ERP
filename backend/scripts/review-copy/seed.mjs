@@ -897,6 +897,8 @@ export const MENU_CHECKS = {
   "/scm/fleet-day": [mine("scm.lorry_day_routes"), mine("scm.trips", "status::text = 'PLANNED'")],
   "/scm/delivery-planning": [mine("scm.delivery_orders", "status::text = 'LOADED'")],
   "/scm/delivery-planning-driver": [mine("scm.delivery_order_crew"), mine("scm.trip_stops")],
+  "/scm/courier-shipment": { outside: "the TMS answers this screen, not this database, and the review copy has no TMS" },
+  "/scm/awb-scan": { outside: "the TMS answers this screen, not this database, and the review copy has no TMS" },
   "/scm/driver-problems": [mine("scm.delivery_issues", "resolved_at IS NULL"), mine("scm.delivery_issues", "resolved_at IS NOT NULL")],
   "/scm/fleet": [mine("scm.lorries", "active")],
   "/scm/drivers": [mine("scm.drivers", "active")],
