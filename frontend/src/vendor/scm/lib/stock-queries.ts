@@ -748,12 +748,18 @@ export type PostStockTakeResult = {
   adjustmentNo?: string;
 };
 
+/** Post or approve a take: its id, or with acceptMoved once the person was shown what moved after the count and says the
+ *  counted figure is still right. */
+export type BookStockTake = string | { id: string; acceptMoved: true };
+const bookingOf = (v: BookStockTake) => (typeof v === 'string' ? { id: v, body: '{}' } : { id: v.id, body: '{"acceptMoved":true}' });
+
 export function usePostStockTake() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
-      authedFetch<PostStockTakeResult>(`/stock-takes/${id}/post`, { method: 'PATCH', body: '{}' }),
-    onSuccess: (_data, id) => {
+    mutationFn: (v: BookStockTake) =>
+      authedFetch<PostStockTakeResult>(`/stock-takes/${bookingOf(v).id}/post`, { method: 'PATCH', body: bookingOf(v).body }),
+    onSuccess: (_data, v) => {
+      const { id } = bookingOf(v);
       qc.invalidateQueries({ queryKey: ['stock-takes'] });
       qc.invalidateQueries({ queryKey: ['stock-takes', id] });
       qc.invalidateQueries({ queryKey: ['inventory'] });
@@ -764,9 +770,10 @@ export function usePostStockTake() {
 export function useApproveStockTake() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) =>
-      authedFetch<PostStockTakeResult>(`/stock-takes/${id}/approve`, { method: 'PATCH', body: '{}' }),
-    onSuccess: (_data, id) => {
+    mutationFn: (v: BookStockTake) =>
+      authedFetch<PostStockTakeResult>(`/stock-takes/${bookingOf(v).id}/approve`, { method: 'PATCH', body: bookingOf(v).body }),
+    onSuccess: (_data, v) => {
+      const { id } = bookingOf(v);
       void qc.invalidateQueries({ queryKey: ['stock-takes'] });
       void qc.invalidateQueries({ queryKey: ['stock-takes', id] });
       void qc.invalidateQueries({ queryKey: ['inventory'] });
