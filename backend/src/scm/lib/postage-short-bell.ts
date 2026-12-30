@@ -20,13 +20,10 @@ type ShortLine = {
 type Head = { doc_no: string; status: string | null; delivery_message_status: string | null; postage_converted_at: string | null };
 type Parcel = { id: string; status: string | null; courier_tracking_no: string; courier_status: string | null };
 
-export const MANAGE_POSTAGE_CAPABILITY = 'scm.do.courier_manage';
-export const POSTAGE_SHORT_SOURCE = 'postage_short';
-
-/** A Postage Confirm sent while the allocation ran is on record well within this time. */
-const CONFIRM_RECORD_MS = 10 * 60_000;
-/** The most bells one run rings; the next run goes on with the rest. */
-const MOST_BELLS = 50;
+const MANAGE_POSTAGE_CAPABILITY = 'scm.do.courier_manage';
+const POSTAGE_SHORT_SOURCE = 'postage_short';
+const CONFIRM_ON_RECORD_WITHIN_MS = 10 * 60_000;
+const MOST_BELLS_PER_RUN = 50;
 const CALLS_AT_ONCE = 6;
 const MISSING_COLUMN = '42703';
 const CLOSED = new Set<string>(SO_TERMINAL_STATES);
@@ -48,8 +45,7 @@ async function clearMarks(sb: Sb, lines: readonly ShortLine[]): Promise<void> {
   }
 }
 
-/** The tracking numbers of the SPX parcels of these SOs that are not cancelled and have not arrived. */
-async function trackingOf(sb: Sb, docNos: readonly string[]): Promise<Map<string, string[]>> {
+async function trackingOfParcelsNotArrived(sb: Sb, docNos: readonly string[]): Promise<Map<string, string[]>> {
   const items = await readAll<{ id: string; doc_no: string }>(docNos, 'the SO lines', (batch, from, to) =>
     scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no'), HOUZS).in('doc_no', batch).order('id').range(from, to));
   const docOf = new Map(items.map((i) => [i.id, i.doc_no]));
@@ -70,8 +66,7 @@ async function trackingOf(sb: Sb, docNos: readonly string[]): Promise<Map<string
   return out;
 }
 
-/** PURE. The bell's words. App text is English only. */
-export function shortNotice(l: Pick<ShortLine, 'doc_no' | 'item_code' | 'description' | 'stock_qty_ready' | 'postage_short_from'>, tracking: readonly string[]): { title: string; body: string } {
+function shortNotice(l: Pick<ShortLine, 'doc_no' | 'item_code' | 'description' | 'stock_qty_ready' | 'postage_short_from'>, tracking: readonly string[]): { title: string; body: string } {
   const name = l.description?.trim();
   const [before, now] = [Number(l.postage_short_from ?? 0), Number(l.stock_qty_ready ?? 0)];
   const lines = [`${name ? `${name} (${l.item_code})` : l.item_code}: ${before} ${before === 1 ? 'was' : 'were'} set aside for this SO, ${now} now.${now >= before ? ' The SO needs more than that.' : ''}`];
@@ -102,14 +97,14 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const open = new Map(heads.filter((h) => !CLOSED.has(String(h.status ?? '').toUpperCase())).map((h) => [h.doc_no, h]));
   const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no);
   const isLocked = (l: ShortLine) => sent.has(l.doc_no) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
-  const recordBy = Date.now() - CONFIRM_RECORD_MS;
+  const recordBy = Date.now() - CONFIRM_ON_RECORD_WITHIN_MS;
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && Date.parse(l.postage_short_at) < recordBy)));
 
-  const toRing = lines.filter((l) => isShort(l) && isLocked(l)).slice(0, MOST_BELLS);
+  const toRing = lines.filter((l) => isShort(l) && isLocked(l)).slice(0, MOST_BELLS_PER_RUN);
   if (toRing.length === 0) return { rung: 0 };
   const userIds = await capabilityHolders(env, MANAGE_POSTAGE_CAPABILITY, HOUZS);
   if (userIds.length === 0) return { rung: 0 };
-  const tracking = await trackingOf(sb, toRing.map((l) => l.doc_no));
+  const tracking = await trackingOfParcelsNotArrived(sb, toRing.map((l) => l.doc_no));
 
   const failed: unknown[] = [];
   const answers = await mapBounded(toRing, CALLS_AT_ONCE, async (l) => {

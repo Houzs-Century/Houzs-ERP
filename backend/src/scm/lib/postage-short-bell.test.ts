@@ -38,7 +38,7 @@ const stock = (qty: number, itemCode = 'PILLOW-1') => {
 };
 const lineOf = (id: string) => tables.mfg_sales_order_items!.find((r) => r.id === id)!;
 const allocate = async () => { expect(await recomputeSoStockAllocation(fakeSb(tables))).toMatchObject({ ok: true }); };
-const ring = () => ringPostageShortages(env, fakeSb(tables) as never);
+const ring = () => ringPostageShortages(env, fakeSb(tables) as unknown as Parameters<typeof ringPostageShortages>[1]);
 const later = () => vi.setSystemTime(Date.now() + 60_000);
 const locked = () => { so('SO-1'); item('a', 'SO-1'); confirmSent('SO-1'); };
 const rung = () => [...notices.values()];
