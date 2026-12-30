@@ -273,7 +273,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
     if (res.sent.length) parts.push(`Sent ${res.sent.length} message${res.sent.length === 1 ? '' : 's'}${isAssrSend ? '.' : ` (${res.sent.reduce((n, s) => n + s.docNos.length, 0)} orders).`}`);
     if (res.autoIncluded?.length) parts.push(`Also included ${res.autoIncluded.length} same-day order${res.autoIncluded.length === 1 ? '' : 's'} not shown on the board.`);
     if (failed) parts.push(failed);
-    if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((s) => `${labelOf(s.docNo)} (${s.detail ?? SKIP_LABEL[s.reason] ?? s.reason})`).join(', ')}.`);
+    if (res.skipped.length) parts.push(`Skipped ${res.skipped.length}: ${res.skipped.map((s) => `${labelOf(s.docNo)} (${s.detail ?? (SKIP_LABEL[s.reason] ?? s.reason)})`).join(', ')}.`);
     if (notMoved) parts.push(notMoved);
     void notify({
       title: res.failed.length ? 'Send finished with failures' : res.sent.length ? 'Messages sent' : 'Nothing sent',
