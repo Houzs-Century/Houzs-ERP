@@ -442,6 +442,97 @@ describe('an order whose parcel has its own address (owner 2026-12-28)', () => {
   });
 });
 
+describe('an order whose parcel also carries another order\'s goods (owner 2026-12-30)', () => {
+  const A = { debtor_name: 'TAN MEI LING', phone: '+60123456789', email: 'tan@example.com', address1: '12 Jalan SS2/24', address2: null, city: 'Petaling Jaya', postcode: '47300', state: 'Selangor', customer_state: 'Selangor' };
+  const parcel = () => tables.delivery_orders.find((d) => d.id === 'do-post')!;
+  const history = () => (tables.entity_audit_log ?? []).filter((h) => h.entity_id === 'do-post');
+  const share = (extra: Row = {}) => {
+    tables.delivery_orders.push({ id: 'do-post', do_number: 'HC-DO-2612-358', so_doc_no: 'HC-SO-OTHER', status: 'DRAFT', company_id: 1, delivery_type: 'POSTAGE', ...A, ...extra });
+    tables.mfg_sales_order_items.push({ id: 'line-other', doc_no: 'HC-SO-OTHER', company_id: 1, item_code: 'PILLOW', item_group: 'accessory', qty: 1, variants: {} });
+    tables.delivery_order_items.push(
+      { id: 'doi-8', delivery_order_id: 'do-post', so_item_id: 'line-bed', qty: 1, company_id: 1 },
+      { id: 'doi-9', delivery_order_id: 'do-post', so_item_id: 'line-other', qty: 1, company_id: 1 },
+    );
+  };
+  const move = { address1: '8 Jalan Kenari 5', postcode: '62050', afterDo: true, version: 4 };
+
+  test('the save asks first, names both addresses and changes nothing', async () => {
+    share();
+    const res = await call('PATCH', '', move);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      error: 'parcel_address_choice', docNo: DOC,
+      parcels: [{ doId: 'do-post', doNumber: 'HC-DO-2612-358', otherSos: ['HC-SO-OTHER'],
+        keep: { name: 'TAN MEI LING', address1: '12 Jalan SS2/24', postcode: '47300' },
+        move: { name: 'CHEW WEE LAU', phone: '+60162336952', address1: '8 Jalan Kenari 5', postcode: '62050', city: 'Putrajaya' } }],
+    });
+    expect(tables.mfg_sales_orders[0]).toMatchObject({ address1: '1 Jalan Satu', version: 4 });
+    expect(parcel()).toMatchObject(A);
+  });
+
+  test('keep leaves the whole recipient of the parcel, and the lorry DO still follows', async () => {
+    share();
+    const res = await call('PATCH', '', { ...move, email: 'new@example.com', parcelAddress: { 'do-post': 'keep' } });
+    expect(await res.json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(parcel()).toMatchObject(A);
+    expect(tables.delivery_orders[0]).toMatchObject({ address1: '8 Jalan Kenari 5', postcode: '62050' });
+    expect(tables.mfg_sales_orders[0].address1).toBe('8 Jalan Kenari 5');
+    expect(history()).toMatchObject([{ note: expect.stringContaining('kept') }]);
+  });
+
+  test('move writes the whole recipient of this order, never a mix of two', async () => {
+    share();
+    const res = await call('PATCH', '', { ...move, parcelAddress: { 'do-post': 'move' } });
+    expect(await res.json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(parcel()).toMatchObject({
+      debtor_name: 'CHEW WEE LAU', phone: '+60162336952', email: 'chew@example.com', address1: '8 Jalan Kenari 5', address2: null,
+      city: 'Putrajaya', postcode: '62050', state: 'Putrajaya', customer_state: 'Putrajaya',
+    });
+    expect(history()[0].field_changes).toContainEqual(expect.objectContaining({ field: 'addressSoDocNo', to: DOC }));
+  });
+
+  test('a parcel that uses this order\'s own address is asked about too: the other goods would move', async () => {
+    share({ debtor_name: 'CHEW WEE LAU', phone: '+60162336952', address1: '1 Jalan Satu', city: 'Putrajaya', postcode: '62000' });
+    expect((await (await call('PATCH', '', move)).json()).error).toBe('parcel_address_choice');
+  });
+
+  const CONTACT = { phone: '+60199998888', email: 'new@example.com' };
+  test('a new phone or email alone asks nothing, and never lands on another customer\'s parcel', async () => {
+    share();
+    expect(await (await call('PATCH', '', { ...CONTACT, afterDo: true, version: 4 })).json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(parcel()).toMatchObject(A);
+    expect(tables.delivery_orders[0]).toMatchObject(CONTACT);
+  });
+
+  test('a new phone or email follows onto a shared parcel that already has this order\'s recipient', async () => {
+    share({ debtor_name: 'CHEW WEE LAU', phone: '+60162336952', address1: '1 Jalan Satu', city: 'Putrajaya', postcode: '62000' });
+    expect(await (await call('PATCH', '', { ...CONTACT, afterDo: true, version: 4 })).json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(parcel()).toMatchObject({ ...CONTACT, address1: '1 Jalan Satu' });
+  });
+
+  test('a save with line changes asks at the reservation and hands the answer back', async () => {
+    share();
+    const lineWriteLeaseToken = '11111111-2222-4333-8444-555555555555';
+    tables.mfg_sales_orders[0].edit_lease_token = lineWriteLeaseToken;
+    const reserve = { reserveLineWrites: true, lineWriteLeaseToken, version: 4, addressDraft: { address1: '8 Jalan Kenari 5' } };
+    expect((await (await call('PATCH', '', reserve)).json()).error).toBe('parcel_address_choice');
+    expect(await (await call('PATCH', '', { ...reserve, parcelAddress: { 'do-post': 'keep' } })).json())
+      .toMatchObject({ ok: true, reserved: true, parcelAddress: { 'do-post': 'keep' } });
+  });
+
+  test('once the courier has the parcel the save is refused and nobody is asked', async () => {
+    share({ courier_order_ref: 'R-1' });
+    expect((await (await call('PATCH', '', move)).json()).error).toBe('courier_order_exists');
+  });
+
+  test('a parcel with only this order\'s goods follows without a question', async () => {
+    share();
+    tables.delivery_order_items = tables.delivery_order_items.filter((l) => l.id !== 'doi-9');
+    expect(await (await call('PATCH', '', move)).json()).toMatchObject({ ok: true, doCopyFailed: [] });
+    expect(parcel()).toMatchObject({ address1: '8 Jalan Kenari 5', postcode: '62050' });
+  });
+});
+
 describe('a product line after the DO, and goods set aside for a postage DO (owner 2026-12-24)', () => {
   const waitingInA = () => {
     perms.add('scm.so.edit_lines_after_do');

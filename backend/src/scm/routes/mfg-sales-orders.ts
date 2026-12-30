@@ -49,6 +49,7 @@ import { enqueueSoCreate, enqueueCancel, enqueueEdit, retiredLineOf, type AcReti
 import { fitSoAddress } from '../../services/autocount-address-fit';
 import { fitAddressIfTouched } from '../lib/so-address-on-save';
 import { addressCheck, addressDraftCheck, addressDraftOf } from '../lib/address-check';
+import { planSharedParcels, recipientDraftOf, sharedParcelAnswers, type SharedParcelPlan } from '../lib/so-shared-parcel';
 import { signalNullWarehouseRows } from '../lib/null-warehouse-signal';
 import { deriveAccountSheet, PAYMENT_COLS, recordSoPaymentRow, afterSoPaymentRemoved, bookSoPaymentBestEffort, repostSoPaymentBestEffort, receiptFieldChange, soPaymentFieldChanges, type SoPaymentRowInput } from '../lib/so-payment-row';
 import { linkPaymentScan } from '../lib/scan-files';
@@ -4489,7 +4490,21 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     const check = addressDraftCheck(addressDraft, beforeRecord, docNo);
     if (check) return refuseWithoutWriting(c, check, 409);
   }
-  const addressConfirmed = body.confirmAddress === true ? { addressConfirmed: true } : {};
+  const parcelAnswers = sharedParcelAnswers(body);
+  const recipientDraft = reserveForLineWrites && hasHouzsPerm(c, SO_EDIT_AFTER_DO_PERMISSION) ? recipientDraftOf(body) : {};
+  if (Object.keys(recipientDraft).length > 0) {
+    const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
+    await fitAddressIfTouched(sb, c, docNo, recipientDraft);
+    if (recipientDraft.customer_state !== undefined) recipientDraft.customer_state = canonicalizeMyState(recipientDraft.customer_state as string | null);
+    const read = await readAfterDoTargets(sb, docNo, co.companyId);
+    if (!read.ok) return c.json({ error: 'downstream_check_failed', message: 'Could not read the Delivery Orders of this order, so nothing was changed. Try again.' }, 409);
+    const parcels = await planSharedParcels(sb, co.companyId, docNo, beforeRecord, { ...beforeRecord, ...recipientDraft }, read.targets, parcelAnswers);
+    if (!parcels.ok) return refuseWithoutWriting(c, parcels.body, 409);
+  }
+  const addressConfirmed = {
+    ...(body.confirmAddress === true ? { addressConfirmed: true } : {}),
+    ...(Object.keys(parcelAnswers).length > 0 ? { parcelAddress: parcelAnswers } : {}),
+  };
 
   if (reserveForLineWrites && lease.active === requestedLeaseToken) {
     return c.json({ ok: true, docNo, version: currentVersion, reserved: true, leaseToken: requestedLeaseToken, ...addressConfirmed });
@@ -4712,6 +4727,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
 
   let afterDo: { targets: AfterDoTarget[]; companyId: number } | null = null;
   let afterDoCopyCols: string[] = [];
+  let sharedParcels: ReadonlyMap<string, SharedParcelPlan> = new Map();
   if (body['afterDo'] === true) {
     const co = requireActiveCompanyId(c); if (!co.ok) return c.json(co.refusal, 409);
     const open = await openAfterDo(sb, docNo, hasHouzsPerm(c, SO_EDIT_AFTER_DO_PERMISSION), co.companyId);
@@ -4910,6 +4926,9 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
         afterDoCopyCols = changedLocked;
         const check = body.confirmAddress !== true && changedLocked.some(isSoAddressCol) ? addressCheck({ ...beforeRow, ...updates }, beforeRow, docNo) : null;
         if (check) return refuseWithoutWriting(c, check, 409);
+        const parcels = await planSharedParcels(sb, afterDo.companyId, docNo, beforeRow, { ...beforeRow, ...updates }, afterDo.targets, parcelAnswers);
+        if (!parcels.ok) return refuseWithoutWriting(c, parcels.body, 409);
+        sharedParcels = parcels.plans;
       } else if (lock) {
         return c.json({
           error: 'so_identity_locked',
@@ -5016,7 +5035,7 @@ export const patchMfgSalesOrderHeaderHandler = async (c: any) => {
     const { data: soRow, error: soRowErr } = await sb.from('mfg_sales_orders')
       .select([...Object.keys(SO_AFTER_DO_CUSTOMER_COLS), 'customer_state', 'postage_address'].join(', ')).eq('doc_no', docNo).maybeSingle();
     doCopyFailed = soRow && !soRowErr
-      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true, oldTownCleared)
+      ? await copyCustomerDetailsToDos(sb, { companyId: afterDo.companyId, actor: c.get('houzsUser') ?? null, soDocNo: docNo }, soRow as Record<string, unknown>, afterDoCopyCols, beforeRecord, afterDo.targets, body.confirmAddress === true, oldTownCleared, sharedParcels)
       : afterDo.targets.map((t) => t.do_number ?? t.id);
   }
 

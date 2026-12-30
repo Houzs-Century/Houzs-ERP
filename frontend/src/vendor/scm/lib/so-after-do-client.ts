@@ -91,12 +91,16 @@ export const afterDoHeaderFields = (s: AfterDoSave | null, patch: object): { aft
  *  the new address while nothing has changed yet. */
 export function afterDoReserveFields(s: AfterDoSave | null, patch: Record<string, unknown>): { addressDraft?: Record<string, unknown> } {
   if (!s?.mode.headerOpen || !Object.keys(patch).some(isSoAddressCol)) return {};
-  return { addressDraft: Object.fromEntries(Object.entries(patch).filter(([k]) => isSoAddressCol(k) || k === 'customerState')) };
+  return { addressDraft: Object.fromEntries(Object.entries(patch).filter(([k]) => isSoAddressCol(k) || ['customerState', 'debtorName', 'phone'].includes(k))) };
 }
 
-/** Carries the answer given at the reservation to the header write that ends the save. */
-export const reservedConfirmFields = (reserved: unknown): { confirmAddress?: true } =>
-  (reserved as { addressConfirmed?: unknown } | null)?.addressConfirmed === true ? { confirmAddress: true } : {};
+export type ReservedAnswers = { confirmAddress?: true; parcelAddress?: object };
+
+/** Carries the answers given at the reservation to the header write that ends the save. */
+export const reservedConfirmFields = (reserved: unknown): ReservedAnswers => {
+  const r = reserved as { addressConfirmed?: unknown; parcelAddress?: object } | null;
+  return { ...(r?.addressConfirmed === true ? { confirmAddress: true } : {}), ...(r?.parcelAddress ? { parcelAddress: r.parcelAddress } : {}) };
+};
 
 export const afterDoEditFields = (s: AfterDoSave | null, itemId: string): { afterDo?: true } =>
   s?.lineIds.has(itemId) ? { afterDo: true } : {};
