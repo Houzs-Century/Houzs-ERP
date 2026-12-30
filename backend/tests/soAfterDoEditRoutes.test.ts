@@ -496,6 +496,41 @@ describe('an order whose parcel also carries another order\'s goods (owner 2026-
     expect((await (await call('PATCH', '', move)).json()).error).toBe('parcel_address_choice');
   });
 
+  describe('and no DO names this order: the parcel names the other one', () => {
+    beforeEach(() => {
+      share();
+      tables.delivery_orders = tables.delivery_orders.filter((d) => d.id === 'do-post');
+      tables.delivery_order_items = tables.delivery_order_items.filter((l) => l.delivery_order_id === 'do-post');
+      Object.assign(tables.mfg_sales_orders[0], { status: 'READY_TO_SHIP', processing_date: null });
+    });
+
+    test('the save asks too', async () => {
+      expect((await (await call('PATCH', '', move)).json()).error).toBe('parcel_address_choice');
+      expect(tables.mfg_sales_orders[0].address1).toBe('1 Jalan Satu');
+    });
+
+    test('without the after-DO road the address is locked', async () => {
+      const res = await call('PATCH', '', { ...move, afterDo: undefined });
+      expect((await res.json()).error).toBe('so_identity_locked');
+      expect(tables.mfg_sales_orders[0].address1).toBe('1 Jalan Satu');
+    });
+
+    test('the screen is told about the DO', async () => {
+      const { salesOrder } = await (await call('GET', '')).json();
+      expect(salesOrder).toMatchObject({ has_children: true, downstream_fully_frozen: false, after_do_targets: [{ do_number: 'HC-DO-2612-358' }] });
+    });
+  });
+
+  test.each([
+    ['this order\'s address follows', { debtor_name: 'CHEW WEE LAU', phone: '+60162336952', address1: '1 Jalan Satu', city: 'Putrajaya', postcode: '62000' }, [], { address1: '1 Jalan Satu', postcode: '62050' }],
+    ['another address is left alone and reported', {}, ['HC-DO-2612-358'], A],
+  ])('a lorry DO that names the other order and has %s', async (_name, recipient, doCopyFailed, after) => {
+    share({ delivery_type: 'LORRY', status: 'LOADED', ...recipient });
+    expect(await (await call('PATCH', '', { postcode: '62050', afterDo: true, version: 4 })).json()).toMatchObject({ ok: true, doCopyFailed });
+    expect(parcel()).toMatchObject(after);
+    expect(tables.delivery_orders[0].postcode).toBe('62050');
+  });
+
   const CONTACT = { phone: '+60199998888', email: 'new@example.com' };
   test('a new phone or email alone asks nothing, and never lands on another customer\'s parcel', async () => {
     share();
@@ -526,7 +561,7 @@ describe('an order whose parcel also carries another order\'s goods (owner 2026-
   });
 
   test('a parcel with only this order\'s goods follows without a question', async () => {
-    share();
+    share({ so_doc_no: DOC, debtor_name: 'CHEW WEE LAU', phone: '+60162336952' });
     tables.delivery_order_items = tables.delivery_order_items.filter((l) => l.id !== 'doi-9');
     expect(await (await call('PATCH', '', move)).json()).toMatchObject({ ok: true, doCopyFailed: [] });
     expect(parcel()).toMatchObject({ address1: '8 Jalan Kenari 5', postcode: '62050' });

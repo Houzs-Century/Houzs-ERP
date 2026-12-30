@@ -113,7 +113,7 @@ describe('the customer sends another address', () => {
     const sb = client();
     const from = sb.from;
     let reads = 0;
-    sb.from = (t: string) => { if (t === 'mfg_sales_order_items' && ++reads === 3) parcel('SO-1', 'DRAFT'); return from(t); };
+    sb.from = (t: string) => { if (t === 'mfg_sales_order_items' && ++reads === 4) parcel('SO-1', 'DRAFT'); return from(t); };
     expect(await tap('postage_amend', FORM, {}, sb)).toEqual({ written: true, reason: 'address_to_update' });
     expect(row()).toMatchObject({ address1: '88 Jalan Baru, Taman Dua', postage_address_status: 'TO_UPDATE' });
     expect(row().postage_customer_reply.problem).toContain('DO-SO-1');

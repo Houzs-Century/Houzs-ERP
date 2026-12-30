@@ -1143,7 +1143,8 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const amendDateLocked = soProcessingLocked(head);
   const flowReads = startSoFlowReads(sb, [docNo]);
   const flowRead = eager(settleSoFlow(flowReads));
-  const freezeRead = eager(readSoLineFreeze(sb, docNo));
+  const freezeReading = readSoLineFreeze(sb, docNo);
+  const freezeRead = eager(freezeReading);
   const creditRead = eager(head.debtor_code ? getCustomerCreditBalance(sb, head.debtor_code, companyId) : Promise.resolve(0));
   const ownRowsRead = eager(Promise.all([
     sb.from('mfg_sales_order_payments').select('amount_sen').eq('so_doc_no', docNo),
@@ -1157,7 +1158,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
       .limit(4),
   ]));
   const livePoRead = eager(!amendDateLocked || soDateYmd(head.processing_date) != null ? soHasLivePo(sb, docNo) : Promise.resolve(false));
-  const afterDoRead = eager(companyId == null ? Promise.resolve(null) : flowReads.dos.then((d) => (d.data.some(isLiveDo) ? readAfterDoTargets(sb, docNo, companyId) : null)));
+  const afterDoRead = eager(companyId == null ? Promise.resolve(null) : flowReads.dos.then(async (d) => (d.data.some(isLiveDo) || await freezeReading.then((f) => f.ok && f.onLiveDo) ? readAfterDoTargets(sb, docNo, companyId) : null)));
   const fairRead = eager((async () => loadLinkedFair(c.env.DB as unknown as FairDb, activeCompanySql(c, 'p.company_id'), head.project_id))());
   const salespersonRead = eager((async () => (head.salesperson_id ? sb.from('staff').select('name, phone').eq('id', head.salesperson_id).maybeSingle() : null))());
   const brandingRead = eager(deriveDisplayBrandingRowByDoc(sb, c, [docNo]));
@@ -1239,7 +1240,7 @@ mfgSalesOrders.get('/:docNo', async (c) => {
   const afterDo = (await afterDoRead)();
   const salesOrder = {
     ...(h.data as unknown as Record<string, unknown>),
-    has_children: hasDo || hasInvoice,
+    has_children: hasDo || hasInvoice || (freezeRes.ok && freezeRes.freeze.hasLiveDownstream),
     downstream_fully_frozen: fullyFrozen,
     after_do_targets: afterDo ? (afterDo.ok ? afterDo.targets : null) : [],
     after_do_invoiced: afterDo?.ok ? afterDo.invoicedWithoutDo : false,
