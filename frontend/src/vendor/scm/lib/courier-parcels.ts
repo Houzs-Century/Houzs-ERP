@@ -25,6 +25,7 @@ export type Parcel = {
   statusLabel: string | null;
   statusAt: string | null;
   needsAttention: boolean;
+  canMarkPickedUp?: boolean;
   bookedAt: string | null;
   pickupSlot: PickupSlot | null;
   weightG: number | null;

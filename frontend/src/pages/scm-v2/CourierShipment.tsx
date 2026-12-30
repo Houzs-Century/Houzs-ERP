@@ -17,7 +17,8 @@ import { canFinishNow, readyRows, useBooking, useReadyTab, type Booking, type Re
 import { canTickParcel, usePrintLabels } from '../../vendor/scm/lib/courier-labels';
 import { useParcelTicks, type ParcelTicks } from '../../vendor/scm/lib/courier-ticks';
 import { serviceNotify } from '../../vendor/scm/lib/dialog-service';
-import { LabelResultBox, ParcelActionBar } from './ParcelActions';
+import { MARK_PICKED_UP } from '../../vendor/scm/lib/courier-mark-picked-up';
+import { LabelResultBox, MarkPickedUp, ParcelActionBar } from './ParcelActions';
 import { isTestSite } from '../../vendor/scm/lib/courier-test';
 import { CourierTestBar } from './CourierTestBar';
 import { BookingResultBox, SpxReadyTab } from './SpxReadyTab';
@@ -57,7 +58,7 @@ const TickBox = ({ name, parcels, ticks }: { name: string; parcels: readonly Par
   <input type="checkbox" aria-label={`Select ${name}`} disabled={!parcels.some(ticks.canTick)} checked={ticks.allTicked(parcels)} onChange={() => ticks.toggle(parcels)} />
 );
 
-function ParcelRow({ p, tab, asOf, soNumber, inGroup, booking, ticks }: { asOf: number; ticks: ParcelTicks | null; p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
+function ParcelRow({ p, tab, asOf, soNumber, inGroup, booking, ticks, onMark }: { onMark: ((p: Parcel) => void) | null; asOf: number; ticks: ParcelTicks | null; p: Parcel; tab: CourierTab; soNumber: string | null; inGroup: boolean; booking: Booking | null }) {
   const pill = parcelPill(p);
   const fee = parcelFee(p);
   const weight = parcelWeight(p);
@@ -84,14 +85,14 @@ function ParcelRow({ p, tab, asOf, soNumber, inGroup, booking, ticks }: { asOf: 
       {isPickupTab(tab)
         ? <td className={TD}>{slotText(p.pickupSlot)}</td>
         : <td className={TD}><span className={fee.over ? 'text-err' : undefined}>{fee.text}</span>{fee.note && <Note red={fee.over}>{fee.note}</Note>}</td>}
-      {tab === 'pickup-late' && <td className={cn(TD, 'whitespace-nowrap font-semibold')}>{lateBy(p, asOf)}</td>}
+      {tab === 'pickup-late' && <td className={cn(TD, 'whitespace-nowrap font-semibold')}>{lateBy(p, asOf)}{onMark && p.canMarkPickedUp && <div><button type="button" aria-label={`${MARK_PICKED_UP} ${p.doNumber}`} className="mt-0.5 text-[11.5px] font-normal text-ink-secondary underline" onClick={() => onMark(p)}>{MARK_PICKED_UP}</button></div>}</td>}
     </tr>
   );
 }
 
-function SoRows({ so, tab, asOf, folded, onFold, booking, ticks }: { asOf: number; ticks: ParcelTicks | null; so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
+function SoRows({ so, tab, asOf, folded, onFold, booking, ticks, onMark }: { onMark: ((p: Parcel) => void) | null; asOf: number; ticks: ParcelTicks | null; so: SalesOrderParcels; tab: CourierTab; folded: boolean; onFold: () => void; booking: Booking | null }) {
   const [first] = so.parcels;
-  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup={false} booking={booking} ticks={ticks} />;
+  if (so.parcels.length === 1) return <ParcelRow p={first!} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup={false} booking={booking} ticks={ticks} onMark={onMark} />;
   const Chevron = folded ? ChevronRight : ChevronDown;
   return (
     <>
@@ -110,7 +111,7 @@ function SoRows({ so, tab, asOf, folded, onFold, booking, ticks }: { asOf: numbe
           </div>
         </td>
       </tr>
-      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup booking={booking} ticks={ticks} />)}
+      {!folded && so.parcels.map((p) => <ParcelRow key={p.doId} p={p} tab={tab} asOf={asOf} soNumber={so.soNumber} inGroup booking={booking} ticks={ticks} onMark={onMark} />)}
     </>
   );
 }
@@ -160,6 +161,7 @@ export function CourierShipment() {
   const ticks = canBook ? allTicks : null;
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const [exporting, setExporting] = useState(false);
+  const [marking, setMarking] = useState<Parcel | null>(null);
 
   const update = (next: Record<string, string | null>) => setParams((p) => {
     for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k);
@@ -229,7 +231,7 @@ export function CourierShipment() {
             <tbody>
               {data?.salesOrders.map((so) => {
                 const key = so.soNumber ?? so.parcels[0]!.doId;
-                return <Fragment key={key}><SoRows so={so} tab={tab} asOf={data.loadedAt} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} /></Fragment>;
+                return <Fragment key={key}><SoRows so={so} tab={tab} asOf={data.loadedAt} folded={folded.has(key)} onFold={() => fold(key)} booking={canBook ? booking : null} ticks={ticks} onMark={canBook ? setMarking : null} /></Fragment>;
               })}
               {(!data || data.salesOrders.length === 0) && (
                 <tr><td colSpan={columnsOf(tab).length + (ticks ? 1 : 0)} className="px-3 py-10 text-center text-[13px] text-ink-muted">
@@ -239,6 +241,7 @@ export function CourierShipment() {
             </tbody>
           </table>
         </div>}
+        {marking && <MarkPickedUp parcel={marking} onClose={() => setMarking(null)} />}
         {ticks && tab !== 'ready' && <ParcelActionBar ticks={ticks} printing={printing} />}
         {pages !== null && pages > 1 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">

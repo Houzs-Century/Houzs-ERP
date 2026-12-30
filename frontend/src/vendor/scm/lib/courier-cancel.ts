@@ -15,6 +15,12 @@ export const CANCEL_STEPS = [
   'When SPX confirms, the postage DO is cancelled and its stock goes back.',
   'This cannot be undone, and the DO cannot be used again. To send the goods, make a new parcel.',
 ] as const;
+export const CANCEL_FORM = {
+  title: 'Cancel SPX order', label: 'Reason (required)', placeholder: 'Why is this order cancelled?',
+  keep: 'Keep the order', act: 'Cancel SPX order', busy: 'Asking SPX...', danger: true, steps: CANCEL_STEPS,
+} as const;
+/** The words of a form that asks why before it changes a parcel. */
+export type ReasonForm = Readonly<Record<'title' | 'label' | 'placeholder' | 'keep' | 'act' | 'busy', string>> & { readonly danger: boolean; readonly steps: readonly string[] };
 
 const PICKUP_FAILED = 'Pickup Failed';
 
