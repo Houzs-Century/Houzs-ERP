@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cachedSwr, writeSwr } from '../src/scm/lib/kv-swr';
-import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
+import { planningRefreshDue, planningRefreshStepMin } from '../src/scm/lib/cron-cadence';
 import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
 import { PROCOV_HARD_SECONDS, PROCOV_SOFT_SECONDS } from '../src/scm/routes/procurement-overview';
 
@@ -31,20 +31,28 @@ async function ticksStarting(job: string, ticks: number[]): Promise<number[]> {
 }
 
 describe('schedule A: MRP cadence', () => {
-  it('runs every 30 min Mon-Sat 08:00-20:00 MYT (00:00-12:00 UTC), YH 14 Dec 2026', () => {
-    expect(planningRefreshDue(at('2026-12-02T00:00:00Z'))).toBe(true);
-    expect(planningRefreshDue(at('2026-12-02T03:30:00Z'))).toBe(true);
-    expect(planningRefreshDue(at('2026-12-02T03:45:00Z'))).toBe(false);
-    expect(planningRefreshDue(at('2026-12-05T11:15:00Z'))).toBe(false);
-    expect(planningRefreshDue(at('2026-12-05T11:30:00Z'))).toBe(true);
+  it('runs every 30 min Mon-Sat 07:45-19:45 MYT (23:45-11:45 UTC), YH 14 Dec 2026', () => {
+    expect(planningRefreshDue(at('2026-12-01T23:45:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-02T00:15:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-02T03:45:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-02T03:30:00Z'))).toBe(false);
+    expect(planningRefreshDue(at('2026-12-05T11:15:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-05T11:30:00Z'))).toBe(false);
   });
 
-  it('runs only the :00 tick at night and on Sunday', () => {
-    expect(planningRefreshDue(at('2026-12-02T12:00:00Z'))).toBe(true);
+  it('runs only the :45 tick at night and on Sunday', () => {
+    expect(planningRefreshDue(at('2026-12-02T12:00:00Z'))).toBe(false);
     expect(planningRefreshDue(at('2026-12-02T12:15:00Z'))).toBe(false);
-    expect(planningRefreshDue(at('2026-12-02T23:45:00Z'))).toBe(false);
-    expect(planningRefreshDue(at('2026-12-06T04:00:00Z'))).toBe(true);
-    expect(planningRefreshDue(at('2026-12-06T04:30:00Z'))).toBe(false);
+    expect(planningRefreshDue(at('2026-12-02T12:45:00Z'))).toBe(true);
+    expect(planningRefreshDue(at('2026-12-06T04:15:00Z'))).toBe(false);
+    expect(planningRefreshDue(at('2026-12-06T04:45:00Z'))).toBe(true);
+  });
+
+  it('never starts on a :00 or :30 tick, just before the half-hourly jobs, nor with the Procurement Overview (database froze 28 and 29 Dec 2026)', async () => {
+    const week = quarterHours('2026-11-30T00:00:00Z', 96 * 7);
+    expect(week.filter(planningRefreshDue).filter((t) => new Date(t).getUTCMinutes() % 30 === 0)).toEqual([]);
+    const overview = await ticksStarting('procurement-overview', week);
+    expect(overview.filter(planningRefreshDue)).toEqual([]);
   });
 
   it('counts 24 + 12 runs on a weekday and 24 on Sunday', () => {
@@ -58,6 +66,11 @@ describe('schedule A: MRP cadence', () => {
     const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]) / 60_000));
     expect(gapMin).toBe(60);
     expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
+  });
+
+  it('planningRefreshStepMin says how long until the next run, for every run of the week', () => {
+    const due = quarterHours('2026-11-30T00:00:00Z', 96 * 8).filter(planningRefreshDue);
+    expect(due.slice(0, -1).map(planningRefreshStepMin)).toEqual(due.slice(1).map((t, i) => (t - due[i]!) / 60_000));
   });
 
   it('is what the worker runs mrp-snapshot on', async () => {
