@@ -1,7 +1,7 @@
 // Teaching a supplier's printed codes (HC-0120): what the scan card offers, and
 // that a taught code then matches by code on the next delivery order.
 import { describe, expect, test } from 'vitest';
-import { buildTeachOptions } from './grn-scan-codes';
+import { buildTeachOptions, saveScanCodes } from './grn-scan-codes';
 import { matchGrnScanToPoLines, type OpenPoLine, type ScannedGrnLine, type SupplierSkuBinding } from './grn-scan-match';
 
 const line = (n: number, itemCode: string, materialName: string, over: Partial<OpenPoLine> = {}): OpenPoLine => ({
@@ -66,5 +66,46 @@ describe('a taught code on the next delivery order', () => {
     const res = matchGrnScanToPoLines(null, [scan('T1MAMWA0MK', '', 1)], twoPos, taught, 'diglant');
     expect(res.picks).toEqual([]);
     expect(res.unmatched.map((u) => u.reason)).toEqual(['ambiguous']);
+  });
+});
+
+describe('saving the taught codes', () => {
+  const save = async (pairs: Array<{ printedCode: string; itemCode: string }>) => {
+    const sent: Array<Array<Record<string, unknown>>> = [];
+    const svc = { from: () => ({ upsert: async (rows: Array<Record<string, unknown>>) => {
+      sent.push(rows);
+      const keys = rows.map((r) => r.code_key);
+      return { error: new Set(keys).size === keys.length ? null : { message: 'ON CONFLICT DO UPDATE command cannot affect row a second time' } };
+    } }) };
+    const res = await saveScanCodes(svc as never, { companyId: 1, supplierId: 'diglant', userId: 7, pairs });
+    return { res, kept: sent.flat().map((r) => [r.code_key, r.item_code]) };
+  };
+
+  test('a code printed on two rows for the same item is saved once, with the others', async () => {
+    const { res, kept } = await save([
+      { printedCode: 'T1MPSIA0MQ', itemCode: 'SOLITUDE (Q)' },
+      { printedCode: 't1-mpsia0mq', itemCode: 'SOLITUDE (Q)' },
+      { printedCode: 'T1MAMWA0MK', itemCode: 'BULWARK (K)' },
+    ]);
+    expect(res).toEqual({ ok: true });
+    expect(kept).toEqual([['T1MPSIA0MQ', 'SOLITUDE (Q)'], ['T1MAMWA0MK', 'BULWARK (K)']]);
+  });
+
+  test('a code tied to two different items is left for a person, the rest is saved', async () => {
+    const { res, kept } = await save([
+      { printedCode: 'SOFA', itemCode: 'SOFA 2S' },
+      { printedCode: 'SOFA', itemCode: 'SOFA 3S' },
+      { printedCode: 'SOFA', itemCode: 'SOFA 2S' },
+      { printedCode: '--', itemCode: 'BULWARK (K)' },
+      { printedCode: 'T1MAMWA0MK', itemCode: 'BULWARK (K)' },
+    ]);
+    expect(res).toEqual({ ok: true });
+    expect(kept).toEqual([['T1MAMWA0MK', 'BULWARK (K)']]);
+  });
+
+  test('nothing is sent when no code names one item', async () => {
+    const { res, kept } = await save([{ printedCode: 'SOFA', itemCode: 'A' }, { printedCode: 'SOFA', itemCode: 'B' }]);
+    expect(res.ok).toBe(false);
+    expect(kept).toEqual([]);
   });
 });

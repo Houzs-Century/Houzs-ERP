@@ -48,8 +48,10 @@ export type PayRulesConfig = {
   epfEmployeePct: number;
   epfEmployerPct: number;
   epfEmployerHighPct: number;
+  epfEmployer60Pct: number;
   socsoEmployeePct: number;
   socsoEmployerPct: number;
+  socsoEmployer60Pct: number;
   skbbkEmployeePct: number;
   eisEmployeePct: number;
   eisEmployerPct: number;
@@ -92,8 +94,10 @@ export const DEFAULT_PAY_RULES: PayRulesConfig = {
   epfEmployeePct: 11,
   epfEmployerPct: 13,
   epfEmployerHighPct: 12,
+  epfEmployer60Pct: 4,
   socsoEmployeePct: 0.5,
   socsoEmployerPct: 1.75,
+  socsoEmployer60Pct: 1.25,
   skbbkEmployeePct: 0.75,
   eisEmployeePct: 0.2,
   eisEmployerPct: 0.2,
@@ -142,8 +146,10 @@ export function normalizePayRules(raw: unknown): PayRulesConfig {
     epfEmployeePct: num("epfEmployeePct"),
     epfEmployerPct: num("epfEmployerPct"),
     epfEmployerHighPct: num("epfEmployerHighPct"),
+    epfEmployer60Pct: num("epfEmployer60Pct"),
     socsoEmployeePct: num("socsoEmployeePct"),
     socsoEmployerPct: num("socsoEmployerPct"),
+    socsoEmployer60Pct: num("socsoEmployer60Pct"),
     skbbkEmployeePct: num("skbbkEmployeePct"),
     eisEmployeePct: num("eisEmployeePct"),
     eisEmployerPct: num("eisEmployerPct"),
@@ -156,8 +162,8 @@ export function payRulesProblem(rules: PayRulesConfig): string | null {
   if (rules.shiftStartMin >= 24 * 60 || rules.shiftEndMin > 24 * 60) return "Shift times must be within the day (00:00 to 24:00).";
   if (rules.shiftEndMin <= rules.shiftStartMin) return "Shift end must be after shift start.";
   if (rules.shiftEndMin - rules.shiftStartMin <= rules.lunchMin) return "Lunch cannot take up the whole shift.";
-  if (rules.epfEmployeePct > 100 || rules.epfEmployerPct > 100 || rules.epfEmployerHighPct > 100) return "EPF is a percentage: 0 to 100.";
-  if ([rules.socsoEmployeePct, rules.socsoEmployerPct, rules.skbbkEmployeePct, rules.eisEmployeePct, rules.eisEmployerPct].some((p) => p > 100)) return "SOCSO, SKBBK and EIS are percentages: 0 to 100.";
+  if ([rules.epfEmployeePct, rules.epfEmployerPct, rules.epfEmployerHighPct, rules.epfEmployer60Pct].some((p) => p > 100)) return "EPF is a percentage: 0 to 100.";
+  if ([rules.socsoEmployeePct, rules.socsoEmployerPct, rules.socsoEmployer60Pct, rules.skbbkEmployeePct, rules.eisEmployeePct, rules.eisEmployerPct].some((p) => p > 100)) return "SOCSO, SKBBK and EIS are percentages: 0 to 100.";
   if (rules.socsoWageCeilingSen < 10_000 || rules.socsoWageCeilingSen % 10_000 !== 0) return "The SOCSO / EIS wage ceiling must be a multiple of RM 100.";
   if (!Number.isInteger(rules.variablePayCutoffDay) || rules.variablePayCutoffDay > 27) return "Pay cycle cut-off day must be 0 (calendar month) or a day from 1 to 27.";
   return null;

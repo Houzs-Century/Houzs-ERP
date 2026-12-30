@@ -11,7 +11,8 @@
  *                   minimum)
  *   gross         = basic earned + OT
  *   statutory     = the KWSP / PERKESO wage bands at the Pay Rules rates, each only
- *                   when the employee's toggle is on
+ *                   when the employee's toggle is on; from the month after the 60th
+ *                   birthday the employee pays SKBBK only
  *   net           = gross - statutory - PCB - advances - penalties (may go below 0)
  *
  * Statutory follows the outside payroll system (owner 2026-12-29), replacing
@@ -315,6 +316,12 @@ const EPF_NIL_SEN = 1_000;
 const SOCSO_LOW_BANDS_SEN = [0, 3_000, 5_000, 7_000, 10_000, 14_000, 20_000] as const;
 const bps = (pct: number): number => Math.round(pct * 100);
 
+function perkesoBandMidSen(wagesSen: number, ceilingSen: number): number {
+  const w = Math.min(wagesSen, ceilingSen);
+  const low = SOCSO_LOW_BANDS_SEN.findIndex((top) => w <= top);
+  return low > 0 ? (SOCSO_LOW_BANDS_SEN[low - 1] + SOCSO_LOW_BANDS_SEN[low]) / 2 : Math.ceil(w / 10_000) * 10_000 - 5_000;
+}
+
 /** EPF Third Schedule: the rate on the top of the wage band (RM 20 wide to RM 5,000, RM 100 wide to RM 20,000, the exact wage above), up to the next ringgit. */
 export function epfContributionSen(wagesSen: number, pct: number): number {
   if (wagesSen <= EPF_NIL_SEN) return 0;
@@ -326,25 +333,66 @@ export function epfContributionSen(wagesSen: number, pct: number): number {
 /** PERKESO schedule (SOCSO, SKBBK, EIS): the rate on the middle of the wage band (RM 100 wide, narrower under RM 200, the last band at the ceiling), to 5 sen; a half goes to the figure ending in 5 sen, as the printed table does. */
 export function perkesoContributionSen(wagesSen: number, pct: number, ceilingSen: number): number {
   if (wagesSen <= 0) return 0;
-  const w = Math.min(wagesSen, ceilingSen);
-  const low = SOCSO_LOW_BANDS_SEN.findIndex((top) => w <= top);
-  const mid = low > 0 ? (SOCSO_LOW_BANDS_SEN[low - 1] + SOCSO_LOW_BANDS_SEN[low]) / 2 : Math.ceil(w / 10_000) * 10_000 - 5_000;
-  const steps = (mid * bps(pct)) / 50_000;
+  const steps = (perkesoBandMidSen(wagesSen, ceilingSen) * bps(pct)) / 50_000;
   const down = Math.floor(steps);
   if (steps - down === 0.5) return (down % 2 === 1 ? down : down + 1) * 5;
   return Math.round(steps) * 5;
 }
 
-/** SKBBK (Lindung 24 Jam) is the employee's alone and goes with the SOCSO switch. */
-export function statutoryFor(wages: { epfSen: number; socsoSen: number }, flags: { epf: boolean; socso: boolean; eis: boolean }, cfg: PayRulesConfig): Statutory {
+/** SOCSO second category (employment injury only), the employer's alone: the same wage bands, printed to 10 sen. */
+export function socsoSecondCategorySen(wagesSen: number, pct: number, ceilingSen: number): number {
+  return wagesSen <= 0 ? 0 : Math.round((perkesoBandMidSen(wagesSen, ceilingSen) * bps(pct)) / 100_000) * 10;
+}
+
+/** Which statutory rates an employee is on. UNKNOWN (no readable IC) is charged as under 60, and the slip says so. */
+export type StatutoryAge = "UNDER_60" | "FROM_60" | "UNKNOWN";
+
+/** The birth date a 12-digit Malaysian IC starts with (YYMMDD), in the latest century not after asOf; null when there is none. */
+export function birthDateFromIc(icNumber: string, asOf: string): string | null {
+  const ic = icNumber.replace(/[\s-]/g, "");
+  if (!/^\d{12}$/.test(ic)) return null;
+  const inCentury = (century: string) => `${century}${ic.slice(0, 2)}-${ic.slice(2, 4)}-${ic.slice(4, 6)}`;
+  const ymd = inCentury("20") <= asOf ? inCentury("20") : inCentury("19");
+  const at = new Date(`${ymd}T00:00:00Z`);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === ymd ? ymd : null;
+}
+
+/** The month of the 60th birthday is still charged in full; the rates from 60 start the month after, as the outside payroll system does (owner 2026-12-29). */
+export function statutoryAgeOf(icNumber: string, period: string): StatutoryAge {
+  const born = birthDateFromIc(icNumber, `${period}-31`);
+  if (!born) return "UNKNOWN";
+  return `${Number(born.slice(0, 4)) + 60}${born.slice(4, 7)}` < period ? "FROM_60" : "UNDER_60";
+}
+
+/** What a slip says about the age its deductions were worked out on; null when there is nothing to say. */
+export function statutoryAgeNote(age: StatutoryAge | null): string | null {
+  if (age === "FROM_60") return "Aged 60 or over (Malaysian citizen rates): no employee EPF, SOCSO or EIS; SKBBK continues.";
+  if (age === "UNKNOWN") return "Age not known: no valid IC number on the employee, so EPF, SOCSO and EIS are at the rates for under 60.";
+  return null;
+}
+
+/** SKBBK (Lindung 24 Jam) is the employee's alone, goes with the SOCSO switch and has no age limit. From 60 it is all the employee pays. */
+export function statutoryFor(wages: { epfSen: number; socsoSen: number }, flags: { epf: boolean; socso: boolean; eis: boolean }, age: StatutoryAge, cfg: PayRulesConfig): Statutory {
   const epf = (pct: number) => (flags.epf ? epfContributionSen(wages.epfSen, pct) : 0);
   const perkeso = (on: boolean, pct: number) => (on ? perkesoContributionSen(wages.socsoSen, pct, cfg.socsoWageCeilingSen) : 0);
+  const skbbkEmployeeSen = perkeso(flags.socso, cfg.skbbkEmployeePct);
+  if (age === "FROM_60") {
+    return {
+      epfEmployeeSen: 0,
+      epfEmployerSen: epf(cfg.epfEmployer60Pct),
+      socsoEmployeeSen: 0,
+      socsoEmployerSen: flags.socso ? socsoSecondCategorySen(wages.socsoSen, cfg.socsoEmployer60Pct, cfg.socsoWageCeilingSen) : 0,
+      skbbkEmployeeSen,
+      eisEmployeeSen: 0,
+      eisEmployerSen: 0,
+    };
+  }
   return {
     epfEmployeeSen: epf(cfg.epfEmployeePct),
     epfEmployerSen: epf(wages.epfSen > EPF_HIGH_WAGE_SEN ? cfg.epfEmployerHighPct : cfg.epfEmployerPct),
     socsoEmployeeSen: perkeso(flags.socso, cfg.socsoEmployeePct),
     socsoEmployerSen: perkeso(flags.socso, cfg.socsoEmployerPct),
-    skbbkEmployeeSen: perkeso(flags.socso, cfg.skbbkEmployeePct),
+    skbbkEmployeeSen,
     eisEmployeeSen: perkeso(flags.eis, cfg.eisEmployeePct),
     eisEmployerSen: perkeso(flags.eis, cfg.eisEmployerPct),
   };

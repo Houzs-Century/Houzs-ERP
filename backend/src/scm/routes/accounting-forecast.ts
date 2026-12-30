@@ -66,8 +66,9 @@ import { fairStandIns, loadFairSetup, loadHowItSells } from '../lib/forecast-fai
 import { placeDepartments } from '../lib/forecast-place-averages';
 import { fairForecastByMonth } from '../../services/fairForecastMonths';
 import { averageWindow, forecastAverages, forecastBetween, rebatesOnCost, salesShares, teamAverages } from '../lib/forecast-averages';
-import { actualColumnsOver, forecastColumns, performanceColumnsOver, placeColumnsOver, tripChargesOver, type ActualColumns } from './acc-departments';
-import { keptFor, loadAutoInputs } from '../lib/forecast-auto';
+import { actualColumnsOver, forecastColumns, performanceColumnsOver, placeColumnsOver, placeKeys, tripChargesOver, type ActualColumns } from './acc-departments';
+import { OTHERS } from '../lib/department-showrooms';
+import { keptFor, loadAutoInputs, loadPlacesSold } from '../lib/forecast-auto';
 import { loadPast, onListed, savePast, validatePast } from '../lib/forecast-past';
 import type { Env } from '../../types';
 import {
@@ -75,11 +76,13 @@ import {
   type AutoInputs, type DriverGrid, type ForecastDrivers, type MonthRebate, type TimedSales,
 } from '../shared/forecast-auto';
 import {
-  FORECAST_MONTH_RE, NO_PURCHASES, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, sortedMonths, standInCodes, validateDepartments, validateGrid,
+  FORECAST_MONTH_RE, NO_PURCHASES, blockOfSection, isPurchaseAccount, isPurchaseOfChart, isSalesAccount, monthFigures, ownOf, sortedMonths, standInCodes, validateDepartments, validateGrid,
   validateSuppliers,
   type DepartmentGrid, type DepartmentLines, type ForecastAccount, type ForecastDepartments, type ForecastGrid, type ForecastLines, type SupplierGrid, type SupplierLines, type SupplierPurchases,
 } from '../shared/forecast-pnl';
 import { withDepartments, type DepartmentShares } from '../shared/forecast-departments';
+import type { PlacesSold } from '../shared/forecast-place-sold';
+import { only, sumOf } from '../shared/forecast-places';
 import type { PastForecast } from '../shared/forecast-past';
 
 type Ctx = any;
@@ -191,25 +194,45 @@ async function readForecast(env: Env | null, sb: Sb, companyId: number, today: s
 }
 
 /** The Department P&L's Actual over the 3 whole months before `today`'s, read at most once a minute. */
-export const actualColumns = (sb: Sb, companyId: number, today: string): ReturnType<typeof actualColumnsOver> => {
+export const actualColumns = (env: Env | null, sb: Sb, companyId: number, today: string): ReturnType<typeof actualColumnsOver> => {
   const window = averageWindow(today);
-  return keptFor(`departments|${companyId}|${today}`, () => actualColumnsOver(sb, companyId, window.from, window.to));
+  return keptFor(`departments|${companyId}|${today}`, () => actualColumnsOver(env, sb, companyId, window.from, window.to));
 };
+/** What a company's places' worked-out sales are made from on `today`; null for one not told apart by place. */
+export const placesSoldFor = async (
+  env: Env | null, sb: Sb, companyId: number, accounts: ForecastAccount[], today: string, at: ActualColumns['places'],
+): Promise<{ ok: true; sold: PlacesSold | null } | { ok: false; reason: string }> =>
+  (env && at ? loadPlacesSold(env, sb, companyId, accounts, today) : { ok: true, sold: null });
 const NOTHING: ReadonlySet<string> = new Set();
+type Trips = Parameters<typeof forecastBetween>[1];
+const averagesIn = (lines: ForecastDepartments['lines'], keep: (column: string) => boolean): ForecastDepartments['lines'] =>
+  Object.fromEntries(Object.entries(lines).map(([code, at]) => [code, only(at, keep)] as const).filter(([, at]) => Object.keys(at).length > 0));
 /** How Actual is split by department, from the Department P&L's Actual over the last 3 whole months; `trips`: the in-house
-    setup and dismantle trips month by month, which move no company figure. */
-export function departmentSharesOf(p: ActualColumns, accounts: ForecastAccount[], trips: Parameters<typeof forecastBetween>[1]): DepartmentShares {
+    setup and dismantle trips month by month, which move no company figure. Where the selling department is told apart by
+    place its average is its places' added up, and `sold` is what their worked-out sales are made from (placesSoldFor), null
+    where no month is worked out. */
+export function departmentSharesOf(p: ActualColumns, accounts: ForecastAccount[], trips: Trips, sold: PlacesSold | null): DepartmentShares {
   const { lines } = forecastAverages({
     months: p.months, columns: p.columns.map((x) => ({ ...x, skip: NOTHING })), carried: new Set(accounts.map((a) => a.code)), replaced: NOTHING,
   });
+  const { places } = p;
+  const inside = new Set(places?.columns.map((x) => x.key));
+  const ofPlaces = averagesIn(lines, (key) => inside.has(key));
+  const asOne = Object.fromEntries(Object.entries(ofPlaces).map(([code, at]) => [code, { [p.selling]: sumOf(at) }] as const));
+  const rest = averagesIn(lines, (key) => !inside.has(key));
   return {
-    months: p.months, columns: p.labels, selling: p.selling, lines,
+    months: p.months, columns: p.labels, selling: p.selling,
+    lines: Object.fromEntries(Object.keys(lines).map((code) => [code, { ...ownOf(asOne, code), ...ownOf(rest, code) }] as const)),
     homes: Object.fromEntries(accounts.flatMap((a) => {
       const block = blockOfSection(a.section);
       return block ? [[a.code, p.homeOf(a.code, block)] as const] : [];
     })),
     between: forecastBetween(p.rated, trips, p.months),
     service: p.service,
+    places: places && {
+      sell: places.sell, fairs: 'exhibition', others: OTHERS, department: p.selling, columns: places.columns, lines: ofPlaces, sold,
+      homes: Object.fromEntries(accounts.flatMap((a) => { const at = places.keptTo(a.code); return at === null ? [] : [[a.code, at] as const]; })),
+    },
   };
 }
 
@@ -242,9 +265,11 @@ export async function loadCountedForecast(env: Env | null, sb: Sb, companyId: nu
   const purchases = boughtOver(averageWindow(asked.at).months);
   let counted = effectiveForecast(stored.grid, stored.autoFill, stored.drivers, inputs, accounts, stored.suppliers, purchases);
   if (Object.keys(stored.departments).length > 0) {
-    const cols = await actualColumns(sb, companyId, today);
+    const cols = await actualColumns(env, sb, companyId, today);
     if (!cols.ok) return { ok: false, reason: `forecast by department: ${cols.reason}` };
-    counted = withDepartments(counted, stored.grid, stored.departments, stored.suppliers, inputs, accounts, purchases, departmentSharesOf(cols.read, accounts, []));
+    const at = await placesSoldFor(env, sb, companyId, accounts, today, cols.read.places);
+    if (!at.ok) return { ok: false, reason: `forecast by showroom: ${at.reason}` };
+    counted = withDepartments(counted, stored.grid, stored.departments, stored.suppliers, inputs, accounts, purchases, departmentSharesOf(cols.read, accounts, [], at.sold));
   }
   return {
     ok: true, accounts, stored, auto, grid: counted.grid, suppliers: stored.suppliers, timedSales: counted.timedSales, rebates: counted.rebates,
@@ -444,9 +469,10 @@ export const forecastPutHandler = async (c: Ctx): Promise<Response> => {
   if (storedPast && !storedPast.ok) return c.json({ error: 'load_failed', reason: storedPast.reason }, 500);
   const known = new Set([...departmentsIn(current.departments), ...departmentsIn(storedPast?.past.departments ?? {})]);
   if ([body.departments, body.past?.departments].some((d) => Object.keys(d ?? {}).length > 0)) {
-    const cols = await forecastColumns(sb, co.companyId);
+    const [cols, at] = await Promise.all([forecastColumns(sb, co.companyId), placeKeys(c, co.companyId)]);
     if (!cols.ok) return c.json({ error: 'load_failed', reason: cols.reason }, 500);
-    for (const key of cols.keys) known.add(key);
+    if (!at.ok) return c.json({ error: 'load_failed', reason: at.reason }, 500);
+    for (const key of [...cols.keys, ...(at.places?.keys ?? [])]) known.add(key);
   }
   let departments: DepartmentGrid | null = null;
   if (body.departments !== undefined) {
@@ -590,7 +616,8 @@ export const forecastDepartmentsHandler = async (c: Ctx): Promise<Response> => {
 
 /** The Actual view's departments (owner 2026-12-21: 「然后actual P&L 也要有department P&L」), either company's: how each line
     is split, from the Department P&L's Actual over the 3 whole months before this one (MYT), and the charges between
-    departments, the in-house trips at their average, and G&A's HQ teams at theirs. */
+    departments, the in-house trips at their average, and G&A's HQ teams at theirs. For a company that sells in its showrooms
+    also where it sells (owner 2026-12-29: 「Actual forecast 没有each showroom」), and what each place's sales are made from. */
 export const forecastActualDepartmentsHandler = async (c: Ctx): Promise<Response> => {
   if (!hasHouzsPerm(c, READ_PERM)) return c.json(NO_READ, 403);
   const co = requireActiveCompanyId(c);
@@ -600,11 +627,13 @@ export const forecastActualDepartmentsHandler = async (c: Ctx): Promise<Response
   const window = averageWindow(today);
   const [accs, cols, trips] = await Promise.all([
     loadForecastAccounts(sb, co.companyId),
-    actualColumns(sb, co.companyId, today),
+    actualColumns(c.env, sb, co.companyId, today),
     tripChargesOver(c, co.companyId, window.from, window.to),
   ]);
   if (!accs.ok) return c.json({ error: 'load_failed', reason: accs.reason }, 500);
   if (!cols.ok) return c.json({ error: 'load_failed', reason: cols.reason }, 500);
   if (!trips.ok) return trips.res;
-  return c.json({ departments: departmentSharesOf(cols.read, accs.accounts, trips.rows), teams: teamAverages(cols.read.teams, cols.read.months) });
+  const at = await placesSoldFor(c.env, sb, co.companyId, accs.accounts, today, cols.read.places);
+  if (!at.ok) return c.json({ error: 'load_failed', reason: at.reason }, 500);
+  return c.json({ departments: departmentSharesOf(cols.read, accs.accounts, trips.rows, at.sold), teams: teamAverages(cols.read.teams, cols.read.months) });
 };

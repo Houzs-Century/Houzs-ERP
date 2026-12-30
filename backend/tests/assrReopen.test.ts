@@ -39,6 +39,6 @@ describe('the reopen route is scoped + gated', () => {
     expect(routeRaw).toMatch(/app\.post\("\/:id\/reopen", requirePermission\("service_cases\.write"\), reopenCaseRoute\)/);
   });
   test('enforceCaseScope covers the /:id child paths', () => {
-    expect(routeRaw).toMatch(/app\.use\("\/:id\{\[0-9\]\+\}\/\*", enforceCaseScope\)/);
+    expect(routeRaw).toMatch(/app\.use\("\/:id\/\*", enforceCaseScope\)/);
   });
 });

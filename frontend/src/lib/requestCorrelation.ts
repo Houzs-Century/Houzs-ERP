@@ -1,6 +1,7 @@
 
 import { absorbSessionPass } from "./authToken";
 import { endIfRefused } from "./sessionHold";
+import { countForTheScreen, isSideRequest } from "./sideRequests";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
 
@@ -63,10 +64,15 @@ export function onRequestStarted(listener: () => End): void {
 
 /** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over. */
 export function countAsRequest(): End {
-  if (requestStarted) return requestStarted();
+  if (isSideRequest()) return () => {};
+  const answered = countForTheScreen();
+  if (requestStarted) {
+    const measured = requestStarted();
+    return () => { answered(); measured(); };
+  }
   const request: { end?: End } = {};
   beforeTheMeter.add(request);
-  return () => { beforeTheMeter.delete(request); request.end?.(); };
+  return () => { answered(); beforeTheMeter.delete(request); request.end?.(); };
 }
 
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. A 401 from the TMS ends no session: `tmsClient` renews the pass first. */

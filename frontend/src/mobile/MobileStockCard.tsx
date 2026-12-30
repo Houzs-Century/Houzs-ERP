@@ -5,6 +5,7 @@ import { formatDate } from "../lib/utils";
 import { warehouseLabel } from "../vendor/scm/lib/warehouse-label";
 import {
   useInventoryMovements,
+  useInventoryProductBreakdown,
   useInventoryReservations,
   useWarehouses,
   buildStockBreakdown,
@@ -15,11 +16,8 @@ import {
   type InventoryMovement,
   type InventoryReservation,
 } from "../vendor/scm/lib/inventory-queries";
+import { signedQty, withRunningBalance } from "../vendor/scm/lib/running-balance";
 
-
-type MovementRow = InventoryMovement & { runningBalance: number };
-
-const signedQty = (m: InventoryMovement): number => (m.movement_type === "OUT" ? -m.qty : m.qty);
 
 const TYPE_PILL: Record<InventoryMovement["movement_type"], { cls: string; label: (m: InventoryMovement) => string }> = {
   IN: { cls: "in", label: (m) => `IN${m.source_doc_type ? ` · ${m.source_doc_type}` : ""}` },
@@ -137,6 +135,7 @@ export function MobileStockCard({
   const warehousesQ = useWarehouses();
   const reservationsQ = useInventoryReservations({ itemCode, warehouseId });
   const movementsQ = useInventoryMovements({ itemCode, warehouseId });
+  const balances = useInventoryProductBreakdown(itemCode).data?.balances;
 
   const warehouses = warehousesQ.data ?? [];
   const whName = (id: string) => {
@@ -147,17 +146,10 @@ export function MobileStockCard({
 
   const bd = useMemo(() => buildStockBreakdown(reservationsQ.data), [reservationsQ.data]);
 
-  const rows = useMemo<MovementRow[]>(() => {
-    const desc = movementsQ.data ?? [];
-    const asc = [...desc].reverse();
-    let running = 0;
-    const out: MovementRow[] = [];
-    for (const m of asc) {
-      running += signedQty(m);
-      out.push({ ...m, runningBalance: running });
-    }
-    return out.reverse();
-  }, [movementsQ.data]);
+  const rows = useMemo(
+    () => withRunningBalance(movementsQ.data ?? [], balances, itemCode, warehouseId ?? null),
+    [movementsQ.data, balances, itemCode, warehouseId],
+  );
 
   return (
     <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
@@ -281,7 +273,7 @@ export function MobileStockCard({
                     </div>
                   </div>
                   <span className={`sc-mq tnum${sq < 0 ? " neg" : ""}`}>{sq > 0 ? `+${sq}` : sq}</span>
-                  <span className="sc-mb tnum">{m.runningBalance}</span>
+                  <span className="sc-mb tnum">{m.runningBalance ?? "—"}</span>
                 </div>
               );
             })}

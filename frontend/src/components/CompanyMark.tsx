@@ -17,6 +17,16 @@ interface CompanyMarkProps {
   textClassName?: string;
 }
 
+const logoDownloads = new Map<string, Promise<string>>();
+function logoOf(key: string): Promise<string> {
+  const known = logoDownloads.get(key);
+  if (known) return known;
+  const asked = api.fetchBlobUrl(`/api/branding/logo?k=${encodeURIComponent(key)}`);
+  logoDownloads.set(key, asked);
+  asked.catch(() => logoDownloads.delete(key));
+  return asked;
+}
+
 function markGlyph(name: string): string {
   const words = shortCompanyName(name).split(/\s+/).filter(Boolean);
   if (words.length >= 2) return (words[0][0] + words[1][0]).toUpperCase();
@@ -40,23 +50,9 @@ export function CompanyMark({
       setLogoUrl(null);
       return;
     }
-    let url: string | null = null;
-    let cancelled = false;
-    api
-      .fetchBlobUrl(`/api/branding/logo?k=${encodeURIComponent(logoKey)}`)
-      .then((u) => {
-        if (cancelled) {
-          URL.revokeObjectURL(u);
-        } else {
-          url = u;
-          setLogoUrl(u);
-        }
-      })
-      .catch(() => setLogoUrl(null));
-    return () => {
-      cancelled = true;
-      if (url) URL.revokeObjectURL(url);
-    };
+    let left = false;
+    logoOf(logoKey).then((url) => { if (!left) setLogoUrl(url); }, () => { if (!left) setLogoUrl(null); });
+    return () => { left = true; };
   }, [logoKey]);
 
   const src = isHouzs ? HOUZS_ASSETS[variant] : logoUrl;

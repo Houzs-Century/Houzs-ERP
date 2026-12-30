@@ -9,6 +9,7 @@ import {
   setActiveCompanyId,
 } from "./activeCompany";
 import { installQueryPersist } from "./query-persist";
+import { todayMyt } from "../vendor/scm/lib/dates";
 import { holdRequests, releaseRequests, setPageOpen } from "./sessionHold";
 
 const originalRequestIdle = Object.getOwnPropertyDescriptor(window, "requestIdleCallback");
@@ -299,5 +300,56 @@ describe("paged list snapshots (HC-0002)", () => {
     qc.setQueryData(["mfg-sales-orders-paged", 0, 50, "", "", ""], { salesOrders: [] });
 
     expect(Object.keys(flushNow(qc)).some((k) => k.includes("payments"))).toBe(false);
+  });
+});
+
+describe("the phone calendar's saved month", () => {
+  const month = todayMyt().slice(0, 7);
+  const thisMonth = ["mobile-calendar", `${month}-01`, `${month}-28`];
+  const otherMonth = ["mobile-calendar", "2020-01-01", "2020-01-31"];
+  const list = ["mfg-sales-orders", "all"];
+  const openAgain = () => {
+    window.dispatchEvent(new Event("pagehide"));
+    disposePersist?.();
+    const next = new QueryClient();
+    install(next);
+    return next;
+  };
+
+  it("keeps the month it opens on, asks for it again, and keeps no other month", () => {
+    writeAuthToken("first-session", true);
+    setActiveCompanyId(7);
+    const qc = new QueryClient();
+    install(qc);
+    qc.setQueryData(thisMonth, { projects: [{ id: 1 }], tasks: [] });
+    qc.setQueryData(otherMonth, { projects: [{ id: 2 }], tasks: [] });
+    const next = openAgain();
+    expect(next.getQueryData(thisMonth)).toEqual({ projects: [{ id: 1 }], tasks: [] });
+    expect(next.getQueryState(thisMonth)?.dataUpdatedAt).toBe(1);
+    expect(next.getQueryData(otherMonth)).toBeUndefined();
+  });
+
+  it("another person on the same phone does not see it", () => {
+    writeAuthToken("first-session", true);
+    setActiveCompanyId(7);
+    const qc = new QueryClient();
+    install(qc);
+    qc.setQueryData(thisMonth, { projects: [{ id: 1 }], tasks: [] });
+    window.dispatchEvent(new Event("pagehide"));
+    writeAuthToken("second-session", true);
+    const next = openAgain();
+    expect(next.getQueryData(thisMonth)).toBeUndefined();
+  });
+
+  it("a month too big to keep is left out, and the lists are still kept", () => {
+    writeAuthToken("first-session", true);
+    setActiveCompanyId(7);
+    const qc = new QueryClient();
+    install(qc);
+    qc.setQueryData(list, [{ id: "ZZTEST-SO" }]);
+    qc.setQueryData(thisMonth, { projects: [{ name: "x".repeat(1_600_000) }], tasks: [] });
+    const next = openAgain();
+    expect(next.getQueryData(list)).toEqual([{ id: "ZZTEST-SO" }]);
+    expect(next.getQueryData(thisMonth)).toBeUndefined();
   });
 });

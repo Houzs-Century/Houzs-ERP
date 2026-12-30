@@ -1,7 +1,8 @@
 
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock } from '../../vendor/scm/lib/department-queries';
+import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock, OperatingRate } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
+import { chargesOpex } from '../../vendor/shared/opex-rate';
 import type { GridRow } from './reports/FinanceGrid';
 import { BOOTH_ESTIMATE_META, ESTIMATE_META } from './reports/pnlEstimates';
 import type { ReportTile } from './reports/reportParts';
@@ -77,11 +78,13 @@ export const newestFirst = (months: readonly string[]): string[] => [...months].
 export const withEstimateMeta = (sheet: ReportSheet, estimates: boolean, booth: boolean): ReportSheet =>
   (estimates ? { ...sheet, meta: [...sheet.meta, booth ? BOOTH_ESTIMATE_META : ESTIMATE_META] } : sheet);
 /** What Performance counts at another figure than the booked one, as the note under the table says it: the
-    commission at its bills, merchandise at its rate, the booth setup at each fair's. Empty for a company that has none. */
-export const notAsBooked = (p: { commissionBills: boolean; rates: ChargeRates; boothSetup: BoothSetup | null }): string => {
+    commission at its bills, merchandise, operating and logistics at their rate, the booth setup at each fair's. Empty for a
+    company that has none. */
+export const notAsBooked = (p: { commissionBills: boolean; rates: ChargeRates; boothSetup: BoothSetup | null; operating: OperatingRate | null }): string => {
   const words = [
     p.commissionBills ? "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)" : '',
     p.rates.merchandiseBp > 0 ? 'merchandise at its rate in place of the terminal charges' : '',
+    p.operating && chargesOpex(p.operating) ? "operating and logistics at the month's rate of sales excluding service in place of their bills" : '',
     p.boothSetup ? "its booth setup at Project Overview's Setup, each fair in the month it starts (one with no cost recorded yet at its typed Forecast, else at the last same fair's amount, an estimate)" : '',
   ].filter((w) => w !== '');
   return words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;

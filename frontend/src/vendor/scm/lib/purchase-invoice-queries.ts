@@ -29,12 +29,13 @@ export const useSupplierOpenPurchaseInvoices = (supplierId: string | null) =>
 /** The paged list's cache key: every parameter it sends. */
 export const piPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['purchase-invoices-paged'], usp);
 
-export function usePurchaseInvoicesPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
+export function usePurchaseInvoicesPaged(params: { enabled?: boolean; from?: string; to?: string; page: number; pageSize: number; status?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; cols?: Record<string, string[]> }) {
   const { page, pageSize, status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols } = params;
   const usp = piListParams({ status, q, sort, creditorNames, creditorCodes, currencies, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
+    enabled: params.enabled ?? true,
     queryKey: piPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseInvoices: any[]; total: number; page: number; pageSize: number; statusCounts: { all: number; draft: number; posted: number; partial: number; paid: number; cancelled: number } & Partial<Record<'on_hold', number>> }>(`/purchase-invoices?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,

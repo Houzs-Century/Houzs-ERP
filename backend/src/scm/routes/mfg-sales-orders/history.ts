@@ -1,12 +1,13 @@
 import type { Hono } from 'hono';
 import type { Env, Variables } from '../../env';
 import { scopeToCompany } from '../../lib/companyScope';
+import { salesRepSoGate } from '../../lib/so-self-scope';
 import { canViewScmFinance } from '../../lib/houzs-perms';
 import { stripAuditFinance } from '../../lib/finance-keys';
 import { labelAuditIds, type AuditLabelReader } from '../../lib/audit-id-labels';
 
 export function registerHistoryRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Variables: Variables }>): void {
-mfgSalesOrders.get('/:docNo/audit-log', async (c) => {
+mfgSalesOrders.get('/:docNo/audit-log', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb.from('mfg_so_audit_log')
     .select('id, so_doc_no, action, actor_id, actor_name_snapshot, field_changes, status_snapshot, source, note, created_at, impersonator_name, acting_staff_name')
@@ -20,7 +21,7 @@ mfgSalesOrders.get('/:docNo/audit-log', async (c) => {
 });
 
 const RELATED_AUDIT_ACTIONS = ['CREATE', 'POST', 'SEND', 'CANCEL', 'REVERSE', 'DELETE', 'AMENDMENT_PO_APPROVED'];
-mfgSalesOrders.get('/:docNo/related-audit-log', async (c) => {
+mfgSalesOrders.get('/:docNo/related-audit-log', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const fail = (reason: string) => c.json({ error: 'load_failed', reason }, 500);
 
@@ -80,7 +81,7 @@ mfgSalesOrders.get('/:docNo/related-audit-log', async (c) => {
   return c.json(labelsFailed.length ? { entries, labels_unavailable: labelsFailed } : { entries });
 });
 
-mfgSalesOrders.get('/:docNo/status-changes', async (c) => {
+mfgSalesOrders.get('/:docNo/status-changes', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb.from('mfg_so_status_changes')
     .select('id, doc_no, from_status, to_status, changed_by, notes, auto_actions, created_at')
@@ -90,7 +91,7 @@ mfgSalesOrders.get('/:docNo/status-changes', async (c) => {
   return c.json({ statusChanges: data ?? [] });
 });
 
-mfgSalesOrders.get('/:docNo/revisions', async (c) => {
+mfgSalesOrders.get('/:docNo/revisions', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb.from('so_revisions')
     .select('id, revision, snapshot, created_at, created_by')
@@ -100,7 +101,7 @@ mfgSalesOrders.get('/:docNo/revisions', async (c) => {
   return c.json({ revisions: data ?? [] });
 });
 
-mfgSalesOrders.get('/:docNo/price-overrides', async (c) => {
+mfgSalesOrders.get('/:docNo/price-overrides', salesRepSoGate, async (c) => {
   const sb = c.get('supabase'); const docNo = c.req.param('docNo');
   const { data, error } = await scopeToCompany(sb.from('mfg_so_price_overrides')
     .select('id, doc_no, item_id, item_code, original_price_sen, override_price_sen, reason, approved_by, created_at')

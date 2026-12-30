@@ -51,7 +51,7 @@ import { SO_LINK_DEAD_SQL } from '../lib/release-so-po-allocations';
 import { effectiveSoDelivery } from '../shared';
 import { parseProvenanceNote } from './document-flow';
 import { mrpReverseCoverage } from './mrp';
-import { tracePoDeliveredLedger } from '../lib/source-po-trace';
+import { startPoPageReads, type PoLineLink, type PoPageReads } from '../lib/po-page-reads';
 import { shelfStockOfPo, tracePoGoods, type PoGoodsTrace, type PoGoodsWhere, type ShelfStock } from '../lib/po-goods-trace';
 import { sharedLiveMrp } from '../lib/live-mrp-memo';
 import { coverageMrp, listMrpResult, type ListMrp } from '../lib/list-mrp-source';
@@ -333,9 +333,10 @@ poSoCoverage.get('/:type/:id', async (c) => {
       return c.json({ poNumber: null, poId: null, origins: [] as SkuOrigin[], delivered: [] as Array<{ itemCode: string; dos: DeliveredDo[] }>, onShelf: [] as ShelfStock[] });
     }
     const plan = coverageMrp(sb, c, po.savedAt, Date.now).then((result) => ({ result }), () => ({ result: null }));
+    const reads = startPoPageReads(sb, c, [po.poId]);
     const [perSku, deliveredBySku, onShelf] = await Promise.all([
-      resolvePoSoCoveragePerSkuForPos(sb, c, [po.poId], plan),
-      resolveDeliveredBySkuForPo(sb, c, po.poNumber),
+      resolvePoSoCoveragePerSkuForPos(sb, c, [po.poId], plan, reads),
+      resolveDeliveredBySkuForPo(po.poNumber, reads),
       shelfStockOfPo(sb, c, po.poNumber),
     ]);
     const origins = perSku.get(po.poId) ?? [];
@@ -387,8 +388,9 @@ export async function resolvePoSoCoverageForPos(
   c: Context<any>,
   poIds: Array<string | null | undefined>,
   listMrp: Promise<ListMrp> | null,
+  reads: PoPageReads = startPoPageReads(sb, c, poIds),
 ): Promise<Map<string, PoAssignedSummary>> {
-  const perSku = await resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp);
+  const perSku = await resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp, reads);
   const out = new Map<string, PoAssignedSummary>();
   for (const [id, origins] of perSku.entries()) out.set(id, summarizeOrigins(origins));
   return out;
@@ -399,17 +401,13 @@ export async function resolvePoSoCoveragePerSkuForPos(
   c: Context<any>,
   poIds: Array<string | null | undefined>,
   listMrp: Promise<Pick<ListMrp, 'result'>> | null,
+  reads: PoPageReads = startPoPageReads(sb, c, poIds),
 ): Promise<Map<string, SkuOrigin[]>> {
   const out = new Map<string, SkuOrigin[]>();
   const ids = [...new Set(poIds.filter((x): x is string => !!x))];
   if (ids.length === 0) return out;
 
-  const { data: poHdrs } = await chunkIn<{ id: string; po_number: string | null; notes: string | null; status: string | null }>(
-    ids,
-    (batch, from, to) => scopeToCompany(
-      sb.from('purchase_orders').select('id, po_number, notes, status'), c,
-    ).in('id', batch).order('id').range(from, to),
-  );
+  const { data: poHdrs } = await reads.heads;
   const poNumberById = new Map<string, string>();
   const notesById = new Map<string, string | null>();
   const statusById = new Map<string, string | null>();
@@ -443,16 +441,10 @@ export async function resolvePoSoCoveragePerSkuForPos(
      included, active company, stored lead buffers) — so the PO / GRN / PI lists
      no longer pay for their own. A failed run still rejects into the same catch. */
   const mrpProm = eager(listMrp ? listMrpResult(listMrp) : sharedLiveMrp(sb, c.env.DB, activeCompanyId(c)).result);
-  const goodsProm = eager(tracePoGoods(sb, c, poNumbers, null));
+  const goodsProm = eager(tracePoGoods(sb, c, poNumbers, reads));
 
-  type PoLineLinkRow = { id: string; purchase_order_id: string; item_code: string | null; so_item_id: string | null; qty: number | null; received_qty: number | null };
-  const { data: poLines } = await chunkIn<PoLineLinkRow>(
-    validIds,
-    (batch, from, to) => scopeToCompany(
-      sb.from('purchase_order_items').select('id, purchase_order_id, item_code, so_item_id, qty, received_qty'), c,
-    ).in('purchase_order_id', batch).order('id').range(from, to),
-  );
-  const lineRowsByPo = new Map<string, PoLineLinkRow[]>();
+  const { data: poLines } = await reads.lines;
+  const lineRowsByPo = new Map<string, PoLineLink[]>();
   const skusByPo = new Map<string, Array<string | null>>();
   for (const l of poLines) {
     const arr = skusByPo.get(l.purchase_order_id) ?? [];
@@ -512,6 +504,8 @@ export async function resolvePoSoCoveragePerSkuForPos(
   const soHeaderByDoc = new Map<string, SoHeaderRow>();
   const soLinesByDoc = new Map<string, SoLineRow[]>();
   const candArr = [...allCandidateDocs];
+  const soLinesProm = eager(chunkIn<SoLineRow>(candArr, (batch, from, to) => sb.from('mfg_sales_order_items')
+    .select('doc_no, item_code').in('doc_no', batch).order('id').range(from, to)));
   for (let k = 0; k < candArr.length; k += UUID_CHUNK) {
     const chunk = candArr.slice(k, k + UUID_CHUNK);
     if (chunk.length === 0) continue;
@@ -525,18 +519,11 @@ export async function resolvePoSoCoveragePerSkuForPos(
       soHeaderByDoc.set(h.doc_no, h);
     }
   }
-  const validDocArr = [...validDocs];
-  for (let k = 0; k < validDocArr.length; k += UUID_CHUNK) {
-    const chunk = validDocArr.slice(k, k + UUID_CHUNK);
-    if (chunk.length === 0) continue;
-    const { data: soLines } = await sb.from('mfg_sales_order_items')
-      .select('doc_no, item_code').in('doc_no', chunk);
-    for (const l of (soLines ?? []) as SoLineRow[]) {
-      if (!l.doc_no) continue;
-      const arr = soLinesByDoc.get(l.doc_no) ?? [];
-      arr.push(l);
-      soLinesByDoc.set(l.doc_no, arr);
-    }
+  for (const l of (await soLinesProm)().data) {
+    if (!l.doc_no || !validDocs.has(l.doc_no)) continue;
+    const arr = soLinesByDoc.get(l.doc_no) ?? [];
+    arr.push(l);
+    soLinesByDoc.set(l.doc_no, arr);
   }
 
   const floatingByPo = new Map<string, Map<string, OriginAssignment[]>>();
@@ -614,22 +601,11 @@ const sortDeliveredDos = (dos: DeliveredDo[]): DeliveredDo[] =>
   dos.sort((a, b) => a.doNo.localeCompare(b.doNo, undefined, { numeric: true }));
 
 
-async function nonCancelledDoNumbers(
-  sb: any,
-  c: Context<any>,
-  doIds: string[],
-): Promise<Map<string, { doNo: string; soDocNo: string | null }>> {
+async function nonCancelledDoNumbers(reads: PoPageReads): Promise<Map<string, { doNo: string; soDocNo: string | null }>> {
   const doNoById = new Map<string, { doNo: string; soDocNo: string | null }>();
-  for (let k = 0; k < doIds.length; k += UUID_CHUNK) {
-    const chunk = doIds.slice(k, k + UUID_CHUNK);
-    if (chunk.length === 0) continue;
-    const { data: doHdrs } = await scopeToCompany(
-      sb.from('delivery_orders').select('id, do_number, status, so_doc_no'), c,
-    ).in('id', chunk);
-    for (const d of (doHdrs ?? []) as Array<{ id: string; do_number: string | null; status: string | null; so_doc_no: string | null }>) {
-      if (d.do_number && (d.status ?? '').toUpperCase() !== 'CANCELLED') {
-        doNoById.set(d.id, { doNo: d.do_number, soDocNo: d.so_doc_no ?? null });
-      }
+  for (const d of (await reads.doHeads).data) {
+    if (d.do_number && (d.status ?? '').toUpperCase() !== 'CANCELLED') {
+      doNoById.set(d.id, { doNo: d.do_number, soDocNo: d.so_doc_no ?? null });
     }
   }
   return doNoById;
@@ -639,25 +615,21 @@ export async function resolveDeliveredDosForPos(
   sb: any,
   c: Context<any>,
   poIds: Array<string | null | undefined>,
+  reads: PoPageReads = startPoPageReads(sb, c, poIds),
 ): Promise<Map<string, PoDeliveredSummary>> {
   const out = new Map<string, PoDeliveredSummary>();
   const ids = [...new Set(poIds.filter((x): x is string => !!x))];
   if (ids.length === 0) return out;
-  const { data: poHdrs } = await chunkIn<{ id: string; po_number: string | null }>(
-    ids,
-    (batch, from, to) => scopeToCompany(
-      sb.from('purchase_orders').select('id, po_number'), c,
-    ).in('id', batch).order('id').range(from, to),
-  );
+  const { data: poHdrs } = await reads.heads;
   const poNumberById = new Map<string, string>();
   for (const h of poHdrs) {
     poNumberById.set(h.id, h.po_number ?? '');
   }
   const poNumbers = [...new Set([...poNumberById.values()].filter(Boolean))];
   if (poNumbers.length === 0) return out;
-  const { qtyByPoDo, doIds } = await tracePoDeliveredLedger(sb, poNumbers);
+  const { qtyByPoDo, doIds } = await reads.ledger;
   if (doIds.size === 0) return out;
-  const doNoById = await nonCancelledDoNumbers(sb, c, [...doIds]);
+  const doNoById = await nonCancelledDoNumbers(reads);
   for (const id of poNumberById.keys()) {
     const poNum = poNumberById.get(id) ?? '';
     const inner = qtyByPoDo.get(poNum);
@@ -677,25 +649,21 @@ export async function resolveDeliveredByCodeForPos(
   sb: any,
   c: Context<any>,
   poIds: Array<string | null | undefined>,
+  reads: PoPageReads = startPoPageReads(sb, c, poIds),
 ): Promise<Map<string, Map<string, DeliveredDo[]>>> {
   const out = new Map<string, Map<string, DeliveredDo[]>>();
   const ids = [...new Set(poIds.filter((x): x is string => !!x))];
   if (ids.length === 0) return out;
-  const { data: poHdrs } = await chunkIn<{ id: string; po_number: string | null }>(
-    ids,
-    (batch, from, to) => scopeToCompany(
-      sb.from('purchase_orders').select('id, po_number'), c,
-    ).in('id', batch).order('id').range(from, to),
-  );
+  const { data: poHdrs } = await reads.heads;
   const poNumberById = new Map<string, string>();
   for (const h of poHdrs) {
     poNumberById.set(h.id, h.po_number ?? '');
   }
   const poNumbers = [...new Set([...poNumberById.values()].filter(Boolean))];
   if (poNumbers.length === 0) return out;
-  const { qtyByPoDoCode, doIds } = await tracePoDeliveredLedger(sb, poNumbers);
+  const { qtyByPoDoCode, doIds } = await reads.ledger;
   if (doIds.size === 0) return out;
-  const doNoById = await nonCancelledDoNumbers(sb, c, [...doIds]);
+  const doNoById = await nonCancelledDoNumbers(reads);
   for (const id of poNumberById.keys()) {
     const byDo = qtyByPoDoCode.get(poNumberById.get(id) ?? '');
     if (!byDo) continue;
@@ -720,15 +688,14 @@ export async function resolveDeliveredByCodeForPos(
 }
 
 async function resolveDeliveredBySkuForPo(
-  sb: any,
-  c: Context<any>,
   poNumber: string,
+  reads: PoPageReads,
 ): Promise<Map<string, DeliveredDo[]>> {
   const out = new Map<string, DeliveredDo[]>();
   if (!poNumber) return out;
-  const { qtyByPoDoCode, doIds } = await tracePoDeliveredLedger(sb, [poNumber]);
+  const { qtyByPoDoCode, doIds } = await reads.ledger;
   if (doIds.size === 0) return out;
-  const doNoById = await nonCancelledDoNumbers(sb, c, [...doIds]);
+  const doNoById = await nonCancelledDoNumbers(reads);
   const byDo = qtyByPoDoCode.get(poNumber);
   if (!byDo) return out;
   const byCode = new Map<string, Map<string, DeliveredDo>>();

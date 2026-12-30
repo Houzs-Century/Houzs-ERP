@@ -12,7 +12,7 @@ const CONFIRMED = "9999-12-31";
 
 const emp: PayslipEmployee = {
   id: 1, empNo: "EMP-001", name: "Ali", departmentName: "Logistics", payMode: "MONTHLY", basicSalarySen: 260000, dailyRateSen: 0,
-  workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "", joinDate: "2025-01-01",
+  workingDaysPerMonth: 26, workingHoursPerDay: 9, otMultiplier: 1.5, resignedOn: "", joinDate: "2025-01-01", icNumber: "900101-00-0000",
   paymentMethod: "TRANSFER", bankName: "Maybank", bankAccount: "1140", epf: true, socso: true, eis: true, pcb: true,
   taxResidency: "RESIDENT", taxCategory: "SINGLE", taxChildReliefSen: 0,
 };
@@ -341,6 +341,45 @@ describe("a raise in the month of joining", () => {
       claims: [],
     });
     expect(slip.pay.fullSalarySen).toBe(220000);
+  });
+});
+
+describe("buildPayslip for an employee past 60", () => {
+  const ytd = { remunerationSen: 6400000, epfSen: 0, pcbSen: 0, otherReliefSen: 0, complete: true };
+  const slip = (over: Partial<PayslipEmployee>) =>
+    buildPayslip({
+      employee: { ...emp, basicSalarySen: 800000, ...over },
+      period: "2026-09",
+      salaryHistory: [],
+      days: fullMonth(),
+      holidays: new Set<string>(),
+      cycle: cal("2026-09"), window: cal("2026-09"),
+      absenceThrough: CONFIRMED,
+      shortHours: 0,
+      rulesOn: () => DEFAULT_PAY_RULES,
+      advances: [],
+      penaltySen: 0,
+      ytd,
+      confirmedOtHoursByDate: null, halfPaidLeave: null, claims: [],
+    });
+
+  test("only SKBBK and PCB come off, and PCB has no EPF relief because no EPF was deducted", () => {
+    const before = slip({ icNumber: "660920-00-0000" });
+    const after = slip({ icNumber: "660820-00-0000" });
+    expect([before.statutoryAge, after.statutoryAge]).toEqual(["UNDER_60", "FROM_60"]);
+    expect(before.statutory.epfEmployeeSen).toBe(88000);
+    expect(after.statutory).toMatchObject({ epfEmployeeSen: 0, socsoEmployeeSen: 0, eisEmployeeSen: 0, skbbkEmployeeSen: 4465 });
+    const pcb = (currentEpfSen: number) => residentPcbSen({ year: 2026, monthIndex: 9, currentRemunerationSen: 800000, currentEpfSen, ytdRemunerationSen: 6400000, ytdEpfSen: 0, ytdPcbSen: 0, otherReliefSen: 0, category: "SINGLE", childReliefSen: 0 });
+    expect(before.pcbSen).toBe(pcb(88000));
+    expect(after.pcbSen).toBe(pcb(0));
+    expect(after.pcbSen).toBeGreaterThan(before.pcbSen);
+    expect(after.statutoryEmployeeSen).toBe(4465 + after.pcbSen);
+    expect(after.netSen).toBe(800000 - after.statutoryEmployeeSen);
+  });
+
+  test("the age is unknown without an IC, and not asked for when no statutory switch is on", () => {
+    expect(slip({ icNumber: "" })).toMatchObject({ statutoryAge: "UNKNOWN", statutory: slip({}).statutory });
+    expect(slip({ icNumber: "", epf: false, socso: false, eis: false }).statutoryAge).toBeNull();
   });
 });
 

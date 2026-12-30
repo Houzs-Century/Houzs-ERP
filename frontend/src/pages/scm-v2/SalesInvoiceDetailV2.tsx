@@ -80,6 +80,7 @@ import { salesInvoiceLinesOpen } from "../../vendor/scm/lib/line-add-lock";
 import { ActivityRow } from "./ActivityRow";
 import { DocumentHistoryDrawer } from "./DocumentHistoryDrawer";
 import { isFocLine } from '../../vendor/scm/lib/foc-line';
+import { siHeroLabel } from "./salesInvoiceCancel";
 
 type SiStatus =
   | "DRAFT"
@@ -401,11 +402,12 @@ function OutstandingHeroCard({
   const total = totalOf(header, items);
   const paid = header.paid_sen ?? 0;
   const outstanding = outstandingOf(header, items, depositSen);
-  const isPaid = outstanding === 0;
+  const heroLabel = siHeroLabel(header.status, outstanding);
+  const isPaid = heroLabel !== "Outstanding";
   return (
     <div className="rounded-lg bg-sidebar px-5 py-5 text-sidebar-ink shadow-stone">
       <div className="font-mono text-[10px] font-semibold uppercase tracking-brand text-sidebar-ink-muted">
-        {isPaid ? "Paid in full" : "Outstanding"}
+        {heroLabel}
       </div>
       <div
         className={cn(
@@ -675,6 +677,15 @@ export function SalesInvoiceDetailV2() {
   };
   const doConfirm = async () => {
     if (!salesInvoice) return;
+    if (editingHeader) {
+      void notify({
+        title: "Save your changes first",
+        body: "You changed the invoice details. Press Save (or Cancel to drop the changes), then Confirm, so the invoice is issued with the date you see.",
+        tone: "info",
+      });
+      headerSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
     if (
       await askConfirm({
         title: `Confirm ${salesInvoice.invoice_number}?`,
@@ -1244,16 +1255,16 @@ export function SalesInvoiceDetailV2() {
         )}
         <div className="mb-3 rounded-lg border border-border bg-surface p-4 shadow-stone md:hidden">
           <div className="font-mono text-[9.5px] font-semibold uppercase tracking-brand text-ink-muted">
-            {outstanding === 0 ? "Paid in full" : "Outstanding"}
+            {siHeroLabel(salesInvoice.status, outstanding)}
           </div>
           <div
             className={cn(
               "mt-1 font-money text-[26px] font-bold leading-none tracking-tight",
-              outstanding === 0 ? "text-synced" : "text-err"
+              isCancelled ? "text-ink-muted" : outstanding === 0 ? "text-synced" : "text-err"
             )}
           >
             {fmtMoney(
-              outstanding === 0 ? total : outstanding,
+              isCancelled || outstanding === 0 ? total : outstanding,
               salesInvoice.currency
             )}
           </div>

@@ -78,6 +78,9 @@ suite a gate now, not its presence in this sequence.
   session, then `companyContext`, then opt-in `idempotency`. If you add a route that
   must work without a session, mount order is the control, not the handler.
   It also owns the cron `scheduled()` handler and the Queue `queue()` consumer.
+- `src/review/` — the store-review copy's Worker entry (`[env.review]`, not deployed):
+  settings allow-list, outbound fetch guard, database proof. See
+  `docs/modules/store-review-lock.md`.
 - `src/routes/` — the NATIVE Houzs modules: auth/users/roles/positions/departments,
   projects (the events ERP), ASSR (after-sales service) plus its customer/supplier
   portals, mail center, announcements, agent console, assistant, search, audit.
@@ -286,7 +289,7 @@ in-process GET as the person; the only writes are confirm-first actions through
 `services/mcp-inner.ts ACTION_ALLOWLIST` (meeting, email, Mail Center reply, service-case
 note), each behind an admin switch. Tool list, prompts and output schemas per role:
 `services/mcp-round4c.ts`; actions: `services/mcp-write-actions.ts`. Morning brief / urgent alert
-emails (cron `*/15` and `*/30`, built as the person): `services/mcp-proactive*.ts`, unsubscribe
+emails (cron `*/15` and `3,33`, built as the person): `services/mcp-proactive*.ts`, unsubscribe
 `routes/mcpBrief.ts`. Help tools (how_to, module_overview, glossary, explain_error, onboarding): `services/mcp-howto*.ts`; screen map + explain_screen / where_is: `services/mcp-screen*.ts`; `?highlight=` helper `components/HighlightFromUrl.tsx`, index `docs/modules/how-to-guides.md`. Page `pages/AiConnector.tsx` (+ `AiConnectorBrief.tsx`).
 Rules: `docs/modules/ai-connector.md`.
 

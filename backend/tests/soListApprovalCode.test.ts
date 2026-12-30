@@ -45,7 +45,7 @@ describe('the Sales Order list and the approval codes', () => {
   });
 
   test('the payments read the list already makes carries the code and the dates the column is ordered by', () => {
-    const read = betweenIn(rowsSource, 'const payRowsProm', 'const downstreamProm');
+    const read = betweenIn(rowsSource, 'const payRowsProm', 'const flow = startSoFlowReads');
     expect(read).toContain("select('so_doc_no, method, online_type, approval_code, paid_at, created_at')");
   });
 

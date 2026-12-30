@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { scopeToCompany } from '../lib/companyScope';
+import { eager } from '../lib/concurrency';
 import { attachDoLines } from '../lib/do-list-lines';
 import { buildDoListRows } from '../lib/do-list-rows';
 import { canViewAllSales, canViewScmFinance } from '../lib/houzs-perms';
@@ -32,14 +33,19 @@ export async function doListRestHandler(c: Ctx) {
   if (head.error) return c.json({ error: 'load_failed', reason: head.error.message }, 500);
   const raw = head.data as unknown as Row[];
 
-  const { rows, mrp, followed } = await buildDoListRows(sb, c, raw, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
-  const attached = await attachDoLines(sb, c, rows, { charges: canViewScmFinance(c), followed });
+  const building = buildDoListRows(sb, c, raw, DO_LIST_ROW_DEPS, wantsListMrpRefresh(c));
+  const followed = building.then((built) => built.followed);
+  void Promise.allSettled([followed]);
+  const withLines: Row[] = raw.map((r) => ({ ...r }));
+  const attaching = eager(attachDoLines(sb, c, withLines, { charges: canViewScmFinance(c), followed }));
+  const { rows, mrp } = await building;
+  const attached = (await attaching)();
   if (attached.error) return c.json({ error: 'lines_read_failed', reason: attached.error }, 500);
 
   const headerKeys = new Set(raw.flatMap((r) => Object.keys(r)));
-  const rest = Object.fromEntries(rows.map((r) => [
+  const rest = Object.fromEntries(rows.map((r, i) => [
     r.id,
-    Object.fromEntries(Object.entries(r).filter(([k]) => !headerKeys.has(k))),
+    Object.fromEntries(Object.entries({ ...r, ...withLines[i] }).filter(([k]) => !headerKeys.has(k))),
   ]));
   return c.json({ rest, mrp });
 }

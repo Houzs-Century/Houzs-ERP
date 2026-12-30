@@ -25,6 +25,7 @@ import type { Context } from 'hono';
 import { activeCompanyId, scopeToCompany } from './companyScope';
 import { chunkIn } from './paginate-all';
 import { tracePoDeliveredLedger, type PoDeliveredLedger } from './source-po-trace';
+import { readDoHeads, type PoPageReads } from './po-page-reads';
 import { isLiveReadyClaimStatus, readyBatchClaims, type ReadyBatchClaim } from './ready-batch-claims';
 import { isBoundLineForCompany } from './so-stock-allocation';
 import { computeVariantKey, effectiveSoDelivery, type VariantAttrs } from '../shared';
@@ -187,17 +188,13 @@ export function mergeReadyClaims(pinned: ReadyBatchClaim[], own: ReadyBatchClaim
   return [...pinned, ...own.filter((cl) => !keys.has(`${cl.soItemId}::${cl.batchNo}`))];
 }
 
-/** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company; both
- *  companies bind (owner 2026-12-18: "两个系统都统一"). Throws on a failed read. */
-export async function readOwnPoReadyClaims(
+async function readOwnPoLinks(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
   sb: any,
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
   c: Context<any>,
   poNumbers: string[],
-): Promise<ReadyBatchClaim[]> {
-  const companyId = activeCompanyId(c);
-  if (companyId == null || poNumbers.length === 0) return [];
+): Promise<OwnPoLink[]> {
   const pos = await chunkIn<{ id: string; po_number: string | null }>(poNumbers, (batch, from, to) => scopeToCompany(
     sb.from('purchase_orders').select('id, po_number'), c,
   ).in('po_number', batch).order('id').range(from, to));
@@ -214,6 +211,33 @@ export async function readOwnPoReadyClaims(
     const poNumber = poNoById.get(r.purchase_order_id);
     if (poNumber && r.so_item_id) links.push({ poNumber, soItemId: r.so_item_id });
   }
+  return links;
+}
+
+async function sharedOwnPoLinks(shared: PoPageReads): Promise<OwnPoLink[]> {
+  const [heads, lines] = await Promise.all([shared.heads, shared.lines]);
+  if (heads.error) throw new Error(`own PO read failed: ${heads.error.message}`);
+  if (lines.error) throw new Error(`own PO line read failed: ${lines.error.message}`);
+  const poNoById = new Map(heads.data.map((p) => [p.id, p.po_number]));
+  return lines.data.flatMap((l) => {
+    const poNumber = poNoById.get(l.purchase_order_id);
+    return poNumber && l.so_item_id && Number(l.received_qty ?? 0) > 0 ? [{ poNumber, soItemId: l.so_item_id }] : [];
+  });
+}
+
+/** Reads ownPoReadyClaims' inputs for `poNumbers` in the active company; both
+ *  companies bind (owner 2026-12-18: "两个系统都统一"). Throws on a failed read. */
+export async function readOwnPoReadyClaims(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client is untyped
+  sb: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
+  c: Context<any>,
+  poNumbers: string[],
+  shared: PoPageReads | null,
+): Promise<ReadyBatchClaim[]> {
+  const companyId = activeCompanyId(c);
+  if (companyId == null || poNumbers.length === 0) return [];
+  const links = shared ? await sharedOwnPoLinks(shared) : await readOwnPoLinks(sb, c, poNumbers);
   if (links.length === 0) return [];
   const lines = await chunkIn<OwnPoLine>([...new Set(links.map((l) => l.soItemId))], (batch, from, to) => scopeToCompany(
     sb.from('mfg_sales_order_items')
@@ -243,7 +267,7 @@ export async function tracePoGoods(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- any Hono route context; only the company var is read
   c: Context<any>,
   poNumbers: string[],
-  ledgerIn: Promise<PoDeliveredLedger> | null,
+  shared: PoPageReads | null,
 ): Promise<PoGoodsTrace> {
   const pos = [...new Set(poNumbers.filter(Boolean))];
   const byPo = new Map<string, PoGoodsWhere>();
@@ -251,9 +275,9 @@ export async function tracePoGoods(
   if (pos.length === 0) return { byPo, deliveryDateBySo };
 
   const [ledger, pinned, own] = await Promise.all([
-    ledgerIn ?? tracePoDeliveredLedger(sb, pos),
+    shared?.ledger ?? tracePoDeliveredLedger(sb, pos),
     readyBatchClaims(sb, c, pos),
-    readOwnPoReadyClaims(sb, c, pos),
+    readOwnPoReadyClaims(sb, c, pos, shared),
   ]);
   const claims = mergeReadyClaims(pinned, own);
 
@@ -262,10 +286,7 @@ export async function tracePoGoods(
   const doLines: TraceDoLine[] = [];
   if (doIds.length > 0) {
     const [hdrRes, lineRes] = await Promise.all([
-      chunkIn<{ id: string; do_number: string | null; so_doc_no: string | null; status: string | null; do_date: string | null; created_at: string | null }>(
-        doIds, (batch, from, to) => scopeToCompany(
-          sb.from('delivery_orders').select('id, do_number, so_doc_no, status, do_date, created_at'), c,
-        ).in('id', batch).order('id').range(from, to)),
+      shared?.doHeads ?? readDoHeads(sb, c, doIds),
       chunkIn<TraceDoLine & { id: string }>(
         doIds, (batch, from, to) => scopeToCompany(
           sb.from('delivery_order_items').select('id, delivery_order_id, so_item_id, item_code, item_group, variants, qty'), c,

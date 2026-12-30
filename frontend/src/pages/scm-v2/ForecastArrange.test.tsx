@@ -77,7 +77,7 @@ const COLUMNS = [{ key: 'exhibition', label: 'Exhibition' }, { key: 'ga', label:
 const HOMES = { '500-0003': 'exhibition', '599-0001': 'exhibition', '900-S001': 'ga', '900-S002': 'ga', '900-U001': 'ga', '900-A001': 'ga', '900-W001': 'ga', '900-Z001': 'ga' };
 const LINES = { '900-S001': { ga: 1_000_000 }, '900-S002': { ga: 200_000 }, '900-U001': { ga: 300_000 }, '900-A001': { ga: 400_000 }, '599-0001': { exhibition: 50_000 } };
 const AVERAGED = ['2026-09', '2026-10', '2026-11'];
-const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [] } };
+const ACTUAL: ForecastActualDepartmentsResponse = { departments: { months: AVERAGED, columns: COLUMNS, selling: 'exhibition', lines: {}, homes: HOMES, between: [], service: [], places: null } };
 const PERFORMANCE: ForecastDepartmentsResponse = {
   departments: {
     months: AVERAGED, columns: COLUMNS, selling: 'exhibition', setupDismantle: null, lines: LINES, homes: HOMES, figures: [], between: [], salesShares: {}, places: null,
@@ -233,7 +233,8 @@ describe('a row dragged on the table', () => {
 
   test('what is typed and not saved stays, and so do the lines with no figure once shown', async () => {
     await open();
-    fireEvent.click(screen.getByRole('button', { name: 'Show empty lines' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Display' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Empty lines' }));
     typeIn('2026-12 900-U001 amount', '4500');
     await drag('acc:900-Z001', 'acc:900-S001', 0.8);
     expect(boxOf('2026-12 900-U001 amount').value).toBe('4,500.00');
@@ -574,6 +575,22 @@ describe('scrolling while something is dragged', () => {
     sized(frame, 900, 900, new DOMRect(200, 0, 1_000, 900));
     expect([at(500, 10), at(500, 890), list.scrollTop]).toEqual([0, 0, 100]);
     scrollWhileDragging({ clientX: 500, clientY: 10, target: null }, null);
+  });
+
+  test("a table in a box that scrolls by itself: down the page goes first, then the box; up the box, from over its headings and the page's title too, then the page", () => {
+    document.body.innerHTML = '<main style="overflow-y: auto"><header id="title">Forecast</header><div id="list"><div id="box" style="overflow-y: auto; scroll-padding-top: 140px">'
+      + '<table><thead><tr><th id="month"></th></tr></thead><tbody><tr><td id="line"></td></tr></tbody></table></div></div></main>';
+    const [frame, list, box] = [document.querySelector('main')!, document.getElementById('list')!, document.getElementById('box')!];
+    sized(frame, 1_100, 900, new DOMRect(200, 0, 1_000, 900));
+    sized(box, 2_400, 700, new DOMRect(300, 300, 800, 700));
+    list.getBoundingClientRect = () => new DOMRect(300, 300, 800, 700);
+    const from = (down: number, pageDown: number, clientY: number, on = 'line') => {
+      [box.scrollTop, frame.scrollTop] = [down, pageDown];
+      scrollWhileDragging({ clientX: 500, clientY, target: document.getElementById(on) }, list);
+      return [box.scrollTop, frame.scrollTop];
+    };
+    expect([from(1_000, 0, 890), from(1_000, 199, 890), from(1_700, 200, 890), from(1_000, 0, 600)]).toEqual([[1_000, 18], [1_018, 199], [1_700, 200], [1_000, 0]]);
+    expect([from(1_000, 200, 430, 'month'), from(1_000, 200, 60, 'title'), from(0, 200, 10, 'title'), from(0, 200, 430, 'month')]).toEqual([[982, 200], [982, 200], [0, 182], [0, 200]]);
   });
 
   test('a row held on the page scrolls it, let go it does not', async () => {

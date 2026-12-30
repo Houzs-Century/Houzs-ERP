@@ -3,7 +3,7 @@
 // The real guard calls caseInCallerScope (company + visibility), which needs the
 // DB and is already exercised by the detail GET. What this test pins down is the
 // part that has NO other coverage and is easy to get wrong: do the two
-// `app.use("/:id{[0-9]+}"...)` patterns match exactly the mutating case-id routes,
+// `app.use("/:id"...)` patterns match exactly the mutating case-id routes,
 // skip GET, and NOT catch the child-resource / non-id routes? We mirror the
 // guard with the scope check stubbed to DENY, so "gated" shows up as 404 and
 // "exempt" as 200.
@@ -14,13 +14,15 @@ import { Hono } from "hono";
 function buildApp() {
   const app = new Hono();
   const guard = async (c, next) => {
-    if (c.req.method === "GET") return next();
-    const id = Number(c.req.param("id"));
-    if (!Number.isInteger(id) || id <= 0) return next();
+    const raw = c.req.param("id") ?? "";
+    const id = Number.parseInt(raw, 10);
+    if (Number.isNaN(id)) return next();
+    if (!/^\d+$/.test(raw)) return c.json({ error: "Not found" }, 404);
+    if (c.req.method === "GET" || id <= 0) return next();
     return c.json({ error: "Not found" }, 404); // stub: caseInCallerScope -> false
   };
-  app.use("/:id{[0-9]+}", guard);
-  app.use("/:id{[0-9]+}/*", guard);
+  app.use("/:id", guard);
+  app.use("/:id/*", guard);
 
   // Route shapes mirroring the real assr.ts registrations.
   app.get("/:id{[0-9]+}", (c) => c.json({ ok: "get-detail" }));
@@ -51,6 +53,12 @@ test("every mutating /:id[...] route is gated (stubbed deny -> 404)", async () =
   assert.equal(await call(app, "POST", "/5/survey-token"), 404);
   assert.equal(await call(app, "POST", "/5/items"), 404);
   assert.equal(await call(app, "DELETE", "/5/items/9"), 404);
+});
+
+test("a first segment that only starts with a number is not found, reads included", async () => {
+  const app = buildApp();
+  assert.equal(await call(app, "POST", "/5x/survey-token"), 404);
+  assert.equal(await call(app, "GET", "/5x/customer-history"), 404);
 });
 
 test("GET routes stay exempt (they self-check)", async () => {

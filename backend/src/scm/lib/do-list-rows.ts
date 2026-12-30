@@ -1,4 +1,5 @@
 
+import { eager } from './concurrency';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { canViewScmFinance } from './houzs-perms';
@@ -48,6 +49,12 @@ export async function buildDoListRows(
   refreshMrp: boolean,
 ): Promise<{ rows: Array<{ id: string } & Record<string, unknown>>; mrp: ListMrpMeta | null; followed: FollowedByCompany }> {
   const DO_FINANCE_KEYS = deps.financeKeys;
+  type ListedLine = ChainDoLine & { si: { doc_no: string | null } | null };
+  const listedRead = eager(chunkIn<ListedLine>(rows.map((r) => r.id), (batch, from, to) => sb
+      .from('delivery_order_items')
+      .select('id, delivery_order_id, item_code, item_group, variants, so_item_id, si:mfg_sales_order_items!so_item_id(doc_no)')
+      .in('delivery_order_id', batch).order('id').range(from, to) as unknown as PromiseLike<PageResult<ListedLine>>));
+  const processingRead = eager(soProcessingDates(sb, rows));
   const childIds = new Set<string>();
   const invoicedSiByDo = new Map<string, Set<string>>();
   const returnedDrByDo = new Map<string, Set<string>>();
@@ -86,7 +93,7 @@ export async function buildDoListRows(
   }
   const sortedNos = (set: Set<string> | undefined): string[] =>
     set ? [...set].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
-  const soProcByDoc = await soProcessingDates(sb, rows);
+  const soProcByDoc = (await processingRead)();
   /* Source PO(s) each DO's goods shipped from (owner 2026-07-31): a DO/SI is a
      SALES-side doc, so it shows the durable batch_no = source-PO hard link, not
      an Assigned SO. ONE batched ledger pass across the page (the shared
@@ -104,18 +111,16 @@ export async function buildDoListRows(
   const mrpRun: { p: Promise<ListMrp> | null } = { p: null };
   const loadMrp = () => listMrpResult(mrpRun.p ??= resolveListMrp(sb, c, refreshMrp));
   if (rows.length > 0) {
-    type ListedLine = ChainDoLine & { si: { doc_no: string | null } | null };
-    const lineRead = await chunkIn<ListedLine>(rows.map((r) => r.id), (batch, from, to) => sb
-      .from('delivery_order_items')
-      .select('id, delivery_order_id, item_code, item_group, variants, so_item_id, si:mfg_sales_order_items!so_item_id(doc_no)')
-      .in('delivery_order_id', batch).order('id').range(from, to) as unknown as PromiseLike<PageResult<ListedLine>>);
+    const lineRead = (await listedRead)();
     if (lineRead.error) throw new Error(`delivery_order_items: ${lineRead.error.message}`);
     const lines = lineRead.data;
     for (const l of lines) {
       if (l.si?.doc_no) sourceSosByDo.set(l.delivery_order_id, (sourceSosByDo.get(l.delivery_order_id) ?? new Set()).add(l.si.doc_no));
     }
-    sourceTraceByDo = await resolveDoHeaderSources(sb, lines);
     const companyId = activeCompanyId(c) ?? null;
+    const headerRead = eager(resolveDoHeaderSources(sb, lines));
+    const chainRead = eager(resolveDoSourceChains(sb, companyId, lines, loadMrp));
+    sourceTraceByDo = (await headerRead)();
     const companyOf = new Map(rows.map((r) => [r.id, companyId ?? Number(r.company_id)]));
     const followedSis: DoLifecycleSi[] = [];
     for (const co of new Set([...companyOf.values()].filter((n) => Number.isFinite(n) && n > 0))) {
@@ -131,7 +136,7 @@ export async function buildDoListRows(
       }
     }
     if (followedSis.length > 0) lifecycleByDo = doLifecycleFrom(rows.map((r) => r.id), [...lifecycleSis, ...followedSis], lifecycleDrs);
-    const byLine = await resolveDoSourceChains(sb, companyId, lines, loadMrp);
+    const byLine = (await chainRead)();
     for (const l of lines) {
       const list = byLine.get(l.id);
       if (list) chainsByDo.set(l.delivery_order_id, [...(chainsByDo.get(l.delivery_order_id) ?? []), ...list]);

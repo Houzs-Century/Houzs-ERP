@@ -14,7 +14,8 @@
 //     each supplier's balance in the formal AP Aging (acc/aging), its money not
 //     tied to a bill knocking off its oldest bills first, so its newest bills
 //     are the unpaid ones. Each is paid on its planned day (Bills to pay), else
-//     its due date, else its month and the supplier's payment term, on the
+//     its due date, else its month and the supplier's payment term — by the
+//     term before the due date for a supplier trade finance pays — on the
 //     accounts it was bought on (as an actual supplier payment reads); one past
 //     that by the current month is paid in the current month on its own row;
 //   · the Forecast P&L's other lines as the P&L forecast column times them —
@@ -67,6 +68,11 @@ export function owedBills(rows: readonly AgingRow[]): OwedBill[] {
 }
 
 const afterBill = (n: number): string => (n === 0 ? 'in the month of the bill' : n === 1 ? 'a month after the bill' : `${n} months after the bill`);
+
+/** A bill of a supplier trade finance pays: by the supplier's payment term, not by the due date on it (owner 2026-12-29
+    「根据我supplier 的term 来算trade finance， 而不是pi due date」). A day planned for it still comes first; a supplier with
+    no term keeps the due date. */
+export const onSupplierTerm = <B extends Pick<DueBill, 'dueDate' | 'term'>>(b: B): B => (b.term.flagged ? b : { ...b, dueDate: null });
 
 /** When a bill is paid: its planned day, else its due date, else its month and the supplier's term. */
 export function billMonth(b: Pick<DueBill, 'date' | 'dueDate' | 'plannedOn' | 'term'>): { ym: string; how: string; byTerm: boolean } {

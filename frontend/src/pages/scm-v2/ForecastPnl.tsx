@@ -6,17 +6,16 @@ import { getActiveCompanyId } from '../../lib/activeCompany';
 import { useForecast, useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
 import { NO_PURCHASES } from '../../vendor/shared/forecast-pnl';
 import { useBooksToast } from './books/BooksToast';
-import { ReportMessage, Segmented } from './reports/reportParts';
+import { ReportMessage, ReportTool, ReportViews, Segmented } from './reports/reportParts';
 import { useForecastLayout } from './reports/useLayoutMoves';
 import { ForecastActual } from './ForecastActual';
 import { ForecastPerformance } from './ForecastPerformance';
 import { ForecastPlaces } from './ForecastPlaces';
-import { performanceOn, type PerformanceOn } from './forecastPerformanceView';
+import { performanceOn } from './forecastPerformanceView';
 import { profileOf } from './forecastPrinted';
 import { forecastBlocks, type ForecastBlock, type ForecastFigure } from './forecastRows';
 import { useForecastTools, useUnread } from './ForecastTools';
 import { useForecastGrid } from './useForecastGrid';
-import f from './reports/Forecast.module.css';
 
 /** In the Finance report shell (batch 6 §4.3), under Reports › Plan. The address names the view: `fbasis=performance`, else
  *  Actual; Performance only for a company that sells at fairs, on their forecasts, or in its showrooms, place by place. */
@@ -33,11 +32,6 @@ const BASIS_OPTIONS: ReadonlyArray<{ value: ForecastBasis; label: string }> = [
   { value: 'actual', label: 'Actual' },
   { value: 'performance', label: 'Performance' },
 ];
-const ACTUAL_HINT = 'Worked out from the orders and the last 3 months; a figure Finance types wins. By department.';
-const PERFORMANCE_HINT: Record<PerformanceOn, string> = {
-  fairs: "The fairs' forecasts, with Finance's other lines, else their 3-month average. By department.",
-  places: "The sales typed for each showroom and Exhibition, with Finance's other lines; what is not typed is at its 3-month average. By department.",
-};
 
 function ForecastViews() {
   const q = useForecast(true);
@@ -69,11 +63,9 @@ function ForecastViews() {
   return (
     <>
       {performance && (
-        <div className={f.bar} role="toolbar" aria-label="Forecast view">
-          <span className={f.barLabel}>Forecast</span>
-          <Segmented label="Forecast view" value={basis} onChange={setBasis} options={BASIS_OPTIONS} />
-          <span className={f.hint}>{basis === 'actual' ? ACTUAL_HINT : PERFORMANCE_HINT[performance]}</span>
-        </div>
+        <ReportViews>
+          <ReportTool label="Forecast"><Segmented label="Forecast view" value={basis} onChange={setBasis} options={BASIS_OPTIONS} /></ReportTool>
+        </ReportViews>
       )}
       {toast.node}
       {basis === 'performance'

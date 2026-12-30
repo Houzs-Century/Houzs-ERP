@@ -8,6 +8,7 @@ import {
   subscribeActiveCompany,
 } from "./activeCompany";
 import { BUILD_ID } from "./buildId";
+import { todayMyt } from "../vendor/scm/lib/dates";
 
 const NS_PREFIX = "houzs-rq-snapshot:";
 const BUILD_PREFIX = `${NS_PREFIX}${BUILD_ID}:`;
@@ -74,10 +75,16 @@ const SUBRESOURCE = new Set([
   "detail",
 ]);
 
+const CALENDAR_ENTITY = "mobile-calendar";
+function isOpeningMonth(key: readonly unknown[]): boolean {
+  return key.length === 3 && key[1] === `${todayMyt().slice(0, 7)}-01`;
+}
+
 function isListKey(key: readonly unknown[]): boolean {
   if (key.length < 2) return false;
   const entity = key[0];
   const second = key[1];
+  if (entity === CALENDAR_ENTITY) return isOpeningMonth(key);
   if (typeof entity === "string" && PAGED_LIST_ENTITIES.has(entity)) {
     return second === 0 && !key.some((seg) => typeof seg === "string" && SUBRESOURCE.has(seg));
   }
@@ -91,12 +98,19 @@ function save(qc: QueryClient, company: string, session: string): void {
   if (requestsHeld() || !session || sessionFp() !== session || activeCompany() !== company) return;
   try {
     const out: Record<string, unknown> = {};
+    let calendar: string | undefined;
     for (const q of qc.getQueryCache().getAll()) {
       if (q.state.status !== "success" || q.state.data == null) continue;
       if (!isListKey(q.queryKey as readonly unknown[])) continue;
-      out[JSON.stringify(q.queryKey)] = q.state.data;
+      const name = JSON.stringify(q.queryKey);
+      out[name] = q.state.data;
+      if (q.queryKey[0] === CALENDAR_ENTITY) calendar = name;
     }
-    const json = JSON.stringify(out);
+    let json = JSON.stringify(out);
+    if (json.length > MAX_BYTES && calendar) {
+      delete out[calendar];
+      json = JSON.stringify(out);
+    }
     if (json.length > MAX_BYTES) return;
     localStorage.setItem(`${BUILD_PREFIX}${session}:${company}`, json);
   } catch {

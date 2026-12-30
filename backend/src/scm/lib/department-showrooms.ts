@@ -1,7 +1,7 @@
 // ----------------------------------------------------------------------------
 // department-showrooms — the Department P&L of a company that sells in its
-// showrooms, showroom by showroom, in Performance (owner 2026-12-16: 「showroom PNL
-// 我要可以单看一个showroom，或多个showroom」, 「penang fair 算exhibition吧？」).
+// showrooms, showroom by showroom (owner 2026-12-16: 「showroom PNL 我要可以单看一个
+// showroom，或多个showroom」, 「penang fair 算exhibition吧？」; Actual too 2026-12-29).
 //
 // Such a company has one selling department, Showroom, holding its showrooms and
 // its fairs alike. Here they are told apart, into places: Exhibition, each Showroom
@@ -10,21 +10,23 @@
 //   AN ORDER is at the Showroom project it counts under (showroom-project.ts: its own
 //     link, else its venue); linked to any other project, or sold unlinked at the venue
 //     of one of the company's own fairs on that fair's days, it is Exhibition's; else Others.
-//   A LEDGER LINE of other income, expenses or taxation, in this order:
+//   A LEDGER LINE, in this order:
 //     1. the project written on it: that showroom, any other project Exhibition — from a
 //        G&A account too. An estimate's line goes as the line it copies;
 //     2. the showroom Finance keeps its account to;
 //     3. G&A's, or no department's, stays there;
-//     4. a card fee goes with its order, when all its orders are at one place;
+//     4. a sale, a purchase or stock goes with its order (Actual, department-booked.ts), a card
+//        fee with its orders when all are at one place;
 //     5. else Others. Nothing is spread (owner 2026-12-09: 「如果没有挂到这个 showroom
 //        的费用，先不分摊吧」).
 //     Exhibition has no estimate in a month none of the company's fairs is on: the line
 //     goes by the other rules.
 //     The commission release goes by 3 and 5 alone: the bills that take its place on
 //     orders are the company's, and stand in Others.
-//   Each place pays the charges between departments on its own sales, adding up to what
-//   the company pays. Exhibition, the showrooms, Others and G&A add up to the company as
-//   before. The stored plan, Actual and a company selling at fairs are as they were. Pure.
+//   Each place pays the charges between departments, and on orders its operating and
+//   logistics (department-opex.ts), on its own sales, adding up to what the company
+//   pays. Exhibition, the showrooms, Others and G&A add up to the company as before.
+//   The stored plan and a company selling at fairs are as they were. Pure.
 // ----------------------------------------------------------------------------
 
 import { eachPnlBlock, layOutPnl, type LaidLine, type LaidNode, type LayoutBlocks, type PnlLaid } from '../../acc/report-layout';
@@ -45,11 +47,23 @@ export type ShowroomUnit = { key: string; label: string };
 const EXHIBITION: Place = { dept: 'exhibition', unit: null };
 const IN_OTHERS: Place = { dept: 'showroom', unit: OTHERS };
 
+/** A place's key: a showroom's or Others', else its department's. */
+export const placeKey = (p: Place): string => p.unit ?? p.dept;
+/** The part of a ledger line one place takes (department-booked.ts), by the place's key. */
+export const bookedLineId = (lineId: string, key: string): string => `${lineId}@${key}`;
+/** The ledger line such a part was cut from and the place it was cut for, null for a whole line. */
+export function bookedPartOf(lineId: string): { line: string; place: Place } | null {
+  const at = lineId.lastIndexOf('@');
+  if (at < 0) return null;
+  const key = lineId.slice(at + 1);
+  return { line: lineId.slice(0, at), place: key === EXHIBITION.dept ? EXHIBITION : { dept: 'showroom', unit: key } };
+}
+
 /** A company whose showrooms and fairs are one department: it sells in its showrooms and its plan
     has no Exhibition. */
 export const sellsInShowrooms = (plan: DepartmentPlan): boolean => plan.selling === 'showroom' && !plan.departments.includes('exhibition');
 
-/** That company's departments with its fairs' own in front, as Performance shows them. */
+/** That company's departments with its fairs' own in front. */
 export const withExhibition = (plan: DepartmentPlan): DepartmentPlan => ({ ...plan, departments: ['exhibition', ...plan.departments] });
 
 /** The company's showrooms as the page names them, then Others; a project neither archived nor cancelled. */
@@ -113,13 +127,15 @@ export function placerOf(at: {
   return (code, leg, natural) => {
     const own = !isRelease(leg?.sourceType);
     const copied = leg ? copiedLineOf(leg.lineId) : null;
+    const booked = leg ? bookedPartOf(leg.lineId) : null;
     const stands = (p: Place | null | undefined): p is Place => p != null && (p.dept !== 'exhibition' || leg === null || copied === null || at.fairOn(leg.day.slice(0, 7)));
-    const project = own && leg ? at.projectOfLine.get(copied ?? leg.lineId) : undefined;
+    const project = own && leg ? at.projectOfLine.get(copied ?? booked?.line ?? leg.lineId) : undefined;
     const written = project === undefined ? null : placeOfProject(project, at.unitOf);
     if (stands(written)) return written;
     const unit = own ? at.unitOfAccount.get(code) : undefined;
     if (unit !== undefined) return { dept: 'showroom', unit };
     if (natural !== 'showroom') return { dept: natural, unit: null };
+    if (booked) return booked.place;
     const fee = at.placeOfFee.get(leg?.sourceDocNo ?? '');
     return stands(fee) ? fee : IN_OTHERS;
   };
@@ -137,7 +153,7 @@ export function parseShowroomAccounts(raw: unknown): Map<string, number> {
   return out;
 }
 
-const CHARGES = ['baseSen', 'ga', 'operation', 'logistics', 'setupDismantle', 'merchandise'] as const;
+const CHARGES = ['baseSen', 'ga', 'operation', 'logistics', 'setupDismantle', 'merchandise', 'opex'] as const;
 const mapCharges = (a: MonthCharges, b: MonthCharges, f: (x: number, y: number) => number): MonthCharges => {
   const out = { ...a };
   for (const k of CHARGES) out[k] = f(a[k], b[k]);

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Send } from "lucide-react";
 import { api } from "../api/client";
+import { ReportChatActions, useChatRules } from "../components/staffReport";
 import { useAuth } from "../auth/AuthContext";
 import { relativeTime } from "../lib/utils";
 
@@ -48,6 +49,7 @@ export function MobileProjectChat({
   const { user, can } = useAuth();
   const canPost = can("projects.write") || can("projects.chat");
   const qc = useQueryClient();
+  const rules = useChatRules(user?.id ?? null);
   const queryKey = ["mobile-project-chat", projectId] as const;
 
   const { data: activityResponse, isLoading, error: loadError } = useQuery({
@@ -145,8 +147,7 @@ export function MobileProjectChat({
   const send = () => {
     const trimmed = draft.trim();
     if (!trimmed || post.isPending) return;
-    const localId = `local-${Date.now()}`;
-    post.mutate({ localId, note: trimmed });
+    rules.whenAgreed(() => post.mutate({ localId: `local-${Date.now()}`, note: trimmed }));
   };
 
   return (
@@ -212,6 +213,7 @@ export function MobileProjectChat({
                   >
                     {n.note ?? ""}
                   </div>
+                  {!mine && <ReportChatActions activityId={n.id} hasSender={n.user_id != null} />}
                 </div>
               );
             })
@@ -305,6 +307,7 @@ export function MobileProjectChat({
           <div style={{ fontSize: 11, color: "var(--hz-dk-warning-text, #8a4e0e)", marginTop: 6 }}>{notice}</div>
         )}
       </div>
+      {rules.notice}
     </details>
   );
 }

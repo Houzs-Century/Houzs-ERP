@@ -42,6 +42,7 @@ import {
   type InventoryReservation,
   type Warehouse,
 } from '../../vendor/scm/lib/inventory-queries';
+import { withRunningBalance } from '../../vendor/scm/lib/running-balance';
 
 const docHrefFor = (m: InventoryMovement): string | null => {
   switch (m.source_doc_type) {
@@ -1161,6 +1162,7 @@ const ProductBreakdownDrawer = ({
   code, name, warehouseIds, onClose,
 }: { code: string; name: string; warehouseIds: readonly string[]; onClose: () => void }) => {
   const movements = useInventoryMovements({ itemCode: code });
+  const balances = useInventoryProductBreakdown(code).data?.balances;
   const cogs = useCogsEntries({ itemCode: code });
   const warehouses = useWarehouses();
   const reservations = useInventoryReservations({ itemCode: code });
@@ -1173,17 +1175,7 @@ const ProductBreakdownDrawer = ({
     [warehouses.data],
   );
 
-  const movementsWithBalance = useMemo(() => {
-    const desc = movements.data ?? [];
-    const asc = [...desc].reverse();
-    let running = 0;
-    const out: Array<typeof desc[number] & { runningBalance: number }> = [];
-    for (const m of asc) {
-      running += m.movement_type === 'OUT' ? -m.qty : m.qty;
-      out.push({ ...m, runningBalance: running });
-    }
-    return out.reverse();
-  }, [movements.data]);
+  const movementsWithBalance = useMemo(() => withRunningBalance(movements.data ?? [], balances, code, null), [movements.data, balances, code]);
 
   const lotRows = useMemo(() => {
     const all = reservations.data ?? [];
@@ -1363,7 +1355,7 @@ const ProductBreakdownDrawer = ({
                   return <span className={`${styles.numCell} ${qtyClass}`}>{qtySign}{fmtQty(Math.abs(m.qty))}</span>;
                 },
               },
-              { key: 'running', label: 'Running', align: 'right', width: '90px', getValue: (m) => m.runningBalance, render: (m) => <span className={styles.numCell} style={{ fontWeight: 700 }}>{fmtQty(m.runningBalance)}</span> },
+              { key: 'running', label: 'Running', align: 'right', width: '90px', getValue: (m) => m.runningBalance, render: (m) => <span className={styles.numCell} style={{ fontWeight: 700 }}>{m.runningBalance === null ? '—' : fmtQty(m.runningBalance)}</span> },
               {
                 key: 'source_doc', label: 'Source Doc', width: '140px',
                 getValue: (m) => m.source_doc_no ?? '',

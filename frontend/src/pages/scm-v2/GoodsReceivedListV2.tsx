@@ -531,6 +531,8 @@ export function GoodsReceivedListV2() {
 
   const [selected, setSelected] = useState<GrnRow | null>(null);
   const [sort, setSort] = useState<string | undefined>(undefined);
+  const [sortReady, setSortReady] = useState(false);
+  const listReady = sortReady || view !== "table";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [printingDocs, setPrintingDocs] = useState(false);
   // Server-filterable funnels (owner 2026-09-16): Creditor Name/Code + Currency → list query (pager over the filtered set); line/MRP funnels stay client-side. Creditor checklists seeded with every supplier.
@@ -546,6 +548,7 @@ export function GoodsReceivedListV2() {
   const apiStatus = status === "all" ? undefined : status;
 
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useGrnsPaged({
+    enabled: listReady,
     page,
     pageSize,
     status: apiStatus,
@@ -561,7 +564,7 @@ export function GoodsReceivedListV2() {
     hasData: data !== undefined,
     hasError: Boolean(error),
   });
-  const listLoading = isLoading || searchTransition.isSearching;
+  const listLoading = !listReady || isLoading || searchTransition.isSearching;
   const statsFailed = Boolean(error);
   const statsPending =
     isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale;
@@ -624,6 +627,7 @@ export function GoodsReceivedListV2() {
     setSort(s ? `${SORT_COL_MAP[s.key] ?? s.key}:${s.dir}` : undefined);
     if (!sortSyncedRef.current) {
       sortSyncedRef.current = true;
+      setSortReady(true);
       return;
     }
     setPageParam(0);
