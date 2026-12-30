@@ -13,6 +13,7 @@ import { DONE_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
 import { postageConfirmSent } from './postage-to-send-mark';
 import { soDeliveredCounts } from './so-deliverable-remaining';
+import { STOCK_ALLOCATION_JOB_KEY } from './stock-allocation-queue';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -26,6 +27,7 @@ type Parcel = { id: string; status: string | null; courier_tracking_no: string; 
 const MANAGE_POSTAGE_CAPABILITY = 'scm.do.courier_manage';
 const POSTAGE_SHORT_SOURCE = 'postage_short';
 const CONFIRM_ON_RECORD_WITHIN_MS = 10 * 60_000;
+const ALLOCATION_SETTLES_WITHIN_MS = 15 * 60_000;
 const MOST_BELLS_PER_RUN = 50;
 const CALLS_AT_ONCE = 6;
 const MISSING_COLUMN = '42703';
@@ -35,6 +37,13 @@ async function readAll<T>(values: readonly string[], what: string, read: Paramet
   const r = await chunkIn<T>([...new Set(values)], read);
   if (r.error || r.truncated) throw new Error(`could not read ${what}`);
   return r.data;
+}
+
+async function allocationQueuedOrRunning(sb: Sb): Promise<boolean> {
+  // company-scope: the queue is one row for the whole system and has no company_id.
+  const { data, error } = await sb.from('stock_allocation_recompute_queue').select('job_key').eq('job_key', STOCK_ALLOCATION_JOB_KEY).maybeSingle();
+  if (error) throw new Error(`could not read the stock allocation queue: ${error.message}`);
+  return data !== null;
 }
 
 async function clearMarks(sb: Sb, lines: readonly ShortLine[]): Promise<void> {
@@ -90,8 +99,11 @@ function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly stri
  * rung or when there is nothing to tell; while nobody may manage postage, or after an error, it stays for the next run.
  * A DO that ships while an allocation runs makes it see less stock and nothing delivered, so what is left to deliver is
  * counted again here: a shipped line loses its mark, and one whose stock covers the rest waits for the next allocation.
+ * Another SO can look short for the same reason until the queued allocation has run, so a mark waits for that one, but for
+ * fifteen minutes at most.
  */
 export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: number }> {
+  const mayStillChange = await allocationQueuedOrRunning(sb);
   const marked = await paginateAll<ShortLine>((from, to) =>
     scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no, item_code, description, cancelled, stock_status, stock_qty_ready, postage_short_at, postage_short_from'), HOUZS)
       .not('postage_short_at', 'is', null).order('postage_short_at').order('id').range(from, to));
@@ -112,10 +124,11 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const waitsForStock = (l: ShortLine) => Number(l.stock_qty_ready ?? 0) < leftToDeliver(l);
   const confirmSent = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE;
   const isLocked = (l: ShortLine) => confirmSent(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
-  const recordBy = Date.now() - CONFIRM_ON_RECORD_WITHIN_MS;
-  await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && Date.parse(l.postage_short_at) < recordBy)));
+  const olderThan = (l: ShortLine, ms: number) => Date.parse(l.postage_short_at) < Date.now() - ms;
+  const isSettled = (l: ShortLine) => !mayStillChange || olderThan(l, ALLOCATION_SETTLES_WITHIN_MS);
+  await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && olderThan(l, CONFIRM_ON_RECORD_WITHIN_MS))));
 
-  const toRing = lines.filter((l) => isShort(l) && isLocked(l) && waitsForStock(l)).slice(0, MOST_BELLS_PER_RUN);
+  const toRing = lines.filter((l) => isShort(l) && isLocked(l) && waitsForStock(l) && isSettled(l)).slice(0, MOST_BELLS_PER_RUN);
   if (toRing.length === 0) return { rung: 0 };
   const userIds = await capabilityHolders(env, MANAGE_POSTAGE_CAPABILITY, HOUZS);
   if (userIds.length === 0) return { rung: 0 };

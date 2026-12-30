@@ -3,6 +3,7 @@ import type { Env } from '../env';
 import { fakeSb, type Row } from './fake-postgrest';
 import { ringPostageShortages } from './postage-short-bell';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
+import { drainStockAllocationRecomputeWithClient } from './stock-allocation-job';
 
 let tables: Record<string, Row[]>;
 let notices: Map<string, { title: string; body: string; category: string; readers: number[]; source: string }>;
@@ -39,6 +40,21 @@ const stock = (qty: number, itemCode = 'PILLOW-1') => {
 const lineOf = (id: string) => tables.mfg_sales_order_items!.find((r) => r.id === id)!;
 const allocate = async () => { expect(await recomputeSoStockAllocation(fakeSb(tables))).toMatchObject({ ok: true }); };
 const ring = () => ringPostageShortages(env, fakeSb(tables) as unknown as Parameters<typeof ringPostageShortages>[1]);
+const allocationQueued = (yes: boolean) => { tables.stock_allocation_recompute_queue = yes ? [{ job_key: 'GLOBAL', state: 'PENDING' }] : []; };
+const allocateWhile2OfSo1Ship = async (left: number) => {
+  const sb = fakeSb(tables);
+  const from = sb.from.bind(sb);
+  sb.from = (table: string) => {
+    if (table === 'inventory_balances' && tables.delivery_orders!.length === 0) {
+      tables.delivery_orders!.push({ id: 'DO-1', company_id: 1, so_doc_no: 'SO-1', status: 'CONFIRMED', delivery_type: 'POSTAGE', courier_tracking_no: 'SPXMY1', courier_status: null });
+      tables.delivery_order_items!.push({ id: 'dl', delivery_order_id: 'DO-1', so_item_id: 'a', qty: 2, company_id: 1 });
+      Object.assign(lineOf('a'), { do_items: [{ id: 'dl', qty: 2, delivery_order_id: 'DO-1' }], do_lines: [{ id: 'dl', qty: 2, parent: { status: 'CONFIRMED' } }] });
+      stock(left);
+    }
+    return from(table);
+  };
+  expect(await recomputeSoStockAllocation(sb)).toMatchObject({ ok: true });
+};
 const later = () => vi.setSystemTime(Date.now() + 60_000);
 const locked = () => { so('SO-1'); item('a', 'SO-1'); confirmSent('SO-1'); };
 const rung = () => [...notices.values()];
@@ -127,18 +143,7 @@ describe('stock set aside for postage runs short', () => {
     locked();
     Object.assign(lineOf('a'), { qty, stock_qty_ready: qty });
     stock(qty);
-    const sb = fakeSb(tables);
-    const from = sb.from.bind(sb);
-    sb.from = (table: string) => {
-      if (table === 'inventory_balances' && tables.delivery_orders!.length === 0) {
-        tables.delivery_orders!.push({ id: 'DO-1', company_id: 1, so_doc_no: 'SO-1', status: 'CONFIRMED', delivery_type: 'POSTAGE', courier_tracking_no: 'SPXMY1', courier_status: null });
-        tables.delivery_order_items!.push({ id: 'dl', delivery_order_id: 'DO-1', so_item_id: 'a', qty: 2, company_id: 1 });
-        Object.assign(lineOf('a'), { do_items: [{ id: 'dl', qty: 2, delivery_order_id: 'DO-1' }], do_lines: [{ id: 'dl', qty: 2, parent: { status: 'CONFIRMED' } }] });
-        stock(qty - 2);
-      }
-      return from(table);
-    };
-    expect(await recomputeSoStockAllocation(sb)).toMatchObject({ ok: true });
+    await allocateWhile2OfSo1Ship(qty - 2);
     expect(lineOf('a')).toMatchObject({ stock_status: status, postage_short_from: qty });
     await ring();
     expect(rung()).toEqual([]);
@@ -147,6 +152,24 @@ describe('stock set aside for postage runs short', () => {
     await ring();
     expect(rung()).toEqual([]);
     expect(lineOf('a').postage_short_at).toBeNull();
+  });
+
+  it('no bell for an SO that looks short only until the queued allocation runs, because the parcel of another SO left', async () => {
+    locked();
+    so('SO-2');
+    item('b', 'SO-2');
+    confirmSent('SO-2');
+    stock(4);
+    await allocateWhile2OfSo1Ship(2);
+    expect(lineOf('b')).toMatchObject({ stock_status: 'PENDING', postage_short_from: 2 });
+    allocationQueued(true);
+    await ring();
+    expect(rung()).toEqual([]);
+    await allocate();
+    allocationQueued(false);
+    await ring();
+    expect(rung()).toEqual([]);
+    expect(lineOf('b')).toMatchObject({ stock_status: 'READY', postage_short_at: null });
   });
 
   it('says so when the SO needs more, not when the stock dropped', async () => {
@@ -203,7 +226,9 @@ describe('once per drop', () => {
     expect(await recomputeSoStockAllocation(sb)).toMatchObject({ ok: false, reason: 'stopped' });
     quiet.mockRestore();
     later();
-    await allocate();
+    await ring();
+    expect(notices.size).toBe(0);
+    expect(await drainStockAllocationRecomputeWithClient(fakeSb(tables))).toMatchObject({ completed: true });
     await ring();
     await allocate();
     await ring();
@@ -262,6 +287,18 @@ describe('nothing is lost', () => {
     noticeError = null;
     await ring();
     expect(notices.size).toBe(2);
+  });
+
+  it('waits while an allocation is queued or running, at most fifteen minutes', async () => {
+    locked();
+    stock(0);
+    await allocate();
+    allocationQueued(true);
+    await ring();
+    expect(notices.size).toBe(0);
+    vi.setSystemTime(Date.now() + 16 * 60_000);
+    await ring();
+    expect(notices.size).toBe(1);
   });
 
   it('waits while nobody may manage postage', async () => {
