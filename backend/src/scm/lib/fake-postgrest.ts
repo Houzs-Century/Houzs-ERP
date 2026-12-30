@@ -397,6 +397,7 @@ export function fakeSb(
       },
       limit(n: number) { limitN = n; return builder; },
       range(from: number, to: number) { rangeFrom = from; rangeTo = to; return builder; },
+      abortSignal: () => q,
       maybeSingle: async () => {
         const settled = settle();
         if (settled.error) return { data: null, error: settled.error };

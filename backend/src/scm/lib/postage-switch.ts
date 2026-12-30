@@ -16,8 +16,9 @@ export const POSTAGE_OFF = { error: 'postage_off', message: 'Postage by SPX is t
 type Row = { value: string; updated_at: string };
 
 /** Reads the switch from the database at every call: when it is turned off, the next request must know. Throws on a failed read. */
-export async function readPostageSwitch(sb: Sb): Promise<PostageSwitch> {
-  const { data, error } = await sb.from('app_config').select('value, updated_at').eq('key', POSTAGE_SWITCH_KEY).maybeSingle();
+export async function readPostageSwitch(sb: Sb, giveUp: AbortSignal | null): Promise<PostageSwitch> {
+  const asked = sb.from('app_config').select('value, updated_at').eq('key', POSTAGE_SWITCH_KEY);
+  const { data, error } = await (giveUp ? asked.abortSignal(giveUp) : asked).maybeSingle();
   if (error) throw new Error(`Could not read whether postage by SPX is on: ${error.message}`);
   const row = data as Row | null;
   if (!row) return { on: false, changedBy: null, changedAt: null };
@@ -25,13 +26,13 @@ export async function readPostageSwitch(sb: Sb): Promise<PostageSwitch> {
   return { on: value.on === true, changedBy: typeof value.by === 'string' ? value.by : null, changedAt: row.updated_at };
 }
 
-export const postageIsOn = async (sb: Sb): Promise<boolean> => (await readPostageSwitch(sb)).on;
+export const postageIsOn = async (sb: Sb): Promise<boolean> => (await readPostageSwitch(sb, null)).on;
 
-/** Whether to show the postage screens, for `/auth/me`. A failed read hides them instead of stopping the sign-in; the server still decides at every call. */
+/** Whether to show the postage screens, for `/auth/me`. A read that fails or takes over 3 seconds hides them instead of stopping the sign-in; the server still decides at every call. */
 export async function postageShownInErp(env: Env): Promise<boolean> {
   if (!isSupabaseConfigured(env)) return false;
   try {
-    return await postageIsOn(getSupabaseService(env));
+    return (await readPostageSwitch(getSupabaseService(env), AbortSignal.timeout(3000))).on;
   } catch (e) {
     console.error('[postage-switch]', e);
     return false;

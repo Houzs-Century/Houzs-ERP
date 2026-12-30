@@ -16,7 +16,7 @@ const failed = (c: Ctx, message: string, e: unknown) => {
 
 /** GET /postage-switch: is postage by SPX on, and who changed it last. */
 export async function postageSwitchHandler(c: Ctx) {
-  try { return c.json(await readPostageSwitch(c.get('supabase'))); } catch (e) { return failed(c, 'Could not read whether postage by SPX is on.', e); }
+  try { return c.json(await readPostageSwitch(c.get('supabase'), null)); } catch (e) { return failed(c, 'Could not read whether postage by SPX is on.', e); }
 }
 
 /** GET /postage-switch/still-open: what is unfinished, for the dialog that turns it off. */
@@ -35,7 +35,7 @@ export async function setPostageSwitchHandler(c: Ctx) {
   const sb = c.get('supabase');
   const user = c.get('houzsUser');
   try {
-    const now = await readPostageSwitch(sb);
+    const now = await readPostageSwitch(sb, null);
     if (now.on === on) return c.json(now);
     const saved = await savePostageSwitch(sb, on, user?.name || user?.email || 'Unknown');
     await writeAudit(c.env, {
