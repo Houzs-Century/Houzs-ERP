@@ -1814,7 +1814,7 @@ grns.patch('/:id', async (c) => {
         item_code: string; material_name: string | null; unit_price_sen: number | null;
         item_group?: string | null; variants?: VariantAttrs | null;
       }>;
-      const consumedLock = await grnReverseWouldGoNegative(sb, oldWh, lineList);
+      const consumedLock = await grnReverseWouldGoNegative(sb, oldWh, lineList, id);
       if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
 
       const docMoves = await loadDocMoves(sb, { sourceDocTypes: ['GRN'], docId: id, companyId: co.companyId });
@@ -2264,7 +2264,7 @@ grns.patch('/:id/items/:itemId', async (c) => {
       } else if (newAccepted < prevAccepted) {
         guardLines.push({ qty_accepted: prevAccepted - newAccepted, item_code: matCode, item_group: effGroup, variants: effVariants });
       }
-      const consumedLock = await grnReverseWouldGoNegative(sb, editWarehouseId, guardLines);
+      const consumedLock = await grnReverseWouldGoNegative(sb, editWarehouseId, guardLines, grnId);
       if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
     }
   }
@@ -2438,7 +2438,7 @@ grns.delete('/:id/items/:itemId', async (c) => runScmPgCommand(c, async (
       const { data: grnHead } = await sb.from('grns').select('warehouse_id').eq('id', grnId).maybeSingle();
       const warehouseId = (grnHead as { warehouse_id: string | null } | null)?.warehouse_id
         ?? (await defaultWarehouseId(sb, activeCompanyId(c)));
-      const consumedLock = await grnReverseWouldGoNegative(sb, warehouseId, [lg]);
+      const consumedLock = await grnReverseWouldGoNegative(sb, warehouseId, [lg], grnId);
       if (consumedLock) return refuseWithoutWriting(c, consumedLock, 409);
     }
   }
