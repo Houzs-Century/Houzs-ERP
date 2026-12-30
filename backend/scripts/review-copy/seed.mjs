@@ -137,7 +137,7 @@ export const SECTIONS = [
 
     ctx.departments = {};
     for (const [i, name] of ["Management", "Sales", "Logistics", "Warehouse", "Procurement"].entries()) {
-      ctx.departments[name] = (await put(tx, "public.departments", { name, sort_order: i + 1 })).id;
+      ctx.departments[name] = (await put(tx, "public.departments", { name, color: "slate", sort_order: i + 1 })).id;
     }
     ctx.positions = {};
     for (const [i, [name, department]] of [
@@ -359,7 +359,7 @@ export const SECTIONS = [
       });
     }
     // Sales Attending on the running fair: what the New Sales Order form fills the Fair box from.
-    ctx.salesRep ??= (await put(tx, "public.sales_reps", { code: "DEMO-REP-1", name: REVIEWER_NAME, user_id: ctx.reviewer })).id;
+    ctx.salesRep ??= (await put(tx, "public.sales_reps", { code: "DEMO-REP-1", name: REVIEWER_NAME, user_id: ctx.reviewer, status: "active" })).id;
     await put(tx, "public.project_sales_attendees", { project_id: ctx.projects[1], sales_rep_id: ctx.salesRep });
     // The phone's Defect List reads the photos on a fair's "Defect List" checklist item; the pictures
     // themselves go into the copy's bucket (pictures.mjs).
@@ -650,15 +650,18 @@ export const SECTIONS = [
         warehouse_id: ctx.warehouses[0], road_tax_expiry: addDays(ctx.today, 120), insurance_expiry: addDays(ctx.today, 150),
       })).id);
     }
-    const drivers = await tx`SELECT id, user_id FROM scm.drivers WHERE company_id = ${ctx.co} AND user_id IN ${tx([ctx.reviewer, ...ctx.colleagues])}`;
-    let myDriver = drivers.find((d) => d.user_id === ctx.reviewer)?.id;
-    myDriver ??= (await put(tx, "scm.drivers", {
-      company_id: ctx.co, user_id: ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: REVIEWER_NAME, phone: "", in_house: true, active: true,
-    })).id;
-    const helper = await tx`SELECT id FROM scm.helpers WHERE company_id = ${ctx.co} AND user_id = ${ctx.colleagues[3]}`;
-    const helperId = helper[0]?.id ?? (await put(tx, "scm.helpers", {
-      company_id: ctx.co, helper_code: `${ctx.tag}-HLP-1`, name: "Devi Kumar", in_house: true, active: true, user_id: ctx.colleagues[3],
-    })).id;
+    // One driver and one helper record per person, whichever company it is in, and a driver's page lists
+    // their stops in every company: the second company's runs belong to a driver with no login.
+    const [own] = await tx`SELECT id FROM scm.drivers WHERE user_id = ${ctx.reviewer}`;
+    const driverName = own ? "Omar Halim" : REVIEWER_NAME;
+    const { id: driverId } = await put(tx, "scm.drivers", {
+      company_id: ctx.co, user_id: own ? null : ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: driverName, phone: "", in_house: true, active: true,
+    });
+    const [helping] = await tx`SELECT id FROM scm.helpers WHERE user_id = ${ctx.colleagues[3]}`;
+    const helper = await put(tx, "scm.helpers", {
+      company_id: ctx.co, helper_code: `${ctx.tag}-HLP-1`, name: "Devi Kumar", in_house: true, active: true, user_id: helping ? null : ctx.colleagues[3],
+    });
+    const helperId = helping?.id ?? helper.id;
     for (const [i, lorry] of lorries.entries()) {
       await put(tx, "scm.lorry_mileage_readings", {
         company_id: ctx.co, lorry_id: lorry, reading_date: addDays(ctx.today, -7), odometer_km: 41000 + i * 900, source: "MANUAL",
@@ -672,15 +675,15 @@ export const SECTIONS = [
     for (let ahead = 0; ahead < ctx.driverDays; ahead += 1) {
       const day = addDays(ctx.today, ahead);
       const trip = await put(tx, "scm.trips", {
-        company_id: ctx.co, trip_no: `${ctx.tag}-TRIP-${n(ahead + 1)}`, trip_date: day, driver_id: myDriver, lorry_id: lorries[0],
+        company_id: ctx.co, trip_no: `${ctx.tag}-TRIP-${n(ahead + 1)}`, trip_date: day, driver_id: driverId, lorry_id: lorries[0],
         helper_1_id: helperId, warehouse_id: ctx.warehouses[0], trip_type: "DELIVERY", status: ahead ? "PLANNED" : "IN_PROGRESS",
       });
       for (const seq of ahead ? [1, 2] : [1, 2, 3]) {
         stopNo += 1;
         const order = await ctx.runOrder(tx, stopNo, day);
-        const d = await ctx.delivery(tx, `${ctx.tag}-DO-${n(stopNo)}`, order, "LOADED", day, { driver_id: myDriver, driver_name: REVIEWER_NAME });
+        const d = await ctx.delivery(tx, `${ctx.tag}-DO-${n(stopNo)}`, order, "LOADED", day, { driver_id: driverId, driver_name: driverName });
         await put(tx, "scm.delivery_order_crew", {
-          company_id: ctx.co, do_id: d.id, driver_1_id: myDriver, driver_1_name: REVIEWER_NAME,
+          company_id: ctx.co, do_id: d.id, driver_1_id: driverId, driver_1_name: driverName,
           helper_1_id: helperId, lorry_id: lorries[0], lorry_plate: `${ctx.tag} ${LORRY_NUMBERS[0]}`,
         });
         await put(tx, "scm.trip_stops", {
@@ -752,7 +755,7 @@ export const SECTIONS = [
     }
     const fair = ctx.projects[2];
     await put(tx, "public.project_finance", { project_id: fair, rental: 12000, updated_at: `${addDays(ctx.today, -1)} 02:00:00`, updated_by: ctx.reviewer });
-    const [project] = await tx`SELECT code, name, to_jsonb(updated_at)::text AS stamp FROM public.projects WHERE id = ${fair}`;
+    const [project] = await tx`SELECT code, name, coalesce(to_jsonb(updated_at)::text, 'null') AS stamp FROM public.projects WHERE id = ${fair}`;
     changes.push(proposedChange({
       company, path: `/api/projects/${fair}/finance`, beforePath: `/api/projects/${fair}`, routeKey: "PATCH /api/projects/:id/finance",
       module: "projects", field: "rental", from: 12000, to: 10500, stamp: project.stamp, risk: "money: rates, pay, fees, charges, finance or KPI pay",

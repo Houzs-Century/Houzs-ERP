@@ -371,22 +371,32 @@ describe('the handler', () => {
   });
 });
 
-describe('nothing deploys it', () => {
+describe('only its rebuild deploys it', () => {
   const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const block = read('../wrangler.toml').split(/^\[env\.review\]$/m)[1] ?? '';
+  const [rest = '', block = ''] = read('../wrangler.toml').split(/^\[env\.review\]$/m);
 
-  test('the env has no cron, no public address and no database or key-value id of its own yet', () => {
+  test('the env has no cron, no queue and no public address, and shares no database, store or bucket', () => {
     expect(block).toMatch(/^main = "src\/review\/index\.ts"$/m);
     expect(block).toMatch(/^workers_dev = false$/m);
     expect(block).toMatch(/^preview_urls = false$/m);
     expect(block).toMatch(/^\[env\.review\.triggers\]\ncrons = \[\]$/m);
-    expect(block).not.toMatch(/hyperdrive\]\]|kv_namespaces|queues|^id =|^routes?\b/m);
+    expect(block).not.toMatch(/queues|^routes?\b/m);
+    const ids = [...block.matchAll(/^id = "([0-9a-f]{32})"$/gm)].map((m) => m[1]!);
+    expect(ids).toHaveLength(2);
+    for (const own of [...ids, 'houzs-erp-review']) expect(rest).not.toContain(`"${own}"`);
+    expect(block).not.toMatch(/supabase\.co|REVIEW_PROJECT_REF *=|STORE_REVIEW_COPY_EMAIL *=/);
     expect([...block.matchAll(/^bucket_name = "(.+)"$/gm)].map((m) => m[1])).toEqual(Array(4).fill('houzs-erp-review'));
   });
 
-  test('no workflow and no npm script names the env', () => {
+  test('one workflow deploys it, only when a rebuild is confirmed, and the website reaches it by binding', () => {
     const dir = fileURLToPath(new URL('../../.github/workflows', import.meta.url));
-    const commands = [...readdirSync(dir).map((f) => readFileSync(`${dir}/${f}`, 'utf8')), read('../package.json'), read('../../package.json')];
-    for (const text of commands) expect(text).not.toMatch(/(--env|-e)[ =]["']?review\b/);
+    const names = /(--env|-e)[ =]["']?review\b/;
+    expect(readdirSync(dir).filter((f) => names.test(readFileSync(`${dir}/${f}`, 'utf8')))).toEqual(['review-copy.yml']);
+    for (const p of ['../package.json', '../../package.json']) expect(read(p)).not.toMatch(names);
+    const step = read('../../.github/workflows/review-copy.yml').split(/^ {6}- /m).filter((s) => names.test(s));
+    expect(step).toHaveLength(1);
+    expect(step[0]).toContain("if: inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY'");
+    expect(read('../../.github/workflows/review-copy.yml')).toContain("environment: ${{ inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY' && 'Production' || '' }}");
+    expect(read('../../frontend/wrangler.toml')).toMatch(/^\[\[services\]\]\nbinding = "REVIEW_APP"\nservice = "houzs-erp-review"$/m);
   });
 });
