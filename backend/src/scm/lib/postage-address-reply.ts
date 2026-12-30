@@ -44,7 +44,7 @@ async function confirmOutcome(sb: Sb, companyIds: readonly number[], head: SoHea
   const { data, error } = await sb.from('wa_message_log').select('payload').in('company_id', [...companyIds]).eq('doc_no', String(head.doc_no)).eq('success', true)
     .like('payload', `%"automation":"${KIND_AUTOMATION.postage}"%`).order('created_at', { ascending: false }).limit(1);
   if (error) return { problem: NOT_READ };
-  const sent = (data as Array<{ payload: string }> | null)?.[0];
+  const sent = (data as Array<{ payload: string }>).at(0);
   let shown = joinDeliveryAddress(head);
   if (sent) {
     try { shown = text((JSON.parse(sent.payload) as { attributes?: { delivery_address?: unknown } }).attributes?.delivery_address) || shown; } catch { return { problem: NOT_READ }; }
@@ -58,7 +58,7 @@ async function confirmOutcome(sb: Sb, companyIds: readonly number[], head: SoHea
 async function townProblem(sb: Sb, f: ReplyFields): Promise<{ problem: string } | { city: string }> {
   const { data, error } = await sb.from('my_localities').select('city, state').eq('postcode', f.postcode).limit(200);
   if (error) return { problem: 'The postcode could not be checked when the reply came.' };
-  const towns = (data ?? []) as Array<{ city: string | null; state: string | null }>;
+  const towns = data as Array<{ city: string | null; state: string | null }>;
   if (towns.length === 0) return { problem: `Postcode ${f.postcode} is not in the postcode list.` };
   if (!towns.some((t) => canonicalizeMyState(t.state) === f.state)) return { problem: `Postcode ${f.postcode} is not in ${f.state}.` };
   return { city: towns.map((t) => t.city?.trim() ?? '').find((c) => c.toLowerCase() === f.city.toLowerCase()) ?? f.city };
@@ -95,13 +95,12 @@ async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFie
   return { patch: { ...converted, debtor_name: f.name, phone: f.phone, address1, address2, address3, address4, city: town.city, postcode: f.postcode }, soChanged: true };
 }
 
-const AUDIT_NAME: Record<string, string> = {
+const SO_FIELDS: Record<string, string> = {
   debtor_name: 'debtorName', phone: 'phone', address1: 'address1', address2: 'address2', address3: 'address3', address4: 'address4', city: 'city', postcode: 'postcode',
-  postage_converted_at: 'postageConvertedAt',
 };
 
 function auditChanges(head: SoHead, patch: Patch, reply: CustomerReply): FieldChange[] {
-  const plain = Object.entries(AUDIT_NAME).filter(([col]) => col in patch && (patch[col] ?? null) !== (head[col] ?? null)).map(([col, field]) => ({ field, from: head[col] ?? null, to: patch[col] ?? null }));
+  const plain = [...Object.entries(SO_FIELDS), ['postage_converted_at', 'postageConvertedAt'] as const].filter(([col]) => col in patch && (patch[col] ?? null) !== (head[col] ?? null)).map(([col, field]) => ({ field, from: head[col] ?? null, to: patch[col] ?? null }));
   const parcel = 'postage_address' in patch ? [{ field: 'postageAddress', from: parcelAddressText(ownAddress(head)), to: parcelAddressText(patch.postage_address as ParcelAddress) }] : [];
   return [{ field: 'customerReply', from: null, to: reply.words }, ...plain, ...parcel];
 }
@@ -111,23 +110,25 @@ const onRecord = (sb: Sb, head: SoHead, changes: FieldChange[], note: string) =>
   statusSnapshot: text(head.status) || null, source: 'chat-callback', note,
 });
 
-/** Marks the SO for staff without its version, so a save in progress cannot lose the reply: no editor writes these two columns. */
 async function markOnly(sb: Sb, companyId: number, docNo: string, reply: CustomerReply, problem: string): Promise<void> {
   const { data, error } = await scopeToCompanyId(sb.from('mfg_sales_orders').update({
     postage_address_status: 'TO_UPDATE', postage_customer_reply: { ...reply, problem },
   }), companyId).eq('doc_no', docNo).select('doc_no');
-  if (error || (data ?? []).length === 0) throw new ChatTapLogFailed(`${docNo}: the reply was logged but the SO was not marked`);
+  if (error || data.length === 0) throw new ChatTapLogFailed(`${docNo}: the reply was logged but the SO was not marked`);
 }
 
 async function afterSave(sb: Sb, companyId: number, docNo: string, converted: boolean, soChanged: boolean): Promise<void> {
   try {
-    if (soChanged) await enqueueEdit(sb, { companyId, docType: 'SO', docNo, touchedFields: ['address1', 'address2', 'address3', 'address4', 'city', 'postcode', 'phone', 'debtor_name'] });
+    if (soChanged) await enqueueEdit(sb, { companyId, docType: 'SO', docNo, touchedFields: Object.keys(SO_FIELDS) });
   } catch (e) { console.error(`[postage-reply] ${docNo}: the new address was not queued for AutoCount:`, e); }
   if (!converted) return;
   try { await enqueueStockAllocationRecompute(sb, 'postage-reply'); } catch (e) { console.error(`[postage-reply] ${docNo}: stock was not queued to run again:`, e); }
 }
 
-/** Puts one customer reply on one SO. The caller has logged it, so a reply that cannot be used marks the SO for staff. */
+/**
+ * Puts one customer reply on one SO. The caller has logged it, so a reply that cannot be used marks the SO for staff. When
+ * the SO cannot be saved, only the mark and the reply are written, without its version: no SO editor writes those two columns.
+ */
 export async function applyPostageReply(sb: Sb, companyId: number, companyIds: readonly number[], docNo: string, reply: CustomerReply): Promise<ChatTapResult['so_request']> {
   let problem = NOT_READ;
   try {
@@ -162,14 +163,16 @@ export async function applyPostageReply(sb: Sb, companyId: number, companyIds: r
   return { written: true, reason: 'address_to_update' };
 }
 
-/** Takes back the log row of a reply that reached no SO: the sender tries again, and must not be told it is a repeat. */
 async function forgetTap(sb: Sb, companyId: number, docNo: string, callbackId: string): Promise<void> {
   const { error } = await scopeToCompanyId(sb.from('wa_message_log').delete(), companyId)
     .eq('source', 'chat-callback').eq('doc_no', docNo).like('payload', `%"callback_id":"${callbackId}"%`);
   if (error) console.error(`[postage-reply] ${docNo}: the log row of ${callbackId} was not removed, so a second try will be read as a repeat:`, error);
 }
 
-/** `recordChatTap` for the two postage events: the log row first, then the SO. Only the postage company's SOs go by post. */
+/**
+ * `recordChatTap` for the two postage events: the log row first, then the SO. Only the postage company's SOs go by post.
+ * The log row of a reply that reached no SO is taken back, so the sender's next try is not read as a repeat.
+ */
 export function postageTapRecorder(reply: CustomerReply, postageCompanyId: number | null, companyIds: readonly number[]) {
   return async (client: Parameters<typeof logChatTap>[0], input: ChatTapInput): Promise<ChatTapResult> => {
     const { companyId, docNo } = input;

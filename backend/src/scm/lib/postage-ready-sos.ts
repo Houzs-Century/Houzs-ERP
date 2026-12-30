@@ -122,10 +122,9 @@ export async function readPostageSos(
   return { ok: true, sos };
 }
 
-/** An SO whose customer replied with another address after a postage DO was made. `words`: the reply as sent. */
+/** An SO whose customer replied with another address after a postage DO was made, so it is on no list of SOs to post. `words`: the reply as sent. */
 export type AddressUpdate = { soNumber: string; customerName: string | null; doNumbers: string[]; words: string };
 
-/** The replies that came too late for a postage DO still on its way: no list of SOs to post has these SOs any more. Null when they cannot be read. */
 async function lateReplies(sb: Sb, companyId: number, salespeople: string[] | null): Promise<AddressUpdate[] | null> {
   const asked = await paginateAll<{ doc_no: string; debtor_name: string | null; postage_customer_reply: CustomerReply | null }>((from, to) =>
     applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name, postage_customer_reply'), companyId), salespeople)
