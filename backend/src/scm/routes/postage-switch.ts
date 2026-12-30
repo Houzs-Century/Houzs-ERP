@@ -29,7 +29,8 @@ export async function postageStillOpenHandler(c: Ctx) {
 
 /** PUT /postage-switch { on }: for both companies. Already so: nothing is written. */
 export async function setPostageSwitchHandler(c: Ctx) {
-  const body = await c.req.json<{ on?: unknown }>().catch(() => null);
+  let body: { on?: unknown } | null;
+  try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json', message: 'The request could not be read. Please try again.' }, 400); }
   const on = body?.on;
   if (typeof on !== 'boolean') return c.json({ error: 'invalid_body', message: 'Say whether to turn it on or off.' }, 400);
   const sb = c.get('supabase');
