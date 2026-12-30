@@ -153,4 +153,27 @@ describe("DataTable row windowing", () => {
     expect(screen.getByText("Row 0000")).toBeTruthy();
     expect(height()).toBe(64 * rowHeight);
   });
+
+  it("does not move the rows under the reader when rows of another height come into view", () => {
+    const heightOf = (i: number) => (i % 40 < 20 ? 26 : 78);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return this.matches("tr[data-vrow]") ? heightOf(Number(this.dataset.rowkey)) : 0;
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    render(<DataTable tableId="win-mixed" embedded columns={columns} rows={ROWS} getRowKey={(r) => r.id} />);
+    const body = document.querySelector("tbody")!;
+    for (let past = 0; past <= 12_000; past += 260) {
+      vi.spyOn(body, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -past, 1000, 0));
+      act(() => {
+        window.dispatchEvent(new Event("scroll"));
+        frames.splice(0).forEach((frame) => frame(0));
+      });
+      const first = Number(document.querySelector<HTMLElement>("tbody tr[data-vrow]")!.dataset.rowkey);
+      const space = Number.parseFloat(document.querySelector<HTMLElement>("tbody tr[aria-hidden] td")!.style.height);
+      const above = Array.from({ length: first }, (_, i) => heightOf(i)).reduce((a, b) => a + b, 0);
+      if (first > 0) expect(space, `space above row ${first}`).toBe(above);
+    }
+  });
 });
