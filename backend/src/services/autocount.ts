@@ -210,11 +210,9 @@ export function isAutoCountWritesDisabled(): boolean {
 
 /**
  * Inbound-sync kill switch. When AUTOCOUNT_SYNC_DISABLED="true" (wrangler.toml
- * [vars]), every AutoCount PULL is skipped — the cron handler and the manual
- * /api/sync routes check this so no data is fetched from AutoCount. Non-AutoCount
- * cron work (ASSR alerts, SLA, reminders, points) keeps running. Env-driven so
- * it flips with a one-line var change + deploy, no code edit. Set 2026-06-13 at
- * the owner's request ("暂时关闭, 不需要数据进来"); flip the var to re-enable.
+ * [vars]), the scheduled AutoCount pull is skipped. Reads a person asks for, one
+ * order at a time in a Service Case (Pull, Lookup, Create Case), are not gated by
+ * it (owner 2026-12-30). Non-AutoCount cron work keeps running.
  */
 export function isAutoCountSyncDisabled(env: {
   AUTOCOUNT_SYNC_DISABLED?: string;

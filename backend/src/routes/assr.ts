@@ -37,7 +37,7 @@ import { runSlaEscalation } from "../services/assrEscalation";
 import { issueStaffToken, issueSalesToken, revokeCaseTokens } from "../services/caseTracking";
 import { sendEmail, publicUrl } from "../services/email";
 import { resolveCompanyCode, getBrandingForCompany } from "../services/branding";
-import { AutoCountClient, routeRegion, isAutoCountSyncDisabled } from "../services/autocount";
+import { AutoCountClient, routeRegion } from "../services/autocount";
 import { upsertSalesOrder } from "../services/pull";
 import { requirePermission, requireAnyPermission } from "../middleware/auth";
 import { baseKeyOf, isThumbKey, THUMB_MAX_BYTES, thumbKeyFor } from "../services/photoThumbs";
@@ -1192,9 +1192,6 @@ app.get("/delivery-issue/:issueId/photo/:n{[0-9]+}", requireServiceCaseAccess(["
 app.post("/resync-so/:docNo", requirePermission("service_cases.write"), async (c) => {
   const docNo = (c.req.param("docNo") ?? "").trim();
   if (!docNo) return c.json({ error: "docNo required" }, 400);
-  if (isAutoCountSyncDisabled(c.env)) {
-    return c.json({ error: "AutoCount sync is disabled (AUTOCOUNT_SYNC_DISABLED)" }, 503);
-  }
 
   let so;
   try {
