@@ -4,7 +4,7 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { Env, Variables } from '../src/scm/env';
 
 const tables: Record<string, Row[]> = {};
-const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false };
+const hook = { beforeCancel: null as (() => void) | null, historyFails: false, failRead: false, mode: undefined as string | undefined };
 
 function client() {
   const sb = fakeSb(tables);
@@ -31,7 +31,7 @@ function client() {
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => client() }));
 vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  stockTxFor: () => async (work: (tx: unknown) => Promise<{ ok: boolean }>) => {
+  stockTxFor: (env: { DO_SHIP_MODE?: string }) => env.DO_SHIP_MODE === 'two-step' ? null : async (work: (tx: unknown) => Promise<{ ok: boolean }>) => {
     hook.beforeCancel?.();
     const before = structuredClone(tables);
     const out = await work(client());
@@ -42,16 +42,16 @@ vi.mock('../src/scm/lib/stock-post-tx', async (orig) => ({
 
 const { deliveryOrdersMfg } = await import('../src/scm/routes/delivery-orders-mfg');
 
-async function post(path: string, body: Row) {
+async function post(path: string, body: Row, user: Row = {}) {
   const app = new Hono<{ Bindings: Env; Variables: Variables }>();
   app.use('*', async (c, next) => {
-    c.set('user', { id: 7, name: 'Ops', permissions_set: new Set(['*']) } as never);
+    c.set('user', { id: 7, name: 'Ops', permissions_set: new Set(['*']), ...user } as never);
     c.set('companyId', 1);
     c.set('supabase', client() as never);
     await next();
   });
   app.route('/', deliveryOrdersMfg);
-  const res = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, {} as never);
+  const res = await app.request(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, (hook.mode ? { DO_SHIP_MODE: hook.mode } : {}) as never);
   return { status: res.status, json: (await res.json()) as Row, noWrite: [...res.headers.values()].some((v) => /no.?write/i.test(v)) };
 }
 
@@ -69,7 +69,7 @@ const doLine = (id: string, soItemId: string, code: string, qty: number, doId = 
 
 beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
-  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false });
+  Object.assign(hook, { beforeCancel: null, historyFails: false, failRead: false, mode: undefined });
   Object.assign(tables, {
     mfg_sales_orders: [so('SO-1'), so('SO-2')],
     mfg_sales_order_items: [soLine('mat', 'SO-1', 'MATT', 'MATTRESS', 1), soLine('pil', 'SO-1', 'PILLOW', 'ACCESSORY', 2), soLine('bol', 'SO-2', 'BOLSTER', 'ACCESSORY', 1)],
@@ -164,7 +164,8 @@ describe('Convert to DO with goods on a draft postage DO', () => {
     expect(tables.delivery_order_items).toHaveLength(1);
   });
 
-  test('two postage DOs: when the second cannot be cancelled the first is not either', async () => {
+  test.each([undefined, 'two-step'])('two postage DOs: when the second cannot be cancelled the first is not either (ship mode %s)', async (mode) => {
+    hook.mode = mode;
     tables.delivery_orders!.push(postage({ id: 'post-2', do_number: 'HC-DO-2' }));
     tables.delivery_order_items = [doLine('l1', 'pil', 'PILLOW', 1), doLine('l2', 'pil', 'PILLOW', 1, 'post-2')];
     hook.beforeCancel = () => { tables.delivery_orders!.find((d) => d.id === 'post-2')!.status = 'LOADED'; };
@@ -172,6 +173,30 @@ describe('Convert to DO with goods on a draft postage DO', () => {
     expect(out.status).toBe(409);
     expect(postageStatus()).toBe('DRAFT');
     expect(newDos()).toHaveLength(0);
+  });
+
+  test('keep for a postage DO that was cancelled meanwhile is refused, not sent by lorry', async () => {
+    tables.delivery_orders![0]!.status = 'CANCELLED';
+    const out = await convert({ postageDraft: { 'post-1': 'keep' } });
+    expect(out.status).toBe(409);
+    expect(out.json.error).toBe('postage_do_changed');
+    expect(newDos()).toHaveLength(0);
+  });
+
+  test('one of two postage DOs is being booked: the goods of the other can still go', async () => {
+    tables.delivery_orders!.push(postage({ id: 'post-2', do_number: 'HC-DO-2' }));
+    tables.delivery_orders![0]!.courier_order_ref = 'HC-DO-1';
+    tables.delivery_order_items!.push(doLine('l2', 'bol', 'BOLSTER', 1, 'post-2'));
+    const picks = [{ soItemId: 'pil', qty: 2 }, { soItemId: 'bol', qty: 1 }];
+    expect((await convert({ picks })).json).toMatchObject({ otherGoods: false, canGoOn: true, dos: [{ waiting: true }, { waiting: false }] });
+    const out = await convert({ picks, postageDraft: { 'post-1': 'keep', 'post-2': 'cancel' } });
+    expect(linesOf(out.json.id)).toEqual([['bol', 1]]);
+    expect(postageStatus()).toBe('DRAFT');
+  });
+
+  test('the history names the person behind "log in as"', async () => {
+    await post('/from-sos', { asDraft: true, confirmAddress: true, picks: both, postageDraft: { 'post-1': 'cancel' } }, { impersonator: { id: 1, name: 'Boss', email: null } });
+    expect(tables.entity_audit_log!.find((r) => r.action === 'CANCEL')!.actor_name_snapshot).toBe('Ops [login-as by Boss]');
   });
 
   test('no history row, no cancel and no lorry DO', async () => {
@@ -204,5 +229,9 @@ describe('the New DO form asks the same', () => {
     expect(moved.status).toBe(201);
     expect(linesOf(moved.json.id)).toEqual([['mat', 1], ['pil', 2]]);
     expect(postageStatus()).toBe('CANCELLED');
+  });
+  test('keep with a line of its own beside the SO: that line still goes by lorry', async () => {
+    const out = await save({ items: [{ soItemId: 'pil', itemCode: 'PILLOW', qty: 2 }, { itemCode: 'EXTRA', itemGroup: 'MATTRESS', qty: 1 }], postageDraft: { 'post-1': 'keep' } });
+    expect(out.json.error).not.toBe('kept_on_postage');
   });
 });

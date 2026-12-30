@@ -12,7 +12,7 @@ let question: Record<string, unknown>;
 
 beforeEach(() => {
   bodies.length = 0;
-  question = { companyId: 1, otherGoods: true, dos: [draft(1)] };
+  question = { companyId: 1, otherGoods: true, canGoOn: true, dos: [draft(1)] };
   localStorage.setItem(AUTH_TOKEN_KEY, "test-token");
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
@@ -59,12 +59,23 @@ test("a DO that SPX is booking cannot be cancelled; the other goods can go", asy
 });
 
 test("with no other goods nothing is said about them", async () => {
-  Object.assign(question, { otherGoods: false, dos: [draft(1, { waiting: true })] });
+  Object.assign(question, { otherGoods: false, canGoOn: false, dos: [draft(1, { waiting: true })] });
   const done = convert().catch(() => null);
   await screen.findByText("These goods are being booked with SPX");
   expect(screen.queryByText(/other goods/i)).toBeNull();
   await click(await button("Back"));
   await done;
+});
+
+test("one of two postage DOs is being booked: the question about the other one still comes", async () => {
+  Object.assign(question, { otherGoods: false, canGoOn: true, dos: [draft(1, { waiting: true }), draft(2)] });
+  const done = convert();
+  await click(await button("Convert the other goods"));
+  expect(await screen.findByText("HC-DO-2")).toBeTruthy();
+  await click(screen.getByLabelText(/Cancel the postage DO and send by lorry/));
+  await click(await button("Continue"));
+  await done;
+  expect(bodies[1]!.postageDraft).toEqual({ "do-1": "keep", "do-2": "cancel" });
 });
 
 test("two SOs converted at once are asked one after the other", async () => {

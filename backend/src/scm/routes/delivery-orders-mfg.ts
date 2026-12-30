@@ -1984,6 +1984,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     sb, activeCompanyId(c),
     linkedItems.map((it) => ({ soItemId: it.soItemId as string, qty: Number(it.qty), itemCode: (it.itemCode as string | null) ?? null, itemGroup: (it.itemGroup as string | null) ?? null })),
     (ids) => soRemainingByItemId(sb, ids), body.postageDraft,
+    items.some((it) => !it.soItemId && Number(it.qty ?? 0) > 0 && !isServiceLine({ itemGroup: (it.itemGroup as string | null) ?? null, itemCode: (it.itemCode as string | null) ?? null })),
   );
   if (!postage.ok) { markIdempotencyNoWrite(c); return c.json(postage.body, postage.status); }
   items = cutToLeft(items, postage.left);
@@ -2230,7 +2231,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
-  const notCancelled = await cancelPostageDrafts(sb, stockTxFor(c.env, 'DO_SHIP_MODE'), activeCompanyId(c) ?? 0, postage.cancel, h.do_number, c.get('houzsUser'), user.id);
+  const notCancelled = await cancelPostageDrafts(sb, c.env, activeCompanyId(c) ?? 0, postage.cancel, h.do_number, c.get('houzsUser'), user.id);
   if (notCancelled) return takeBackNewDo(c, sb, h.id, notCancelled);
   await recordDoCreate(sb, c.get('houzsUser'), activeCompanyId(c), h.id, items.length);
   lap('do-write');
@@ -2429,7 +2430,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
 
   const postage = await choosePostageDrafts(
     sb, doCompanyId, pickedIds.map((id) => ({ ...remainingMap.get(id)!, qty: pickQtyById.get(id)! })),
-    async (ids) => new Map(ids.map((id) => [id, remainingMap.get(id)!.remaining])), body.postageDraft,
+    async (ids) => new Map(ids.map((id) => [id, remainingMap.get(id)!.remaining])), body.postageDraft, false,
   );
   if (postage.ok) {
     pickQtyById = new Map([...postage.left].filter(([, qty]) => qty > 0));
@@ -2670,7 +2671,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
       }, 409);
     }
   }
-  const notCancelled = await cancelPostageDrafts(sb, stockTxFor(c.env, 'DO_SHIP_MODE'), doCompanyId ?? 0, postage.cancel, dh.do_number, c.get('houzsUser'), user.id);
+  const notCancelled = await cancelPostageDrafts(sb, c.env, doCompanyId ?? 0, postage.cancel, dh.do_number, c.get('houzsUser'), user.id);
   if (notCancelled) return takeBackNewDo(c, sb, dh.id, notCancelled);
 
   await recomputeTotals(sb, dh.id);

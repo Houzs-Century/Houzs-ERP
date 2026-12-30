@@ -1,4 +1,5 @@
 import { afterResponse } from '../../lib/after-response';
+import { inheritAuditSession } from '../../services/audit-session';
 import type { getSupabaseService } from '../../db/supabase';
 import { isServiceLine } from '../shared';
 import { lineDiscountShare } from '../shared/line-discount-share';
@@ -9,7 +10,7 @@ import { chunkIn } from './paginate-all';
 import { courierGuard, type CourierGuard, type Db } from './postage-courier-lock';
 import { syncSoDeliveredFromDo } from './so-delivery-sync';
 import { recomputeAllocationAfterSave } from './stock-allocation-job';
-import type { StockTx } from './stock-post-tx';
+import { stockTxFor } from './stock-post-tx';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -73,17 +74,23 @@ async function readDrafts(sb: Sb, companyId: number, soItemIds: readonly string[
  * Goods picked for a new DO that are already on a draft postage DO (owner 2026-12-30): staff say whether that DO stays,
  * and the new one is made without those goods, or is cancelled so they go by lorry. Asked only when what is left outside
  * the postage DOs does not cover the pick. `answers` is the request's `postageDraft`, by DO id; a DO without one is asked
- * about, and so is a "cancel" for a DO that SPX is booking now. Nothing is written here: `cancel` goes to
+ * about, and so is a "cancel" for a DO that SPX is booking now; a "keep" for a DO that is no longer a draft is refused.
+ * `moreGoods`: the new DO also has goods that come from no SO line. Nothing is written here: `cancel` goes to
  * `cancelPostageDrafts` once the new DO is saved. A failed read is a refusal, never "no postage DO".
  */
 export async function choosePostageDrafts(
   sb: Sb, companyId: number | null | undefined, picks: readonly PostagePick[], readRemaining: (soItemIds: string[]) => Promise<ReadonlyMap<string, number>>, answers: unknown,
+  moreGoods: boolean,
 ): Promise<PostageDraftChoice> {
   const pickOf = new Map<string, number>();
   for (const p of picks) pickOf.set(p.soItemId, (pickOf.get(p.soItemId) ?? 0) + p.qty);
   if (companyId == null || pickOf.size === 0) return { ok: true, left: pickOf, cancel: [] };
   const read = await readDrafts(sb, companyId, [...pickOf.keys()]);
   if (!read) return UNREAD;
+  const given = answersOf(answers);
+  if (Object.entries(given).some(([id, answer]) => answer === 'keep' && !read.dos.some((d) => d.id === id))) {
+    return { ok: false, status: 409, body: { error: 'postage_do_changed', message: 'A postage DO you chose to keep has just changed. No lorry DO was created. Please check it and try again.' } };
+  }
   if (read.dos.length === 0) return { ok: true, left: pickOf, cancel: [] };
   const remaining = await readRemaining([...pickOf.keys()]);
 
@@ -92,18 +99,21 @@ export async function choosePostageDrafts(
     Math.max(0, (remaining.get(soItemId) ?? 0) - total(lines.filter((l) => l.so_item_id === soItemId && doIds.has(l.delivery_order_id))));
   const every = new Set(read.dos.map((d) => d.id));
   const wanted = (l: DraftLine): boolean => l.so_item_id !== null && (pickOf.get(l.so_item_id) ?? 0) > freeBeside(l.so_item_id, every);
-  const given = answersOf(answers);
   const asked = read.dos.filter((d) => lines.some((l) => l.delivery_order_id === d.id && wanted(l))).map((d) => {
     const waiting = Boolean(d.courier_order_ref || d.courier_tracking_no);
     return { d, waiting, answer: waiting && given[d.id] === 'cancel' ? undefined : given[d.id] };
   });
   if (asked.length === 0) return { ok: true, left: pickOf, cancel: [] };
 
-  const cancelled = new Set(asked.filter((a) => a.answer === 'cancel').map((a) => a.d.id));
-  const kept = new Set([...every].filter((id) => !cancelled.has(id)));
-  const left = new Map([...pickOf].map(([id, qty]) => [id, lines.some((l) => l.so_item_id === id) ? Math.min(qty, freeBeside(id, kept)) : qty]));
+  const leftWithout = (gone: typeof asked) => {
+    const ids = new Set(gone.map((a) => a.d.id));
+    const kept = new Set([...every].filter((id) => !ids.has(id)));
+    return new Map([...pickOf].map(([id, qty]) => [id, lines.some((l) => l.so_item_id === id) ? Math.min(qty, freeBeside(id, kept)) : qty]));
+  };
   const goods = picks.filter((p) => !isServiceLine({ itemGroup: p.itemGroup, itemCode: p.itemCode }));
-  const goodsLeft = (goods.length > 0 ? goods : picks).some((p) => (left.get(p.soItemId) ?? 0) > 0);
+  const hasGoods = (of: ReadonlyMap<string, number>) => moreGoods || (goods.length > 0 ? goods : picks).some((p) => (of.get(p.soItemId) ?? 0) > 0);
+  const left = leftWithout(asked.filter((a) => a.answer === 'cancel'));
+  const goodsLeft = hasGoods(left);
 
   const open = asked.filter((a) => a.answer === undefined);
   if (open.length > 0) {
@@ -116,10 +126,11 @@ export async function choosePostageDrafts(
         otherSos: [...new Set(others.flatMap((l) => read.docOf.get(l.so_item_id ?? '') ?? []))].sort(),
       };
     });
+    const canGoOn = hasGoods(leftWithout(asked.filter((a) => !a.waiting && a.answer !== 'keep')));
     const names = dos.map((q) => q.doNumber).join(', ');
     return {
       ok: false, status: 409,
-      body: { error: 'on_postage_draft', message: `These goods are already on ${names} (postage, draft). Choose whether they stay on it or go by lorry.`, companyId, otherGoods: goodsLeft, dos },
+      body: { error: 'on_postage_draft', message: `These goods are already on ${names} (postage, draft). Choose whether they stay on it or go by lorry.`, companyId, otherGoods: goodsLeft, canGoOn, dos },
     };
   }
   if (!goodsLeft) {
@@ -159,15 +170,17 @@ type Flipped = { ok: true } | { ok: false; missed: PostageDraftToCancel | null; 
 /**
  * Cancels the draft postage DOs whose goods go on `newDoNumber`, with their history rows, all or none. Null when it is
  * done; a refusal when nothing was cancelled, and the caller takes the new DO away again. A DO that SPX started to
- * book after the question is not cancelled. A draft took no stock, and a postage DO never goes to AutoCount.
+ * book after the question is not cancelled. Always one transaction, whatever DO_SHIP_MODE says. A draft took no stock,
+ * and a postage DO never goes to AutoCount.
  */
 export async function cancelPostageDrafts(
-  sb: Sb, runTx: StockTx | null, companyId: number, drafts: readonly PostageDraftToCancel[], newDoNumber: string, actor: Actor, staffId: string,
+  sb: Sb, env: Parameters<typeof stockTxFor>[0], companyId: number, drafts: readonly PostageDraftToCancel[], newDoNumber: string, actor: Actor, staffId: string,
 ): Promise<PostageDraftRefusal | null> {
   if (drafts.length === 0) return null;
   const at = new Date().toISOString();
   const reason = `The goods go by lorry on ${newDoNumber}`;
   const work = async (db: Db): Promise<Flipped> => {
+    inheritAuditSession(sb, db);
     for (const d of drafts) {
       const write = scopeToCompanyId(db.from('delivery_orders').update({ status: 'CANCELLED', updated_at: at }).eq('id', d.id), companyId).eq('status', 'DRAFT');
       const { data, error } = await d.guard.whileUnlocked(write).select('id') as { data: { id: string }[] | null; error: { message: string } | null };
@@ -181,7 +194,8 @@ export async function cancelPostageDrafts(
     }
     return { ok: true };
   };
-  const out = runTx ? await runTx(work) : await work(sb);
+  const runTx = stockTxFor({ ...env, DO_SHIP_MODE: 'atomic' }, 'DO_SHIP_MODE');
+  const out = runTx ? await runTx(work) : { ok: false as const, reason: 'no transaction' };
   if (!out.ok) {
     console.error('[postage-draft-choice] the postage DO was not cancelled:', out.reason);
     const missed = 'missed' in out ? out.missed : null;

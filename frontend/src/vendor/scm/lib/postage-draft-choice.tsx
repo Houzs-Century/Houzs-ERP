@@ -10,14 +10,15 @@ export type PostageDraft = {
   goods: { name: string; qty: number }[]; otherSos: string[];
 };
 export type PostageDraftAnswer = 'keep' | 'cancel';
-type Asked = { postageDo: PostageDraft; companyId: number | null; otherGoods: boolean };
+type Refusal = { companyId: number | null; otherGoods: boolean; canGoOn: boolean };
+type Asked = Refusal & { postageDo: PostageDraft };
 
 const BTN = 'inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-[13px] font-semibold disabled:opacity-50 sm:min-h-[40px]';
 const PLAIN = `${BTN} border border-border bg-surface text-ink`;
 const MAIN = `${BTN} bg-primary text-white`;
 
 /** Asks what happens to goods that are already on a postage DO. Desktop and phone (a bottom sheet there). */
-export function PostageDraftDialog({ postageDo, companyId, otherGoods, onAnswer, onBack }: Asked & { onAnswer: (answer: PostageDraftAnswer) => void; onBack: () => void }) {
+export function PostageDraftDialog({ postageDo, companyId, otherGoods, canGoOn, onAnswer, onBack }: Asked & { onAnswer: (answer: PostageDraftAnswer) => void; onBack: () => void }) {
   const [picked, setPicked] = useState<PostageDraftAnswer | null>(null);
   const { doId, doNumber, createdAt, waiting, goods, otherSos } = postageDo;
   const options = [
@@ -56,8 +57,8 @@ export function PostageDraftDialog({ postageDo, companyId, otherGoods, onAnswer,
           <button type="button" className={PLAIN} onClick={onBack}>Back</button>
           {waiting ? (
             <>
-              <a className={otherGoods ? PLAIN : MAIN} href={waitingDoHref(doId, companyId)} target="_blank" rel="noopener noreferrer">Open {doNumber}</a>
-              {otherGoods && <button type="button" className={MAIN} onClick={() => onAnswer('keep')}>Convert the other goods</button>}
+              <a className={canGoOn ? PLAIN : MAIN} href={waitingDoHref(doId, companyId)} target="_blank" rel="noopener noreferrer">Open {doNumber}</a>
+              {canGoOn && <button type="button" className={MAIN} onClick={() => onAnswer('keep')}>Convert the other goods</button>}
             </>
           ) : (
             <button type="button" className={MAIN} disabled={picked === null} onClick={() => picked && onAnswer(picked)}>Continue</button>
@@ -80,13 +81,14 @@ let last: Promise<unknown> = Promise.resolve();
 
 /**
  * Asks about each postage DO of the refusal, one after the other. Null when staff go back. Delivery Planning converts
- * several SOs at once, so a second question waits until the first is answered.
+ * several SOs at once, so a second question waits until the first is answered. `otherGoods`: goods are left for the lorry
+ * when all these DOs are kept; `canGoOn`: goods are left when every DO that can be cancelled is cancelled.
  */
-export function askPostageDrafts(refusal: { companyId: number | null; otherGoods: boolean; dos: PostageDraft[] }): Promise<Record<string, PostageDraftAnswer> | null> {
+export function askPostageDrafts({ dos, ...refusal }: Refusal & { dos: PostageDraft[] }): Promise<Record<string, PostageDraftAnswer> | null> {
   const run = async () => {
     const answers: Record<string, PostageDraftAnswer> = {};
-    for (const postageDo of refusal.dos) {
-      const answer = await ask({ postageDo, companyId: refusal.companyId, otherGoods: refusal.otherGoods });
+    for (const postageDo of dos) {
+      const answer = await ask({ postageDo, ...refusal });
       if (answer === null) return null;
       answers[postageDo.doId] = answer;
     }
