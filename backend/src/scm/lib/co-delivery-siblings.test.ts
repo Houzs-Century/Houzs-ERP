@@ -100,6 +100,20 @@ describe('findDeliverySiblings', () => {
     }
   });
 
+  it.each<[string, Row[], string[]]>([
+    ['is on a lorry DO that has not arrived', [{ status: 'DRAFT', delivery_type: 'LORRY' }], ['HC-SO-PILLOW']],
+    ['goes by courier', [{ status: 'DRAFT', delivery_type: 'POSTAGE' }], []],
+    ['had its lorry DO delivered already', [{ status: 'DELIVERED', delivery_type: null }], []],
+    ['has no DO', [], []],
+  ])('an order marked To Send Postage that %s', async (_name, dos, want) => {
+    const tables = {
+      mfg_sales_orders: [so({ doc_no: 'HC-SO-BED' }), so({ doc_no: 'HC-SO-PILLOW', delivery_message_status: 'To Send Postage' })],
+      delivery_orders: dos.map((d, i) => ({ id: `d${i}`, company_id: 1, so_doc_no: 'HC-SO-PILLOW', ...d })),
+    };
+    const res = await findDeliverySiblings(ctx(fakeSb(tables)), ['HC-SO-BED'], new Map());
+    expect(res.siblings.map((s) => s.so_doc_no)).toEqual(want);
+  });
+
   it('skips a candidate with no phone, and a draft / cancelled order', async () => {
     const rows = [
       so({ doc_no: 'HC-SO-BED' }),

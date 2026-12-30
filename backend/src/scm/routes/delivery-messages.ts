@@ -40,6 +40,7 @@ import {
 } from '../lib/delivery-message-kinds';
 import { salesLocationRegion } from '../../lib/delivery-sheet-feed';
 import { markSentStatus } from '../lib/delivery-message-status';
+import { checkPostageConfirm, type PostageNotSent } from '../lib/postage-confirm-check';
 import { findDeliverySiblings, expandWithSiblings } from '../lib/co-delivery-siblings';
 import { todayMyt } from '../lib/my-time';
 import { pickedDoDates } from '../lib/do-own-date';
@@ -510,6 +511,15 @@ deliveryMessages.post('/send', async (c) => {
     autoIncluded = expanded.autoIncluded;
   }
 
+  let postageNotSent: PostageNotSent[] = [];
+  if (kind === 'postage') {
+    const checked = await checkPostageConfirm(c, soDocNos.filter((d) => !parseDpRowKey(d))).catch((e: Error) => ({ ok: false as const, what: e.message }));
+    if (!checked.ok) return c.json({ error: 'load_failed', reason: `Nothing was sent. Could not read ${checked.what.slice(0, 200)}.` }, 500);
+    const { send } = checked;
+    postageNotSent = checked.notSent;
+    soDocNos = soDocNos.filter((d) => parseDpRowKey(d) || send.includes(d));
+  }
+
   const result = await sendDeliveryMessageForDocs(c, soDocNos, kind, extras);
   if (result.readError) return c.json({ error: result.readError.code, reason: result.readError.reason }, 500);
   const sentDocs = result.sent.flatMap((s) => s.docNos);
@@ -524,7 +534,7 @@ deliveryMessages.post('/send', async (c) => {
   return c.json({
     sent: [...assrResult.sent, ...result.sent],
     failed: [...assrResult.failed, ...result.failed],
-    skipped: [...assrResult.skipped, ...twoDates, ...result.skipped],
+    skipped: [...assrResult.skipped, ...twoDates, ...postageNotSent, ...result.skipped],
     statusNotMoved,
     ...(autoIncluded.length ? { autoIncluded } : {}),
     ...(result.notLogged.length ? { notLogged: result.notLogged } : {}),

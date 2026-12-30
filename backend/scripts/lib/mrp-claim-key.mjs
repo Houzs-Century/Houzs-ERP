@@ -14,7 +14,7 @@
 
 export const DELIVERY_DATE_JUMP_DAYS = 5;
 
-const NOT_YET_CONTACTED = new Set(["To Send Delivery Date", "Not Sent (D)", "Not Sent (A)", "Invalid Data"]);
+const NOT_YET_CONTACTED = new Set(["To Send Delivery Date", "Not Sent (D)", "Not Sent (A)", "Invalid Data", "To Send Postage"]);
 
 function dayOf(v) {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
