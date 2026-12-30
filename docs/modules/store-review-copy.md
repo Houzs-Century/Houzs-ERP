@@ -68,4 +68,4 @@ The pooler host is read from the project's pooler settings; if that fails, set `
 - Put the earlier content back: `STEP=reverse MODE=apply CONFIRM="PUT EARLIER CONTENT BACK"`, after switching off.
 
 ## What has run (as of 2026-12-30)
-Steps 1 to 6 ran against the real services with a one-project token: the plan, the rehearsal, the move, `STEP=check` and `STEP=secrets` all finished, and `review_app` signed in through the pooler. Steps 7 and 8 are done and the Worker is uploaded. UNTESTED until they run: step 9 mode apply, steps 11 and 12, and the undo steps against the real project.
+Steps 1 to 6 ran against the real services with a one-project token: the plan, the rehearsal, the move, `STEP=check` and `STEP=secrets` all finished, and `review_app` signed in through the pooler. Steps 7 and 8 are done and the Worker is uploaded. The rehearsal of step 9 (mode plan) found the invented records did not fit the live structure; that is fixed, and run 52658151049 is the rehearsal after the fix. UNTESTED until they run: step 9 mode apply, steps 11 and 12, and the undo steps against the real project.
