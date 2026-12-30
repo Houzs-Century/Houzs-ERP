@@ -180,7 +180,6 @@ export type SoLineFreezeRead =
       freeze: SoLineFreeze;
       lines: Array<{ id: string; cancelled: boolean; buildKey: string | null }>;
       fullyFrozen: boolean;
-      /** A live Delivery Order carries one of the order's lines, or names the order. */
       onLiveDo: boolean;
     }
   | { ok: false; refusal: DownstreamRefusal };

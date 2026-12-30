@@ -9,7 +9,6 @@ type Sb = ReturnType<typeof getSupabaseService>;
 
 const AMENDMENT_KEYS_ON_THE_PARCEL = ['debtorName', 'phone', 'address1', 'address2', 'address3', 'address4', 'city', 'postcode', 'customerState'];
 
-/** The SOs whose goods are on a live DO or invoice of another SO's number. Null when a table cannot be read. */
 async function sosOnLiveLines(sb: Sb, companyId: number, docNos: string[]): Promise<string[] | null> {
   const items = await chunkIn<{ id: string; doc_no: string }>(docNos, (batch, from, to) =>
     scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, doc_no'), companyId).in('doc_no', batch).order('id').range(from, to));
