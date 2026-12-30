@@ -27,6 +27,7 @@ type Parcel = { id: string; status: string | null; courier_tracking_no: string; 
 const MANAGE_POSTAGE_CAPABILITY = 'scm.do.courier_manage';
 const POSTAGE_SHORT_SOURCE = 'postage_short';
 const CONFIRM_ON_RECORD_WITHIN_MS = 10 * 60_000;
+const ALLOCATION_IS_QUEUED_WITHIN_MS = 60_000;
 const ALLOCATION_SETTLES_WITHIN_MS = 15 * 60_000;
 const MOST_BELLS_PER_RUN = 50;
 const CALLS_AT_ONCE = 6;
@@ -99,8 +100,8 @@ function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly stri
  * rung or when there is nothing to tell; while nobody may manage postage, or after an error, it stays for the next run.
  * A DO that ships while an allocation runs makes it see less stock and nothing delivered, so what is left to deliver is
  * counted again here: a shipped line loses its mark, and one whose stock covers the rest waits for the next allocation.
- * Another SO can look short for the same reason until the queued allocation has run, so a mark waits for that one, but for
- * fifteen minutes at most.
+ * Another SO can look short for the same reason until the next allocation has run. A ship queues that one some seconds
+ * after the goods left, so a mark waits one minute, and while an allocation is queued or running fifteen at most.
  */
 export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: number }> {
   const mayStillChange = await allocationQueuedOrRunning(sb);
@@ -125,7 +126,7 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const confirmSent = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE;
   const isLocked = (l: ShortLine) => confirmSent(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
   const olderThan = (l: ShortLine, ms: number) => Date.parse(l.postage_short_at) < Date.now() - ms;
-  const isSettled = (l: ShortLine) => !mayStillChange || olderThan(l, ALLOCATION_SETTLES_WITHIN_MS);
+  const isSettled = (l: ShortLine) => olderThan(l, mayStillChange ? ALLOCATION_SETTLES_WITHIN_MS : ALLOCATION_IS_QUEUED_WITHIN_MS);
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && olderThan(l, CONFIRM_ON_RECORD_WITHIN_MS))));
 
   const toRing = lines.filter((l) => isShort(l) && isLocked(l) && waitsForStock(l) && isSettled(l)).slice(0, MOST_BELLS_PER_RUN);

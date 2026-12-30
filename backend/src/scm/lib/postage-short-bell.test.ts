@@ -39,7 +39,8 @@ const stock = (qty: number, itemCode = 'PILLOW-1') => {
 };
 const lineOf = (id: string) => tables.mfg_sales_order_items!.find((r) => r.id === id)!;
 const allocate = async () => { expect(await recomputeSoStockAllocation(fakeSb(tables))).toMatchObject({ ok: true }); };
-const ring = () => ringPostageShortages(env, fakeSb(tables) as unknown as Parameters<typeof ringPostageShortages>[1]);
+const ringNow = () => ringPostageShortages(env, fakeSb(tables) as unknown as Parameters<typeof ringPostageShortages>[1]);
+const ring = () => { vi.setSystemTime(Date.now() + 61_000); return ringNow(); };
 const allocationQueued = (yes: boolean) => { tables.stock_allocation_recompute_queue = yes ? [{ job_key: 'GLOBAL', state: 'PENDING' }] : []; };
 const allocateWhile2OfSo1Ship = async (left: number) => {
   const sb = fakeSb(tables);
@@ -154,7 +155,7 @@ describe('stock set aside for postage runs short', () => {
     expect(lineOf('a').postage_short_at).toBeNull();
   });
 
-  it('no bell for an SO that looks short only until the queued allocation runs, because the parcel of another SO left', async () => {
+  it.each([['queued', true], ['about to be queued', false]])('no bell for an SO that looks short only until the allocation %s has run, because the parcel of another SO left', async (_name, queued) => {
     locked();
     so('SO-2');
     item('b', 'SO-2');
@@ -162,8 +163,8 @@ describe('stock set aside for postage runs short', () => {
     stock(4);
     await allocateWhile2OfSo1Ship(2);
     expect(lineOf('b')).toMatchObject({ stock_status: 'PENDING', postage_short_from: 2 });
-    allocationQueued(true);
-    await ring();
+    allocationQueued(queued);
+    await (queued ? ring() : ringNow());
     expect(rung()).toEqual([]);
     await allocate();
     allocationQueued(false);
