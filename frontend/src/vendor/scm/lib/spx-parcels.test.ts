@@ -55,6 +55,11 @@ describe('the parcels of an SO', () => {
   it('stop at 100 parcels', () => {
     expect(plansProblem(plansFor(Array.from({ length: 101 }, (_, i) => so(`SO-${i}`, [line(`x${i}`)]))))).toMatch(/^At most 100 parcels/);
   });
+  it('stop at 200 items, the most the ERP takes in one request', () => {
+    const withLines = (n: number) => plansProblem(plansFor(Array.from({ length: n / 4 }, (_, i) => so(`SO-${i}`, ['a', 'b', 'c', 'd'].map((x) => line(`${x}${i}`))))));
+    expect(withLines(200)).toBe('Check every parcel first.');
+    expect(withLines(204)).toBe('At most 200 items at a time. Untick some SOs.');
+  });
 });
 
 describe('pickup slots', () => {
