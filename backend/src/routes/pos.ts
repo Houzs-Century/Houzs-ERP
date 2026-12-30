@@ -24,7 +24,7 @@ import { writeAudit } from "../services/audit";
 import { addressBlock, isOwnAddress, visitorIp } from "../middleware/rateLimit";
 import { getSupabaseService } from "../db/supabase";
 import { loadKpiUnitsByDoc } from "../scm/lib/kpi-units";
-import { kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type PosKpiRule } from "../scm/lib/pos-kpi-split";
+import { deliveryFeeSenForDocs, kpiSenForDocs, posKpiSenForDocs, posRuleFlags, splitScopeRevenue, type DeliveryFeesOwed, type PosKpiRule } from "../scm/lib/pos-kpi-split";
 import { loadPos2990KpiRules } from "../scm/lib/pos-2990-kpi-rules";
 import { readSalesPlace, salesPlaceFacet, salesPlaceSql, type SalesPlaceEntry } from "../scm/lib/pos-sales-place";
 import { loadCompanyVenueRenames } from "../scm/lib/venue-renames";
@@ -415,6 +415,7 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
   const placeClause = salesPlaceSql(place, renames);
   if (placeClause) { conds.push(placeClause.sql); binds.push(...placeClause.binds); }
 
+  type DocRow = { doc_no: string; so_date: string | null; goods_sen: number | string | null };
   type Agg = { cnt: number; total_sen: number; goods_sen: number };
   // company-scope: `conds` carries `company_id = ?` (built at :366 from the
   // companyContext value read at :298) and aggSql joins it into every WHERE, so
@@ -432,19 +433,21 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
   // binds, so this cannot read an order the aggregate did not count. Verified
   // 2026-08-26.
   const docSql = (extraWhere: string) =>
-    `SELECT doc_no, so_date::text AS so_date FROM scm.mfg_sales_orders WHERE ${[...conds, extraWhere].join(" AND ")}`;
+    `SELECT doc_no, so_date::text AS so_date,
+            COALESCE(mattress_sofa_sen,0)+COALESCE(bedframe_sen,0)+COALESCE(accessories_sen,0)+COALESCE(others_sen,0) AS goods_sen
+       FROM scm.mfg_sales_orders WHERE ${[...conds, extraWhere].join(" AND ")}`;
   // company-scope: both reads use docSql, whose WHERE is the same `conds` the
   // aggregate uses — the company predicate is in there, assembled at :366.
   // Verified 2026-08-26.
   const showroomDocs = await DB.prepare(docSql(showroomWhere))
-    .bind(...binds, ...showroomBinds).all<{ doc_no: string; so_date: string | null }>();
+    .bind(...binds, ...showroomBinds).all<DocRow>();
   const personalDocs = await DB.prepare(docSql("salesperson_id = ?"))
-    .bind(...binds, target?.id ?? me.id).all<{ doc_no: string; so_date: string | null }>();
+    .bind(...binds, target?.id ?? me.id).all<DocRow>();
   const showroomDocNos = showroomDocs.results.map((r) => r.doc_no);
   const personalDocNos = personalDocs.results.map((r) => r.doc_no);
   // company-scope: same docSql, same `conds`.
   const teamDocs = teamWhere
-    ? (await DB.prepare(docSql(teamWhere)).bind(...binds, ...teamIds).all<{ doc_no: string; so_date: string | null }>())
+    ? (await DB.prepare(docSql(teamWhere)).bind(...binds, ...teamIds).all<DocRow>())
         .results
     : [];
   const teamDocNos = teamDocs.map((r) => r.doc_no);
@@ -456,11 +459,12 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
   let kpiUnitsByDoc: Awaited<ReturnType<typeof loadKpiUnitsByDoc>>["unitsByDoc"] = new Map();
   const uses2990Rules = Number(companyId) === 2;
   let rules2990: PosKpiRule[] = [];
+  let deliveryFees: DeliveryFeesOwed = new Map();
   let kpiUnavailable = false;
   const anyDocs = showroomDocNos.length > 0 || personalDocNos.length > 0 || teamDocNos.length > 0;
   if (uses2990Rules && anyDocs) {
     try {
-      rules2990 = await loadPos2990KpiRules(c.req.header("authorization"));
+      ({ rules: rules2990, deliveryFees } = await loadPos2990KpiRules(c.req.header("authorization")));
     } catch (e) {
       kpiUnavailable = true;
       console.error("[pos/sales-stats] 2990 KPI rules unavailable", e instanceof Error ? e.message : String(e));
@@ -483,19 +487,19 @@ pos.get("/sales-stats", auth, companyContext, async (c) => {
       );
     }
   }
-  const card = (r: Agg | null, docNos: string[]) => ({
+  const card = (r: Agg | null, docNos: string[], docs: readonly DocRow[]) => ({
     ...splitScopeRevenue({
       totalSen: Number(r?.total_sen ?? 0),
-      goodsSen: Number(r?.goods_sen ?? 0),
+      goodsSen: Number(r?.goods_sen ?? 0) - deliveryFeeSenForDocs(docs, deliveryFees),
       kpiSen: uses2990Rules
         ? posKpiSenForDocs(docNos, kpiUnitsByDoc, rules2990, soDateByDoc)
         : kpiSenForDocs(docNos, kpiUnitsByDoc, kpiFlags),
     }),
     count: Number(r?.cnt ?? 0),
   });
-  const s = card(showroomRow, showroomDocNos);
-  const p = card(personalRow, personalDocNos);
-  const t = teamWhere ? card(teamRow, teamDocNos) : null;
+  const s = card(showroomRow, showroomDocNos, showroomDocs.results);
+  const p = card(personalRow, personalDocNos, personalDocs.results);
+  const t = teamWhere ? card(teamRow, teamDocNos, teamDocs) : null;
 
   return c.json({
     monthLabel, monthStart, monthEnd,
