@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 /** Mint a key for ONE payment intent. Opaque to the server, which binds it to
  *  the authenticated principal, company, route and exact request payload. */
@@ -78,4 +78,40 @@ export function useIdempotencyKeyFor(intent: string): string {
   const next = { intent, key: newIdempotencyKey() };
   setHeld(next);
   return next.key;
+}
+
+export type UnansweredKey = {
+  /** The key for this content: the held one while its last try has no answer, else a new one. */
+  keyFor(content: unknown): string;
+  /** The server answered (saved): the next press is a new request. */
+  saved(): void;
+  /** The try failed. A 4xx is an answer, so the key is dropped; no answer or a 5xx keeps it. */
+  failed(err: unknown): void;
+};
+
+/** A key for an action whose screen stays mounted and may genuinely repeat the same content (two write-offs of one
+ *  piece each). It is held only while the last try for that content has no answer, so pressing again after a time-out
+ *  replays the first save instead of moving the stock twice. */
+export function createUnansweredKey(mint: () => string = newIdempotencyKey): UnansweredKey {
+  let held: { content: string; key: string } | null = null;
+  return {
+    keyFor(content) {
+      const now = JSON.stringify(content);
+      if (held?.content !== now) held = { content: now, key: mint() };
+      return held.key;
+    },
+    saved() { held = null; },
+    failed(err) {
+      const e = err as { status?: unknown; body?: unknown } | null;
+      const refused = typeof e?.status === "number" && e.status >= 400 && e.status < 500;
+      const stillRunning = typeof e?.body === "string" && e.body.includes('"idempotency_');
+      if (refused && !stillRunning) held = null;
+    },
+  };
+}
+
+export function useUnansweredKey(): UnansweredKey {
+  const ref = useRef<UnansweredKey | null>(null);
+  if (!ref.current) ref.current = createUnansweredKey();
+  return ref.current;
 }

@@ -11,6 +11,7 @@ import {
   useDsReturnToSupplier, type DsCondition, type DsTag, type DeadWhy, type WhyDoc,
 } from '../../../vendor/scm/lib/dead-stock-queries';
 import { useStockAdjustment } from '../../../vendor/scm/lib/stock-queries';
+import { useUnansweredKey } from '../../../lib/idempotency';
 import { primaryWhy, whyShort, whyTooltip } from '../../../vendor/scm/lib/dead-stock-why-label';
 import { writeFailed } from '../../../vendor/scm/lib/mutation-error';
 
@@ -333,6 +334,7 @@ export function useWriteOffAction() {
   const prompt = usePrompt();
   const navigate = useNavigate();
   const post = useStockAdjustment();
+  const retryKey = useUnansweredKey();
   const state = (tag: DsTag): 'ok' | 'held' | null => {
     if (tag.status === 'SHIPPED' || tag.status === 'VOID' || !tag.warehouseId) return null;
     return tag.freeQty > 0 ? 'ok' : 'held';
@@ -356,11 +358,15 @@ export function useWriteOffAction() {
       confirmLabel: 'Write off',
     });
     if (reason == null || !tag.warehouseId) return;
-    post.mutate({
+    const body = {
       warehouseId: tag.warehouseId, notes: `Write off ${tag.dsNo}: ${reason.trim()}`,
       lines: [{ itemCode: tag.itemCode, productName: tag.productName ?? undefined, qty: -qty, reasonCode: tag.condition === 'DAMAGED' ? 'DAMAGE' : 'WRITEOFF',
         batchNo: tag.dsNo, variantKey: tag.variantKey, rackId: tag.rackId, notes: reason.trim() }],
-    }, { onSuccess: (r) => navigate(`/scm/stock-adjustments/${encodeURIComponent(r.id)}`), onError: writeFailed });
+    };
+    post.mutate({ ...body, idempotencyKey: retryKey.keyFor(body) }, {
+      onSuccess: (r) => { retryKey.saved(); navigate(`/scm/stock-adjustments/${encodeURIComponent(r.id)}`); },
+      onError: (e) => { retryKey.failed(e); writeFailed(e); },
+    });
   };
   return { state, run, busy: post.isPending };
 }
