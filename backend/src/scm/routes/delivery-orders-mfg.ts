@@ -125,7 +125,7 @@ import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { postageLockRefusal, savedDoLockRefusal, shippedDoLockRefusal } from '../lib/postage-goods-lock';
-import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, courierMovesStatus, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
+import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, courierMovesStatus, postageGoodsRefusal, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
 import { isLiveDo, settleSoFlow, startSoFlowReads, type SoFlowDocs } from '../lib/so-flow-docs';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
@@ -2985,7 +2985,7 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
      B's stock out. The selected company_id feeds the audit row, not a predicate. */
   const { data: header, error: headerErr } = await scopeToCompany(
     sb.from('delivery_orders')
-      .select('id, status, warehouse_id, do_number, company_id, so_doc_no, debtor_code, debtor_name').eq('id', id), c,
+      .select('id, status, warehouse_id, do_number, company_id, so_doc_no, debtor_code, debtor_name, delivery_type').eq('id', id), c,
   ).maybeSingle();
   if (headerErr) return c.json({ error: 'lookup_failed', reason: headerErr.message }, 500);
   if (!header) return c.json({ error: 'not_found' }, 404);
@@ -3045,6 +3045,9 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
     const locked = await courierLockRefusal(sb, doCompanyId, [id], 'edit');
     if (locked) return c.json(locked.body, locked.status);
   }
+  const byPost = isPostageDo(header as { delivery_type?: string | null })
+    ? postageGoodsRefusal({ itemCode: (it.itemCode as string | null) ?? null, itemGroup: (it.itemGroup as string | null) ?? null }) : null;
+  if (byPost) return c.json(byPost.body, byPost.status);
   if (addWarehouseId && !addIsService) {
     const stockLines = [{
       itemCode: String(it.itemCode ?? ''),
@@ -3199,6 +3202,15 @@ export const addDeliveryOrderItemHandler = async (c: Context<{ Bindings: Env; Va
   if (!Array.isArray(body.items)) return addOneDeliveryOrderItem(c, body, []);
   const lines = body.items as Array<Record<string, unknown>>;
   const batchSoItemIds = lines.map((l) => l?.soItemId).filter((x): x is string => typeof x === 'string' && !!x);
+  const { data: head, error: headErr } = await scopeToCompany(c.get('supabase').from('delivery_orders').select('delivery_type').eq('id', c.req.param('id')), c).maybeSingle();
+  if (headErr) return c.json({ error: 'lookup_failed', reason: headErr.message }, 500);
+  if (head && isPostageDo(head as { delivery_type?: string | null })) {
+    const goods = await resolveItemGroups(c.get('supabase'), lines.map((l) => ({ itemCode: (l?.itemCode as string | null) ?? null, itemGroup: (l?.itemGroup as string | null) ?? null })), activeCompanyId(c) ?? null);
+    for (const [i, g] of goods.entries()) {
+      const byPost = g.itemCode ? postageGoodsRefusal(g) : null;
+      if (byPost) return c.json({ ...byPost.body, failedIndex: i, failedItemCode: g.itemCode, savedBefore: 0 }, byPost.status);
+    }
+  }
   const items: unknown[] = [];
   for (const [i, l] of lines.entries()) {
     const res = await addOneDeliveryOrderItem(c, l ?? {}, batchSoItemIds);
@@ -3289,6 +3301,11 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
   }
 
   const qty = it.qty !== undefined ? Number(it.qty) : Number(prev.qty);
+  const otherItem = it.itemCode !== undefined && String(it.itemCode ?? '').trim() !== String(prev.item_code ?? '').trim();
+  if (courier.postage && (otherItem || qty > Number(prev.qty))) {
+    const byPost = postageGoodsRefusal({ itemCode: (it.itemCode ?? prev.item_code) as string | null, itemGroup: (it.itemGroup ?? prev.item_group) as string | null });
+    if (byPost) return c.json(byPost.body, byPost.status);
+  }
   let patchCommitment: ShipBinding | null = null;
 
   if (it.qty !== undefined && qty > Number(prev.qty) && prev.so_item_id) {
