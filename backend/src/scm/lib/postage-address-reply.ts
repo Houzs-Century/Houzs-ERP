@@ -1,7 +1,9 @@
 import { ChatTapLogFailed, logChatTap, type ChatTapInput, type ChatTapResult } from '../../lib/chat-callback-record';
 import type { getSupabaseService } from '../../db/supabase';
 import { fitAddressLines } from '../../services/autocount-address-fit';
+import type { Env } from '../../types';
 import { soProcessingLocked } from '../routes/mfg-sales-orders';
+import { normalizePhone } from '../shared/phone';
 import { SO_DELIVERED_OR_BEYOND, soCanRaiseDo } from '../shared/so-deliverable-states';
 import { enqueueEdit } from './autocount-outbox';
 import { canonicalizeMyState } from './canonical-state';
@@ -11,6 +13,7 @@ import { addressChangeWaits, addressLocks, sosWithAddressChangeWaiting } from '.
 import { sameAddressText, type CustomerReply, type ReplyFields } from './postage-customer-reply';
 import { openPostageDos } from './postage-open-dos';
 import { parcelAddressText, withParcelAddress, type ParcelAddress } from './postage-parcel-address';
+import { planReplyAmendment, raiseReplyAmendment, REPLY_ACTOR, REPLY_SO_FIELDS, type ReplyAmendment } from './postage-reply-amendment';
 import { readAfterDoTargets } from './so-after-do';
 import { recordSoAudit, type FieldChange } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
@@ -21,15 +24,22 @@ import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
 type Sb = ReturnType<typeof getSupabaseService>;
 type SoHead = Record<string, unknown>;
 type Patch = Record<string, unknown>;
-type Outcome = { patch: Patch; soChanged: boolean } | { problem: string };
+type Outcome = { patch: Patch; soChanged: boolean } | { problem: string; raise?: ReplyAmendment };
 
 const TRIES = 3;
 const NOT_READ = 'The SO could not be checked when the reply came, so nothing was changed on it.';
 const BUSY = 'The SO was being edited when the reply came, so nothing was changed on it.';
+const SAVED_NOT_CHECKED = 'The new address was saved, but the DOs of the SO could not be checked after it.';
+const NOT_RAISED = 'The SO is locked, and the new address could not be sent to Logistic as an SO Amendment. Correct it here.';
+const NOT_SHOWN = 'The customer confirmed, but the ERP has no record of the address the message showed.';
 const HEAD = `${SO_CONVERT_HEADER}, delivery_address1, delivery_address2, delivery_address3, delivery_address4, status, version, processing_date, postage_converted_at, postage_address`;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const ownAddress = (head: SoHead): ParcelAddress | null => (head.postage_address as ParcelAddress | null | undefined) ?? null;
+
+const madeBefore = (made: readonly string[]): string => `${made.join(', ')} ${made.length === 1 ? 'was' : 'were'} already made with the address before this reply.`;
+/** The SO as a parcel reads it: without the delivery address that only the lorry uses. */
+const withoutLorryAddress = ({ delivery_address1: _1, delivery_address2: _2, delivery_address3: _3, delivery_address4: _4, ...own }: SoHead): SoHead => own;
 
 /** PURE. The address cut between words into the two lines a DO has, or null when it does not fit. */
 export function parcelLines(address: string): { address1: string; address2: string | null } | null {
@@ -40,17 +50,20 @@ export function parcelLines(address: string): { address1: string; address2: stri
   return cut <= 0 || rest.length > DO_ADDRESS_LINE_MAX ? null : { address1: all.slice(0, cut), address2: rest };
 }
 
-async function confirmOutcome(sb: Sb, companyIds: readonly number[], head: SoHead, at: string): Promise<Outcome> {
-  const { data, error } = await sb.from('wa_message_log').select('payload').in('company_id', [...companyIds]).eq('doc_no', String(head.doc_no)).eq('success', true)
-    .like('payload', `%"automation":"${KIND_AUTOMATION.postage}"%`).order('created_at', { ascending: false }).limit(1);
-  if (error) return { problem: NOT_READ };
-  const sent = (data as Array<{ payload: string }>).at(0);
-  let shown = joinDeliveryAddress(head);
-  if (sent) {
-    try { shown = text((JSON.parse(sent.payload) as { attributes?: { delivery_address?: unknown } }).attributes?.delivery_address) || shown; } catch { return { problem: NOT_READ }; }
-  }
-  const { delivery_address1: _1, delivery_address2: _2, delivery_address3: _3, delivery_address4: _4, ...own } = head;
-  const parcel = joinDeliveryAddress(withParcelAddress(own, ownAddress(head)));
+async function confirmOutcome(sb: Sb, companyId: number, companyIds: readonly number[], head: SoHead, at: string): Promise<Outcome> {
+  const docNo = String(head.doc_no);
+  const [log, waiting] = await Promise.all([
+    sb.from('wa_message_log').select('payload').in('company_id', [...companyIds]).eq('doc_no', docNo).eq('success', true)
+      .like('payload', `%"automation":"${KIND_AUTOMATION.postage}"%`).order('created_at', { ascending: false }).limit(1),
+    sosWithAddressChangeWaiting(sb, companyId, [docNo]),
+  ]);
+  if (log.error || !waiting) return { problem: NOT_READ };
+  if (waiting.has(docNo)) return { problem: addressChangeWaits(docNo) };
+  const sent = (log.data as Array<{ payload: string }>).at(0);
+  let shown = '';
+  try { shown = text((JSON.parse(sent?.payload ?? '{}') as { attributes?: { delivery_address?: unknown } }).attributes?.delivery_address); } catch { return { problem: NOT_READ }; }
+  if (!shown) return { problem: NOT_SHOWN };
+  const parcel = joinDeliveryAddress(withParcelAddress(withoutLorryAddress(head), ownAddress(head)));
   if (!sameAddressText(shown, parcel)) return { problem: `The customer confirmed "${shown}", which is not the address the parcel would use.` };
   return { patch: { postage_converted_at: head.postage_converted_at ?? at }, soChanged: false };
 }
@@ -64,9 +77,27 @@ async function townProblem(sb: Sb, f: ReplyFields): Promise<{ problem: string } 
   return { city: towns.map((t) => t.city?.trim() ?? '').find((c) => c.toLowerCase() === f.city.toLowerCase()) ?? f.city };
 }
 
+const samePhone = (a: string, b: string): boolean => (normalizePhone(a) ?? a) === (normalizePhone(b) ?? b);
+
+/** PURE. The new values that differ from the SO. An address that is the same place, written another way, is not a change. */
+export function replyChanges(head: SoHead, next: Record<string, string | null>): Record<string, string | null> {
+  const own = withoutLorryAddress(head);
+  const samePlace = sameAddressText(joinDeliveryAddress(own), joinDeliveryAddress({ ...own, ...next }));
+  const same = (col: string): boolean => (col === 'debtor_name' ? sameAddressText(text(head[col]), next[col] ?? '')
+    : col === 'phone' ? samePhone(text(head[col]), next[col] ?? '') : samePlace || text(head[col]) === (next[col] ?? ''));
+  return Object.fromEntries(Object.entries(next).filter(([col]) => !same(col)));
+}
+
+/** The customer record the SO's own save links a new name or phone to, or null when it could not be read. */
+async function customerOfReply(sb: Sb, companyId: number, head: SoHead, f: ReplyFields): Promise<Patch | null> {
+  const { data, error } = await sb.rpc('upsert_customer_by_name_phone', { p_name: f.name, p_phone: f.phone, p_email: text(head.email) || null, p_company_id: companyId });
+  return error || typeof data !== 'string' ? null : { customer_id: data };
+}
+
 /**
  * Where a complete new address goes. An SO with a DO, an invoice or its own parcel address keeps its address, and the new one
- * is for the parcel only (owner 2026-12-28). So does an SO locked by its Processing Date or a PO.
+ * is for the parcel only (owner 2026-12-28). An SO locked by its Processing Date or a PO gets an SO Amendment, and is
+ * confirmed when Logistic approves it (owner 2026-12-30). Any other SO is corrected itself.
  */
 async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFields, at: string): Promise<Outcome> {
   const docNo = String(head.doc_no);
@@ -76,13 +107,11 @@ async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFie
   if ('problem' in town) return town;
   if (!open || !locks || !after.ok || !waiting) return { problem: NOT_READ };
   const made = open.get(docNo);
-  if (made) return { problem: `${made.join(', ')} ${made.length === 1 ? 'was' : 'were'} already made with the address before this reply.` };
+  if (made) return { problem: madeBefore(made) };
   if (waiting.has(docNo)) return { problem: addressChangeWaits(docNo) };
 
   const converted = { postage_converted_at: head.postage_converted_at ?? at };
-  const parcelOnly = ownAddress(head) !== null || locks.delivered.has(docNo) || after.targets.length > 0
-    || soProcessingLocked(head as { processing_date?: string | null; status: string | null }) || locks.ordered.has(docNo);
-  if (parcelOnly) {
+  if (ownAddress(head) !== null || locks.delivered.has(docNo) || after.targets.length > 0) {
     const lines = parcelLines(f.address);
     if (!lines) return { problem: `The address does not fit two lines of ${DO_ADDRESS_LINE_MAX} characters.` };
     const own: ParcelAddress = { name: f.name, phone: f.phone, ...lines, city: town.city, postcode: f.postcode, state: f.state, country: 'Malaysia' };
@@ -92,44 +121,66 @@ async function amendOutcome(sb: Sb, companyId: number, head: SoHead, f: ReplyFie
   const fitted = fitAddressLines([f.address.replace(/\s+/g, ' ').trim(), null, null, null]);
   if (fitted.dropped !== null) return { problem: 'The address is too long for the four address lines of the SO.' };
   const [address1, address2, address3, address4] = fitted.lines;
-  return { patch: { ...converted, debtor_name: f.name, phone: f.phone, address1, address2, address3, address4, city: town.city, postcode: f.postcode }, soChanged: true };
+  const next = { debtor_name: f.name, phone: f.phone, address1, address2, address3, address4, city: town.city, postcode: f.postcode };
+  const changes = replyChanges(head, next);
+  if (Object.keys(changes).length === 0) return { patch: converted, soChanged: false };
+
+  if (soProcessingLocked(head as { processing_date?: string | null; status: string | null }) || locks.ordered.has(docNo)) {
+    const plan = await planReplyAmendment(sb, companyId, docNo, changes);
+    if (plan === null) return { problem: NOT_READ };
+    if ('problem' in plan) return plan;
+    return { problem: `The SO is locked, so the new address needs the approval of Logistic: SO Amendment ${plan.amendmentNo}. If it is not approved, correct the address here.`, raise: plan };
+  }
+  const customer = 'debtor_name' in changes || 'phone' in changes ? await customerOfReply(sb, companyId, head, f) : {};
+  return customer === null ? { problem: NOT_READ } : { patch: { ...converted, ...changes, ...customer }, soChanged: true };
 }
 
-const SO_FIELDS: Record<string, string> = {
-  debtor_name: 'debtorName', phone: 'phone', address1: 'address1', address2: 'address2', address3: 'address3', address4: 'address4', city: 'city', postcode: 'postcode',
-};
-
 function auditChanges(head: SoHead, patch: Patch, reply: CustomerReply): FieldChange[] {
-  const plain = [...Object.entries(SO_FIELDS), ['postage_converted_at', 'postageConvertedAt'] as const].filter(([col]) => col in patch && (patch[col] ?? null) !== (head[col] ?? null)).map(([col, field]) => ({ field, from: head[col] ?? null, to: patch[col] ?? null }));
+  const plain = [...Object.entries(REPLY_SO_FIELDS), ['postage_converted_at', 'postageConvertedAt'] as const].filter(([col]) => col in patch && (patch[col] ?? null) !== (head[col] ?? null)).map(([col, field]) => ({ field, from: head[col] ?? null, to: patch[col] ?? null }));
   const parcel = 'postage_address' in patch ? [{ field: 'postageAddress', from: parcelAddressText(ownAddress(head)), to: parcelAddressText(patch.postage_address as ParcelAddress) }] : [];
   return [{ field: 'customerReply', from: null, to: reply.words }, ...plain, ...parcel];
 }
 
 const onRecord = (sb: Sb, head: SoHead, changes: FieldChange[], note: string) => recordSoAudit(sb as unknown as Parameters<typeof recordSoAudit>[0], {
-  docNo: String(head.doc_no), action: 'UPDATE_DETAILS', actorId: null, actorName: 'Customer (WhatsApp)', fieldChanges: changes,
+  docNo: String(head.doc_no), action: 'UPDATE_DETAILS', actorId: null, actorName: REPLY_ACTOR, fieldChanges: changes,
   statusSnapshot: text(head.status) || null, source: 'chat-callback', note,
 });
 
 async function markOnly(sb: Sb, companyId: number, docNo: string, reply: CustomerReply, problem: string): Promise<void> {
-  const { data, error } = await scopeToCompanyId(sb.from('mfg_sales_orders').update({
+  const { data, error } = await sb.from('mfg_sales_orders').update({
     postage_address_status: 'TO_UPDATE', postage_customer_reply: { ...reply, problem },
-  }), companyId).eq('doc_no', docNo).select('doc_no');
+  }).eq('company_id', companyId).eq('doc_no', docNo).select('doc_no');
   if (error || data.length === 0) throw new ChatTapLogFailed(`${docNo}: the reply was logged but the SO was not marked`);
 }
 
-async function afterSave(sb: Sb, companyId: number, docNo: string, converted: boolean, soChanged: boolean): Promise<void> {
+async function afterSave(sb: Sb, companyId: number, docNo: string, patch: Patch, converted: boolean, soChanged: boolean): Promise<void> {
   try {
-    if (soChanged) await enqueueEdit(sb, { companyId, docType: 'SO', docNo, touchedFields: Object.keys(SO_FIELDS) });
+    if (soChanged) await enqueueEdit(sb, { companyId, docType: 'SO', docNo, touchedFields: Object.keys(REPLY_SO_FIELDS) });
   } catch (e) { console.error(`[postage-reply] ${docNo}: the new address was not queued for AutoCount:`, e); }
+  if ('customer_id' in patch) {
+    const { error } = await sb.from('pwp_codes').update({ customer_id: patch.customer_id }).eq('company_id', companyId).eq('source_doc_no', docNo);
+    if (error) console.error(`[postage-reply] ${docNo}: its PWP codes stay with the customer before:`, error);
+  }
   if (!converted) return;
   try { await enqueueStockAllocationRecompute(sb, 'postage-reply'); } catch (e) { console.error(`[postage-reply] ${docNo}: stock was not queued to run again:`, e); }
+}
+
+/** Why an SO just saved must still go to staff: a postage DO made at the same moment, or an amendment that could not be opened. */
+async function problemAfterSave(env: Env, sb: Sb, companyId: number, head: SoHead, outcome: Outcome): Promise<string | null> {
+  if ('problem' in outcome) return !outcome.raise || await raiseReplyAmendment(env, sb, companyId, head, outcome.raise) ? null : NOT_RAISED;
+  const docNo = String(head.doc_no);
+  const open = await openPostageDos(sb, companyId, [docNo]);
+  if (!open) return SAVED_NOT_CHECKED;
+  const made = open.get(docNo);
+  return made ? madeBefore(made) : null;
 }
 
 /**
  * Puts one customer reply on one SO. The caller has logged it, so a reply that cannot be used marks the SO for staff. When
  * the SO cannot be saved, only the mark and the reply are written, without its version: no SO editor writes those two columns.
+ * The open DOs are read again after the save: making a postage DO holds the SO, so one made at the same moment is seen here.
  */
-export async function applyPostageReply(sb: Sb, companyId: number, companyIds: readonly number[], docNo: string, reply: CustomerReply): Promise<ChatTapResult['so_request']> {
+export async function applyPostageReply(env: Env, sb: Sb, companyId: number, companyIds: readonly number[], docNo: string, reply: CustomerReply): Promise<ChatTapResult['so_request']> {
   let problem = NOT_READ;
   try {
     for (let attempt = 0; attempt < TRIES; attempt++) {
@@ -142,16 +193,23 @@ export async function applyPostageReply(sb: Sb, companyId: number, companyIds: r
         return { written: false, reason: 'order_finished' };
       }
       const outcome: Outcome = reply.problem !== null ? { problem: reply.problem }
-        : reply.fields ? await amendOutcome(sb, companyId, data, reply.fields, reply.at) : await confirmOutcome(sb, companyIds, data, reply.at);
+        : reply.fields ? await amendOutcome(sb, companyId, data, reply.fields, reply.at) : await confirmOutcome(sb, companyId, companyIds, data, reply.at);
       const why = 'problem' in outcome ? outcome.problem : null;
       const patch = 'patch' in outcome ? outcome.patch : {};
+      const amendmentId = 'problem' in outcome ? outcome.raise?.id ?? null : null;
       const saved = await advanceSoGeneration(sb, docNo, {
-        ...patch, postage_address_status: why === null ? 'CONFIRMED' : 'TO_UPDATE', postage_customer_reply: { ...reply, problem: why },
+        ...patch, postage_address_status: why === null ? 'CONFIRMED' : 'TO_UPDATE', postage_customer_reply: { ...reply, problem: why, amendmentId },
       }, { version: Number(data.version ?? 1) });
       if (saved.applied) {
-        await onRecord(sb, data, auditChanges(data, patch, reply), why === null ? 'The customer confirmed the postage address' : `Address to update. ${why}`);
-        await afterSave(sb, companyId, docNo, why === null, 'soChanged' in outcome && outcome.soChanged);
-        return why === null ? { written: true } : { written: true, reason: 'address_to_update' };
+        const late = reply.fields ? await problemAfterSave(env, sb, companyId, data, outcome).catch((e: unknown) => {
+          console.error(`[postage-reply] ${docNo}: not finished after the save:`, e);
+          return amendmentId === null ? SAVED_NOT_CHECKED : NOT_RAISED;
+        }) : null;
+        if (late !== null) await markOnly(sb, companyId, docNo, reply, late);
+        const left = late ?? why;
+        await onRecord(sb, data, auditChanges(data, patch, reply), left === null ? 'The customer confirmed the postage address' : `Address to update. ${left}`);
+        await afterSave(sb, companyId, docNo, patch, why === null, 'soChanged' in outcome && outcome.soChanged);
+        return left === null ? { written: true } : { written: true, reason: 'address_to_update' };
       }
       problem = BUSY;
       if (saved.reason !== 'conflict') break;
@@ -163,9 +221,9 @@ export async function applyPostageReply(sb: Sb, companyId: number, companyIds: r
   return { written: true, reason: 'address_to_update' };
 }
 
-async function forgetTap(sb: Sb, companyId: number, docNo: string, callbackId: string): Promise<void> {
-  const { error } = await scopeToCompanyId(sb.from('wa_message_log').delete(), companyId)
-    .eq('source', 'chat-callback').eq('doc_no', docNo).like('payload', `%"callback_id":"${callbackId}"%`);
+async function forgetTap(sb: Sb, companyId: number, docNo: string, id: string | null, callbackId: string): Promise<void> {
+  const row = sb.from('wa_message_log').delete().eq('company_id', companyId).eq('source', 'chat-callback').eq('doc_no', docNo);
+  const { error } = await (id === null ? row.like('payload', `{"callback_id":"${callbackId.replaceAll('_', '\\_')}"%`) : row.eq('id', id));
   if (error) console.error(`[postage-reply] ${docNo}: the log row of ${callbackId} was not removed, so a second try will be read as a repeat:`, error);
 }
 
@@ -173,16 +231,16 @@ async function forgetTap(sb: Sb, companyId: number, docNo: string, callbackId: s
  * `recordChatTap` for the two postage events: the log row first, then the SO. Only the postage company's SOs go by post.
  * The log row of a reply that reached no SO is taken back, so the sender's next try is not read as a repeat.
  */
-export function postageTapRecorder(reply: CustomerReply, postageCompanyId: number | null, companyIds: readonly number[]) {
+export function postageTapRecorder(env: Env, reply: CustomerReply, postageCompanyId: number, companyIds: readonly number[]) {
   return async (client: Parameters<typeof logChatTap>[0], input: ChatTapInput): Promise<ChatTapResult> => {
     const { companyId, docNo } = input;
     const { id, duplicate } = await logChatTap(client, input);
     if (duplicate) return { docNo, id, duplicate, so_request: { written: false, reason: 'duplicate' } };
     if (companyId === null || companyId !== postageCompanyId) return { docNo, id, duplicate, so_request: { written: false, reason: 'not_a_postage_company' } };
     try {
-      return { docNo, id, duplicate, so_request: await applyPostageReply(client as unknown as Sb, companyId, companyIds, docNo, reply) };
+      return { docNo, id, duplicate, so_request: await applyPostageReply(env, client as unknown as Sb, companyId, companyIds, docNo, reply) };
     } catch (e) {
-      if (input.callbackId) await forgetTap(client as unknown as Sb, companyId, docNo, input.callbackId);
+      if (input.callbackId) await forgetTap(client as unknown as Sb, companyId, docNo, id, input.callbackId);
       throw e;
     }
   };

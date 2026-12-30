@@ -5,7 +5,7 @@ import { cn } from '../../lib/utils';
 import { COURIER_EMPTY, parcelPlace, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
 import { BOOKING_TOO_LONG, bookingWords, correctOnDo, draftResult, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
 import { MOVE_BACK, useMoveBack } from '../../vendor/scm/lib/postage-convert';
-import { ADDRESS_TO_UPDATE, itemsText, readyAddress, shipToReady, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
+import { ADDRESS_TO_UPDATE, itemsText, readyAddress, shipToReady, unlistedWhy, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { UPDATE_ADDRESS } from '../../vendor/scm/lib/postage-address-update';
 import { UpdateAddressDrawer } from './UpdateAddressDrawer';
 import { CreateSpxOrders, RedBox, RetrySpxOrders } from './SpxOrderDrawers';
@@ -69,8 +69,8 @@ export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { ta
       {failures.map((f) => <RedBox key={f.what}><b>{f.what}</b> {f.reason} <button type="button" className="font-semibold underline" onClick={f.again}>Try again</button></RedBox>)}
       {addressUpdates.map((u) => (
         <RedBox key={u.soNumber}>
-          <b>{ADDRESS_TO_UPDATE}: <SoLink soNumber={u.soNumber} /> {u.customerName}.</b> The customer replied after {u.doNumbers.join(', ')} {u.doNumbers.length === 1 ? 'was' : 'were'} made.
-          {canMoveBack && <> <button type="button" className="font-semibold underline" aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, DO made`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button></>}
+          <b>{ADDRESS_TO_UPDATE}: <SoLink soNumber={u.soNumber} /> {u.customerName}.</b> {unlistedWhy(u)}
+          {canMoveBack && <> <button type="button" className="font-semibold underline" aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, on no list`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button></>}
           <div className="mt-1 whitespace-pre-wrap break-words text-ink">{u.words}</div>
         </RedBox>
       ))}

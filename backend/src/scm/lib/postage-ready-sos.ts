@@ -2,6 +2,7 @@ import type { Sql } from 'postgres';
 import type { getSupabaseService } from '../../db/supabase';
 import { isServiceLine } from '../shared';
 import { lineDiscountShare } from '../shared/line-discount-share';
+import { SO_DELIVERED_OR_BEYOND, soCanRaiseDo } from '../shared/so-deliverable-states';
 import { scopeToCompanyId, type CompanyScopeCtx } from './companyScope';
 import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
@@ -122,19 +123,27 @@ export async function readPostageSos(
   return { ok: true, sos };
 }
 
-/** An SO whose customer replied with another address after a postage DO was made, so it is on no list of SOs to post. `words`: the reply as sent. */
+/** An SO marked "Address to update" that is on no list of SOs to post: a postage DO was already made (`doNumbers`), or for example goods for the lorry were added (none). `words`: the reply as sent. */
 export type AddressUpdate = { soNumber: string; customerName: string | null; doNumbers: string[]; words: string };
 
-async function lateReplies(sb: Sb, companyId: number, salespeople: string[] | null): Promise<AddressUpdate[] | null> {
-  const asked = await paginateAll<{ doc_no: string; debtor_name: string | null; postage_customer_reply: CustomerReply | null }>((from, to) =>
-    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name, postage_customer_reply'), companyId), salespeople)
+/** Which of these SOs are in Postage Planning now. Null when it cannot be read. */
+export type InPlanning = (docNos: string[]) => Promise<ReadonlySet<string> | null>;
+
+async function unlistedReplies(sb: Sb, companyId: number, salespeople: string[] | null, listed: ReadonlySet<string>, inPlanning: InPlanning): Promise<AddressUpdate[] | null> {
+  const asked = await paginateAll<{ doc_no: string; debtor_name: string | null; status: string | null; postage_customer_reply: CustomerReply | null }>((from, to) =>
+    applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, debtor_name, status, postage_customer_reply'), companyId), salespeople)
       .eq('postage_address_status', 'TO_UPDATE').order('doc_no').range(from, to));
   if (asked.error || asked.truncated) return null;
   const rows = asked.data ?? [];
   if (rows.length === 0) return [];
   const open = await openPostageDos(sb, companyId, rows.map((r) => r.doc_no));
-  return open && rows.filter((r) => open.has(r.doc_no))
-    .map((r) => ({ soNumber: r.doc_no, customerName: r.debtor_name, doNumbers: open.get(r.doc_no)!, words: r.postage_customer_reply?.words ?? '' }));
+  if (!open) return null;
+  const noDo = rows.filter((r) => !open.has(r.doc_no) && !listed.has(r.doc_no) && soCanRaiseDo(r.status, null) && !SO_DELIVERED_OR_BEYOND.has(String(r.status ?? '').toUpperCase())).map((r) => r.doc_no);
+  const planned = noDo.length === 0 ? new Set<string>() : await inPlanning(noDo);
+  if (!planned) return null;
+  const lost = new Set(noDo.filter((docNo) => !planned.has(docNo)));
+  return rows.filter((r) => open.has(r.doc_no) || lost.has(r.doc_no))
+    .map((r) => ({ soNumber: r.doc_no, customerName: r.debtor_name, doNumbers: open.get(r.doc_no) ?? [], words: r.postage_customer_reply?.words ?? '' }));
 }
 
 export type ReadySosResult = { ok: true; salesOrders: ReadySo[]; addressUpdates: AddressUpdate[] } | { ok: false; what: string };
@@ -144,7 +153,7 @@ export type ReadySosResult = { ok: true; salesOrders: ReadySo[]; addressUpdates:
  * went on hold or lost its stock stays, with that as its `problem`, because it is on no other list. The TMS checks the same
  * rules again when it makes the drafts. `salespeople` is the caller's sales scope, null for everyone's orders.
  */
-export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql, companyId: number, salespeople: string[] | null): Promise<ReadySosResult> {
+export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql, companyId: number, salespeople: string[] | null, inPlanning: InPlanning): Promise<ReadySosResult> {
   const open = await deliverableDocNos(c, sb, sql);
   if ('error' in open) return { ok: false, what: 'the SOs' };
   const converted = await paginateAll<{ doc_no: string }>((from, to) =>
@@ -153,8 +162,6 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
   const isConverted = new Set((converted.data ?? []).map((s) => s.doc_no));
   const read = await readPostageSos(sb, c, sql, companyId, open.docNos.filter((d) => isConverted.has(d)), salespeople);
   if (!read.ok) return read;
-  const addressUpdates = await lateReplies(sb, companyId, salespeople);
-  if (!addressUpdates) return { ok: false, what: 'the replies of the customers' };
   const salesOrders = [...read.sos].filter(([, so]) => !so.closed)
     .map(([soNumber, so]): ReadySo => {
       const to = soAddressOf(so.head);
@@ -163,5 +170,6 @@ export async function postageReadySos(sb: Sb, c: CompanyScopeCtx, sql: () => Sql
       return { soNumber, customer, customerName, phone, address: addressTextOf(to), state, postcode, addressStatus: so.addressStatus, problem: so.stop ?? (so.addressStatus === 'TO_UPDATE' ? addressToUpdate(soNumber) : so.problem), lines: so.lines };
     })
     .sort((a, b) => b.soNumber.localeCompare(a.soNumber));
-  return { ok: true, salesOrders, addressUpdates };
+  const addressUpdates = await unlistedReplies(sb, companyId, salespeople, new Set(salesOrders.map((s) => s.soNumber)), inPlanning);
+  return addressUpdates ? { ok: true, salesOrders, addressUpdates } : { ok: false, what: 'the replies of the customers' };
 }

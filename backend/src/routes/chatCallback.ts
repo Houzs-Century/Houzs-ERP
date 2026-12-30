@@ -205,6 +205,10 @@ app.post("/", async (c) => {
   const orderCompanyIds = keyCompanies.every((k) => k.master)
     ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
     : [];
+  const postageCompanyId = keyCompanies[CHAT_KEY_COMPANIES.indexOf(POSTAGE_COMPANY_CODE)].id;
+  if (postageReply && (postageCompanyId === null || orderCompanyIds.length === 0)) {
+    return c.json({ error: "load_failed", reason: "the companies could not be read, so the reply was not recorded" }, 500);
+  }
 
   if (!DOC_REF_RE.test(ref)) {
     return c.json({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
@@ -252,8 +256,7 @@ app.post("/", async (c) => {
   if (!primaryDoc) {
     return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
-  const postageCompanyId = keyCompanies[CHAT_KEY_COMPANIES.indexOf(POSTAGE_COMPANY_CODE)].id;
-  const recordSoTap = postageReply ? postageTapRecorder(postageReply, postageCompanyId, orderCompanyIds) : recordChatTap;
+  const recordSoTap = postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds) : recordChatTap;
   const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {

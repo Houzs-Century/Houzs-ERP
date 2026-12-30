@@ -14,8 +14,12 @@ export const readyAddress = (s: Pick<ReadySo, 'addressStatus'>): { label: string
   (s.addressStatus === 'CONFIRMED' ? { label: 'Confirmed', tone: 'green' }
     : s.addressStatus === 'TO_UPDATE' ? { label: ADDRESS_TO_UPDATE, tone: 'red' } : { label: 'Not confirmed by customer', tone: 'amber' });
 
-/** An SO whose customer replied with another address after its postage DO was made. */
+/** An SO with an address to update that is on no list: its postage DOs are already made (`doNumbers`), or for example it has goods for the lorry now (none). */
 export type AddressUpdate = { soNumber: string; customerName: string | null; doNumbers: string[]; words: string };
+/** Why the SO of a red notice is on no list. */
+export const unlistedWhy = (u: Pick<AddressUpdate, 'doNumbers'>): string => (u.doNumbers.length === 0
+  ? 'The customer replied, but this SO is on no postage list now, for example because it has goods for the lorry.'
+  : `The customer replied after ${u.doNumbers.join(', ')} ${u.doNumbers.length === 1 ? 'was' : 'were'} made.`);
 
 /** An SO that can go by courier now. SOs with the same `customer` may share a parcel. `address`: where its parcel goes, as one line. `problem`: what to correct on the SO first. */
 export type ReadySo = {

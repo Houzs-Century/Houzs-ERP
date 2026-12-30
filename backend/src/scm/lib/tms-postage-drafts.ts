@@ -155,7 +155,8 @@ async function claimDoNumbers(sb: Sb, companyId: number, count: number): Promise
  * must say who and where; and SOs with different addresses need
  * `addressSoNumber`, staff's word that it is one place and which SO's address to
  * use. What is left is read again under a lock on the SO lines, the lock the
- * over-delivery guard takes, just before the write.
+ * over-delivery guard takes, just before the write. The SOs are locked and compared
+ * too: a customer's reply can change the address while the drafts are being made.
  */
 export async function createPostageDrafts(deps: PostageDraftDeps, parcels: readonly PostageParcel[]): Promise<PostageDraftResult> {
   const { sb, companyId } = deps;
@@ -248,6 +249,10 @@ export async function createPostageDrafts(deps: PostageDraftDeps, parcels: reado
   });
 
   const written = await writeDrafts(deps, drafts, [...remaining.values()], picked, photos, async (tx) => {
+    const sos = await convertedSos(tx, companyId, docNos);
+    if (!sos) return unread('the SO');
+    const changed = docNos.find((docNo) => sos.get(docNo)?.toUpdate !== false || sos.get(docNo)?.version !== converted.get(docNo)!.version);
+    if (changed) return refuse(503, 'not_created', `${changed} was changed just now, so nothing was created. Please try again`);
     const now = await takenByDos(tx, companyId, itemIds, ids);
     return now ? overRemaining(picked, lineOf, taken, now) : unread('the DOs of these SO lines');
   });
@@ -266,6 +271,7 @@ async function writeDrafts(
   const lines = lineRows.flat();
   return deps.runTx<{ ok: boolean; refusal?: PostageDraftRefusal }>(async (tx) => {
     const failed = (r: { error: unknown }) => { if (r.error) throw r.error; };
+    failed(await tx.rpc('lock_so_headers', { p_doc_nos: [...new Set(drafts.flatMap((d) => d.docNos))] }));
     failed(await tx.rpc('lock_so_lines', { p_ids: [...picked.keys()] }));
     const refusal = await recheck(tx as unknown as Sb);
     if (refusal) return { ok: false, refusal };

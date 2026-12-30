@@ -9,7 +9,7 @@ import {
 import { FEE_HINT, FEE_TOTAL } from '../vendor/scm/lib/spx-fees';
 import {
   ADDRESS_TO_UPDATE, ONE_PLACE, SHARE_HINT, SIDES, addressLines, canShare, goodsIn, itemName, itemsText, measured, parcelChoices, parcelOf, parcelProblem, plannedParcels, plansProblem, readyAddress, sharedWith, shipToReady, slotDay, slotDays, slotHours, slotKey,
-  slotsOn, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
+  slotsOn, unlistedWhy, valueOf, warehousesOf, type AddressQuestion, type Measures, type PlanEdit, type ReadySo, type SoPlan,
 } from '../vendor/scm/lib/spx-parcels';
 import { UPDATE_ADDRESS } from '../vendor/scm/lib/postage-address-update';
 import { MOVE_BACK, useMoveBack } from '../vendor/scm/lib/postage-convert';
@@ -245,9 +245,9 @@ export function MobileSpxReady({ tab, search, booking, canBook, canMoveBack, onO
       {failures.map((f) => <div key={f.what} style={{ marginBottom: 10 }}><Alert><b>{f.what}</b> {f.reason} <button type="button" style={LINK} onClick={f.again}>Try again</button></Alert></div>)}
       {addressUpdates.map((u) => (
         <div key={u.soNumber} style={{ marginBottom: 10 }}><Alert>
-          <b>{ADDRESS_TO_UPDATE}: {u.soNumber} {u.customerName}.</b> The customer replied after {u.doNumbers.join(', ')} {u.doNumbers.length === 1 ? 'was' : 'were'} made.
+          <b>{ADDRESS_TO_UPDATE}: {u.soNumber} {u.customerName}.</b> {unlistedWhy(u)}
           <div style={{ color: 'var(--ink)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{u.words}</div>
-          {canMoveBack && <button type="button" style={LINK} aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, DO made`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button>}
+          {canMoveBack && <button type="button" style={LINK} aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, on no list`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button>}
         </Alert></div>
       ))}
       {loading && <div style={MUTED}>Loading SOs...</div>}

@@ -125,6 +125,17 @@ describe('an SO whose customer sent another address', () => {
     expect(row()).toMatchObject({ postage_converted_at: null, postage_address_status: null });
   });
 
+  it.each<[string, () => void, number]>([
+    ['has goods for the lorry now', () => { tables.mfg_sales_order_items!.push({ ...tables.mfg_sales_order_items![0]!, id: 'i-bed', item_code: 'BED', item_group: 'bedframe', line_no: 2 }); }, 1],
+    ['has goods for the lorry and was converted', () => { row().postage_converted_at = AT; tables.mfg_sales_order_items!.push({ ...tables.mfg_sales_order_items![0]!, id: 'i-bed', item_code: 'BED', item_group: 'bedframe', line_no: 2 }); }, 1],
+    ['is in Postage Planning', () => {}, 0],
+    ['is delivered', () => { row().status = 'DELIVERED'; }, 0],
+  ])('is reported apart when it is on no list: the SO %s', async (_name, build, count) => {
+    build();
+    const { addressUpdates } = await ask('GET', '/ready', null);
+    expect(addressUpdates).toEqual(count ? [{ soNumber: 'SO-1', customerName: 'Tan', doNumbers: [], words: REPLY.words }] : []);
+  });
+
   it.each([['IN_TRANSIT', 1], ['DELIVERED', 0], ['CANCELLED', 0]])('is reported apart when its postage DO is %s', async (status, count) => {
     row().postage_converted_at = AT;
     parcel('SO-1', status);

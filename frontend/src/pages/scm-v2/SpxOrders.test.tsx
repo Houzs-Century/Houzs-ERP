@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CourierTab, Parcel } from '../../vendor/scm/lib/courier-parcels';
 import type { BookingJob, BookingResult } from '../../vendor/scm/lib/courier-booking';
-import type { ReadySo } from '../../vendor/scm/lib/spx-parcels';
+import type { AddressUpdate, ReadySo } from '../../vendor/scm/lib/spx-parcels';
 import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), ask: vi.fn(), erp: vi.fn(), notify: vi.fn(), csv: vi.fn(), ticks: [] as string[] }));
@@ -27,6 +27,7 @@ const jobOf = (...parcels: BookingResult[]): BookingJob => ({ jobId: 'job-1', fi
 const draft = (over: Partial<Parcel>) => parcel({ doStatus: 'DRAFT', status: null, statusLabel: null, statusAt: null, trackingNo: null, bookedAt: null, pickupSlot: null, needsAttention: true, ...over });
 
 let ready: ReadySo[];
+let addressUpdates: AddressUpdate[];
 let drafts: Parcel[];
 let couriers: unknown[];
 let job: BookingJob;
@@ -69,6 +70,7 @@ async function toStep2() {
 
 beforeEach(() => {
   ready = [so('SO-1', {})];
+  addressUpdates = [];
   drafts = [];
   couriers = [{ code: 'SPX', name: 'SPX', pickupSlots: SLOTS, problem: null }];
   job = jobOf(result('d1', {}));
@@ -77,7 +79,7 @@ beforeEach(() => {
   refusedBack = [];
   h.notify.mockReset();
   h.erp.mockReset().mockImplementation(async (path: string) => (path.endsWith('/undo') ? { done: [], refused: refusedBack } : path.endsWith('/postage-ready')
-    ? { salesOrders: ready } : { deliveryOrder: { warehouse_id: 'wh-PG' }, items: [{ line_total_sen: 5000 }, { line_total_sen: 200 }] }));
+    ? { salesOrders: ready, addressUpdates } : { deliveryOrder: { warehouse_id: 'wh-PG' }, items: [{ line_total_sen: 5000 }, { line_total_sen: 200 }] }));
   h.get.mockReset().mockImplementation(async (path: string) => {
     if (path === '/couriers') return { couriers };
     if (path.startsWith('/parcels/bookings/')) return job;
@@ -99,6 +101,19 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('Create SPX Ord
     await waitFor(() => expect(screen.getByLabelText<HTMLButtonElement>('Move SO-1 back').disabled).toBe(false));
     fireEvent.click(screen.getByLabelText('Move SO-1 back'));
     await waitFor(() => expect(h.notify).toHaveBeenCalledWith(expect.objectContaining({ body: 'SO-1 is being edited by someone else.' })));
+  });
+  it('shows the reply of a customer whose SO is on no list, and why it is on none', async () => {
+    addressUpdates = [
+      { soNumber: 'SO-8', customerName: 'Lim', doNumbers: ['DO-8'], words: 'send to 9 Jalan XYZ' },
+      { soNumber: 'SO-9', customerName: 'Wong', doNumbers: [], words: 'send to my shop' },
+    ];
+    open();
+    expect(await screen.findByText(/The customer replied after DO-8 was made\./)).toBeTruthy();
+    expect(screen.getByText(/this SO is on no postage list now, for example because it has goods for the lorry\./)).toBeTruthy();
+    for (const u of addressUpdates) {
+      expect(screen.getByText(u.words)).toBeTruthy();
+      expect(screen.getByRole('button', { name: `Update address of ${u.soNumber}, on no list` })).toBeTruthy();
+    }
   });
   it('makes the drafts, books them with the slot picked, and shows the created orders', async () => {
     open();

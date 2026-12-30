@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 
 let tables: Record<string, Row[]>;
-vi.mock('../src/db/supabase', async (orig) => ({ ...(await orig<Record<string, unknown>>()), isSupabaseConfigured: () => true, getSupabaseService: () => fakeSb(tables) }));
+vi.mock('../src/db/supabase', async (orig) => ({ ...(await orig<Record<string, unknown>>()), isSupabaseConfigured: () => true, getSupabaseService: () => { const sb = fakeSb(tables); sb.rpcHandlers.upsert_customer_by_name_phone = () => 'cust-1'; return sb; } }));
 vi.mock('../src/scm/lib/autocount-outbox', async (orig) => ({ ...(await orig<Record<string, unknown>>()), enqueueEdit: async () => undefined }));
 vi.mock('../src/scm/lib/stock-allocation-queue', async (orig) => ({ ...(await orig<Record<string, unknown>>()), enqueueStockAllocationRecompute: async () => undefined }));
 
 const { default: app } = await import('../src/routes/chatCallback');
 
 const KEY = 'test-only-key';
-const DB = { prepare: () => ({ bind: (code: string) => ({ first: async () => ({ id: code === 'HOUZS' ? 1 : 2 }) }) }) };
+let unreadable: string | null;
+const DB = { prepare: () => ({ bind: (code: string) => ({ first: async () => { if (code === unreadable) throw new Error('down'); return { id: code === 'HOUZS' ? 1 : 2 }; } }) }) };
 const so = (docNo: string, extra: Row = {}): Row => ({
   doc_no: docNo, linked_ac_docno: null, company_id: 1, status: 'CONFIRMED', version: 1, debtor_name: 'Tan', phone: '+60111111111', address1: '12 Jalan ABC', address2: null, address3: null, address4: null,
   city: 'Shah Alam', postcode: '40000', customer_state: 'Selangor', processing_date: null, postage_converted_at: null, postage_address: null, postage_address_status: null, postage_customer_reply: null, ...extra,
@@ -20,10 +21,13 @@ async function tap(body: Row) {
   return { status: res.status, json: (await res.json()) as Row };
 }
 
+const SHOWN = JSON.stringify({ automation: 'Postage Confirm', attributes: { delivery_address: '12 Jalan ABC, 40000 Shah Alam, Selangor' } });
+
 beforeEach(() => {
+  unreadable = null;
   tables = {
-    mfg_sales_orders: [so('SO-1'), so('SO-2'), so('SO-3', { company_id: 2 }), so('SO-4', { company_id: 3 })], wa_message_log: [], mfg_so_audit_log: [], mfg_sales_order_items: [], delivery_orders: [], delivery_order_items: [],
-    sales_invoices: [], purchase_order_items: [], purchase_orders: [], so_amendments: [], dp_orders: [], my_localities: [{ postcode: '40150', city: 'Shah Alam', state: 'Selangor' }],
+    mfg_sales_orders: [so('SO-1'), so('SO-2'), so('SO-3', { company_id: 2 }), so('SO-4', { company_id: 3 })], wa_message_log: ['SO-1', 'SO-2'].map((doc_no) => ({ id: `sent-${doc_no}`, doc_no, company_id: 1, success: true, source: 'delivery-planning', payload: SHOWN })), mfg_so_audit_log: [], mfg_sales_order_items: [], delivery_orders: [], delivery_order_items: [],
+    sales_invoices: [], purchase_order_items: [], purchase_orders: [], so_amendments: [], pwp_codes: [], staff: [], dp_orders: [], my_localities: [{ postcode: '40150', city: 'Shah Alam', state: 'Selangor' }],
   };
 });
 
@@ -35,6 +39,16 @@ describe('POST /api/chat-callback, the two postage events', () => {
     const after = structuredClone(tables.mfg_sales_orders);
     expect((await tap({ event: 'postage_confirm', refs: 'SO-1,SO-2,SO-3' })).json).toMatchObject({ ok: true, duplicate: true });
     expect(tables.mfg_sales_orders).toEqual(after);
+  });
+
+  test.each(['HOUZS', '2990'])('is asked to try again, with nothing recorded, when company %s cannot be read', async (code) => {
+    unreadable = code;
+    const before = structuredClone(tables);
+    expect((await tap({ event: 'postage_amend', address: 'send to my shop' })).status).toBe(500);
+    expect(tables).toEqual(before);
+    unreadable = null;
+    expect((await tap({ event: 'postage_amend', address: 'send to my shop' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
+    expect(row('SO-1').postage_address_status).toBe('TO_UPDATE');
   });
 
   test('six fields correct the SO; the one free text Connect sends today goes to staff, whole', async () => {
