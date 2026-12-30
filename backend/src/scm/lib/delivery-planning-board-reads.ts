@@ -191,7 +191,7 @@ export function kickOffSubBoardReads(
   const assrRowsP = (async () => {
     try {
       const { sql, binds } = assrBoardBandSql(assrBoardUnionSql(c, recentClosedSince), band, today);
-      const text = display ? sql : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`;
+      const text = display ? `${sql} ORDER BY assr_cases.id` : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`;
       const stmt = c.env.DB.prepare(text);
       return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<AssrBoardUnionRow>() } as const;
     } catch (e) { return { err: e } as const; }
@@ -199,7 +199,7 @@ export function kickOffSubBoardReads(
 
   const assrExtraP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrExtraLegsSql(c, recentClosedSince)).all<AssrExtraLegRow>() } as const;
+      return { ok: await c.env.DB.prepare(`${assrExtraLegsSql(c, recentClosedSince)} ORDER BY l.id`).all<AssrExtraLegRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
@@ -223,7 +223,7 @@ export function kickOffSubBoardReads(
   const projRowsP = (async () => {
     try {
       const { sql, binds } = projectUnionSql(band, today, display);
-      const stmt = c.env.DB.prepare(sql);
+      const stmt = c.env.DB.prepare(display ? `${sql} ORDER BY p.id` : sql);
       return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<ProjectBoardRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
