@@ -9,8 +9,9 @@ const scheduled = vi.hoisted(() => vi.fn());
 vi.mock('../lib/stock-allocation-job', async (orig) => ({ ...(await orig<Record<string, unknown>>()), scheduleStockAllocationAfterCommand: scheduled }));
 vi.mock('../lib/pg-supabase-transaction', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  runScmPgCommand: async (c: { get: (k: string) => unknown }, command: (tx: unknown) => Promise<Response>) => command(c.get('supabase')),
+  runScmPgCommand: async (c: { get: (k: string) => unknown }, command: (tx: unknown) => Promise<Response>) => { afterRead(); return command(c.get('supabase')); },
 }));
+const afterRead = vi.hoisted(() => vi.fn());
 
 const { deliveryOrderPostageLocks } = await import('./delivery-order-postage-locks');
 const { recomputeSoStockAllocation } = await import('../lib/so-stock-allocation');
@@ -68,6 +69,7 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: FIXED_NOW }); });
 afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
   scheduled.mockReset();
+  afterRead.mockReset();
   tables = Object.fromEntries(['mfg_sales_orders', 'mfg_sales_order_items', 'mfg_so_audit_log', 'mfg_so_status_changes', 'mfg_products', 'delivery_orders', 'delivery_order_items', 'delivery_returns',
     'delivery_return_items', 'wa_message_log', 'inventory_balances', 'inventory_lots', 'purchase_orders', 'purchase_order_items', 'purchase_order_item_allocations', 'state_warehouse_mappings', 'dead_stock_tags', 'staff'].map((t) => [t, []]));
   tables.warehouses = [{ id: 'WH', code: 'KL', name: 'KL WAREHOUSE', type: 'WAREHOUSE', company_id: 1 }];
@@ -101,6 +103,34 @@ describe('the list of SOs locked for postage', () => {
   it.each<[string, number, boolean]>([['due in 5 days', 5, true], ['due in 6 days', 6, false], ['overdue', -30, true]])('firm only in the last 5 days before the delivery date: %s', async (_name, days, firm) => {
     sent('SO-1', 1, { customer_delivery_date: dateIn(days) }); item('a', 'SO-1');
     expect(await list()).toMatchObject([{ firm }]);
+  });
+
+  it.each<[string, Row]>([['on hold', { on_hold: true }], ['without a Processing Date', { processing_date: null }]])('never firm for an SO %s: the allocation gives it no stock', async (_name, extra) => {
+    stock(1); sent('SO-1', 1, extra); item('a', 'SO-1');
+    await allocate();
+    expect(line('a')).toMatchObject({ stock_status: 'PENDING', stock_qty_ready: 0 });
+    expect(await list()).toMatchObject([{ firm: false, items: [{ held: 0 }] }]);
+  });
+
+  it('an SO converted while the list is read is on it once', async () => {
+    sent('SO-1', 9); item('a', 'SO-1');
+    let reads = 0;
+    Object.defineProperty(head('SO-1'), 'postage_converted_at', { enumerable: true, configurable: true, get: () => (reads++ === 0 ? null : daysAgo(0)) });
+    expect((await list()).map((l) => l.soNumber)).toEqual(['SO-1']);
+  });
+
+  it.each<[string, Row, string[]]>([
+    ['Purchasing without the see-all permission: every SO', { position_name: 'Purchaser', department_name: 'Purchasing' }, ['SO-1', 'SO-2']],
+    ['a salesperson: their own SOs', { position_name: 'Sales Executive', department_name: 'Sales' }, ['SO-1']],
+    ['a salesperson ticked to see every order: every SO', { position_name: 'Sales Executive', department_name: 'Sales', can_view_other_sales: true }, ['SO-1', 'SO-2']],
+  ])('seen and released by %s', async (_name, who, seen) => {
+    const user = { id: 9, permissions_set: new Set<string>(), ...who };
+    tables.staff = [{ id: 'staff-9', user_id: 9 }, { id: 'staff-5', user_id: 5 }];
+    sent('SO-1', 9, { access_staff_ids: ['staff-9'] }); item('a', 'SO-1');
+    sent('SO-2', 8, { access_staff_ids: ['staff-5'] }); item('b', 'SO-2');
+    expect((await call('GET', null, { user })).body.locks.map((l) => l.soNumber)).toEqual(seen);
+    const { body } = await call('POST', { salesOrders: [{ soNumber: 'SO-1', version: 1 }, { soNumber: 'SO-2', version: 1 }] }, { user });
+    expect(body.done).toEqual(seen);
   });
 
   it.each<[string, () => void]>([
@@ -156,10 +186,20 @@ describe('Purchasing releases the stock', () => {
     expect(head('SO-1')).toMatchObject({ delivery_message_status: null, postage_address_status: 'TO_UPDATE' });
   });
 
+  it('keeps that mark when the customer asks while the release runs, and its history does not say it went', async () => {
+    so('SO-1', { postage_converted_at: daysAgo(3), postage_address_status: 'CONFIRMED' }); item('a', 'SO-1');
+    afterRead.mockImplementation(() => { tables.mfg_sales_orders = [{ ...head('SO-1'), postage_address_status: 'TO_UPDATE' }]; });
+    expect((await release('SO-1')).body.done).toEqual(['SO-1']);
+    expect(head('SO-1')).toMatchObject({ postage_converted_at: null, postage_address_status: 'TO_UPDATE' });
+    expect(tables.mfg_so_audit_log).toMatchObject([{ field_changes: [{ field: 'postageConvertedAt', to: null }] }]);
+  });
+
   it.each<[string, Row, (() => void) | null, string | null]>([
     ['an old status that holds stock goes too', { delivery_message_status: 'Done Delivered' }, null, null],
     ['a status that holds nothing stays', { delivery_message_status: 'Not Sent (D)' }, null, 'Not Sent (D)'],
     ['the status of a lorry delivery under way stays', { delivery_message_status: 'Done Driver Information' }, () => { item('b', 'SO-1'); ship('1', 'SO-1', 'LOADED', 'LORRY', 'b'); }, 'Done Driver Information'],
+    ['the same when that lorry DO names another SO', { delivery_message_status: 'Done Driver Information' }, () => { item('b', 'SO-1'); ship('1', 'SO-X', 'LOADED', 'LORRY', 'b'); }, 'Done Driver Information'],
+    ['but not once that lorry DO has arrived', { delivery_message_status: 'Done Driver Information' }, () => { item('b', 'SO-1'); ship('1', 'SO-X', 'DELIVERED', 'LORRY', 'b'); }, null],
     ['the status of lorry goods to deliver stays', { delivery_message_status: 'Done Scheduling' }, () => { item('b', 'SO-1', { item_group: 'mattress' }); }, 'Done Scheduling'],
   ])('a converted SO: %s', async (_name, extra, more, status) => {
     so('SO-1', { postage_converted_at: daysAgo(3), ...extra }); item('a', 'SO-1');

@@ -10,11 +10,13 @@ import { deliverableDocNos } from './deliverable-docs-sql';
 import { deliverableSoLines, type PickerLine } from './deliverable-so-lines';
 import { isSmallGoods } from './delivery-invoice-flow';
 import { lorryDosOnly } from './delivery-type';
+import { isDocumentHeld } from './document-hold';
 import { heldQtyOf } from './hard-bound-batch-binding';
 import { DONE_POSTAGE } from './message-status-values';
 import { mytDateOf, todayMyt } from './my-time';
 import { chunkIn, paginateAll } from './paginate-all';
 import type { PostageAddressStatus } from './postage-customer-reply';
+import { openDosWithGoodsOf } from './postage-open-dos';
 import type { ParcelAddress } from './postage-parcel-address';
 import { asHouzs } from './postage-planning-rows';
 import { applySoScope } from './salesScope';
@@ -30,7 +32,7 @@ export type LockStage = 'NO_REPLY' | 'TO_UPDATE' | 'CONFIRMED' | 'CONVERTED';
 /** Goods of one SO line on no DO yet. `held`: how many of them the last stock allocation set aside for this SO. */
 export type LockedItem = { itemCode: string; description: string | null; qty: number; held: number };
 /** One SO whose stock is locked for postage. `lockedDays` null = the start is not on record. `firm`: no other SO can take the stock now;
- *  before its last 5 days an SO due earlier still can (owner 2026-12-28). `withLorry`: it has lorry goods to deliver or a lorry DO under way. */
+ *  before its last 5 days an SO due earlier still can (owner 2026-12-28), and an SO on hold or without a Processing Date gets no stock at all. `withLorry`: it has lorry goods to deliver or a lorry DO under way. */
 export type PostageLock = {
   soNumber: string;
   version: number;
@@ -86,11 +88,8 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
   const headsOf = (from: number, to: number) => applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, LockedHead>(HEAD), companyId), salespeople).order('doc_no').range(from, to);
   const found = only
     ? await chunkIn<LockedHead>([...only], (batch, from, to) => headsOf(from, to).in('doc_no', batch))
-    : await Promise.all([
-      paginateAll<LockedHead>((from, to) => headsOf(from, to).not('postage_converted_at', 'is', null)),
-      paginateAll<LockedHead>((from, to) => headsOf(from, to).is('postage_converted_at', null).eq('delivery_message_status', DONE_POSTAGE)),
-    ]).then(([a, b]) => ({ data: [...(a.data ?? []), ...(b.data ?? [])], error: a.error ?? b.error, truncated: a.truncated || b.truncated }));
-  if (found.error || found.truncated) return { ok: false, what: 'the SOs' };
+    : await paginateAll<LockedHead>((from, to) => headsOf(from, to).or(`postage_converted_at.not.is.null,delivery_message_status.eq."${DONE_POSTAGE}"`));
+  if (found.error || found.truncated || !found.data) return { ok: false, what: 'the SOs' };
   const open = await deliverableDocNos(houzs, sb, sql);
   if ('error' in open) return { ok: false, what: 'the open SOs' };
   const isOpen = new Set(open.docNos);
@@ -98,7 +97,7 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
   if (heads.length === 0) return { ok: true, locks: [] };
 
   const docNos = heads.map((h) => h.doc_no);
-  const [lines, stock, history, lorry] = await Promise.all([
+  const [lines, stock, history, lorryNamed, lorryCarrying] = await Promise.all([
     deliverableSoLines(sb, houzs, sql, docNos),
     chunkIn<StoredStock>(docNos, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, stock_status, stock_qty_ready'), companyId).in('doc_no', batch).eq('cancelled', false).order('id').range(from, to)),
@@ -107,10 +106,11 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
         .filter('field_changes', 'cs', JSON.stringify([{ field: 'deliveryMessageStatus', to: DONE_POSTAGE }])).order('id').range(from, to)),
     chunkIn<{ so_doc_no: string; status: string | null }>(docNos, (batch, from, to) =>
       lorryDosOnly(scopeToCompanyId(sb.from('delivery_orders').select('id, so_doc_no, status'), companyId).in('so_doc_no', batch).neq('status', 'CANCELLED')).order('id').range(from, to)),
+    openDosWithGoodsOf(sb, companyId, docNos, 'LORRY'),
   ]);
   if (stock.error || stock.truncated) return { ok: false, what: 'the stock of the SO lines' };
   if (history.error || history.truncated) return { ok: false, what: 'the SO history' };
-  if (lorry.error || lorry.truncated) return { ok: false, what: 'the DOs of these SOs' };
+  if (lorryNamed.error || lorryNamed.truncated || !lorryCarrying) return { ok: false, what: 'the DOs of these SOs' };
   const goods = lines.filter((l) => l.remaining > 0 && !isServiceLine(l));
   const taken = await takenByDos(sb, companyId, goods.map((l) => l.soItemId), []);
   if (!taken) return { ok: false, what: 'the DOs of these SOs' };
@@ -120,7 +120,7 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
   const stockOf = new Map(stock.data.map((s) => [s.id, s]));
   const confirmSent = new Map<string, string>();
   for (const a of history.data) if (Date.parse(a.created_at) > Date.parse(confirmSent.get(a.so_doc_no) ?? '1970-01-01')) confirmSent.set(a.so_doc_no, a.created_at);
-  const lorryUnderWay = new Set(lorry.data.filter((d) => !doHasArrived(d.status)).map((d) => d.so_doc_no));
+  const lorryUnderWay = new Set([...lorryCarrying.keys(), ...lorryNamed.data.filter((d) => !doHasArrived(d.status)).map((d) => d.so_doc_no)]);
   const today = todayMyt();
   const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
 
@@ -133,12 +133,14 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
       return { itemCode: l.itemCode, description: l.description, qty, held: Math.min(qty, Math.max(0, ready - drafts.reduce((sum, d) => sum + d.qty, 0))) };
     });
     if (items.length === 0) return [];
+    const onHold = isDocumentHeld(head);
     const lockedAt = earliest([confirmSent.get(head.doc_no), head.postage_converted_at]);
     const lockedDays = daysLocked(lockedAt, today);
     const lock: PostageLock = {
       soNumber: head.doc_no, version: Number(head.version ?? 1), customerName: head.debtor_name, phone: head.phone,
       lockedAt, lockedDays, overdue: lockedDays !== null && lockedDays > LOCK_DAYS_MAX, stage: stageOf(head),
-      deliveryDate: queueDateOf(head), firm: contactedHoldsStock(companyId, contactStatusOf(head), queueDateOf(head), jumpUntil), onHold: head.on_hold === true,
+      deliveryDate: queueDateOf(head), onHold,
+      firm: !onHold && !!head.processing_date && contactedHoldsStock(companyId, contactStatusOf(head), queueDateOf(head), jumpUntil),
       withLorry: lorryUnderWay.has(head.doc_no) || own.some((l) => !isSmallGoods(l)),
       draftParcels: [...new Set(left.flatMap((x) => x.drafts.filter((d) => d.deliveryType === 'POSTAGE').map((d) => d.doNumber)))].sort(), items,
     };

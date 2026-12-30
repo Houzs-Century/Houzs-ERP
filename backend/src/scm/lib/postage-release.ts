@@ -3,7 +3,7 @@ import type { Env, Variables } from '../env';
 import { customerMessaged } from './contacted-orders';
 import { resolveDeliveryScope } from './deliveryScope';
 import { DONE_POSTAGE } from './message-status-values';
-import { runScmPgCommand } from './pg-supabase-transaction';
+import { runScmPgCommand, type pgTransactionSupabase } from './pg-supabase-transaction';
 import { NOT_WRITTEN } from './postage-convert';
 import { postageLocks, type LockedHead, type PostageLock } from './postage-locks';
 import { parcelAddressText } from './postage-parcel-address';
@@ -30,11 +30,9 @@ export function statusAfterRelease(companyId: number, status: string | null, wit
 
 function patchOf(companyId: number, head: LockedHead, lock: PostageLock): { patch: Record<string, unknown>; changes: FieldChange[] } {
   const status = statusAfterRelease(companyId, head.delivery_message_status, lock.withLorry);
-  const address = head.postage_address_status === 'TO_UPDATE' ? 'TO_UPDATE' : null;
   const moved: Array<[string, string, unknown, unknown]> = [
     ['delivery_message_status', 'deliveryMessageStatus', head.delivery_message_status, status],
     ['postage_converted_at', 'postageConvertedAt', head.postage_converted_at, null],
-    ['postage_address_status', 'postageAddressStatus', head.postage_address_status, address],
   ];
   const changed = moved.filter(([, , from, to]) => (from ?? null) !== (to ?? null));
   return {
@@ -44,6 +42,18 @@ function patchOf(companyId: number, head: LockedHead, lock: PostageLock): { patc
       ...(head.postage_address ? [{ field: 'postageAddress', from: parcelAddressText(head.postage_address), to: null }] : []),
     ],
   };
+}
+
+/**
+ * Takes the "address confirmed" mark off a released SO, and says so in its history. A customer's reply can turn the mark into
+ * TO_UPDATE without a new SO version (markOnly in postage-address-reply.ts), so only a mark that is still CONFIRMED goes.
+ */
+export async function clearConfirmedAddress(tx: Pick<ReturnType<typeof pgTransactionSupabase>, 'from'>, companyId: number, head: LockedHead): Promise<FieldChange[]> {
+  if (head.postage_address_status !== 'CONFIRMED') return [];
+  const { data, error } = await tx.from('mfg_sales_orders').update({ postage_address_status: null })
+    .eq('company_id', companyId).eq('doc_no', head.doc_no).eq('postage_address_status', 'CONFIRMED').select('doc_no');
+  if (error) throw new Error(`${head.doc_no}: the address mark was not cleared: ${error.message}`);
+  return (data as unknown[]).length === 0 ? [] : [{ field: 'postageAddressStatus', from: 'CONFIRMED', to: null }];
 }
 
 /**
@@ -69,9 +79,10 @@ export async function releasePostageStock(c: Ctx, companyId: number, wanted: rea
       const { patch, changes } = patchOf(companyId, found.head, found.lock);
       const saved = await advanceSoGeneration(tx, soNumber, patch, { version });
       if (!saved.applied) { refuse(soNumber, saved.reason === 'conflict' ? CHANGED : NOT_WRITTEN[saved.reason]); continue; }
+      const cleared = await clearConfirmedAddress(tx, companyId, found.head);
       await recordSoAudit(tx as unknown as Parameters<typeof recordSoAudit>[0], {
         docNo: soNumber, action: 'UPDATE_DETAILS', actorId: user?.id ?? null, actorName: user?.user_metadata?.name ?? null,
-        fieldChanges: changes, statusSnapshot: found.head.status, source: 'delivery-planning',
+        fieldChanges: [...changes, ...cleared], statusSnapshot: found.head.status, source: 'delivery-planning',
         note: `Postage stock released${found.lock.lockedDays === null ? '' : ` after ${found.lock.lockedDays} day${found.lock.lockedDays === 1 ? '' : 's'}`}`,
       });
       done.push(soNumber);
