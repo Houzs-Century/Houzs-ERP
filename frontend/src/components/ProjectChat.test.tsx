@@ -14,6 +14,10 @@ vi.mock("./projectChatSalesReport", () => ({
 vi.mock("../api/client", () => ({
   api: { get: apiGet, post: apiPost },
 }));
+vi.mock("./staffReport", () => ({
+  useChatRules: () => ({ whenAgreed: (post: () => void) => post(), notice: null }),
+  ReportChatActions: () => null,
+}));
 
 vi.mock("../auth/AuthContext", () => ({
   useAuth: () => ({ user: { id: 7 } }),

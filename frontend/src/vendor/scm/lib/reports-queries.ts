@@ -132,7 +132,6 @@ export const useDeliveryOrderDetailListing = (filters: DetailListingFilters) => 
     queryFn: () => authedFetch<{ rows: DetailListingRow[] }>(
       `/reports/delivery-order-detail-listing${qs ? `?${qs}` : ''}`,
     ),
-    placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
 };
@@ -144,7 +143,6 @@ export const useSalesInvoiceDetailListing = (filters: DetailListingFilters) => {
     queryFn: () => authedFetch<{ rows: DetailListingRow[] }>(
       `/reports/sales-invoice-detail-listing${qs ? `?${qs}` : ''}`,
     ),
-    placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
 };
@@ -156,7 +154,6 @@ export const useDeliveryReturnDetailListing = (filters: DetailListingFilters) =>
     queryFn: () => authedFetch<{ rows: DetailListingRow[] }>(
       `/reports/delivery-return-detail-listing${qs ? `?${qs}` : ''}`,
     ),
-    placeholderData: (prev) => prev,
     staleTime: 30_000,
   });
 };

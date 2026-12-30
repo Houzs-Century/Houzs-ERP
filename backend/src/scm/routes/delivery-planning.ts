@@ -88,6 +88,7 @@ import { readFailure, noteDegradedRead } from '../lib/read-failure';
 import { soProcessingLocked } from './mfg-sales-orders';
 import { soPoLocked } from '../lib/so-po-lock';
 import { activeCompanyId, scopeToCompany, scopeToAllowedCompanies, companyCodeMap, allowedCompanyIds, allowedCompaniesSql } from '../lib/companyScope';
+import { eager } from '../lib/concurrency';
 import { boardOrdersAwaitingTransfer } from '../lib/transfer-not-received';
 import { coverageMrp } from '../lib/list-mrp-source';
 /* Service-Case rows on this board are company-scoped (owner ruling 2026-08-21).
@@ -299,6 +300,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   if (dateRange === 'invalid') return c.json({ error: 'bad_request', reason: 'from / to / date must be YYYY-MM-DD, from not after to.' }, 400);
   const countsOnly = c.req.query('counts_only') === '1' && scope.mode === 'all' && !onlyDocs && !band;
 
+  const waitingRead = countsOnly ? null : eager(boardOrdersAwaitingTransfer(c, () => coverageMrp(sb, c, null, Date.now)));
   const head = await loadBoardHead(c, sb, source, { onlyDocs, band, today, countDeliveredOnly: countsDeliveredOnly(stateParam, countsOnly, scope), countsOnly, lap });
   if ('err' in head) return c.json(readFailure(head.stage, head.err), 500);
   const { whRows, soRowsRaw } = head.ok;
@@ -316,6 +318,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const plan = await planBoardSoRows(sb, c, { rows: datedRows, stateParam, scope, band, countsOnly }); lap('dp-plan');
   if ('err' in plan) return c.json(readFailure(plan.stage, plan.err), 500);
   const { kept: soRows } = plan;
+  const skippedDiningRead = eager(loadDiningGroupsByDoc(sb, c, plan.skipped));
   const skippedDelivered = countDeliveredPerDo(plan.skipped, head.ok.deliveredDoDates).filter((r) => !band || bandOf(effectiveSoDelivery(r), today) === band.band);
   const docNos = soRows.map((r) => String(r.doc_no ?? '')).filter(Boolean);
   if (docNos.length === 0 && scope.mode === 'all' && plan.skipped.length === 0 && !band) return c.json({ orders: [], counts: emptyCounts(), regions: regionCfg.regions });
@@ -336,8 +339,8 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const codeMap = companyCodeMap(c);
   const rowCtx = { today, want: 'lorry' as const, showSoNote: scope.mode === 'all', codeMap, deliveryStates: DELIVERY_STATES, deriveState: derivePlanningState, daysLeft: daysBetween };
   const orders: Array<ReturnType<typeof assembleSoOrders>[number] & { transfer_pending?: string }> = assembleSoOrders(soRows, maps, { ...rowCtx, regionCfg, whCode, whName });
-  if (!countsOnly) {
-    const waiting = await boardOrdersAwaitingTransfer(c, () => coverageMrp(sb, c, null, Date.now));
+  if (waitingRead) {
+    const waiting = (await waitingRead)();
     for (const o of orders) { const no = waiting.get(o.so_doc_no); if (no) o.transfer_pending = no; }
   }
 
@@ -357,13 +360,11 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
 
     const columnRows = assrRows.results ?? [];
     for (const a of columnRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
-    if (!countsOnly) await attachDeliveryOrders(c.env, columnRows as unknown as Record<string, unknown>[]);
-
     const extraR = await assrExtraP;
     const extraRaw = 'ok' in extraR && extraR.ok ? (extraR.ok.results ?? []) : [];
     const extraRows = extraRaw.map(synthExtraLegCase);
     for (const a of extraRows) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
-    if (extraRows.length && !countsOnly) await attachDeliveryOrders(c.env, extraRows as unknown as Record<string, unknown>[]);
+    if (!countsOnly) await attachDeliveryOrders(c.env, [...columnRows, ...extraRows] as unknown as Record<string, unknown>[]);
 
     const legCases: Array<{ a: AssrBoardUnionRow; seq: number; legId: number | null }> = [
       ...columnRows.map((a) => ({ a, seq: 1, legId: null })),
@@ -493,8 +494,10 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
      (owner 2026-10-29) — resolved from the leg's trip_stop. Best-effort. */
   const assrShown = bandRows(assrOrders, band, today);
   const assrEchoP = countsOnly ? Promise.resolve() : (async () => {
-    await echoAssrCrew(sb, assrShown, assrLegIdByKey).catch((e: Error) => console.warn(`[delivery-planning] ASSR crew echo skipped: ${e.message.slice(0, 120)}`)); lap('dp-assr-crew');
-    await overlayAssrChatState(sb, assrShown); // HC-0171: the customer's WhatsApp answer on ASSR rows
+    await Promise.all([
+      echoAssrCrew(sb, assrShown, assrLegIdByKey).catch((e: Error) => console.warn(`[delivery-planning] ASSR crew echo skipped: ${e.message.slice(0, 120)}`)),
+      overlayAssrChatState(sb, assrShown), // HC-0171: the customer's WhatsApp answer on ASSR rows
+    ]); lap('dp-assr-crew');
   })();
   if (source !== 'sql') await assrEchoP;
 
@@ -751,7 +754,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   counts.ALL = regionFiltered.length;
 
   const slice = boardSlice(regionFiltered, stateParam);
-  const skippedDining = await loadDiningGroupsByDoc(sb, c, plan.skipped); lap('dp-skipped-dining');
+  const skippedDining = (await skippedDiningRead)(); lap('dp-skipped-dining');
   const regionsOfRow = (r: { doc_no: string | null; company_id: number | null; customer_state: string | null; customer_country: string | null }) =>
     regionsWithDining(stateToRegionsFromConfig(regionCfg, r.customer_state, r.customer_country), skippedDining.get(diningDocKey(r.company_id, r.doc_no)) ?? []);
   addSkippedDelivered(dateRange ? skippedDelivered.filter((r) => inBoardDateRange(effectiveSoDelivery(r), dateRange)) : skippedDelivered, regionsOfRow, regionParam, counts, slice.deliveredByRegion);

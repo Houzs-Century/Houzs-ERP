@@ -117,7 +117,7 @@ describe('the figures', () => {
   });
 
   test('what Others holds is said while it is not ticked, and only then', () => {
-    expect(othersLeftOut(rooms, [EAST])).toEqual({ expensesSen: 69_041, otherIncomeSen: 0 });
+    expect(othersLeftOut(rooms, [EAST])).toEqual({ salesSen: 40_000, costOfSalesSen: 20_000, expensesSen: 69_041, otherIncomeSen: 0 });
     expect(othersLeftOut(rooms, [EAST, REST])).toBeNull();
     expect(othersLeftOut({ ...rooms, perMonth: rooms.perMonth.filter((m) => m.unit !== OTHERS) }, [EAST])).toBeNull();
   });

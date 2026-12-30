@@ -1,4 +1,5 @@
-/* HR · OT Requests (redesign look, real data). The month of overtime windows
+/* HR · OT Requests (redesign look, real data). One payroll month of overtime
+ * windows (the 23rd to the 22nd, owner 2026-12-29; the server picks the days)
  * workers reported on the phone, any status; HR confirms or rejects here and
  * only confirmed overtime is paid (pay itself is computed in Payroll, so there
  * is no amount column on this page). Four stat cards, a month picker, filter
@@ -45,7 +46,7 @@ type OtClaim = {
   empNo: string;
   reviewedAt: string | null;
 };
-type OtAdmin = { month: string; claims: OtClaim[] };
+type OtAdmin = { month: string; cycle: { from: string; to: string }; claims: OtClaim[] };
 
 type FilterKey = OtStatus | "ALL";
 const FILTERS: { key: FilterKey; label: string }[] = [
@@ -92,9 +93,13 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : todayMY().slice(0, 7);
-  const q = useQuery<OtAdmin>(["attendance-ot-admin", period], () => api.get<OtAdmin>(`/api/attendance/ot/admin?month=${period}`), [period], { keepPreviousData: true });
   const focusId = requestParam(params);
+  const picked = /^\d{4}-\d{2}$/.exec(params.get("period") ?? "")?.[0] ?? null;
+  const thisMonth = todayMY().slice(0, 7);
+  const ask = picked == null && focusId != null ? `request=${focusId}` : `month=${picked ?? thisMonth}`;
+  const q = useQuery<OtAdmin>(["attendance-ot-admin", ask], () => api.get<OtAdmin>(`/api/attendance/ot/admin?${ask}`), [ask], { keepPreviousData: true });
+  const period = picked ?? (focusId != null ? q.data?.month : undefined) ?? thisMonth;
+  const cycle = q.data?.month === period ? q.data.cycle : null;
   const [filter, setFilter] = useState<FilterKey>(focusId ? "ALL" : "PENDING");
   useEffect(() => { if (focusId) setFilter("ALL"); }, [focusId]);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -163,6 +168,7 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
   const toolbar = (
     <span className="flex flex-wrap items-center gap-2">
       <input type="month" aria-label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} className="h-8 rounded-md border border-border bg-surface px-2 text-[12px] text-ink focus:border-primary focus:outline-none" />
+      {cycle && <span className="whitespace-nowrap text-[11px] text-ink-muted">{formatDate(cycle.from)} – {formatDate(cycle.to)}</span>}
       <span className="flex flex-wrap items-center gap-0.5 rounded-lg bg-surface-2 p-0.5">
         {FILTERS.map((f) => (
           <button key={f.key} type="button" aria-pressed={filter === f.key} onClick={() => setFilter(f.key)} className={cx("h-7 rounded px-2.5 text-[12px] font-semibold", filter === f.key ? "bg-surface text-primary shadow-sm" : "text-ink-muted hover:text-ink")}>
@@ -178,9 +184,9 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat bar="bg-time" label="Waiting" value={counts.PENDING} sub={`${hoursLabel(pendingMin)} to review`} />
-        <Stat bar="bg-synced" label="Confirmed this month" value={<span>{Math.round((confirmedMin / 60) * 10) / 10} <span className="text-[13px] text-ink-muted">hrs</span></span>} sub={`${counts.CONFIRMED} windows`} />
-        <Stat bar="bg-err" label="Rejected" value={counts.REJECTED} sub="this month" />
-        <Stat bar="bg-primary" label="All windows" value={counts.ALL} sub="reported this month" />
+        <Stat bar="bg-synced" label="Confirmed" value={<span>{Math.round((confirmedMin / 60) * 10) / 10} <span className="text-[13px] text-ink-muted">hrs</span></span>} sub={`${counts.CONFIRMED} windows this pay period`} />
+        <Stat bar="bg-err" label="Rejected" value={counts.REJECTED} sub="this pay period" />
+        <Stat bar="bg-primary" label="All windows" value={counts.ALL} sub="reported this pay period" />
       </div>
 
       <DataTable<OtClaim>
@@ -191,7 +197,7 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
         rows={q.data ? shown : null}
         loading={q.loading}
         error={q.error}
-        emptyLabel="No overtime reported for this month."
+        emptyLabel="No overtime reported for this pay period."
         getRowKey={(c) => c.id}
         scrollToRow={focused ? { key: String(focusId), nonce: focusId } : null}
         persistFilters={focusId == null}
@@ -202,7 +208,7 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
       />
 
       <div className="flex items-center justify-between px-1 text-[11px]">
-        <span className="text-ink-muted">{counts.PENDING} waiting · {hoursLabel(confirmedMin)} confirmed this month</span>
+        <span className="text-ink-muted">{counts.PENDING} waiting · {hoursLabel(confirmedMin)} confirmed this pay period</span>
         <span className="text-ink-soft">Only confirmed overtime is paid</span>
       </div>
       {editing && <OtEditModal target={editing} onClose={() => setEditing(null)} onSaved={() => q.reload()} />}

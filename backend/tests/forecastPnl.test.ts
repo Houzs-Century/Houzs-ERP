@@ -48,7 +48,11 @@ function harness(perms: string[] = ['scm.payment_voucher.post', 'scm.payment_vou
   app.get('/accounting/forecast/figures', forecastFiguresHandler as never);
   return { app, sb };
 }
-const put = (app: Hono, body: unknown) => app.request('/accounting/forecast', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+/* The company's one showroom, read through env.DB: project 10. */
+const SHOWROOM = { id: 10, companyid: CO, venue: 'Store East', startdate: '2026-06-01', enddate: null, live: 1 };
+const PROJECTS = { DB: { prepare: (sql: string) => ({ bind: () => ({ all: async () => ({ results: sql.includes('p.company_id = ?') ? [SHOWROOM] : [] }) }) }) } };
+const put = (app: Hono, body: unknown) =>
+  app.request('/accounting/forecast', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, PROJECTS);
 
 /* October 2026 is the month running, so no month these tests type is gone by (those are forecastPast.test.ts). */
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-05T04:00:00Z')); });
@@ -451,6 +455,17 @@ describe('a figure typed for one department', () => {
       expect(await res.json()).toMatchObject({ error: 'bad_cell', cell });
     }
     expect(rowsOf(sb)).toEqual([['2026-10', CELLS]]);
+  });
+
+  test('for each place of a company that sells in its showrooms: a showroom of its own, Exhibition and Others (owner 2026-12-29)', async () => {
+    const { app, sb } = harness(undefined, [], [], SETTINGS);
+    const cells = { '900-T003': { 10: { bp: 50 }, exhibition: { amtSen: 0 }, others: { amtSen: 9 }, ga: { amtSen: 1 } }, '500-0003': { 10: { amtSen: 80_000 } } };
+    expect((await put(app, { months: { '2026-10': OCT }, departments: { '2026-10': cells } })).status).toBe(200);
+    expect(rowsOf(sb)).toEqual([['2026-10', cells]]);
+    const stranger = await put(app, { months: { '2026-10': OCT }, departments: { '2026-10': { '900-T003': { 99: { amtSen: 1 } } } } });
+    expect([stranger.status, ((await stranger.json()) as { cell: string }).cell]).toEqual([400, '2026-10 900-T003 99']);
+    const fairs = harness(undefined, [], [], { ...SETTINGS, acc_department_settings: [] });
+    expect((await put(fairs.app, { months: { '2026-10': OCT }, departments: { '2026-10': { '900-T003': { 10: { amtSen: 1 } } } } })).status).toBe(400);
   });
 
   test('a department the company has since dropped keeps what is stored for it, and can be taken off', async () => {

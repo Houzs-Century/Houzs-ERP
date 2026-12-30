@@ -133,7 +133,7 @@ page, and the POS Admin menu. This guide carries only what is built.
   a DATA_LOST alert is open, amber for the others.
 - Alerts (`pos_alerts`, mig `20261014T1445`; rules in
   `routes/lib/pos-alerts.ts`, tested; runner `services/posAlerts.ts` on the
-  `*/30 * * * *` cron): `PENDING_STALE` (pending > 0 and no sync for more
+  `3,33 * * * *` cron): `PENDING_STALE` (pending > 0 and no sync for more
   than General `alert_pending_days`), `EVENT_ENDED_PENDING` (event end +
   `alert_event_end_days` passed with pending, or never synced since the
   event started), `DATA_LOST` (critical: `pos_terminals.db_empty_at` set

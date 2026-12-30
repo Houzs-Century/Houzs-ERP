@@ -60,7 +60,7 @@ import {
 } from "../services/projects";
 import { autoTickChecklistOnUpload, autoTickPhasePhoto } from "../services/checklistAutoTick";
 import { canCreateEvent, getPmsAccess, financeHiddenForUser, isFinanceViewer, isSalesUser } from "../services/pmsAccess";
-import { canSaveSalesReport, eventPeopleEmailsSql, isSalesReportNote } from "./lib/sales-report-bills";
+import { visibleProjectActivity } from "./lib/project-activity-visibility";
 import { scopeSalesReportsForUser } from "../services/orgScope";
 import { audit } from "../services/audit";
 import { hasPermission, holdsChecklistApproval, EXPLICIT_APPROVAL_KEYS } from "../services/permissions";
@@ -2221,6 +2221,10 @@ app.get("/:id", requirePageAccess("projects.list"), async (c) => {
   if (stripSetupDismantleData) {
     payload = stripSetupDismantle(payload);
   }
+  payload = {
+    ...payload,
+    activity: await visibleProjectActivity(c.env, user, payload.activity, () => id),
+  };
   const granted = user?.permissions_set ?? user?.permissions ?? [];
   const canSeeAllSalesReports =
     isFinanceViewer(user) || hasPermission(granted, "service_cases.manage");
@@ -2388,31 +2392,12 @@ app.get("/:id/activity", requirePageAccess("projects.list"), async (c) => {
   )
     .bind(id, ...sinceBinds)
     .all();
-  let activity = (rows.results ?? []) as any[];
-  if (financeHiddenForUser(user)) {
-    const HIDDEN_ACTIONS = new Set([
-      "payment_status",
-      "finance_edit",
-      "finance_line_edit",
-      "finance_line_remove",
-    ]);
-    activity = activity.filter((r) => !HIDDEN_ACTIONS.has(r.action));
-  }
-  // Sales-report content strip (owner 2026-11-26): a chat note that IS the sales
-  // report (a bill list or a summary total) is money and must not be read by
-  // anyone outside the save cohort — same gate as the Save/Void controls
-  // (canSaveSalesReport): the every-event tier, or this event's Sales Attending
-  // and PIC, who must still read the report they post. Plain chat is never a
-  // report, so it is never dropped. One endpoint, both phone and desktop.
-  if (!canSaveSalesReport(user, null)) {
-    const people = await c.env.DB.prepare(eventPeopleEmailsSql("p.id = ?"))
-      .bind(id, id)
-      .all<{ email: string | null }>();
-    const eventPeople = new Set((people.results ?? []).map((r) => r.email ?? ""));
-    if (!canSaveSalesReport(user, eventPeople)) {
-      activity = activity.filter((r) => r.action !== "note" || !isSalesReportNote(r.note));
-    }
-  }
+  const activity = await visibleProjectActivity(
+    c.env,
+    user,
+    (rows.results ?? []) as Array<{ action: string; note: string | null }>,
+    () => id,
+  );
   return c.json({ data: activity });
 });
 

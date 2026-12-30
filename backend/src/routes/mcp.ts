@@ -117,7 +117,7 @@ import { sqlReadOnly, type SqlRead } from "../services/mcp-sql-read";
 import { getSql, resolveDatabaseUrl } from "../db/pg";
 import { UPLOAD_KIND, uploadAddress, uploadBody, type UploadSpec, type UploadTarget } from "../services/mcp-upload-targets";
 import { ROUTE_KIND } from "../services/mcp-inner";
-import { clientVersionOf, errorClassOf, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
+import { clientVersionOf, errorClassOf, noteOrRefusal, questionOf, reportWrongAnswer, WRONG_ANSWER_TOOL, type HubConfig } from "../services/mcp-wrong-answer";
 import { feedbackStore } from "../services/mcp-store";
 import { GLOSSARY } from "../services/mcp-howto-glossary";
 import { defaultCompanyCodeForHost, STRICT_COMPANY_HEADER, NO_SUCH_COMPANY } from "../middleware/companyContext";
@@ -1621,7 +1621,7 @@ async function callTool(c: Context<HonoEnv>, id: Identity, token: string, name: 
   result = withStructured(name, result);
   const extra: Attached = result.isError ? [] : [...(image ? [image] : []), ...attached];
   const done = logCall(c.env.DB, {
-    tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note, ms: Date.now() - t0,
+    tokenId: id.tokenId, userId: id.user.id, clientId: id.clientId, tool: name, target, status, ok: !result.isError, note: noteOrRefusal(note, !result.isError, result.content[0]), ms: Date.now() - t0,
     questionRedacted: question ?? (questionOf(args) || null), metricIds, errorClass: errorClassOf(status, !result.isError, note), clientVersion: clientVersionOf(c.req.header("user-agent")),
   });
   const after = Promise.all([done, checkReadAlarm(c.env, id.user, sizeOf([...result.content, ...extra]))]);

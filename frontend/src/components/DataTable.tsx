@@ -1713,7 +1713,7 @@ function DataTableInner<T, L>({
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const rowHeightRef = useRef(ROW_HEIGHT_ESTIMATE);
   const firstDrawDone = useRef(false);
-  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen() }));
+  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen(0) }));
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   useEffect(() => {
@@ -1738,6 +1738,12 @@ function DataTableInner<T, L>({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires per nonce, not per render
   }, [scrollToRow?.nonce]);
   useEffect(() => {
+    const body = tbodyRef.current;
+    if (effectiveLoading && !firstDrawDone.current && !fit.fitWidth && body) {
+      setWinRange({ start: 0, end: rowsToFillScreen(body.getBoundingClientRect().top) });
+    }
+  }, [effectiveLoading, fit.fitWidth]);
+  useEffect(() => {
     if (!canVirtualize) return;
     let raf = 0;
     const measure = () => {
@@ -1759,7 +1765,7 @@ function DataTableInner<T, L>({
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure); };
     if (firstDrawDone.current) measure();
     else startTransition(measure);
-    firstDrawDone.current = true;
+    requestAnimationFrame(() => { firstDrawDone.current = true; });
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {

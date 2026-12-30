@@ -41,8 +41,10 @@ const draftOf = (c: PayRulesConfig): Draft => ({
   epfEmployeePct: String(c.epfEmployeePct),
   epfEmployerPct: String(c.epfEmployerPct),
   epfEmployerHighPct: String(c.epfEmployerHighPct),
+  epfEmployer60Pct: String(c.epfEmployer60Pct),
   socsoEmployeePct: String(c.socsoEmployeePct),
   socsoEmployerPct: String(c.socsoEmployerPct),
+  socsoEmployer60Pct: String(c.socsoEmployer60Pct),
   skbbkEmployeePct: String(c.skbbkEmployeePct),
   eisEmployeePct: String(c.eisEmployeePct),
   eisEmployerPct: String(c.eisEmployerPct),
@@ -78,8 +80,10 @@ const rulesOf = (d: Draft): PayRulesConfig =>
     epfEmployeePct: d.epfEmployeePct,
     epfEmployerPct: d.epfEmployerPct,
     epfEmployerHighPct: d.epfEmployerHighPct,
+    epfEmployer60Pct: d.epfEmployer60Pct,
     socsoEmployeePct: d.socsoEmployeePct,
     socsoEmployerPct: d.socsoEmployerPct,
+    socsoEmployer60Pct: d.socsoEmployer60Pct,
     skbbkEmployeePct: d.skbbkEmployeePct,
     eisEmployeePct: d.eisEmployeePct,
     eisEmployerPct: d.eisEmployerPct,
@@ -181,7 +185,8 @@ function Summary({ r }: { r: PayRulesConfig }) {
         <>
           Worked out on the KWSP and PERKESO wage bands of the month's pay: EPF {r.epfEmployeePct}% / {r.epfEmployerPct}% ({r.epfEmployerHighPct}% above RM 5,000), SOCSO{" "}
           {r.socsoEmployeePct}% / {r.socsoEmployerPct}%, EIS {r.eisEmployeePct}% / {r.eisEmployerPct}% (employee / employer), SKBBK {r.skbbkEmployeePct}% (employee only). SOCSO, SKBBK and EIS
-          stop at {fmtSen(r.socsoWageCeilingSen)}. For employees with the switch on.
+          stop at {fmtSen(r.socsoWageCeilingSen)}. For employees with the switch on. From the month after a Malaysian turns 60 (read from the IC number) they pay SKBBK only; the employer pays EPF{" "}
+          {r.epfEmployer60Pct}% and SOCSO {r.socsoEmployer60Pct}%.
         </>,
       )}
     </div>
@@ -375,8 +380,10 @@ export function PayRulesTab() {
                   {num("epfEmployeePct", "EPF employee %")}
                   {num("epfEmployerPct", "EPF employer %, wages to RM 5,000")}
                   {num("epfEmployerHighPct", "EPF employer %, wages above RM 5,000")}
+                  {num("epfEmployer60Pct", "EPF employer %, aged 60 and over")}
                   {num("socsoEmployeePct", "SOCSO employee %")}
                   {num("socsoEmployerPct", "SOCSO employer %")}
+                  {num("socsoEmployer60Pct", "SOCSO employer %, aged 60 and over")}
                   {num("skbbkEmployeePct", "SKBBK (Lindung 24 Jam) employee %")}
                   {num("eisEmployeePct", "EIS employee %")}
                   {num("eisEmployerPct", "EIS employer %")}

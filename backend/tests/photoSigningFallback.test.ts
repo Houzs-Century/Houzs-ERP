@@ -101,12 +101,13 @@ beforeEach(() => resetSigningWarnLog());
 
 // ── 1. SO: signing throws -> 200 + proxy path, NOT 500 ───────────────────────
 describe('SO photo signed route when the R2 S3 creds are missing', () => {
+  const soHeaders = (): Row[] => [{ doc_no: 'HC-SO-002609', company_id: CO_A }];
   const soItems = (): Row[] => [
     { id: 'item-1', doc_no: 'HC-SO-002609', photo_urls: [SO_KEY] },
   ];
 
   test('falls back to a proxy path instead of 500 signing_failed', async () => {
-    const app = harness({ mfg_sales_order_items: soItems() });
+    const app = harness({ mfg_sales_orders: soHeaders(), mfg_sales_order_items: soItems() });
     const res = await app.request(
       `/mfg-sales-orders/HC-SO-002609/items/item-1/photos/${encodeURIComponent(SO_KEY)}/signed`,
     );
@@ -123,7 +124,7 @@ describe('SO photo signed route when the R2 S3 creds are missing', () => {
   });
 
   test('does NOT hand the proxy path back as signedUrl (an <img src> would 401)', async () => {
-    const app = harness({ mfg_sales_order_items: soItems() });
+    const app = harness({ mfg_sales_orders: soHeaders(), mfg_sales_order_items: soItems() });
     const res = await app.request(
       `/mfg-sales-orders/HC-SO-002609/items/item-1/photos/${encodeURIComponent(SO_KEY)}/signed`,
     );
@@ -136,7 +137,7 @@ describe('SO photo signed route when the R2 S3 creds are missing', () => {
   });
 
   test('a thumb path is offered alongside the full-size one', async () => {
-    const app = harness({ mfg_sales_order_items: soItems() });
+    const app = harness({ mfg_sales_orders: soHeaders(), mfg_sales_order_items: soItems() });
     const res = await app.request(
       `/mfg-sales-orders/HC-SO-002609/items/item-1/photos/${encodeURIComponent(SO_KEY)}/signed`,
     );
@@ -147,7 +148,7 @@ describe('SO photo signed route when the R2 S3 creds are missing', () => {
   });
 
   test('authz still refuses a key that is not in this line photo_urls', async () => {
-    const app = harness({ mfg_sales_order_items: soItems() });
+    const app = harness({ mfg_sales_orders: soHeaders(), mfg_sales_order_items: soItems() });
     const res = await app.request(
       `/mfg-sales-orders/HC-SO-002609/items/item-1/photos/${encodeURIComponent('so-items/other/guessed.jpg')}/signed`,
     );
@@ -156,7 +157,7 @@ describe('SO photo signed route when the R2 S3 creds are missing', () => {
   });
 
   test('with creds present it still signs — the fallback has not replaced signing', async () => {
-    const app = harness({ mfg_sales_order_items: soItems() }, { signing: true });
+    const app = harness({ mfg_sales_orders: soHeaders(), mfg_sales_order_items: soItems() }, { signing: true });
     const res = await app.request(
       `/mfg-sales-orders/HC-SO-002609/items/item-1/photos/${encodeURIComponent(SO_KEY)}/signed`,
     );

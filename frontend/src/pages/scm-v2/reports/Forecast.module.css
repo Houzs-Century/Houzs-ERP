@@ -1,16 +1,12 @@
 /* Finance › Reports › Forecast P&L in the owner's redesign (batch 6 §5.10):
-   the bar (Add month, the hint, Unsaved changes, Save) and the boxes typed in
-   the table (FinanceGrid's; owner 2026-12-21), an RM box and a % box a month,
+   its tools (Add month, Unsaved changes, Save) and the boxes typed in the
+   table (FinanceGrid's; owner 2026-12-21), an RM box and a % box a month,
    the one typed white and bold, the one it implies grey; and the plain tables
    of the Cash Flow forecast's dialogs. Colours from
    finance/finance-ui.module.css. */
 
-.bar {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; padding: 9px 14px;
-  background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; box-shadow: var(--fin-card-shadow);
-}
-.barLabel, .hint { font-size: 12px; color: var(--fin-muted); }
-.hintLine { flex-basis: 100%; }
+.hint { font-size: 12px; color: var(--fin-muted); }
+.add { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .select, .monthInput {
   height: 30px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--fin-line); border-radius: 6px; background: var(--fin-surface);
   font: 600 12px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-ink);
@@ -20,7 +16,6 @@
   background: var(--fin-surface); color: var(--fin-text); font: 600 12.5px 'IBM Plex Sans', system-ui, sans-serif; cursor: pointer; white-space: nowrap;
 }
 .btn:hover { background: var(--fin-paper); }
-.grow { flex: 1; }
 .toggle {
   padding: 0; border: 0; background: none; cursor: pointer; white-space: nowrap;
   font: 600 12.5px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-petrol);

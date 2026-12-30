@@ -22,6 +22,16 @@
 .headSub { display: block; font-size: 11px; font-weight: 500; color: var(--fin-muted); }
 .headBeside { display: inline-flex; margin: -4px 0 -4px 4px; vertical-align: middle; }
 .headGroup { text-align: center; border-bottom: 1px solid var(--fin-rule); font-size: 12px; }
+/* A month over its showrooms, and a showroom over its Actual | Forecast | Difference: the name stays in sight, beside the frozen
+   columns, while its own go by. Which showroom a figure is under is said there alone, so the headings stay in sight down the table
+   too (owner 2026-07-24: 「每个table的header都要freeze」): its box, with what is written under the table in it, scrolls both ways
+   and is as tall as the screen has room for between the page's header and what the page leaves empty at its end (Layout.tsx). */
+.table .headWide { overflow: visible; }
+.headWide > span { display: inline-block; position: sticky; left: calc(var(--fg-frozen, 0px) + 10px); right: 10px; }
+.headStays { --page-end: 168px; max-height: max(320px, calc(100dvh - var(--page-header-offset, 0px) - var(--page-end))); scroll-padding-top: 140px; }
+@media (min-width: 1024px) { .headStays { --page-end: 48px; } }
+.headStays > table > thead { position: sticky; top: 0; z-index: 5; }
+.headStays > .foot { position: sticky; left: 0; box-sizing: border-box; width: var(--fg-visible, 100%); }
 .headTotal { background: var(--hz-dk-surface-2, #eceee9); }
 .headTools { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 10.5px; font-weight: 500; color: var(--fin-muted); }
 .dropBefore { box-shadow: inset 3px 0 0 var(--fin-petrol); }

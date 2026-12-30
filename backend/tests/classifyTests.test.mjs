@@ -245,6 +245,8 @@ const MUST_GATE_MERGE = [
   /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
   "tests/storeReviewLock.test.ts",
   "tests/storeReviewSetup.test.mjs",
+  /* The store-review copy is signed into by strangers: a setting, outside call or database login that reaches past the copy must stop the merge. */
+  "tests/reviewWorker.test.ts",
   /* A bucket holding a label that is not in the enum makes the tab 500 AND its
      count fall silently to 0 — 37 delivery orders were unreachable in
      production on 2026-08-17 with every number on screen looking settled. It is

@@ -1,7 +1,7 @@
 
 import type { SourceChain } from "../../lib/sourceChain";
 import { BOUGHT_FOR_NOT_USED, boundPoNotUsed, readyChipText } from "../../lib/soLineSource";
-import { SoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard";
+import { SoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard"; import { useSoDeliveryIssues } from "../../vendor/scm/lib/delivery-issue-queries";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { coverageStateOf } from "../../components/coverage-state";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -1724,6 +1724,7 @@ function SoDetailWarmup({ docNo }: { docNo: string | undefined }) {
   useConvertSources(key);
   useCancelRequest("so", key);
   useSoBackdateRequests(key);
+  useSoDeliveryIssues(key);
   useDocumentFlow("so", key);
   useSoDropdownOptions("payment_method");
   return null;

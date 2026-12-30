@@ -96,7 +96,10 @@ import { releaseSourceOf } from './acc-commission-estimate';
 const requirePerm = (c: any): boolean => hasHouzsPerm(c, 'scm.payment_voucher.post');
 const NO_PERM = { error: "You don't have permission to read the financial statements." };
 
-export type AccountRow = { account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null };
+export type AccountRow = {
+  account_code: string; account_name?: string | null; account_type: string; section: string | null; parent_code?: string | null;
+  logistics_row?: string | null; department_row?: string | null;
+};
 export type SumRow = LedgerSum;
 type Fail = { ok: false; reason: string };
 type Sb = Parameters<typeof resolveRoles>[0];
@@ -155,7 +158,7 @@ export async function loadMonthSums(
 
 /** The chart of the active company, read once per report. */
 export async function loadAccounts(sb: any, companyId: number): Promise<{ ok: true; accounts: AccountRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code').eq('company_id', companyId);
+  const { data, error } = await sb.from('accounts').select('account_code, account_name, account_type, section, parent_code, logistics_row, department_row').eq('company_id', companyId);
   if (error) return { ok: false, reason: String((error as { message?: string }).message ?? error) };
   return { ok: true, accounts: (data ?? []) as AccountRow[] };
 }
@@ -260,7 +263,8 @@ const STOCK_ROLE_NAMES: Partial<Record<AccountRole, string>> = {
   CLOSING_STOCK_CUSTOMER: 'STOCKS AT THE END OF YEAR - CUSTOMER', CLOSING_STOCK_DISPLAY: 'STOCKS AT THE END OF YEAR - DISPLAY', CLOSING_STOCK_SERVICE: 'STOCKS AT THE END OF YEAR - SERVICE',
   CLOSING_STOCK_SHOWROOM: 'STOCKS AT THE END OF YEAR - SHOWROOM', CLOSING_STOCK_OTHERS: 'STOCKS AT THE END OF YEAR - OTHERS',
 };
-const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
+/** Every code the ledger books stock on: the P&L reads the stock engine in their place. */
+export const stockCodesOf = (roles: Record<AccountRole, string>): Set<string> => new Set([
   roles.INVENTORY, roles.CLOSING_STOCK,
   ...STOCK_BUCKETS.flatMap((b) => [roles[STOCK_BUCKET_ROLES[b].inventory], roles[STOCK_BUCKET_ROLES[b].opening], roles[STOCK_BUCKET_ROLES[b].closing]]),
 ]);

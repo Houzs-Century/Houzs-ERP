@@ -27,6 +27,10 @@ export function periodsPaying(workDate: string, cutoffDayOf: (period: string) =>
   });
 }
 
+/** The one payroll month a date is listed under: the first that pays it, else its own when a cut-off change leaves it in none. */
+export const payMonthOf = (workDate: string, cutoffDayOf: (period: string) => number, resignedOn: string): string =>
+  periodsPaying(workDate, cutoffDayOf, resignedOn).at(0) ?? workDate.slice(0, 7);
+
 /** The new lateness and reason, "undo" to go back to the punch, or a sentence saying what is wrong. */
 export function parseLateAdjustment(body: Record<string, unknown>, punchLateMin: number): { lateMin: number; reason: string } | "undo" | { problem: string } {
   if (body.lateMin === null) return "undo";

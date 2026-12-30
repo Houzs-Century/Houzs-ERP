@@ -33,6 +33,7 @@
 //
 // Mounted at '/sales-invoices' in scm/index.ts.
 
+import { doIdsInSight, salesRepScopeIds } from '../lib/so-self-scope';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import { z } from 'zod';
@@ -380,13 +381,20 @@ salesInvoices.get('/invoiceable-do-lines', async (c) => {
   // enumerated every company's delivery orders into this picker.
   const candidates = await resolveCandidateDoIds(sb, c.req.query('doIds'), activeCompanyId(c), 'invoiceable');
   if (!candidates.ok) return c.json({ error: 'load_failed', reason: candidates.reason }, 500);
+  const named = !!c.req.query('doIds')?.trim();
+  if (named || await salesRepScopeIds(c)) {
+    const seen = await doIdsInSight(c, candidates.doIds);
+    if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+    if (named && candidates.doIds.length > 0 && seen.ids.length === 0) return c.json({ error: 'not_found' }, 404);
+    candidates.doIds = seen.ids;
+  }
   if (candidates.doIds.length === 0) return c.json({ lines: [] });
   const remaining = await doLineRemaining(sb, candidates.doIds, 'invoiceable');
   if (!remaining.ok) return c.json({ error: 'load_failed', reason: remaining.reason }, 500);
   const lines = [...remaining.lines.values()].filter((l) => l.remaining > 0);
   // The DO's order reference, for the picker's search (owner 2026-09-25).
   await stampDoLineSoRefs(sb, lines, (q) => scopeToCompany(q, c), 'invoiceable-do-lines');
-  return c.json({ lines });
+  return c.json({ lines: canViewScmFinance(c) ? lines : lines.map(({ unitCostSen: _cost, ...l }) => l) });
 });
 
 salesInvoices.get('/:id', async (c) => {

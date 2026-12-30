@@ -1,4 +1,4 @@
-import { DO_ADDRESS_LINE_MAX } from './tms-postage-address';
+import { DO_ADDRESS_LINE_MAX } from '../shared/do-address-limit';
 
 type SoHead = Record<string, unknown>;
 

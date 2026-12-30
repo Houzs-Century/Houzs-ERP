@@ -289,7 +289,7 @@ export type AccountHome =
   | { dept: 'none' };
 
 /** Where an account's money goes when nothing on the line says otherwise. */
-export function accountHome(a: DeptAccount | undefined): AccountHome {
+export function accountHome(a: Pick<DeptAccount, 'logistics_row' | 'department_row'> | undefined): AccountHome {
   if (!a) return { dept: 'none' };
   const lrow = a.logistics_row;
   if (isLogisticsRow(lrow) && logisticsRowType(lrow) !== 'LIABILITY') return { dept: 'logistics' };

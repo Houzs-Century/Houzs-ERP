@@ -19,7 +19,7 @@ export type SelfCheckRead = {
 export async function runSelfCheck(sb: Db, companyId: number): Promise<SelfCheckRead> {
   const [control, cancelled, receipts] = await Promise.all([
     runControlCheck(sb, companyId),
-    ordersWithMoney(sb, companyId, { phone: null, cancelledOnly: true }),
+    ordersWithMoney(sb, companyId, { phone: null, cancelledOnly: true, scope: (q) => q }),
     receiptsPlanFor(sb, companyId),
   ]);
   const summary = selfCheckSummary({

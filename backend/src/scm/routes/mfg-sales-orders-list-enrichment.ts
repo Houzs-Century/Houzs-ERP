@@ -107,7 +107,6 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
       return q.order('doc_no').range(from, to);
     });
     if (error) return c.json({ error: 'enrichment_failed', reason: error.message }, 500);
-    const acExpiryByDoc = await loadAcExemptionExpiryByDoc(sb, c, data);
     for (const r of data) {
       items.push({ id: r.id, doc_no: r.doc_no, item_group: r.item_group, item_code: r.item_code, stock_status: r.stock_status, cancelled: r.cancelled, warehouse_id: r.warehouse_id });
       readyItems.push({ id: r.id, doc_no: r.doc_no, item_group: r.item_group, item_code: r.item_code, stock_status: r.stock_status, cancelled: r.cancelled, qty: r.qty, allocated_batch_no: r.allocated_batch_no });

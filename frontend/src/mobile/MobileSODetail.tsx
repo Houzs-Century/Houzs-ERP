@@ -18,7 +18,7 @@ import { usePrompt } from "../vendor/scm/components/PromptDialog"; import { Canc
 import { fetchScanSlipImageBlobUrl } from "../vendor/scm/lib/slip"; import { fairLabel } from "../vendor/scm/lib/fair-options-queries"; import { fairElsewhereLine, type LinkedFair } from "../components/fairPick";
 import { MobileLinePhotos } from "./MobileLinePhotos";
 import { useStaff, usePickableStaff } from "../vendor/scm/lib/admin-queries";
-import { SoSharedWith } from "../vendor/scm/components/SoSharedWith";
+import { SoSharedWith } from "../vendor/scm/components/SoSharedWith"; import { SoSideReads } from "./SoSideReads";
 import { HIST_FIELD_LABEL, HIST_MONEY_FIELDS } from "./so-history-labels";
 import { isStoredPhotoKey } from "../components/audit/audit-value";
 import { statusLabel } from "../../../shared/src/vendor/scm/lib/status-pill";
@@ -619,7 +619,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
         </div>
         <div className="eyebrow" style={{ marginTop: 7, display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexWrap: "wrap" }}>
           <span className="money" style={{ flex: "none" }}>{h?.doc_no ?? docNo}</span>
-          {h?.doc_no && <ViewOriginalScan kind="so" documentId={h.doc_no} />}
+          <ViewOriginalScan kind="so" documentId={docNo} />
           {(h?.customer_so_no || h?.ref || h?.po_doc_no) && (<><span style={{ opacity: .5, flex: "none" }}>·</span><span className="money" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{h?.customer_so_no || h?.ref || h?.po_doc_no}</span></>)}
         </div>
         <div className="scr-title">{h?.debtor_name || "—"}</div>
@@ -628,6 +628,7 @@ export function MobileSODetail({ docNo, onBack, onEdit, onAddLine, flowNav, onCo
       <div className="scroll hz-scroll" style={{ padding: 14 }}>
         {detail.isLoading && (
           <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+            <SoSideReads docNo={docNo} canShare={houzsAuth.can("scm.so.attribute_other")} />
             {[0, 1, 2].map((i) => (<div key={i} className="card"><div className="card-b ph" style={{ height: 70, borderRadius: 14 }} /></div>))}
           </div>
         )}

@@ -49,8 +49,9 @@ const mfgSalesOrders = soRouterSource();
    `deferAllocationRecompute`, which runs the same best-effort sweep under
    `ctx.waitUntil` instead of awaiting it, because that one global sweep was 10
    of the 10.6 seconds an operator waited to change a delivery date. Deferred
-   sits with INLINE on the durability axis, NOT with DURABLE: same call, same
-   crash window, no queue row, no retry. It is tracked separately only so this
+   sits with INLINE on the durability axis, NOT with DURABLE: the sweep queues
+   its own retry row before it starts, but not in the save's transaction, so a
+   Worker that dies between the two still loses it. It is tracked separately so this
    ledger cannot report a latency change as a durability change — reading
    "inline: 33" without the deferred column would look like a call site was
    made safe when nothing about its guarantee moved.

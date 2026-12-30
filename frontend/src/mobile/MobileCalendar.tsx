@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { afterTheScreen } from "../lib/sideRequests";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { getHolidaysOn } from "../lib/holidays";
@@ -235,19 +236,19 @@ export function MobileCalendar({
 
   const { data: brandsData } = useQuery({
     queryKey: ["mobile-calendar-brands"],
-    queryFn: () => api.get<{ data: string[] }>("/api/projects/brands"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: string[] }>("/api/projects/brands")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });
   const { data: sectionsData } = useQuery({
     queryKey: ["mobile-calendar-sections"],
-    queryFn: () => api.get<{ data: string[] }>("/api/projects/sections-distinct"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: string[] }>("/api/projects/sections-distinct")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });
   const { data: organizersData } = useQuery({
     queryKey: ["mobile-calendar-organizers"],
-    queryFn: () => api.get<{ data: { id: number; name: string }[] }>("/api/projects/organizers"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: { id: number; name: string }[] }>("/api/projects/organizers")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });

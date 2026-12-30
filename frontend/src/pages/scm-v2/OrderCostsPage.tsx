@@ -12,7 +12,7 @@ export const OrderCostsPage = () => {
   const [subtitle, setSubtitle] = useState<string | null>(null);
   const [inPlaceHost, setInPlaceHost] = useState<HTMLElement | null>(null);
   const [inPlace, setInPlace] = useState(false);
-  const slots = useMemo<ShellSlots>(() => ({ actionsHost, setSubtitle, inPlaceHost, setInPlace }), [actionsHost, inPlaceHost]);
+  const slots = useMemo<ShellSlots>(() => ({ actionsHost, setSubtitle, inPlaceHost, setInPlace, viewsHost: null }), [actionsHost, inPlaceHost]);
   return (
     <div className={`${tokens.root} ${s.shell} ${s.shellBare}`} data-report="ordercosts">
       <div className={s.main}>

@@ -764,6 +764,8 @@ export function SalesInvoicesListV2() {
 
   const [selected, setSelected] = useState<SiRow | null>(null);
   const [sort, setSort] = useState<string | undefined>(undefined);
+  const [sortReady, setSortReady] = useState(false);
+  const listReady = sortReady || view !== "table";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [printingDocs, setPrintingDocs] = useState(false);
   // Server-filterable funnels (owner 2026-09-16): Customer Name + Currency → list query (pager over the filtered set); Debtor CODE + line/MRP funnels stay client-side; Customer checklist seeded with every customer.
@@ -778,6 +780,7 @@ export function SalesInvoicesListV2() {
   const apiStatus = status === "all" ? undefined : status;
 
   const { data, isLoading, isFetching, isPlaceholderData, error, refetch } = useSalesInvoicesPaged({
+    enabled: listReady,
     page,
     pageSize,
     status: apiStatus,
@@ -793,7 +796,7 @@ export function SalesInvoicesListV2() {
     hasData: data !== undefined,
     hasError: Boolean(error),
   });
-  const listLoading = isLoading || searchTransition.isSearching;
+  const listLoading = !listReady || isLoading || searchTransition.isSearching;
   const statsFailed = Boolean(error);
   const statsPending =
     isLoading || isPlaceholderData || Boolean(error) || searchTransition.resultsAreStale;
@@ -862,6 +865,7 @@ export function SalesInvoicesListV2() {
     setSort(s ? `${SORT_COL_MAP[s.key] ?? s.key}:${s.dir}` : undefined);
     if (!sortSyncedRef.current) {
       sortSyncedRef.current = true;
+      setSortReady(true);
       return;
     }
     setPageParam(0);

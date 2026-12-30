@@ -127,7 +127,8 @@ describePg('a GRN cancel, its stock reversal and its allocation request are one 
         job_key text PRIMARY KEY,
         request_token text NOT NULL,
         requested_at timestamptz NOT NULL DEFAULT now(),
-        reason text
+        reason text,
+        next_attempt_at timestamptz
       )`;
   });
 

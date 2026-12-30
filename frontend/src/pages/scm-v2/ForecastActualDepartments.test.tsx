@@ -40,7 +40,7 @@ const fetched = vi.fn();
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: (...a: unknown[]) => fetched(...a) }));
 vi.mock('./useForecastCompare', () => ({
   useForecastCompare: () => ({
-    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), views: {}, says: () => null, revenue: new Map(), current: null,
+    on: false, setOn: () => {}, offered: false, shows: false, past: [], forecasts: new Map(), apart: new Set(), views: {}, says: () => null, revenue: new Map(), current: null,
     others: () => ({}), teams: () => null, newOrders: () => null, waiting: false, problem: null,
   }),
 }));
@@ -89,7 +89,7 @@ const LAYOUT: ForecastResponse['layout'] = {
 const FAIRS_COMPANY: ForecastResponse = { months: {}, accounts: ACCOUNTS, layout: LAYOUT, supplierList: SUPPLIERS, sellsAtFairs: true, auto: { ok: true, inputs: INPUTS } };
 const SPLIT: ForecastActualDepartmentsResponse = {
   departments: {
-    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: ['503-0000'],
+    months: ['2026-09', '2026-10', '2026-11'], selling: 'exhibition', service: ['503-0000'], places: null,
     columns: [{ key: 'exhibition', label: 'Exhibition' }, { key: 'operation', label: 'Operation' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
     lines: { '500-0003': { exhibition: 4_000_000 }, '601-0003': { exhibition: 2_400_000 }, '900-S001': { operation: 600_000, ga: 400_000 } },
     homes: { '500-0003': 'exhibition', '503-0000': 'exhibition', '601-0003': 'exhibition', '900-A001': 'ga', '900-S001': 'ga', '950-0000': 'ga' },
@@ -159,7 +159,7 @@ const draw = (search = '') => render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><DialogProvider><ForecastPnl /></DialogProvider></QueryClientProvider>
   </MemoryRouter>,
 );
-const open = async (search = '', name: RegExp | string = /^Forecast P&L, Actual/) => { draw(search); await screen.findByRole('table', { name }); await screen.findByText(/departments added up|Typed for this|Its part of every/); };
+const open = async (search = '', name: RegExp | string = /^Forecast P&L, Actual/) => { draw(search); await screen.findByRole('table', { name }); await eachShown(); };
 const box = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const pair = (label: string) => ['amount', 'percent'].map((kind) => box(`${label} ${kind}`)).map((x) => [x.value, x.placeholder]);
 const type = (label: string, value: string) => {
@@ -169,9 +169,12 @@ const type = (label: string, value: string) => {
   fireEvent.keyDown(el, { key: 'Enter' });
 };
 const departments = () => screen.getByRole('group', { name: 'Department' });
+const eachShown = () => waitFor(() => expect(within(departments()).getAllByRole('button').length).toBeGreaterThan(1));
 const department = (name: string) => fireEvent.click(within(departments()).getByRole('button', { name }));
 const view = (name: string) => fireEvent.click(within(screen.getByRole('group', { name: 'Forecast view' })).getByRole('button', { name }));
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const toggle = (name: string) => fireEvent.click(screen.getByRole('switch', { name }));
+const about = () => press('About these figures');
 const REPLACE = "Replace the departments' own figures?";
 const CLEAR = "Clear the departments' own figures?";
 const asks = () => (screen.queryByText(REPLACE) ?? screen.queryByText(CLEAR))?.nextElementSibling?.textContent ?? null;
@@ -277,6 +280,7 @@ describe('Actual by department', () => {
 describe('typing on Actual by department', () => {
   test('RM on a department: that department alone, counted in the company; Save sends it apart from the company’s lines, and it is there again', async () => {
     await open('?fdept=operation');
+    about();
     expect(screen.getByText('Typed for this department only. It counts in All departments and in every report that reads this forecast.')).toBeTruthy();
     type('2026-12 900-S001 amount', '8,000');
     expect(pair('2026-12 900-S001')).toEqual([['8,000.00', '8,000.00'], ['', '16.0%']]);
@@ -302,7 +306,8 @@ describe('typing on Actual by department', () => {
     await open('?fdept=ga');
     type('2027-01 900-S001 percent', '12.5');
     expect(pair('2027-01 900-S001')).toEqual([['', '12,500.00'], ['12.5%', '12.5%']]);
-    press('Show empty lines');
+    press('Display');
+    toggle('Empty lines');
     type('2027-01 601-0003 percent', '1%');
     expect(months('acc:601-0003')).toEqual(['', '1,000.00']);
     department('All departments');
@@ -462,6 +467,7 @@ describe('what is the whole company’s on a department', () => {
     expect(rowIds().filter((id) => id.startsWith('sup:'))).toEqual(['sup:601-0003:sup-a', 'sup:601-0003:sup-b']);
     press('Hide the suppliers of 601-0003');
     expect(row('sup:601-0003:sup-a')).toBeNull();
+    about();
     expect(screen.getByText('Months, suppliers and how the sales are worked out are the whole company’s: change them on All departments.')).toBeTruthy();
   });
 
@@ -519,10 +525,9 @@ describe('what the Department P&L’s Actual has, on both views', () => {
   const openAt = async (look: (typeof BOTH)[number], search = '') => {
     draw(`?${look === 'Performance' ? 'fbasis=performance' : 'fbasis=actual'}${search}`);
     await screen.findByRole('table', { name: new RegExp(`^Forecast P&L, ${look}`) });
-    await screen.findByText(/departments added up|Typed for this|Its part of every/);
+    await eachShown();
   };
   const heads = () => screen.getAllByRole('columnheader').map((h) => h.textContent);
-  const toggle = (name: string) => fireEvent.click(screen.getByRole('switch', { name }));
   const excel = async () => { xlsx.mockClear(); press('Excel'); await waitFor(() => expect(xlsx).toHaveBeenCalled()); return lastSheet()[0] as ReturnType<typeof lastSheet>[0] & { subtitle: string }; };
 
   test.each(BOTH)('%s: what the others pay G&A stands on top of its page; who sells pays it under its expenses', async (look) => {
@@ -538,6 +543,7 @@ describe('what the Department P&L’s Actual has, on both views', () => {
 
   test.each(BOTH)('%s: L1 folds the groups on All and on a department, the Excel with them; one opened by hand opens', async (look) => {
     await openAt(look);
+    press('Display');
     expect(within(screen.getByRole('group', { name: 'Levels' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['L1', 'L2', 'All']);
     press('L1');
     expect(row('acc:900-S001')).toBeNull();
@@ -556,6 +562,7 @@ describe('what the Department P&L’s Actual has, on both views', () => {
 
   test.each(BOTH)('%s: the % and the codes on or off, on the screen and in the Excel', async (look) => {
     await openAt(look, '&fdept=ga');
+    press('Display');
     expect([screen.getByRole('switch', { name: '% of sales' }), screen.getByRole('switch', { name: 'Codes' })].map((x) => x.getAttribute('aria-checked'))).toEqual(['true', 'false']);
     expect(row('acc:900-S001').textContent).toMatch(/^SALARY/);
     const amount = months('acc:900-S001');
@@ -604,12 +611,13 @@ describe('what the Department P&L’s Actual has, on both views', () => {
     const totals = () => within(screen.getByRole('group', { name: /totals$/ }));
     expect(totals().getByText('Charges between departments').parentElement!.textContent).toContain('9,000');
     expect(totals().getByText('G&A profit').parentElement!.textContent).toContain('1,000');
-    expect(screen.getByText('Paid 6% of the sales excluding service by Exhibition')).toBeTruthy();
+    about();
+    expect(screen.getByText('Paid 6% of the sales excluding service by Exhibition.')).toBeTruthy();
     expect(screen.getByText(/^The rates are Actual’s too: change them on the Department P&L/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /rate|share %/i })).toBeNull();
     department('Exhibition');
     expect(totals().getByText('Sales').parentElement!.textContent).toContain('150,000');
-    expect(screen.getByText('Pays G&A 6% of the sales excluding service')).toBeTruthy();
+    expect(screen.getByText('Pays G&A 6% of the sales excluding service.')).toBeTruthy();
     department('All departments');
     expect(screen.queryByRole('group', { name: /totals$/ })).toBeNull();
     expect(screen.queryByText(/of the sales excluding service/)).toBeNull();
@@ -694,6 +702,7 @@ describe('nothing typed is lost to the tools', () => {
   test('folded away, out of the dates, added up whole: it counts, and Save sends every month of it', async () => {
     await open('?fdept=ga');
     type('2026-12 900-S001 amount', '8,000');
+    press('Display');
     press('L1');
     expect(months('expenses:pl:general')).toEqual(['8,000.00', '4,000.00']);
     department('All departments');
@@ -707,6 +716,7 @@ describe('nothing typed is lost to the tools', () => {
   test('what is no number, folded and on another department since: still there, and Save opens the way to it', async () => {
     await open('?fdept=ga');
     type('2027-01 900-S001 amount', 'eight');
+    press('Display');
     press('L1');
     department('Exhibition');
     press('Whole range');
@@ -778,7 +788,7 @@ describe('how the lines are split, not read yet or not at all', () => {
 describe('a company that does not sell at fairs, a month of it typed by hand with Auto off', () => {
   const SHOWROOM: ForecastActualDepartmentsResponse = {
     departments: {
-      months: SPLIT.departments.months, selling: 'showroom', service: ['503-0000'],
+      months: SPLIT.departments.months, selling: 'showroom', service: ['503-0000'], places: null,
       columns: [{ key: 'showroom', label: 'Showroom' }, { key: 'ga', label: 'G&A' }, { key: 'none', label: 'No department yet' }],
       lines: { '500-0003': { showroom: 4_000_000 }, '900-S001': { showroom: 100_000, ga: 300_000 } },
       homes: { '500-0003': 'showroom', '601-0003': 'showroom', '900-A001': 'none', '900-S001': 'ga', '950-0000': 'ga' },

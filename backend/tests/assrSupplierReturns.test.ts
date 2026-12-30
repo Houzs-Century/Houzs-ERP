@@ -79,7 +79,7 @@ describe('supplier-returns routes are scoped + gated', () => {
     expect(hits.length).toBe(3);
   });
   test('enforceCaseScope is mounted on the /:id child paths these live under', () => {
-    expect(routeRaw).toMatch(/app\.use\("\/:id\{\[0-9\]\+\}\/\*", enforceCaseScope\)/);
+    expect(routeRaw).toMatch(/app\.use\("\/:id\/\*", enforceCaseScope\)/);
   });
 });
 

@@ -62,9 +62,25 @@ describe('loadedBoardCounts (what the counts_only safety net compares with)', ()
 });
 
 describe('createRequestLimiter (board requests per tab)', () => {
-  it('runs at most two at once, lowest priority number first', async () => {
-    expect(BOARD_MAX_IN_FLIGHT).toBe(2);
+  it('opens a board, five bands and the counts, in two rounds', async () => {
     const lim = createRequestLimiter(BOARD_MAX_IN_FLIGHT);
+    let waiting: Array<() => void> = [];
+    const all = [1, 2, 3, 4, 5, 1.5].map((priority) => lim.run(priority, () => new Promise<void>((resolve) => { waiting.push(resolve); })));
+    let rounds = 0;
+    while (waiting.length > 0) {
+      const now = waiting;
+      waiting = [];
+      expect(now.length).toBeLessThanOrEqual(3);
+      now.forEach((finish) => finish());
+      rounds += 1;
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    }
+    await Promise.all(all);
+    expect(rounds).toBe(2);
+  });
+
+  it('runs at most its number at once, lowest priority number first', async () => {
+    const lim = createRequestLimiter(2);
     const started: string[] = [];
     const done: Record<string, () => void> = {};
     let peak = 0;
