@@ -41,7 +41,9 @@
 // PAYLOAD (chat's `Call REST API` body):
 //   What it WRITES on the SO: only the request columns the board shows
 //   (amend_date_from_customer, amend_reason, delivery_message_status) via
-//   lib/chat-request-patch.ts — never the schedule. See that module.
+//   lib/chat-request-patch.ts — never the schedule. See that module. The two
+//   postage events write the postage address instead
+//   (scm/lib/postage-address-reply.ts).
 //
 //   { callback_id?: string,          // idempotency; chat's own step id
 //     event: "confirm" | "amend" | "postage_confirm" | "postage_amend"
@@ -54,6 +56,8 @@
 //     reason?: string,               // amend only — Renovation Delay / Date Unavailable
 //     house_type?, delivery_purpose?, need_disposal?, disposal_item?: string,
 //                                    // property only — the form's four answers
+//     recipient_name?, recipient_phone?, address?, postcode?, city?, state?: string,
+//                                    // postage_amend only (section 5 of the SPX requirements)
 //     note?: string }                // free text, optional
 // ---------------------------------------------------------------------------
 
@@ -68,6 +72,9 @@ import { ChatTapLogFailed, recordChatTap, type ChatTapResult } from "../lib/chat
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
 import { parseLegKey } from "../scm/lib/assr-extra-legs";
 import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-message";
+import { postageTapRecorder } from "../scm/lib/postage-address-reply";
+import { parsePostageReply } from "../scm/lib/postage-customer-reply";
+import { POSTAGE_COMPANY_CODE } from "../scm/lib/postage-planning";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -142,6 +149,9 @@ app.post("/", async (c) => {
     recipient_phone?: string;
     delivery_address?: string;
     remark?: string;
+    postcode?: string;
+    city?: string;
+    state?: string;
   } | null = null;
   try {
     body = await c.req.json();
@@ -162,7 +172,8 @@ app.post("/", async (c) => {
   const callbackId = safeId(body.callback_id);
   const phone = blastPhone(body.phone);
   const requestedDate = String(body.delivery_date ?? "").trim().slice(0, 32) || null;
-  const requestedAddress = String(body.address ?? "").trim().slice(0, 300) || null;
+  const postageReply = event === "postage_confirm" || event === "postage_amend" ? parsePostageReply(event, body, new Date().toISOString()) : null;
+  const requestedAddress = event === "postage_amend" ? postageReply?.words || null : String(body.address ?? "").trim().slice(0, 300) || null;
   const reason = String(body.reason ?? "").trim().slice(0, 200) || null;
   const note = String(body.note ?? "").trim().slice(0, 500) || null;
   const propField = (v: unknown, max: number): string | null => {
@@ -194,6 +205,10 @@ app.post("/", async (c) => {
   const orderCompanyIds = keyCompanies.every((k) => k.master)
     ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
     : [];
+  const postageCompanyId = keyCompanies[CHAT_KEY_COMPANIES.indexOf(POSTAGE_COMPANY_CODE)].id;
+  if (postageReply && (postageCompanyId === null || orderCompanyIds.length === 0)) {
+    return c.json({ error: "load_failed", reason: "the companies could not be read, so the reply was not recorded" }, 500);
+  }
 
   if (!DOC_REF_RE.test(ref)) {
     return c.json({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
@@ -241,6 +256,7 @@ app.post("/", async (c) => {
   if (!primaryDoc) {
     return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
+  const recordSoTap = postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds) : recordChatTap;
   const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {
@@ -252,7 +268,7 @@ app.post("/", async (c) => {
       continue;
     }
     if (!targets.some((t) => t.docNo === hit.doc_no)) {
-      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null, record: recordChatTap });
+      targets.push({ customerRef: r, docNo: hit.doc_no, companyId: hit.company_id != null ? Number(hit.company_id) : null, record: recordSoTap });
     }
   }
 

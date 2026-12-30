@@ -40,6 +40,7 @@ import {
 } from '../lib/amendment-command';
 import { readBridgeCommandConfig, probeBridge } from '../lib/bridge-2990-command';
 import { enqueueEdit } from '../lib/autocount-outbox';
+import { confirmApprovedReply } from '../lib/postage-reply-amendment';
 import type { Context } from 'hono';
 import { deferScmAfterCommit, runScmPgCommand } from '../lib/pg-supabase-transaction';
 import { loggedStepClock } from '../../lib/step-timing';
@@ -957,6 +958,11 @@ export async function approveSoCommandHandler(c: any, sb: any, lap: (step: strin
   });
   if (own instanceof Response) return own;
   done.push({ target: amendment, result: own });
+
+  const co = requireActiveCompanyId(c);
+  if (co.ok && !await confirmApprovedReply(sb, co.companyId, amendment.so_doc_no, done.map((d) => d.target.id), new Date().toISOString())) {
+    return c.json({ error: 'update_failed', message: 'The postage address of this Sales Order could not be marked confirmed, so nothing was approved. Please try again.' }, 500);
+  }
 
   await enqueueEdit(sb, {
     companyId: activeCompanyId(c),

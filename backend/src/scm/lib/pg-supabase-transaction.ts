@@ -99,7 +99,7 @@ const JSON_COLUMNS = new Set([
   'custom_specials', 'default_free_gifts', 'default_variants', 'eligible',
   'eligible_reward_model_ids', 'field_changes', 'gifts', 'heights_sub_assemblies',
   'before_lines', 'included_addons', 'lines', 'meta', 'modules', 'new_variants', 'old_snapshot',
-  'option_groups', 'payload', 'pieces', 'price_matrix', 'prices_by_height',
+  'option_groups', 'payload', 'pieces', 'postage_customer_reply', 'price_matrix', 'prices_by_height',
   'pwp_prices_by_height', 'reward_combo_ids', 'seat_height_prices', 'selling_prices_by_height',
   'shipped_from', 'snapshot', 'sub_assemblies', 'trigger_combo_ids', 'variants',
 ]);
@@ -426,6 +426,13 @@ export const pgTransactionSupabase = (sql: Sql) => ({
       await sql.unsafe(
         'SELECT id FROM scm.mfg_sales_order_items WHERE id = ANY($1::uuid[]) ORDER BY id FOR NO KEY UPDATE',
         [sql.typed(encodePgTextArray(args.p_ids as string[]), TEXT_ARRAY_OID)] as never[],
+      );
+      return { data: true, error: null };
+    }
+    if (name === 'lock_so_headers') {
+      await sql.unsafe(
+        'SELECT doc_no FROM scm.mfg_sales_orders WHERE doc_no = ANY($1::text[]) ORDER BY doc_no FOR NO KEY UPDATE',
+        [sql.typed(encodePgTextArray(args.p_doc_nos as string[]), TEXT_ARRAY_OID)] as never[],
       );
       return { data: true, error: null };
     }

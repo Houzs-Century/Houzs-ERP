@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { fmtSen } from '@2990s/shared';
 import { cn } from '../../lib/utils';
 import { COURIER_EMPTY, parcelPlace, parcelWeight, shipTo, type Parcel } from '../../vendor/scm/lib/courier-parcels';
-import { BOOKING_TOO_LONG, bookingWords, correctOnDo, draftResult, NOT_CONFIRMED_BY_CUSTOMER, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
+import { BOOKING_TOO_LONG, bookingWords, correctOnDo, draftResult, ordersWord, type Booking, type ReadyTab } from '../../vendor/scm/lib/courier-booking';
 import { MOVE_BACK, useMoveBack } from '../../vendor/scm/lib/postage-convert';
-import { itemsText, shipToReady, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
+import { ADDRESS_TO_UPDATE, itemsText, readyAddress, shipToReady, unlistedWhy, valueOf, type ReadySo } from '../../vendor/scm/lib/spx-parcels';
+import { UPDATE_ADDRESS } from '../../vendor/scm/lib/postage-address-update';
+import { UpdateAddressDrawer } from './UpdateAddressDrawer';
 import { CreateSpxOrders, RedBox, RetrySpxOrders } from './SpxOrderDrawers';
 import { primaryBtn, secondaryBtn } from './fleet/ui';
 
@@ -41,6 +43,7 @@ export function BookingResultBox({ booking }: { booking: Booking }) {
   );
 }
 
+const TONE = { green: 'bg-synced/10 text-synced', amber: 'bg-warning-bg text-warning-text', red: 'bg-err/10 text-err' };
 const ROW = { red: 'bg-err/5', ticked: 'bg-primary-soft', plain: 'bg-surface hover:bg-surface-dim' };
 const Row = ({ look, box, cells }: { look: keyof typeof ROW; box: ReactNode; cells: ReactNode[] }) => (
   <tr data-testid="ready-row" className={ROW[look]}>
@@ -53,8 +56,9 @@ export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { ta
   const { moveBack, moving } = useMoveBack();
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [creating, setCreating] = useState<readonly ReadySo[] | null>(null);
+  const [updating, setUpdating] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<readonly Parcel[] | null>(null);
-  const { sos, drafts, all, loading, failures } = tab;
+  const { sos, drafts, all, loading, failures, addressUpdates } = tab;
   const selected = all.filter((s) => ticked.has(s.soNumber));
   const shown = sos.filter((s) => s.problem === null).map((s) => s.soNumber);
   const allShown = shown.length > 0 && shown.every((n) => ticked.has(n));
@@ -63,6 +67,13 @@ export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { ta
   return (
     <>
       {failures.map((f) => <RedBox key={f.what}><b>{f.what}</b> {f.reason} <button type="button" className="font-semibold underline" onClick={f.again}>Try again</button></RedBox>)}
+      {addressUpdates.map((u) => (
+        <RedBox key={u.soNumber}>
+          <b>{ADDRESS_TO_UPDATE}: <SoLink soNumber={u.soNumber} /> {u.customerName}.</b> {unlistedWhy(u)}
+          {canMoveBack && <> <button type="button" className="font-semibold underline" aria-label={`${UPDATE_ADDRESS} of ${u.soNumber}, on no list`} onClick={() => setUpdating(u.soNumber)}>{UPDATE_ADDRESS}</button></>}
+          <div className="mt-1 whitespace-pre-wrap break-words text-ink">{u.words}</div>
+        </RedBox>
+      ))}
       {canBook && drafts.length > 1 && (
         <div className="flex items-center gap-3 text-[12.5px] text-ink-secondary">
           <span>{drafts.length} draft postage DOs have no SPX order.</span>
@@ -95,7 +106,8 @@ export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { ta
                 box={canBook && <input type="checkbox" aria-label={`Select ${s.soNumber}`} disabled={s.problem !== null} checked={s.problem === null && ticked.has(s.soNumber)} onChange={(e) => tick([s.soNumber], e.target.checked)} />}
                 cells={[
                   <>
-                    <span className={cn(PILL, 'bg-warning-bg text-warning-text')}>{NOT_CONFIRMED_BY_CUSTOMER}</span>
+                    <span className={cn(PILL, TONE[readyAddress(s).tone])}>{readyAddress(s).label}</span>
+                    {canMoveBack && s.addressStatus === 'TO_UPDATE' && <button type="button" className={cn(secondaryBtn, 'mt-1 block')} aria-label={`${UPDATE_ADDRESS} of ${s.soNumber}`} onClick={() => setUpdating(s.soNumber)}>{UPDATE_ADDRESS}</button>}
                     {canMoveBack && <button type="button" className="mt-1 block text-[11.5px] font-semibold text-ink-secondary underline disabled:opacity-50" aria-label={`Move ${s.soNumber} back`} disabled={moving !== null || booking.busy} onClick={() => void moveBack(s.soNumber)}>{MOVE_BACK}</button>}
                   </>,
                   <SoLink soNumber={s.soNumber} />,
@@ -122,6 +134,7 @@ export function SpxReadyTab({ tab, search, booking, canBook, canMoveBack }: { ta
         </div>
       )}
       {creating && <CreateSpxOrders sos={creating} booking={booking} onClose={() => setCreating(null)} onCreated={() => { setCreating(null); setTicked(new Set()); }} />}
+      {updating && <UpdateAddressDrawer soNumber={updating} onClose={() => setUpdating(null)} />}
       {retrying && <RetrySpxOrders parcels={retrying} booking={booking} onClose={() => setRetrying(null)} />}
     </>
   );

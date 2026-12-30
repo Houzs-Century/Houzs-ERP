@@ -5,7 +5,7 @@ import { fakeSb } from '../src/scm/lib/fake-postgrest';
 
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
-const state = { throwOnClient: false, failInsertOf: null as string | null, loseCommitAnswer: false, claims: 0, onLock: null as (() => void) | null, courierColumns: true };
+const state = { throwOnClient: false, failInsertOf: null as string | null, loseCommitAnswer: false, claims: 0, onLock: null as (() => void) | null, onSoLock: null as (() => void) | null, courierColumns: true };
 const keys = new Map<string, { hash: string; status: number | null; body: string | null }>();
 
 const inLists: Array<{ read: string; size: number }> = [];
@@ -19,6 +19,7 @@ function client() {
     return q;
   };
   sb.rpcHandlers.next_doc_no_n = (a) => { state.claims += 1; return Number(a.p_floor) + state.claims; };
+  sb.rpcHandlers.lock_so_headers = () => { state.onSoLock?.(); return true; };
   sb.rpcHandlers.lock_so_lines = () => { state.onLock?.(); return true; };
   return sb;
 }
@@ -101,7 +102,7 @@ beforeEach(() => {
   for (const k of Object.keys(tables)) delete tables[k];
   keys.clear();
   inLists.length = 0;
-  Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0, onLock: null, courierColumns: true });
+  Object.assign(state, { throwOnClient: false, failInsertOf: null, loseCommitAnswer: false, claims: 0, onLock: null, onSoLock: null, courierColumns: true });
   Object.assign(tables, {
     companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }],
     warehouses: [{ id: WH_A, company_id: 1 }, { id: WH_B, company_id: 1 }, { id: WH_OTHER, company_id: 2 }],
@@ -129,6 +130,15 @@ describe('POST /internal/tms/delivery-orders/postage-drafts', () => {
       [r.json.parcels![0]!.doId, id(1), 2, 0, 1], [r.json.parcels![1]!.doId, id(1), 1, 0, 1], [r.json.parcels![1]!.doId, id(2), 1, 1, 1],
     ]);
     expect(doLines()[0]!.photo_urls).toEqual(['photo-1']);
+  });
+
+  test.each<[string, Row]>([
+    ['its address', { address1: '88 Jalan Baru', version: 2 }],
+    ['the mark for staff', { postage_address_status: 'TO_UPDATE' }],
+  ])('makes nothing when a reply changes %s while the drafts are being made', async (_name, change) => {
+    state.onSoLock = () => { Object.assign(tables.mfg_sales_orders![0]!, change); };
+    expect(await send(body({ lines: [[1, 1]] }))).toMatchObject({ status: 503, json: { error: 'not_created', message: expect.stringContaining('SO-1 was changed just now') } });
+    nothingWritten();
   });
 
   test('the parcel goes to the address staff typed for it, not the one on the SO', async () => {
@@ -327,6 +337,7 @@ describe('refusals write nothing and free the key', () => {
     ['no name and no address', () => { Object.assign(tables.mfg_sales_orders![0]!, { debtor_name: null, address1: '', address2: null }); return body({ lines: [[1, 1]] }); }, 409, { error: 'contact_missing', message: 'SO-1 has no customer name, address. Add it on the SO first.' }],
     ['an address line over 150 characters', () => { tables.mfg_sales_orders![0]!.address1 = 'x'.repeat(151); return body({ lines: [[1, 1]] }); }, 409, { error: 'address_too_long', parcelIndex: 0 }],
     ['an SO on hold', () => { tables.mfg_sales_orders![0]!.on_hold = true; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable' }],
+    ['an SO whose customer replied with another address', () => { tables.mfg_sales_orders![0]!.postage_address_status = 'TO_UPDATE'; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable', message: 'The customer of SO-1 replied with another address. Press Update address on it first.' }],
     ['an SO nobody converted to postage', () => { tables.mfg_sales_orders![0]!.postage_converted_at = null; return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable', message: 'SO-1 is not converted to postage. Convert it in Postage Planning first.' }],
     ['a new address that waits for approval', () => { tables.so_amendments!.push({ id: 'am-1', so_doc_no: 'SO-1', company_id: 1, status: 'REQUESTED', header_changes: { address1: '9 Jalan XYZ' } }); return body({ lines: [[1, 1]] }); }, 409, { error: 'so_not_deliverable', message: 'A new name, phone or address of SO-1 waits for approval in SO Amendments.' }],
     ['a cancelled SO line', () => { tables.mfg_sales_order_items![0]!.cancelled = true; return body({ lines: [[1, 1]] }); }, 404, { error: 'not_found_in_company', soItemId: id(1) }],
