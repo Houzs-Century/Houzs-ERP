@@ -82,7 +82,6 @@ export function lorrySteps(l: TrackedLorry): StepRow[] {
   ]);
 }
 
-/** The headline when the parcel is the only delivery, in the order of the steps. */
 const ONE_PARCEL: Record<ParcelStep, string> = {
   preparing: "Your parcel is being prepared", on_the_way: "Your order is on the way", out_for_delivery: "Your order is out for delivery", delivered: "Your parcel has been delivered",
 };
@@ -102,7 +101,9 @@ const ONE_LORRY: Record<Exclude<LorryStep, "delivered">, string> = {
   scheduled: "Your delivery is booked", on_the_way: "Your order is on the way", arrived: "Our lorry has arrived",
 };
 
-function oneDelivery({ lorries: [lorry], parcels: [parcel] }: OrderTrack): Headline | null {
+function oneDelivery({ lorries, parcels }: OrderTrack): Headline | null {
+  const lorry = lorries.at(0);
+  const parcel = parcels.at(0);
   if (lorry && lorry.step !== "delivered") {
     const detail = lorry.step === "scheduled" ? plannedText(lorry) ?? "We will message you the delivery day." : "It comes with our own lorry.";
     return { title: ONE_LORRY[lorry.step], detail };

@@ -35,7 +35,6 @@ async function askTms(env: Env, code: string): Promise<LinkAnswer> {
   }
 }
 
-/** The code of an SO's link from `POST /internal/erp/tracking-links`, made when there is none. Null when the TMS gives none. */
 async function linkCodeOf(tms: Fetcher, key: string, { companyId, soNumber }: LinkOwner): Promise<string | null> {
   try {
     const res = await tms.fetch('http://tms.internal/internal/erp/tracking-links', {
@@ -54,7 +53,7 @@ async function linkCodeOf(tms: Fetcher, key: string, { companyId, soNumber }: Li
   }
 }
 
-/** The address of each SO's tracking page, by SO number. An SO the TMS gives no link for is left out: a message goes out without it. */
+/** The address of each SO's tracking page, by SO number, from `POST /internal/erp/tracking-links`, which makes a link when there is none. An SO the TMS gives no link for is left out: a message goes out without it. */
 export async function trackingPagesOf(env: Env, sos: readonly LinkOwner[]): Promise<Map<string, string>> {
   const { TMS: tms, ERP_SERVICE_TOKEN: key } = env;
   if (!tms || !key) return new Map();
