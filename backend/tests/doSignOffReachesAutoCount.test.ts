@@ -176,7 +176,7 @@ describe('the DO status handler enqueues one AutoCount operation, and it is the 
     const nextBranch = handler.indexOf("if (toStatus === 'CANCELLED') {", from);
     expect(nextBranch).toBeGreaterThan(from);
     const deliveredBranch = handler.slice(from, nextBranch);
-    expect(deliveredBranch).toContain('syncSoDeliveredFromDo');
+    expect(deliveredBranch).toContain('syncSosOnDelivery');
     expect(deliveredBranch).not.toMatch(/enqueue|queueAc|callAcService|autocount/i);
   });
 });

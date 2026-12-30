@@ -59,6 +59,7 @@ import { pickRackPlacements, type RackPlacementRow } from '../lib/doc-rack-sync'
 import { loadIncomingLines, subtractOutstanding, allocateExpectedBatches } from '../lib/do-live-allocator';
 import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
+import { syncSosOnDelivery } from '../lib/delivery-order-sos';
 import { runDeliveryInvoiceBestEffort } from '../lib/delivery-invoice-run';
 import { findOverDeliveredSoItems, findOverDeliveredUnlinkedItems } from '../lib/do-over-delivery';
 import { findUnlinkedSoLines, unlinkedSoLinesResponse, itemCodeKey } from '../lib/do-unlinked-so-lines';
@@ -2235,7 +2236,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     if (hasUnreadableLines(movementErrors)) return c.json({ id: h.id, doNumber: h.do_number, ...(await revertShipOnUnreadLines(sb, h.id, activeCompanyId(c) ?? 0, 'LOADED', 'DRAFT', {}, null, movementErrors, h.do_number)) }, 503);
     lap('do-ship');
 
-    await syncSoDeliveredFromDo(sb, [(body.soDocNo as string) ?? null], user.id);
+    await syncSosOnDelivery(sb, h.id, user.id);
     lap('do-so-sync');
 
     /* Customer DO email (owner trigger "A", 2026-07-17). A non-draft create IS
@@ -3111,6 +3112,7 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   }
   await recomputeTotals(sb, id);
   await resyncInventoryForDo(sb, id, user?.id, (data as unknown as { id?: string } | null)?.id ?? null);
+  await syncSosOnDelivery(sb, id, user?.id);
 
   {
     const line = data as unknown as Record<string, unknown>;
@@ -3381,10 +3383,7 @@ deliveryOrdersMfg.patch('/:id/items/:itemId', async (c) => {
 
   await recomputeTotals(sb, id);
   await resyncInventoryForDo(sb, id, user?.id, itemId);
-  try {
-    const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
-    await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user?.id);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-sync] post-do-line-edit failed:', e); }
+  await syncSosOnDelivery(sb, id, user?.id, [(prev as { so_item_id?: string | null }).so_item_id]);
   await queueAcDoEdit(c, id);
   return c.json({ ok: true });
 });
@@ -3414,7 +3413,7 @@ deliveryOrdersMfg.delete('/:id/items/:itemId', async (c) => {
   }
 
   const { data: doomedRow } = await scopeToCompanyId(sb.from('delivery_order_items')
-    .select('item_code, description, qty, unit_price_sen, discount_sen, line_total_sen')
+    .select('so_item_id, item_code, description, qty, unit_price_sen, discount_sen, line_total_sen')
     .eq('id', itemId).eq('delivery_order_id', id), co.companyId).maybeSingle();
   if (!doomedRow) return c.json(NOT_THIS_COMPANY, 404);
   const doomed = (doomedRow ?? {}) as Record<string, unknown>;
@@ -3448,10 +3447,7 @@ deliveryOrdersMfg.delete('/:id/items/:itemId', async (c) => {
 
   await recomputeTotals(sb, id);
   await resyncInventoryForDo(sb, id, user?.id, itemId);
-  try {
-    const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
-    await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user?.id);
-  } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-sync] post-do-line-delete failed:', e); }
+  await syncSosOnDelivery(sb, id, user?.id, [doomed.so_item_id as string | null]);
   await queueAcDoEdit(c, id, retire);
   return c.json({ ok: true });
 });
@@ -3717,8 +3713,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     if (!shippedAtomically) movementErrors = await deductInventoryForDo(sb, id, user.id);
     if (hasUnreadableLines(movementErrors)) return c.json(await revertShipOnUnreadLines(sb, id, scopeCompanyId, toStatus, prevStatus, ts, (cur as { customer_delivered_date?: string | null }).customer_delivered_date ?? null, movementErrors, null), 503);
     if (DO_PRESHIP_STATUSES.has(prevStatus)) {
-      const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
-      await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user.id);
+      await syncSosOnDelivery(sb, id, user.id);
     }
 
     /* Customer DO email (owner trigger "A", 2026-07-17). Owner ruled "send on
@@ -3732,9 +3727,9 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
   }
 
   if (toStatus === 'DELIVERED') {
-    const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
-    await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user.id);
+    await syncSosOnDelivery(sb, id, user.id);
     await maybeSendPodDeliveredWhatsApp(c, id);
+    const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
     await runDeliveryInvoiceBestEffort(sb, { docNo: (doRow as { so_doc_no?: string } | null)?.so_doc_no, companyId: scopeCompanyId, actorId: null });
   }
 
@@ -3753,10 +3748,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
       const doNo = (doRow as { do_number?: string } | null)?.do_number ?? null;
       if (doNo) await returnDoRacksOnCancel(sb, id, doNo, user.id, (doRow as { company_id?: number | null } | null)?.company_id ?? null, 'cancel');
     } catch (e) { /* eslint-disable-next-line no-console */ console.error('[do-rack] cancel reversal failed:', e); }
-    try {
-      const { data: doRow } = await sb.from('delivery_orders').select('so_doc_no').eq('id', id).maybeSingle();
-      await syncSoDeliveredFromDo(sb, [(doRow as { so_doc_no?: string } | null)?.so_doc_no], user.id);
-    } catch (e) { /* eslint-disable-next-line no-console */ console.error('[so-sync] post-do-cancel failed:', e); }
+    await syncSosOnDelivery(sb, id, user.id);
     try {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'post-do-cancel');
