@@ -78,7 +78,7 @@ async function statusBeforeSystemMark(sb: Sb, docNos: readonly string[]): Promis
     .map(([doc, r]) => [doc, r.field_changes.find((f) => f.field === 'deliveryMessageStatus')?.from ?? null]));
 }
 
-async function postageConfirmSent(sb: Sb, docNos: readonly string[]): Promise<Set<string>> {
+export async function postageConfirmSent(sb: Sb, docNos: readonly string[]): Promise<Set<string>> {
   // company-scope: a log row carries the sender's active company, not the SO's; these doc_nos are Houzs SOs read with scope.
   const rows = await readAll<{ doc_no: string }>(docNos, 'the messages sent', (batch, from, to) =>
     sb.from('wa_message_log').select('id, doc_no').eq('source', 'delivery-planning').eq('success', true).in('doc_no', batch)

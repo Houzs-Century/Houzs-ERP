@@ -103,15 +103,17 @@ export async function doProblemFlow(sb: Db, companyId: number | null, today: str
   return { ok: true, value: { activeToday: loaded.flow.active, reasons: loaded.flow.reasons } };
 }
 
+export const problemRecipients = (env: Env, companyId: number | null): Promise<number[]> => capabilityHolders(env, PROBLEMS_CAPABILITY, companyId);
+
 /** Active users whose position holds the capability and who may work in the
  *  company (a user with no company grants belongs to every company). */
-export async function problemRecipients(env: Env, companyId: number | null): Promise<number[]> {
+export async function capabilityHolders(env: Env, capability: string, companyId: number | null): Promise<number[]> {
   const companySql = companyId != null ? rosterCompaniesSql([companyId], 'u') : '';
   const res = await env.DB.prepare(
     `SELECT u.id AS id FROM users u
        JOIN position_capabilities pc ON pc.position_id = u.position_id AND pc.capability = ?
       WHERE COALESCE(u.status, 'active') = 'active'${companySql}`,
-  ).bind(PROBLEMS_CAPABILITY).all<{ id: number | string }>();
+  ).bind(capability).all<{ id: number | string }>();
   return [...new Set((res.results ?? []).map((r) => Number(r.id)).filter((n) => Number.isFinite(n) && n > 0))];
 }
 

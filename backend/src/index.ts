@@ -127,6 +127,7 @@ import mailClaim from "./routes/mail-claim";
 import { soMirror } from "./scm/routes/so-mirror";
 import { drainCommands } from "./scm/lib/amendment-command";
 import { drainStockAllocationRecompute } from "./scm/lib/stock-allocation-job";
+import { ringPostageShortages } from "./scm/lib/postage-short-bell";
 import { drainAutoCountOutbox } from "./scm/lib/autocount-outbox";
 import {
   drainVenturePortalOutbox,
@@ -795,13 +796,18 @@ export default {
          triggers. What is still uncovered: a Worker that dies BEFORE reaching
          the recompute leaves no row and no retry, and that gap closes only by
          moving each route onto `runScmPgCommand`. */
+      const soAllocation = track("so-allocation", () => drainStockAllocationRecompute(env))
+        .then((r) => {
+          if (r.deadLettered) console.error(`[cron so-allocation] DEAD LETTER ${JSON.stringify(r)}`);
+          else if (r.processed || r.reason) console.log(`[cron so-allocation] ${JSON.stringify(r)}`);
+        })
+        .catch((e) => console.error("[cron so-allocation]", e));
+      ctx.waitUntil(soAllocation);
       ctx.waitUntil(
-        track("so-allocation", () => drainStockAllocationRecompute(env))
-          .then((r) => {
-            if (r.deadLettered) console.error(`[cron so-allocation] DEAD LETTER ${JSON.stringify(r)}`);
-            else if (r.processed || r.reason) console.log(`[cron so-allocation] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron so-allocation]", e))
+        soAllocation
+          .then(() => track("postage-short-bell", () => ringPostageShortages(env, getSupabaseService(env))))
+          .then((r) => { if (r.rung > 0) console.log(`[cron postage-short-bell] ${r.rung} rung`); })
+          .catch((e) => console.error("[cron postage-short-bell]", e))
       );
       ctx.waitUntil(
         track("upgrade-prices", () => applyDueUpgradePrices(env))
