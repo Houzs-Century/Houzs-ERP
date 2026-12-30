@@ -1,6 +1,6 @@
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
-import { withParcelAddress, type ParcelAddress } from './postage-parcel-address';
+import { PARCEL_ADDRESS_PARTS, withParcelAddress, type ParcelAddress } from './postage-parcel-address';
 import { draftAddressRow } from './tms-postage-draft-rows';
 import { normalizePhone } from '../shared/phone';
 import { soDoAddress2, type AfterDoTarget } from '../shared/so-after-do-edit';
@@ -28,8 +28,7 @@ type PostageDo = Row & { id: string; do_number: string | null; courier_order_ref
 /** The DO columns that say who a parcel goes to and where. */
 export const PARCEL_ROW_COLS: readonly string[] = Object.keys(draftAddressRow({}));
 
-const PLACE = ['address1', 'address2', 'city', 'postcode'] as const;
-const SHOWN = ['debtor_name', 'phone', ...PLACE] as const;
+const SHOWN = ['debtor_name', 'phone', ...PARCEL_ADDRESS_PARTS] as const;
 const MISSING_COLUMN = '42703';
 const NONE: SharedParcelResult = { ok: true, plans: new Map() };
 const UNREAD: SharedParcelResult = {
@@ -40,7 +39,7 @@ const UNREAD: SharedParcelResult = {
 const text = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim();
 const sameRecipient = (a: Row, b: Row): boolean => SHOWN.every((col) => text(a[col]) === text(b[col]));
 const sameRecipientButLine2 = (d: Row, so: Row): boolean => ['debtor_name', 'phone', 'address1', 'postcode'].every((col) => text(d[col]) === text(so[col]));
-const samePlace = (a: Row, b: Row): boolean => PLACE.every((col) => text(a[col]) === text(b[col]));
+const samePlace = (a: Row, b: Row): boolean => PARCEL_ADDRESS_PARTS.every((col) => text(a[col]) === text(b[col]));
 const changedOnly = (was: Row, now: Row): Row => Object.fromEntries(Object.entries(now).filter(([col, v]) => text(v) !== text(was[col])));
 const shown = (row: Row): ParcelRecipient => {
   const part = (col: string) => text(row[col]) || null;
