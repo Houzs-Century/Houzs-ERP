@@ -226,7 +226,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-orders-mfg.ts": {
-      "reads": 30,
+      "reads": 26,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-planning.ts": {

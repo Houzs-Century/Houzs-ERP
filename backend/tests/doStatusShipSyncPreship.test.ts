@@ -35,7 +35,7 @@ describe('status PATCH — ship-time SO sync covers both pre-ship origins', () =
   it('gates the sync on DO_PRESHIP_STATUSES, so LOADED→shipped syncs like DRAFT→shipped', () => {
     const branch = shipEntryBranch();
     expect(branch).toContain('DO_PRESHIP_STATUSES.has(prevStatus)');
-    expect(branch).toContain('syncSoDeliveredFromDo');
+    expect(branch).toContain('syncSosOnDelivery');
   });
 
   it('carries no DRAFT-literal gate in that branch — the shape that skipped LOADED', () => {
