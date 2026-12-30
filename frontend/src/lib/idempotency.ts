@@ -81,11 +81,8 @@ export function useIdempotencyKeyFor(intent: string): string {
 }
 
 export type UnansweredKey = {
-  /** The key for this content: the held one while its last try has no answer, else a new one. */
   keyFor(content: unknown): string;
-  /** The server answered (saved): the next press is a new request. */
   saved(): void;
-  /** The try failed. A 4xx is an answer, so the key is dropped; no answer or a 5xx keeps it. */
   failed(err: unknown): void;
 };
 
