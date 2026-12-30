@@ -6,29 +6,51 @@ import { todayMyt } from "../../vendor/scm/lib/dates";
 
 const LOGO_WORDMARK = "/logo-wordmark.png";
 
-export function PortalFrame({ children }: { children: ReactNode }) {
+/** Which customer page the frame is around: a service case, or the deliveries of an order. */
+export type PortalKind = "case" | "delivery";
+
+const FRAME_TEXT: Record<PortalKind, { label: string; privacy: string; sharedWith: string }> = {
+  case: {
+    label: "Service Case Tracking",
+    privacy: "Your case information is viewable only with your case number and the phone number on file. We don't use passwords or long-lived sessions — tracking links expire automatically.",
+    sharedWith: "service-chain suppliers explicitly engaged for your repair",
+  },
+  delivery: {
+    label: "Delivery Tracking",
+    privacy: "This page shows only the delivery status of your order, never your name, phone number, address or prices. The link stops working 30 days after everything has been delivered.",
+    sharedWith: "the courier that delivers your parcels",
+  },
+};
+
+export function PortalFrame({ kind, children }: { kind: PortalKind; children: ReactNode }) {
+  const text = FRAME_TEXT[kind];
+  const logo = (
+    <img
+      src={LOGO_WORDMARK}
+      alt="Houzs Century"
+      className="h-8 w-auto max-w-[140px] object-contain sm:h-10 sm:max-w-[180px]"
+      draggable={false}
+    />
+  );
   const year = todayMyt().slice(0, 4);
 
   return (
     <div className="flex min-h-screen flex-col bg-bg">
       <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 sm:px-6 sm:py-4">
-          <Link
-            to="/track"
-            className="flex items-center gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 rounded"
-            aria-label="Houzs Century — service case tracking"
-          >
-            <img
-              src={LOGO_WORDMARK}
-              alt="Houzs Century"
-              className="h-8 w-auto max-w-[140px] object-contain sm:h-10 sm:max-w-[180px]"
-              draggable={false}
-            />
-          </Link>
+          {kind === "case" ? (
+            <Link
+              to="/track"
+              className="flex items-center gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 rounded"
+              aria-label="Houzs Century — service case tracking"
+            >
+              {logo}
+            </Link>
+          ) : logo}
 
           <div className="hidden items-center gap-3 text-[10px] font-semibold uppercase tracking-[3pt] text-accent sm:flex">
             <span className="h-px w-8 bg-accent/40" />
-            Service Case Tracking
+            {text.label}
           </div>
         </div>
         <div className="h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
@@ -101,10 +123,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
                 Privacy &amp; Security
               </div>
               <p className="text-[12.5px] leading-relaxed text-ink-secondary">
-                Your case information is viewable only with your case
-                number and the phone number on file. We don't use
-                passwords or long-lived sessions — tracking links expire
-                automatically.
+                {text.privacy}
               </p>
               <p className="mt-3 text-[11.5px] leading-relaxed text-ink-muted">
                 Personal data is handled in accordance with the{" "}
@@ -112,8 +131,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
                   Personal Data Protection Act 2010
                 </span>{" "}
                 (Malaysia). We do not share customer information with
-                third parties except service-chain suppliers explicitly
-                engaged for your repair.
+                third parties except {text.sharedWith}.
               </p>
             </section>
           </div>

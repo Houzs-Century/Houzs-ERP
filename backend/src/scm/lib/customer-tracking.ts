@@ -25,7 +25,7 @@ export type LorryStep = 'scheduled' | 'on_the_way' | 'arrived' | 'delivered';
 export type TrackedLorry = { step: LorryStep; at: string | null; date: string | null; timeRange: string | null; items: TrackedItem[] };
 export type ParcelStage = 'preparing' | 'on_the_way' | 'out_for_delivery' | 'delivered' | 'delayed';
 export type TrackedParcel = {
-  courier: 'SPX' | null; trackingNo: string | null; stage: ParcelStage; at: string | null;
+  courier: 'SPX' | null; trackingNo: string | null; trackingUrl: string | null; stage: ParcelStage; at: string | null;
   expectedDelivery: { from: string; to: string } | null;
   steps: Array<{ stage: Exclude<ParcelStage, 'delayed'>; at: string }>;
   items: Array<TrackedItem & { otherSo: string | null }>;
@@ -54,7 +54,9 @@ export function lorryStep(d: Pick<DoRow, 'status' | 'departure_at' | 'arrival_at
   return 'scheduled';
 }
 
-/** One parcel in the customer's words, without what went wrong; null for a cancelled one. PURE. */
+const httpsOrNull = (url: string | null): string | null => (url?.startsWith('https://') ? url : null);
+
+/** One parcel in the customer's words, without what went wrong; null for a cancelled one. A delayed one gets no link to the courier's page, which names the trouble (owner 2026-12-30). PURE. */
 export function parcelForCustomer(p: SoParcel): TrackedParcel | null {
   const stage = STAGE[p.status];
   if (!stage) return null;
@@ -63,7 +65,7 @@ export function parcelForCustomer(p: SoParcel): TrackedParcel | null {
     return reached && reached !== 'delayed' ? [{ stage: reached, at: s.at }] : [];
   });
   const coming = stage !== 'delivered' && stage !== 'delayed';
-  return { courier: p.courier, trackingNo: p.trackingNo, stage, at: stage === 'delayed' ? null : p.statusAt, expectedDelivery: coming ? p.expectedDelivery : null, steps, items: p.items };
+  return { courier: p.courier, trackingNo: p.trackingNo, trackingUrl: stage === 'delayed' ? null : httpsOrNull(p.trackingUrl), stage, at: stage === 'delayed' ? null : p.statusAt, expectedDelivery: coming ? p.expectedDelivery : null, steps, items: p.items };
 }
 
 /** True once the link of an SO whose goods all arrived by `lastDay` has stopped working. PURE. */

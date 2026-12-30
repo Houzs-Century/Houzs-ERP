@@ -232,6 +232,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   "/portal/case/:ref/:token",
   "/portal/case/:token",
   "/portal/supplier/:token",
+  "/portal/order/:code",
   "/reset/:token",
   "/invite/:token",
   "/privacy",

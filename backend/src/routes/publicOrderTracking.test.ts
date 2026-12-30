@@ -74,7 +74,7 @@ describe('the page of one SO', () => {
       soNumber: 'SO-1', allDelivered: false, waiting: [],
       lorries: [{ step: 'scheduled', at: null, date: '2026-12-31', timeRange: '10am - 1pm', items: [{ name: 'The SOFA', qty: 1 }] }],
       parcels: [{
-        courier: 'SPX', trackingNo: 'SPX2', stage: 'out_for_delivery', at: '2026-12-29T02:00:00Z', expectedDelivery: { from: '2026-12-31', to: '2027-01-02' },
+        courier: 'SPX', trackingNo: 'SPX2', trackingUrl: null, stage: 'out_for_delivery', at: '2026-12-29T02:00:00Z', expectedDelivery: { from: '2026-12-31', to: '2027-01-02' },
         steps: [{ stage: 'preparing', at: '2026-12-28T02:00:00Z' }, { stage: 'out_for_delivery', at: '2026-12-29T02:00:00Z' }],
         items: [{ name: 'The LAMP', qty: 1, otherSo: null }],
       }],
@@ -92,6 +92,16 @@ describe('the page of one SO', () => {
   test('a parcel in trouble is only delayed: no day, and no trouble among its steps', async () => {
     const { page } = await open(ok(OWNER), ok({ parcels: [tmsParcel(2, 'PROBLEM')] }));
     expect(page.parcels[0]).toMatchObject({ stage: 'delayed', at: null, expectedDelivery: null, steps: [{ stage: 'preparing' }] });
+  });
+
+  test.each([
+    ['on the way', 'IN_TRANSIT', 'https://spx.test/t/SPX2', 'https://spx.test/t/SPX2'],
+    ['in trouble, as that page names the trouble', 'PROBLEM', 'https://spx.test/t/SPX2', null],
+    ['on the way with an address that is not https', 'IN_TRANSIT', 'javascript:alert(1)', null],
+  ])("the courier's own page of a parcel %s", async (_name, status, trackingUrl, shown) => {
+    const { page, text } = await open(ok(OWNER), ok({ parcels: [tmsParcel(2, status, { trackingUrl })] }));
+    expect(page.parcels[0]!.trackingUrl).toBe(shown);
+    expect(text.includes(trackingUrl)).toBe(shown !== null);
   });
 
   test('goods of another SO in the parcel carry that SO, and its lorry goods stay off this page', async () => {
