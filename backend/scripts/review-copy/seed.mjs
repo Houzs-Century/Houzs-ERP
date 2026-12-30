@@ -650,14 +650,13 @@ export const SECTIONS = [
         warehouse_id: ctx.warehouses[0], road_tax_expiry: addDays(ctx.today, 120), insurance_expiry: addDays(ctx.today, 150),
       })).id);
     }
-    // One driver and one helper record per person, whichever company it is in, so the second company runs with the
-    // reviewer's first one and shows an unlinked driver on its own Drivers screen.
+    // One driver and one helper record per person, whichever company it is in, and a driver's page lists
+    // their stops in every company: the second company's runs belong to a driver with no login.
     const [own] = await tx`SELECT id FROM scm.drivers WHERE user_id = ${ctx.reviewer}`;
-    const driver = await put(tx, "scm.drivers", {
-      company_id: ctx.co, user_id: own ? null : ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: own ? "Chen Wei" : REVIEWER_NAME,
-      phone: "", in_house: true, active: true,
+    const driverName = own ? "Omar Halim" : REVIEWER_NAME;
+    const { id: driverId } = await put(tx, "scm.drivers", {
+      company_id: ctx.co, user_id: own ? null : ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: driverName, phone: "", in_house: true, active: true,
     });
-    const myDriver = own?.id ?? driver.id;
     const [helping] = await tx`SELECT id FROM scm.helpers WHERE user_id = ${ctx.colleagues[3]}`;
     const helper = await put(tx, "scm.helpers", {
       company_id: ctx.co, helper_code: `${ctx.tag}-HLP-1`, name: "Devi Kumar", in_house: true, active: true, user_id: helping ? null : ctx.colleagues[3],
@@ -676,15 +675,15 @@ export const SECTIONS = [
     for (let ahead = 0; ahead < ctx.driverDays; ahead += 1) {
       const day = addDays(ctx.today, ahead);
       const trip = await put(tx, "scm.trips", {
-        company_id: ctx.co, trip_no: `${ctx.tag}-TRIP-${n(ahead + 1)}`, trip_date: day, driver_id: myDriver, lorry_id: lorries[0],
+        company_id: ctx.co, trip_no: `${ctx.tag}-TRIP-${n(ahead + 1)}`, trip_date: day, driver_id: driverId, lorry_id: lorries[0],
         helper_1_id: helperId, warehouse_id: ctx.warehouses[0], trip_type: "DELIVERY", status: ahead ? "PLANNED" : "IN_PROGRESS",
       });
       for (const seq of ahead ? [1, 2] : [1, 2, 3]) {
         stopNo += 1;
         const order = await ctx.runOrder(tx, stopNo, day);
-        const d = await ctx.delivery(tx, `${ctx.tag}-DO-${n(stopNo)}`, order, "LOADED", day, { driver_id: myDriver, driver_name: REVIEWER_NAME });
+        const d = await ctx.delivery(tx, `${ctx.tag}-DO-${n(stopNo)}`, order, "LOADED", day, { driver_id: driverId, driver_name: driverName });
         await put(tx, "scm.delivery_order_crew", {
-          company_id: ctx.co, do_id: d.id, driver_1_id: myDriver, driver_1_name: REVIEWER_NAME,
+          company_id: ctx.co, do_id: d.id, driver_1_id: driverId, driver_1_name: driverName,
           helper_1_id: helperId, lorry_id: lorries[0], lorry_plate: `${ctx.tag} ${LORRY_NUMBERS[0]}`,
         });
         await put(tx, "scm.trip_stops", {
