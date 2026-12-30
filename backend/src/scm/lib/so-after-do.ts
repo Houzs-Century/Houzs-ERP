@@ -12,7 +12,7 @@ import { isPostageDo } from './delivery-type';
 import { changesRecipient, courierGuard, courierLockRefusal, type CourierLockRefusal } from './postage-courier-lock';
 import { parcelOwnColumns, type ParcelAddress } from './postage-parcel-address';
 import { recordEntityAudit, compactChanges, fieldChange, type AuditActor } from './entity-audit';
-import { PARCEL_ROW_COLS, type SharedParcelPlan } from './so-shared-parcel';
+import { PARCEL_ROW_COLS, sameRecipientButLine2, type SharedParcelPlan } from './so-shared-parcel';
 import { ADDRESS_SO } from './tms-postage-repeat';
 import { normalizePhone } from '../shared/phone';
 import { isServiceCategory } from '../shared/service-sku';
@@ -119,7 +119,9 @@ export async function recipientLockRefusal(sb: Db, companyId: number, changedCol
  *  one that is still a copy of the order. An order with its own parcel address
  *  (`postage_address`, owner 2026-12-28) sends no address to its postage DOs:
  *  those keep the parcel's. `shared`: the postage DOs that also carry another SO's
- *  goods, with the whole recipient to write or none (`planSharedParcels`). */
+ *  goods, with the whole recipient to write or none (`planSharedParcels`). Any other DO
+ *  that names another SO follows only while it has this SO's recipient, and counts as
+ *  failed otherwise: single columns would mix two addresses (PR 7161). */
 export async function copyCustomerDetailsToDos(
   sb: Db,
   who: Who,
@@ -139,7 +141,7 @@ export async function copyCustomerDetailsToDos(
   coerceEmptyDates(patch);
   const addressEdited = changedCols.some(isSoAddressCol);
   if (Object.keys(patch).length === 0 && !addressEdited) return [];
-  const readCols = [...new Set([...Object.keys(patch), 'address2', 'delivery_type', ...(shared.size > 0 ? PARCEL_ROW_COLS : [])])];
+  const readCols = [...new Set([...Object.keys(patch), 'address2', 'delivery_type', 'so_doc_no', 'debtor_name', 'phone', 'address1', 'postcode', ...(shared.size > 0 ? PARCEL_ROW_COLS : [])])];
   const failed: string[] = [];
   const parcelOwn = parcelOwnColumns((soRow.postage_address as ParcelAddress | null | undefined) ?? null);
   for (const t of targets) {
@@ -157,6 +159,7 @@ export async function copyCustomerDetailsToDos(
     const write = plan ? { ...without((col) => PARCEL_ROW_COLS.includes(col)), ...plan.row } : ownAddress ? without((col) => parcelOwn.has(col)) : copied;
     const cols = Object.keys(write);
     if (cols.length === 0 && !plan?.note) continue;
+    if (!plan && prev.so_doc_no && prev.so_doc_no !== who.soDocNo && !sameRecipientButLine2(prev, soBefore)) { failed.push(t.do_number ?? t.id); continue; }
     const courier = changesRecipient(write, prev) ? await courierGuard(sb, who.companyId, t.id, 'edit') : null;
     if (courier?.refusal) { failed.push(t.do_number ?? t.id); continue; }
     const update = scopeToCompanyId(
