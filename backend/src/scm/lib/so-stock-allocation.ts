@@ -78,6 +78,8 @@ import { releaseSlicesOfDeadSoLines } from './release-so-po-allocations';
 import { loadDsAllocInfo } from './dead-stock-tags';
 import { virtualizeDsLots, virtualizeSofaStock, concreteDsFor, isDsSetBatch, type DsMember } from './ds-sofa-sets';
 import { labelPooledDs } from './ds-pool-label';
+import { isSmallGoods } from './delivery-invoice-flow';
+import { syncToSendPostage } from './postage-to-send-mark';
 
 /* Only the variant-bearing categories run bound. Owner 2026-08-10:
    "SOFA 和 BEDFRAME 因为有变体的问题,所以要走 Convert to PO 的那个模式.
@@ -1151,6 +1153,11 @@ async function runSoStockAllocation(
         try { await releaseSlicesOfDeadSoLines(sb, companyId); }
         catch (e) { console.error('[so-allocation] dead-line PO slice release failed:', e); } // eslint-disable-line no-console -- best-effort repair, retried next sweep
       }
+      const owed = [...needs.map((n) => ({ ...n, itemGroup: n.group })), ...sofaLineRecs.map((s) => ({ ...s, itemGroup: 'sofa' }))]
+        .filter((n) => companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID);
+      const notReady = new Set(owed.filter((n) => targetById.get(n.id)?.status !== 'READY' || !isSmallGoods({ itemGroup: n.itemGroup, itemCode: n.item_code })).map((n) => n.doc_no));
+      try { await syncToSendPostage(sb, [...new Set(owed.map((n) => n.doc_no))].filter((d) => !notReady.has(d))); }
+      catch (e) { console.error('[so-allocation] To Send Postage marks not updated:', e); } // eslint-disable-line no-console -- the marks hold no stock; the next sweep sets them
     }
 
     return {

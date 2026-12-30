@@ -675,7 +675,8 @@ export function useDpOrders() {
 export type SendDeliveryMessagesResult = {
   sent: Array<{ phone: string; docNos: string[]; httpCode: number }>;
   failed: Array<{ phone: string; docNos: string[]; error: string }>;
-  skipped: Array<{ docNo: string; reason: string }>;
+  /** `detail`: the reason in words from the server, e.g. which item is short and by how many. */
+  skipped: Array<{ docNo: string; reason: string; detail?: string }>;
   /* Sent orders whose Delivery Message Status the server could not move to its
      "Done X" (HC-0164) - e.g. 'lease' while someone has the SO open in the editor. */
   statusNotMoved?: Array<{ docNo: string; reason: string }>;

@@ -105,6 +105,8 @@ describe('2a. a contacted Houzs order keeps its goods (owner 2026-12-04)', () =>
     expect(contactedHoldsStock(1, 'Done Scheduling', null, J)).toBe(false);
     expect(contactedHoldsStock(1, 'To Send Delivery Date', '2026-12-20', J)).toBe(false);
     expect(contactedHoldsStock(1, 'Not Sent (D)', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(1, 'To Send Postage', '2026-12-20', J)).toBe(false);
+    expect(contactedHoldsStock(1, 'Done Postage', '2026-12-20', J)).toBe(true);
     expect(contactedHoldsStock(1, null, '2026-12-20', J)).toBe(false);
     expect(contactedHoldsStock(1, '  ', '2026-12-20', J)).toBe(false);
     expect(contactedHoldsStock(2, 'Done Send', '2026-12-20', J)).toBe(true);

@@ -341,6 +341,11 @@ export function fakeSb(
           filters.push((r) => r[col] != null && (op === 'gte' ? String(r[col]) >= String(val) : String(r[col]) <= String(val)));
           return builder;
         }
+        if (op === 'cs') {
+          const wanted = JSON.parse(String(val)) as Row[];
+          filters.push((r) => Array.isArray(r[col]) && wanted.every((w) => (r[col] as Row[]).some((have) => Object.entries(w).every(([k, v]) => have[k] === v))));
+          return builder;
+        }
         if (op !== 'in') throw new Error(`fake-postgrest: filter(${op}) is not implemented`);
         const vals = parsePgrestInList(String(val));
         filters.push((r) => vals.includes(String(r[col])));

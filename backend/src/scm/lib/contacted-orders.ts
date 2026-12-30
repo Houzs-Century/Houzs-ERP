@@ -1,7 +1,8 @@
 import { DELIVERY_DATE_JUMP_DAYS, stockClaimKey, type StockClaimOrder } from '../shared';
+import { TO_SEND_POSTAGE } from './message-status-values';
 
-/** Delivery Statuses that still mean "the customer has not been messaged". */
-export const NOT_YET_CONTACTED_STATUSES = ['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data'] as const;
+/** Delivery Statuses that still mean "the customer has not been messaged". "To Send Postage" is set by the system, before anything is sent. */
+export const NOT_YET_CONTACTED_STATUSES = ['To Send Delivery Date', 'Not Sent (D)', 'Not Sent (A)', 'Invalid Data', TO_SEND_POSTAGE] as const;
 const NOT_YET_CONTACTED = new Set<string>(NOT_YET_CONTACTED_STATUSES);
 
 /** The Delivery Status an order counts as for the stock hold: one converted to postage holds like a messaged one. */

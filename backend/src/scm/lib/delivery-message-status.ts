@@ -23,6 +23,7 @@ import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from './companyScope';
 import { advanceSoGeneration } from './so-generation';
 import { recordSoAudit } from './so-audit';
+import { onlyTheMarkMoved } from './postage-to-send-mark';
 
 export interface StatusNotMoved { docNo: string; reason: string }
 
@@ -51,7 +52,8 @@ export async function markSentStatus(
     const prev = before.get(docNo);
     if (!prev) { notMoved.push({ docNo, reason: 'not_found' }); continue; }
     if (prev.delivery_message_status === status) continue;
-    if (statusAtSend?.has(docNo) && statusAtSend.get(docNo) !== (prev.delivery_message_status ?? null)) continue;
+    const atSend = statusAtSend?.get(docNo) ?? null;
+    if (statusAtSend?.has(docNo) && atSend !== (prev.delivery_message_status ?? null) && !onlyTheMarkMoved(atSend, prev.delivery_message_status, status)) continue;
     let reason: string | null = null;
     for (let attempt = 0; attempt <= CONFLICT_RETRIES; attempt++) {
       try {
