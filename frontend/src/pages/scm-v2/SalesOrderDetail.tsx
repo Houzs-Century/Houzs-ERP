@@ -81,7 +81,7 @@ import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { passesSoffioReminder } from '../../vendor/scm/lib/soffio-reminder';
 import { SoLockBanner } from './SoLockBanner';
 import { SaveFailedBanner } from './SaveFailedBanner';
-import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoReserveFields, reservedConfirmFields, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
+import { soAfterDoMode, soPriceAfterDoOn, soLinesAfterDoOn, afterDoEditableLine, afterDoProductLineEditable, afterDoFeeLineEditable, afterDoHeaderFields, afterDoReserveFields, reservedConfirmFields, type ReservedAnswers, afterDoEditFields, afterDoAddFields, afterDoCopyProblem, type AfterDoSave } from '../../vendor/scm/lib/so-after-do-client';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { AMENDMENT_APPROVER_LABEL, soAmendmentApprover } from '../../vendor/scm/lib/amendment-approver';
@@ -604,7 +604,7 @@ export const SalesOrderDetail = () => {
 
   const amendKeyRef = useRef<string | null>(null);
   const activeLineLeaseRef = useRef<string | null>(null);
-  const addressAnswerRef = useRef<{ confirmAddress?: true }>({});
+  const addressAnswerRef = useRef<ReservedAnswers>({});
   const endEditSession = () => {
     amendKeyRef.current = null;
     activeLineLeaseRef.current = null;

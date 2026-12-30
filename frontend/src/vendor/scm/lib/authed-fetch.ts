@@ -392,6 +392,13 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
         if (!check) break;
         if (!(await confirmAddress(check))) throw correlateError(new AddressNotConfirmedError(check), requestIdFromResponse(res));
         mergedBody = { ...mergedBody, confirmAddress: true };
+      } else if (text.includes('"parcel_address_choice"')) {
+        const { askParcelAddresses } = await import('./parcel-address-choice');
+        const answers = await askParcelAddresses(JSON.parse(text) as Parameters<typeof askParcelAddresses>[0]);
+        if (!answers) {
+          throw correlateError(new Error('The address of the parcel was not chosen, so the change was not saved. Save again to choose.'), requestIdFromResponse(res));
+        }
+        mergedBody = { ...mergedBody, parcelAddress: { ...(mergedBody.parcelAddress as object | undefined), ...answers } };
       } else if (text.includes('"so_has_po"') && mergedBody.confirmDuplicatePo !== true) {
         if (!(await confirmSoHasPo(text))) {
           throw correlateError(
