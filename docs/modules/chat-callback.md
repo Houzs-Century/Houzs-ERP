@@ -19,7 +19,7 @@ The return leg of the WhatsApp delivery conversation. `chat.houzscentury.com` po
 | `delivery` | New Delivery Follow-up | — | — | yes |
 | `amend` | New Amend | — | — | yes |
 | `postpone` | Postpone | `client_delivery_date`, `amend_date_reason_2`, `new_delivery_date` (operator: reason + date; 400 without) | — | yes |
-| `driver_info` | Driver Info | `client_delivery_date`, `delivery_time`, `drivers_name/contact/ic`, `car_plate` (operator picks driver / lorry / time; 400 without — the ERP's DOs carry no driver or time yet) | — | no |
+| `driver_info` | Driver Info | `client_delivery_date`, `delivery_time`, `drivers_name/contact/ic`, `car_plate`, `tracking_link` (the SO's tracking page; blank without one) (operator picks driver / lorry / time; 400 without — the ERP's DOs carry no driver or time yet) | — | no |
 | `balance_reminder` | Balance Reminder | — (`amount` + `bank_block` from the bundle) | nothing owed (`no_balance`) | no |
 | `reminder_1/2/3` | Reminder 1/2/3 | — | — | no |
 | `postage` | Postage Confirm | `customer_phone`, `delivery_address` (delivery address, else customer address, + postcode/city/state) | no address (`no_address`) | no |

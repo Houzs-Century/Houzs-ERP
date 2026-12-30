@@ -2,10 +2,13 @@ import type { Env } from '../../types';
 
 export type CourierStatus = 'BOOKED' | 'PACKED' | 'IN_TRANSIT' | 'DELIVERING' | 'DELIVERED' | 'PROBLEM' | 'CANCELLED';
 export type ParcelStep = { status: CourierStatus; statusLabel: string; at: string };
-/** One parcel of `GET /internal/erp/parcel-steps` (Houzs-TMS contracts/tms-internal.openapi.json). */
+/**
+ * One parcel of `GET /internal/erp/parcel-steps` (Houzs-TMS contracts/tms-internal.openapi.json).
+ * `trackingUrl` is the courier's own page of the parcel. A TMS that does not send it yet leaves it out.
+ */
 export type TmsParcel = {
   doId: string; courier: 'SPX' | null; trackingNo: string; status: CourierStatus | null; statusLabel: string | null; statusAt: string | null;
-  bookedAt: string | null; expectedDelivery: { from: string; to: string } | null; steps: ParcelStep[];
+  bookedAt: string | null; expectedDelivery: { from: string; to: string } | null; steps: ParcelStep[]; trackingUrl?: string | null;
 };
 
 const MOST_DOS = 20;

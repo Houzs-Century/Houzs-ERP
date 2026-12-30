@@ -111,6 +111,7 @@ describe('kindAttributes', () => {
       drivers_contact: '019-1111111',
       drivers_ic: '900101-14-5555',
       car_plate: 'WXY 1234',
+      tracking_link: '',
     });
   });
 

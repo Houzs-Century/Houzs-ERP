@@ -12,6 +12,8 @@ describe("a link's secret part is taken out of text kept in a log", () => {
     [`/portal/case/${KEY}`, "/portal/case/:token"],
     [`/portal/case/ASSR-2612-0001/${KEY}`, "/portal/case/ASSR-2612-0001/:token"],
     [`/portal/supplier/${KEY}`, "/portal/supplier/:token"],
+    [`/portal/order/${KEY}`, "/portal/order/:token"],
+    [`GET /api/public/track-order/${KEY} failed`, "GET /api/public/track-order/:token failed"],
     [`/d/${KEY}`, "/d/:token"],
     [`/c/${KEY}`, "/c/:token"],
     [`/b/${KEY}`, "/b/:token"],
