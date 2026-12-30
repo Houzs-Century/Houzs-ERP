@@ -5,11 +5,11 @@
 
 .card { min-width: 0; overflow-x: auto; background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; }
 .grid { font-size: 13px; color: var(--fin-text); }
-.row { display: grid; column-gap: 8px; align-items: center; padding: 0 15px; border-bottom: 1px solid var(--fin-rule-soft); }
+.row { display: grid; column-gap: 8px; align-items: center; padding: 0 15px; background: var(--fin-surface); border-bottom: 1px solid var(--fin-rule-soft); }
 .cell { min-width: 0; padding: 7px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .head {
-  position: sticky; top: 0; z-index: 1; background: var(--fin-row); border-bottom: 1px solid var(--fin-rule);
+  position: sticky; top: 0; z-index: 2; background: var(--fin-row); border-bottom: 1px solid var(--fin-rule);
   font-size: 11px; font-weight: 600; color: var(--fin-muted);
 }
 .headCell { position: relative; padding: 8px 0; white-space: nowrap; }
@@ -45,6 +45,7 @@
 .sub { font-weight: 400; color: var(--fin-muted); }
 .under { color: var(--fin-late-fg); font-weight: 600; }
 .total { font-weight: 700; color: var(--fin-ink); border-top: 2px solid var(--fin-ink); border-bottom: 0; }
+.tileNote { display: block; white-space: normal; }
 .tileRate { font-weight: 600; color: var(--fin-petrol); }
 .empty { margin: 0; padding: 14px 15px; font-size: 13px; color: var(--fin-muted); }
 .foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; }
@@ -55,3 +56,6 @@
   background: var(--fin-surface); font: 13px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-ink);
 }
 .other { width: 64px; text-align: right; }
+
+/* Scrolled sideways, a figure keeps its salesman beside it; a phone has no room to spare for the name. */
+@media (min-width: 768px) { .row > :first-child { position: sticky; left: 0; z-index: 1; background: inherit; } }

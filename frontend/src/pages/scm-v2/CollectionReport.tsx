@@ -89,7 +89,7 @@ const DEPOSIT_WIDTHS = {
 } satisfies ColumnWidthSpec;
 const WIDTHS: Record<MoneyView, ColumnWidthSpec> = {
   salesman: {
-    defaults: ['minmax(232px,1fr)', '66px', '100px', '100px', '74px', '100px', '96px', '74px', '100px', '80px', '68px', '82px', '74px'],
+    defaults: ['minmax(216px,1fr)', '58px', '96px', '96px', '66px', '96px', '92px', '66px', '96px', '76px', '62px', '78px', '68px'],
     min: [200, 56, 84, 84, 60, 84, 84, 60, 90, 72, 60, 72, 64],
     fit: [false, true, true, true, true, true, true, true, true, true, true, true, true],
   },
@@ -174,7 +174,10 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 export function collectionTiles(r: CollectionReport, view: MoneyView): ReportTile[] {
   const t = dataOf(r, view).total;
   const rated = (payments: number, salesSen: number, pct: number | null): ReactNode => (
-    <>{plural(payments, 'payment')}{pct != null && <> · <b className={co.tileRate}>{pct1(pct)}</b> of {fmtRm(salesSen)}</>}</>
+    <span className={co.tileNote}>
+      {plural(payments, 'payment')}
+      {pct != null && <> <span className={co.piece}>· <b className={co.tileRate}>{pct1(pct)}</b> of {fmtRm(salesSen)}</span></>}
+    </span>
   );
   const moneyIn: ReportTile[] = view === 'salesman'
     ? [
@@ -210,7 +213,8 @@ const noteOf = (view: MoneyView, thresholdPct: number): string => {
       + 'a method to its detail — a card or instalment payment\'s bank with its plan after the name, a transfer\'s type — and the detail to the payments. '
       + 'Deposit and Balance are split as the Cash Flow splits them, so their totals are the Cash Flow\'s Deposit and Settlement. '
       + 'Sales amount is the amount of the orders this money came in on, each order once, whatever month they were taken in; '
-      + 'a payment for two orders counts both. Deposit % and Balance % are the money over it. '
+      + 'a payment for two orders counts both, and an order paid by two methods is under each of them. '
+      + 'Deposit % and Balance % are the money over it. '
       + `${CHARGES_NOTE} Vouchers, moves between orders and money recorded in AutoCount are listed under their salesman, greyed, in no total. `
       + underNote(thresholdPct);
   }
@@ -477,7 +481,7 @@ function GroupHeads({ heads: columns, template }: { heads: readonly Head[]; temp
   const runs: Array<{ at: number; group: string | undefined; columns: number }> = [];
   for (const [at, h] of columns.entries()) {
     const last = runs.at(-1);
-    if (last && last.group === h.group) last.columns += 1; else runs.push({ at, group: h.group, columns: 1 });
+    if (last && last.at > 0 && last.group === h.group) last.columns += 1; else runs.push({ at, group: h.group, columns: 1 });
   }
   if (!runs.some((r) => r.group)) return null;
   return (
