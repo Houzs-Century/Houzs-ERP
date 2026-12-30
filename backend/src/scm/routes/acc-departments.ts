@@ -1459,9 +1459,9 @@ const ownBlockOf = (key: string, byCode: ReadonlyMap<string, DeptAccount>): PnlB
  *              closing stock, as All shows them.
  * `showrooms`: the Showroom told apart, only these of its units (a Showroom project's id,
  * others); left out, every one.
- * `oldOrders` in the reply: on a figure of orders, what the ones Finance marked as old would have
- * put in it, apart from its lines (lib/old-orders.ts); null on any other figure, and for a
- * company whose books have no start day.
+ * `oldOrders` in the reply: on a figure of orders, what the ones Finance marked as old, sold before
+ * the day the books start (`soldBefore`), would have put in it, apart from its lines
+ * (lib/old-orders.ts); null on any other figure, and for a company whose books have no start day.
  */
 export const departmentLinesHandler = async (c: any): Promise<Response> => {
   if (!canRead(c)) return c.json(NO_PERM, 403);
@@ -1517,7 +1517,9 @@ export const departmentLinesHandler = async (c: any): Promise<Response> => {
     old = got.old ?? old;
   }
   const out = await linesBody(sb, companyId, lines, journals);
-  return out.ok ? c.json({ ...out.body, releaseEstimate: est.release, oldOrders: old && bodyOf(old, new Map()) }) : fail(c, 'documents', out.reason);
+  if (!out.ok) return fail(c, 'documents', out.reason);
+  const oldOrders = old && setup.booksStart !== null ? { soldBefore: setup.booksStart, ...bodyOf(old, new Map()) } : null;
+  return c.json({ ...out.body, releaseEstimate: est.release, oldOrders });
 };
 
 const bpOfPct = (pct: unknown): number | null => {

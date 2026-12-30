@@ -64,6 +64,9 @@ export type BoothSetup = { code: string };
     rates its operating and logistics are at, each place's on its own sales excluding service, and the accounts they stand in
     for, the first the one that shows them, each with the accounts under it. */
 export type OperatingRate = OpexRate & { accounts: string[] };
+/** On orders, in a company whose books start on a day (owner 2026-12-30): that day. The orders sold before it are not
+    counted, nor the old ones keyed in again after it that Finance marked (OldOrders). Null: every order counts. */
+export type OrdersFrom = string | null;
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -100,6 +103,7 @@ export type DepartmentsAll = DepartmentPlan & {
   commissionStandIn: CommissionStandIn | null;
   boothSetup: BoothSetup | null;
   operating: OperatingRate | null;
+  ordersFrom: OrdersFrom;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -188,6 +192,7 @@ export type DepartmentView = {
   commissionStandIn: CommissionStandIn | null;
   boothSetup: BoothSetup | null;
   operating: OperatingRate | null;
+  ordersFrom: OrdersFrom;
   showrooms: ShowroomsView | null;
 };
 
@@ -215,7 +220,11 @@ export type DeptEntry = {
   sen: number; wholeSen?: number;
   source: 'ledger' | 'stock_opening' | 'stock_closing' | 'rest' | 'bill' | 'rate' | 'estimate' | 'stand_in' | 'fair' | 'fair_forecast' | 'fair_last_event' | 'order';
 };
-export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null };
+/** What the orders Finance marked as old — sold before the day the books start, keyed in again after — would have put in a
+    figure of orders: not in its lines, nor in its total. */
+export type OldOrders = { soldBefore: string; lines: DeptEntry[]; totalSen: number };
+/** `oldOrders`: null on a figure of no orders, and in a company whose books have no start day. */
+export type DeptLines = { lines: DeptEntry[]; totalSen: number; releaseEstimate: ReleaseEstimate | null; oldOrders: OldOrders | null };
 /** Which figure: the view (a department's page, G&A's page with its HQ teams, or All), the column
     (`all`: All's Total), the block, the months and the keys under the row (an account's code,
     team:<TEAM> on G&A, a rebate's figure, order:<group> of the orders' own). `showrooms`: only these parts of the
@@ -293,10 +302,12 @@ export function useDepartmentsOperation(from: string, to: string, enabled: boole
   });
 }
 
-const useSettingSaved = () => {
+const useReadAgain = (reads: ReadonlyArray<readonly string[]>) => {
   const qc = useQueryClient();
-  return async (): Promise<void> => { await Promise.all([KEY, ...FORECAST_SPLITS].map((queryKey) => qc.invalidateQueries({ queryKey }))); };
+  return async (): Promise<void> => { await Promise.all(reads.map((queryKey) => qc.invalidateQueries({ queryKey }))); };
 };
+const SETTING_READS = [KEY, ...FORECAST_SPLITS] as const;
+const useSettingSaved = () => useReadAgain(SETTING_READS);
 
 /** G&A's share, Operation's rate or merchandise's, each of the sales excluding service, in percent. */
 export type RateKey = 'ga' | 'operation' | 'merchandise';
@@ -335,5 +346,15 @@ export function useSaveShowroomAccounts() {
       authedFetch<{ ok: true }>('/acc-events/departments/showroom-accounts', { method: 'PUT', body: JSON.stringify({ accounts }) }),
     onSuccess: useSettingSaved(),
     onError: writeFailedAs('Showroom accounts not saved'),
+  });
+}
+
+const PERFORMANCE_READS = [...SETTING_READS, ['report-pnl-views'], ['finance-dashboard']] as const;
+/** An order marked as old, so Performance leaves it out, or its mark taken away, so it counts again (owner 2026-12-30). */
+export function useSaveOldOrder() {
+  return useMutation({
+    mutationFn: (mark: { docNo: string; old: boolean }) => authedFetch<{ ok: true }>('/acc-events/departments/old-orders', { method: 'PUT', body: JSON.stringify(mark) }),
+    onSuccess: useReadAgain(PERFORMANCE_READS),
+    onError: writeFailedAs('Order not changed'),
   });
 }

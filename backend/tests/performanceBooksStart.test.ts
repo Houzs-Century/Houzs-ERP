@@ -171,11 +171,11 @@ describe("Performance counts the orders sold from the day the company's books st
     const open = async (query: string) => (await h.get(`/departments/lines?dbasis=performance&${query}`)).body;
     const sales = await open(`view=dept&d=exhibition&block=tradingIncome&keys=order:sofa,order:mattress,order:service&from=2026-08-01&to=2026-10-31`);
     expect([sales.lines.map((l: any) => [l.doc, l.sen]), sales.totalSen]).toEqual([[['SO-SEP', 500_000], ['SO-OCT', 300_000]], 800_000]);
-    expect(sales.oldOrders.totalSen).toBe(809_000);
+    expect(sales.oldOrders).toMatchObject({ soldBefore: '2026-09-01', totalSen: 809_000 });
     expect(sales.oldOrders.lines).toEqual([expect.objectContaining({ id: 'order:SO-OLD', day: '2026-09-06', text: 'BUYER OLD', sen: 809_000, source: 'order', document: { kind: 'SO', id: 'SO-OLD', number: 'SO-OLD' } })]);
     const cost = await open(`view=all&d=all&block=costOfSales&keys=order:sofa&${SEP}`);
     expect([cost.totalSen, cost.oldOrders]).toMatchObject([200_000, { totalSen: 30_000, lines: [{ doc: 'SO-OLD', sen: 30_000 }] }]);
-    expect((await open('view=dept&d=exhibition&block=tradingIncome&keys=order:sofa&from=2026-10-01&to=2026-10-31')).oldOrders).toEqual({ lines: [], totalSen: 0 });
+    expect((await open('view=dept&d=exhibition&block=tradingIncome&keys=order:sofa&from=2026-10-01&to=2026-10-31')).oldOrders).toEqual({ soldBefore: '2026-09-01', lines: [], totalSen: 0 });
     expect((await open(`view=dept&d=exhibition&block=expenses&keys=900-R010&${SEP}`)).oldOrders).toBeNull();
     const all = (await h.get(`/departments/all?dbasis=performance&${SEP}`)).body;
     expect((await openAll(h.get, '/departments/lines', all, `&${SEP}`)).wrong).toEqual([]);

@@ -24,7 +24,7 @@ import type { TableDrag } from './reports/useLayoutMoves';
 import { fmtMoney } from './reports/FinanceGrid';
 import { ownSum } from '../../vendor/shared/report-laying';
 import { ALL_TOTAL, type AllLaidOut } from './departmentPnlAllLines';
-import { BASIS_WORDS, notAsBooked, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
+import { BASIS_WORDS, notAsBooked, ordersFromWords, pctText, spanText, whole, withEstimateMeta } from './departmentPnlParts';
 import st from './reports/Statement.module.css';
 
 function Opened({ colSpan, children }: { colSpan: number; children: ReactNode }) {
@@ -94,7 +94,7 @@ export function AllView({ p, months, laid, level, showPct, showCodes, period, dr
   const other = notAsBooked(p);
   const note = p.basis === 'actual'
     ? 'Actual: the books by journal date, nothing spread.'
-    : `Performance: the company's sales orders by SO date — sales and cost of sales by product group${other ? `, ${other}` : ''}; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.`;
+    : `Performance: the company's sales orders by SO date — sales and cost of sales by product group${other ? `, ${other}` : ''}; every other figure as booked, nothing spread. The charges between departments come out even, so the Total — the departments added up — carries none.${p.ordersFrom ? ` ${ordersFromWords(p.ordersFrom)}` : ''}`;
   return (
     <>
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-all-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>

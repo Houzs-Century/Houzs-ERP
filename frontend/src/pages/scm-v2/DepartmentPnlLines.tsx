@@ -5,7 +5,10 @@
 // returns here) and ×, then the lines, totalled — the total IS the figure. A line's
 // document — the bill, the voucher, the note — opens its own page (owner 2026-12-29:
 // 「点开看detail 要可以看到pi或pv reference， 然后可以点那个pi和pv打开看是什么」); on orders, sales
-// and cost of sales list their sales orders the same way (owner 2026-12-30).
+// and cost of sales list their sales orders the same way (owner 2026-12-30). In a
+// company whose books start on a day each of them can be marked there as an old order,
+// sold before that day and keyed in again after, so Performance leaves it out; the ones
+// left out are under the lines, and count again on a press (owner 2026-12-30: 「要，开始做」).
 // The Operation sheet's lines come with the report (its rows are them added up);
 // a department's own P&L and G&A read theirs when a figure is opened
 // (GET /acc-events/departments/lines), split by the rules that made the figure.
@@ -16,9 +19,10 @@ import { Link, useLocation } from 'react-router-dom';
 import { BookOpen, ChevronRight, X } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
-import { noteReturn } from '../../lib/returnState';
+import { noteReturn, useReturnState } from '../../lib/returnState';
+import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { ledgerHref } from '../../vendor/scm/lib/report-layout';
-import { useDepartmentLines, type DeptEntry, type DeptLinesAsk, type ReleaseEstimate } from '../../vendor/scm/lib/department-queries';
+import { useDepartmentLines, useSaveOldOrder, type DeptEntry, type DeptLinesAsk, type OldOrders, type ReleaseEstimate } from '../../vendor/scm/lib/department-queries';
 import type { JournalDocument } from '../../vendor/scm/lib/journal-refs';
 import { JournalDocLink } from './finance/JournalDocLink';
 import { fmtMoney } from './reports/FinanceGrid';
@@ -95,8 +99,18 @@ function Head({ title, sub, count, ledger, onClose }: { title: string; sub: stri
   );
 }
 
-function Lines({ rows }: { rows: DrillRow[] }) {
-  const columns = useMemo(() => columnsOf(rows), [rows]);
+/** The button at the end of an order's row: its words, the same with the order's number for a screen reader, the order being
+    saved, what a press does. */
+type RowPress = { label: string; says: (doc: string) => string; saving: string | null; press: (doc: string) => void };
+const pressColumn = ({ label, says, saving, press }: RowPress): Column<DrillRow> => ({
+  key: 'press', label: '', align: 'right', width: '92px', disableSort: true, disableFilter: true,
+  render: ({ doc }) => doc && (
+    <button type="button" className={s.press} aria-label={says(doc)} disabled={saving !== null} onClick={() => press(doc)}>{saving === doc ? 'Saving…' : label}</button>
+  ),
+});
+
+function Lines({ rows, press }: { rows: DrillRow[]; press: RowPress | null }) {
+  const columns = useMemo(() => (press ? [...columnsOf(rows), pressColumn(press)] : columnsOf(rows)), [rows, press]);
   return <DataTable<DrillRow> tableId="dept-pnl-lines" embedded columns={columns} rows={rows} getRowKey={(r) => r.id} emptyLabel="No line behind this figure." />;
 }
 
@@ -105,7 +119,7 @@ export function DrillPanel({ title, sub, rows, ledger, onClose }: { title: strin
   return (
     <div role="region" aria-label={`Lines of ${title}`}>
       <Head title={title} sub={sub} count={rows.length} ledger={ledger} onClose={onClose} />
-      <Lines rows={rows} />
+      <Lines rows={rows} press={null} />
     </div>
   );
 }
@@ -127,6 +141,38 @@ const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow =
   sen: e.sen,
 });
 
+function OrderLines({ rows, old }: { rows: DrillRow[]; old: OldOrders }) {
+  const confirm = useConfirm();
+  const { mutate, isPending, variables } = useSaveOldOrder();
+  const [open, setOpen] = useReturnState('old-orders', false);
+  const saving = isPending ? variables.docNo : null;
+  const before = fmtDate(old.soldBefore);
+  const leaveOut = useMemo<RowPress>(() => ({
+    label: 'Old order', says: (doc) => `Mark ${doc} as an old order`, saving,
+    press: (doc) => void confirm({
+      title: `Is ${doc} an old order?`,
+      body: `An old order was sold before ${before} and keyed in again after. Performance stops counting it, on every page.\n\nThe order itself, Actual and its commission do not change, and you can count it again here at any time.`,
+      confirmLabel: 'Yes, leave it out',
+    }).then((yes) => { if (yes) mutate({ docNo: doc, old: true }); }),
+  }), [before, confirm, mutate, saving]);
+  const countIt = useMemo<RowPress>(() => ({ label: 'Count it', says: (doc) => `Count ${doc} again`, saving, press: (doc) => mutate({ docNo: doc, old: false }) }), [mutate, saving]);
+  const oldRows = useMemo(() => old.lines.map(entryRow(null)), [old]);
+  return (
+    <>
+      <Lines rows={rows} press={leaveOut} />
+      {oldRows.length > 0 && (
+        <section aria-label="Old orders not counted">
+          <p className={s.old}>
+            {oldRows.length === 1 ? '1 old order' : `${oldRows.length.toLocaleString('en-US')} old orders`} not counted, RM {fmtMoney(old.totalSen)}: sold before {before} and keyed in again after.
+            <button type="button" className={st.linesGl} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+          </p>
+          {open && <Lines rows={oldRows} press={countIt} />}
+        </section>
+      )}
+    </>
+  );
+}
+
 /** Lines read when opened: a figure of a department's own P&L or G&A. */
 export function DeptLinesPanel({ title, sub, ask, onClose }: { title: string; sub: string; ask: DeptLinesAsk; onClose: () => void }) {
   const q = useDepartmentLines(ask);
@@ -140,7 +186,7 @@ export function DeptLinesPanel({ title, sub, ask, onClose }: { title: string; su
       <Head title={title} sub={sub} count={q.data ? rows.length : null} ledger={ledger} onClose={onClose} />
       {q.isLoading && <p className={st.linesState}>Reading the lines…</p>}
       {q.isError && <p className={st.linesError}>The lines did not load — {q.error instanceof Error ? q.error.message : String(q.error)}</p>}
-      {q.data && <Lines rows={rows} />}
+      {q.data && (q.data.oldOrders ? <OrderLines rows={rows} old={q.data.oldOrders} /> : <Lines rows={rows} press={null} />)}
     </div>
   );
 }

@@ -311,6 +311,19 @@ describe('Performance beside the Forecast’s Performance', () => {
     expect(screen.getByText(/with Finance’s other lines, else their 3-month average/)).toBeTruthy();
   });
 
+  test('a company whose books start on a day: the note says which orders Performance counts (owner 2026-12-30)', async () => {
+    const reply = answer(FORECAST);
+    fetchMock.mockImplementation(async (path: string) => (path.startsWith('/acc-events/departments/all?') ? { ...departments.all, ordersFrom: '2026-09-01' } : reply(path)));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    await table();
+    expect(screen.getByText(/Only orders sold from 2026\/09\/01, the day the books start, are counted/)).toBeTruthy();
+    cleanup();
+    fetchMock.mockImplementation(reply);
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    await table();
+    expect(screen.queryByText(/Only orders sold from/)).toBeNull();
+  });
+
   test('what Finance typed over the Performance view is its figure here too', async () => {
     fetchMock.mockImplementation(answer(FORECAST, undefined, { '2026-09': { 'fair:setup': { exhibition: { amtSen: 120_000 } } } }));
     draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
