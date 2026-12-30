@@ -122,7 +122,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
         <MobileLabelResult printing={printing} />
         {canBook && tab !== 'ready' && isTestSite(window.location.hostname) && <MobileCourierTestBar list={data} />}
         {tab === 'ready' && <MobileSpxReady tab={ready} search={requestTerm} booking={booking} canBook={canBook} canMoveBack={canMoveBack} onOpenSo={onOpenSo} onOpenDo={onOpenDo} />}
-        {tab === 'pickup-late' && <div style={PANEL}><b>{PICKUP_LATE_TITLE}</b> {PICKUP_LATE_HELP}</div>}
+        {tab === 'pickup-late' && <div style={{ ...PANEL, ...TONE.amber }}><b>{PICKUP_LATE_TITLE}</b> {PICKUP_LATE_HELP}</div>}
         {tab === 'pickup-failed' && <div style={{ ...PANEL, color: RED }}><b>SPX could not collect these parcels.</b> {PICKUP_FAILED_HELP}</div>}
         {data && !data.soNumbersComplete && (
           <div style={PANEL}>{SO_NUMBERS_INCOMPLETE} <button type="button" style={LINK} onClick={() => void list.refetch()}>Load again</button></div>
