@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // grn-scan-extract — the GR (Goods Receipt) OCR: prompt, extraction shape,
-// defensive normaliser, the ONE Claude vision call, and the few-shot loader.
+// defensive normaliser and the ONE Claude vision call.
 //
 // The source document is a supplier DELIVERY ORDER (the DIGLANT samples are
 // computer-generated, clean text): a header (supplier, P.O. No, D.O. No, date)
@@ -10,7 +10,6 @@
 // tasks/PLAN-ocr-scan-gr-pi.md and docs/modules/scan-to-gr.md.
 // ---------------------------------------------------------------------------
 
-import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { recordAi, type AiUsageTag } from '../../services/aiUsage';
 import {
   CLAUDE_MODEL,
@@ -19,8 +18,6 @@ import {
   type AnthropicResponse,
   type ContentBlock,
 } from './scan-ocr';
-
-type SupabaseClient = SupabaseClientGeneric<any, any, any>;
 
 export type GrnExtractedLine = {
   itemCode: string | null;
@@ -190,7 +187,6 @@ export function normalizeGrnExtract(raw: unknown): GrnExtracted {
 export async function callClaudeGrExtract(
   apiKey: string,
   fileBlocks: ContentBlock[],
-  fewShotText: string,
   usage: AiUsageTag,
 ): Promise<GrnExtractCall> {
   let errorMsg: string | null = null;
@@ -219,7 +215,6 @@ export async function callClaudeGrExtract(
             role: 'user',
             content: [
               { type: 'text', text: GR_SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } },
-              ...(fewShotText ? [{ type: 'text', text: fewShotText }] : []),
               ...fileBlocks,
               {
                 type: 'text',
@@ -272,29 +267,4 @@ export async function callClaudeGrExtract(
   }
 
   return { parsed, errorMsg, timedOut, claudeText, cacheHit, truncated };
-}
-
-export async function loadGrnFewShot(svc: SupabaseClient): Promise<string> {
-  try {
-    const { data, error } = await svc
-      .from('so_scan_samples')
-      .select('extracted, corrected, status')
-      .eq('document_type', 'GR')
-      .in('status', ['ACCEPTED', 'CONFIRMED'])
-      .order('updated_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(5);
-    if (error || !Array.isArray(data) || data.length === 0) return '';
-    const examples = (data as Array<Record<string, unknown>>)
-      .map((row) => (row.corrected ?? row.extracted))
-      .filter((v) => v && typeof v === 'object')
-      .map((v, i) => `EXAMPLE ${i + 1} (a delivery order previously read and confirmed correct):\n${JSON.stringify(v)}`);
-    if (examples.length === 0) return '';
-    return (
-      'Here are past delivery orders read and confirmed by an operator. Use them to match this document\'s layout and coding conventions:\n\n' +
-      examples.join('\n\n')
-    );
-  } catch {
-    return '';
-  }
 }

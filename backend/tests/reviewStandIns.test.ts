@@ -390,7 +390,7 @@ describe('the AI answers', () => {
   });
 
   test('the real readers understand them, and each says it is a demo', async () => {
-    const gr = await callClaudeGrExtract(key, [], '', usage);
+    const gr = await callClaudeGrExtract(key, [], usage);
     expect(gr.parsed?.supplierName).toContain(DEMO);
     const pi = await callClaudePiExtract(key, [], '', usage);
     expect(pi.parsed?.supplierName).toContain(DEMO);
