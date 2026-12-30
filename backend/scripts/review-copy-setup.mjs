@@ -421,7 +421,7 @@ async function main() {
     say(`  project ${target.ref}, over the admin address given.`);
   } else {
     target = namedTarget(process.env.REVIEW_PROJECT_REF, denied);
-    const project = listedProject(await supabase('/v1/projects'), target.ref);
+    const project = listedProject(`[${await supabase(`/v1/projects/${target.ref}`)}]`, target.ref);
     say(`  project "${project.name}" (${project.ref}), through the Supabase Management API.`);
   }
   if (STEP === 'secrets') return secrets(target, Boolean(url));

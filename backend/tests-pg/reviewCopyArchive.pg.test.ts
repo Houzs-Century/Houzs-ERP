@@ -413,7 +413,7 @@ describePg('the review database archive', () => {
     writeFileSync(fake, `
       import postgres from ${JSON.stringify(pathToFileURL(createRequire(import.meta.url).resolve('postgres')).href)};
       globalThis.fetch = async (address, init) => {
-        if (new URL(address).pathname === '/v1/projects') return new Response(JSON.stringify([{ id: '${ref}', name: 'demo' }]));
+        if (new URL(address).pathname === '/v1/projects/${ref}') return new Response(JSON.stringify({ id: '${ref}', name: 'demo' }));
         const db = postgres(process.env.FAKE_DSN, { max: 1, prepare: false, onnotice: () => {} });
         try {
           const result = await db.unsafe(JSON.parse(init.body).query);
