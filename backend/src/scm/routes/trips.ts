@@ -1150,7 +1150,7 @@ trips.post('/:id/stops', async (c) => {
   let revenue = p.revenueSen ?? null;
   let customerName = p.customerName ?? null;
   let address = p.address ?? null;
-  let soId = p.soId ?? null;
+  const soId = p.soId ?? null;
 
   if (p.doId) {
     const co = requireActiveCompanyId(c);
@@ -1174,10 +1174,9 @@ trips.post('/:id/stops', async (c) => {
     if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
     if (byPost.has(p.soDocNo)) return c.json(postageRefusal([p.soDocNo], 'be put on a trip'), 409);
     const { data: soRow } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders')
-      .select('id, local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
+      .select('local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
     if (soRow) {
       const r = soRow as Record<string, unknown>;
-      if (soId == null) soId = dual<string>(r, 'id') ?? null;
       if (revenue == null) revenue = Number(dual(r, 'local_total_sen') ?? 0);
       if (customerName == null) customerName = (dual<string>(r, 'debtor_name') ?? null);
       if (address == null) address = [dual<string>(r, 'address1'), dual<string>(r, 'address2')].filter(Boolean).join(', ') || null;

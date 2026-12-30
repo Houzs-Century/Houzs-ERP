@@ -9,13 +9,16 @@ name: Store review copy (rebuild)
 # started over it and every phone menu screen is opened. The step that drops
 # anything runs only after that passes.
 #
+# apply then deploys this checkout as the review Worker (`houzs-erp-review`).
+#
 # Production is only read. No artifact is kept, and the log carries no address,
 # key or row.
 #
 # Secrets: DATABASE_URL (production, read), REVIEW_DATABASE_URL,
 # REVIEW_PASSWORD_HASH, STORE_REVIEW_COPY_EMAIL (the same address as the Pages
 # setting of that name), and for apply the deploy's CLOUDFLARE_API_TOKEN and
-# CLOUDFLARE_ACCOUNT_ID, to put the invented pictures in the copy's bucket.
+# CLOUDFLARE_ACCOUNT_ID (environment Production), to put the invented pictures in the copy's bucket and
+# deploy the review Worker.
 on:
   workflow_dispatch:
     inputs:
@@ -42,7 +45,9 @@ concurrency:
 jobs:
   rebuild:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # The two Cloudflare secrets exist only in this environment; a plan runs without them.
+    environment: ${{ inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY' && 'Production' || '' }}
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17
@@ -103,3 +108,11 @@ jobs:
           REVIEW_PASSWORD_HASH: ${{ secrets.REVIEW_PASSWORD_HASH }}
           STORE_REVIEW_COPY_EMAIL: ${{ secrets.STORE_REVIEW_COPY_EMAIL }}
         run: node scripts/review-copy/build.mjs
+
+      # The app and its tables must be the same build, so both come from this checkout.
+      - name: Put this build of the app behind the copy
+        if: inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler deploy --env review

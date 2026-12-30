@@ -229,7 +229,7 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
     return figureRow({
       id, name, at: (m) => lineAt(m, a.code), averaged: (m) => lineAt(m, a.code)?.keyed === 'average', income: false, from: () => KEYED,
       detail: panel(name, partsRows(id, name, (_m, x) => (x.keyed === 'average' ? averaged : KEYED), (d) => d.lines.find((l) => l.code === a.code)), (m) => hasFigure(lineAt(m, a.code)),
-        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, home: usual.home, key: a.code, months: depts.months, parts: null, ticked: [] }) : null),
+        usual ? linesBehind({ basis: 'performance', dept, block: usual.block, home: usual.home, key: a.code, months: depts.months, groups: null, parts: null, ticked: [] }) : null),
     });
   };
   const costOf = (m: string): number => fairAt(m, 'cogs_matt_sofa')?.amountSen ?? 0;
@@ -250,7 +250,7 @@ export function ForecastPerformance({ actual, accounts, purchases, profile, bloc
       ...figureRow({
         id, name: label, at: (m) => figureAt(m, own), averaged: () => rebate === null, income: false, from: (m) => rebate?.(m) ?? null,
         detail: panel(label, partsRows(id, label, (m) => rebate?.(m) ?? averaged, (d) => d.figures.find((x) => x.id === own)), (m) => hasFigure(figureAt(m, own)),
-          linesBehind({ basis: 'performance', dept, block: printing.at(id) ?? home, home, key: own, months: depts.months, parts: null, ticked: [] })),
+          linesBehind({ basis: 'performance', dept, block: printing.at(id) ?? home, home, key: own, months: depts.months, groups: null, parts: null, ticked: [] })),
       }),
     };
   };

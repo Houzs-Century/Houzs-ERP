@@ -235,7 +235,6 @@ function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode)
     }));
 }
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
-const hasNoLedgerLines = (key: string): boolean => key.startsWith('order:');
 const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, RowPlace]> => nodes.flatMap((n) => {
   if (n.kind !== 'account') return placesOf(at, n.children);
   const code = placedBy(n);
@@ -329,7 +328,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
       const whose = units ? units.map(nameOf).join(' + ') : colKey === 'T' ? 'Total' : null;
       return whose ? `${whose} · ${spanText(months)}` : spanText(months);
     };
-    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 || accounts.some(hasNoLedgerLines) ? undefined : (colKey, close) => (
+    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 ? undefined : (colKey, close) => (
       <DeptLinesPanel title={title} sub={sub(colKey)} onClose={close}
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey).months), keys: accounts, showrooms: scope(colKey).units }} />
     ));
