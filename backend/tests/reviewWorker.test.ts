@@ -396,6 +396,7 @@ describe('only its rebuild deploys it', () => {
     const step = read('../../.github/workflows/review-copy.yml').split(/^ {6}- /m).filter((s) => names.test(s));
     expect(step).toHaveLength(1);
     expect(step[0]).toContain("if: inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY'");
+    expect(read('../../.github/workflows/review-copy.yml')).toContain("environment: ${{ inputs.mode == 'apply' && inputs.confirm == 'REBUILD THE REVIEW COPY' && 'Production' || '' }}");
     expect(read('../../frontend/wrangler.toml')).toMatch(/^\[\[services\]\]\nbinding = "REVIEW_APP"\nservice = "houzs-erp-review"$/m);
   });
 });
