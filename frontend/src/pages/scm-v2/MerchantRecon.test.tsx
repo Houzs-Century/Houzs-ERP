@@ -238,6 +238,7 @@ describe('the reconcile tab', () => {
       grossSen: 177700, feeSen: 2600, netSen: 175100,
       periodFrom: '2026-08-01', periodTo: '2026-08-03',
       buckets: { MATCHED: 1, NEEDS_CONFIRM: 1, UNMATCHED: 1, IGNORED: 0 },
+      chargeLines: [{ lineNo: 4, name: 'MONTHLY FEE', chargeSen: 3240 }],
       /* One line the bank pays once, already on another report (docs/bugs/0823). */
       alreadyOnReport: 1,
       alreadyOnReportDetail: [{ lineNo: 1, txnDate: '2026-08-01', ref: 'A1', grossSen: 100000, batchId: 7, fileName: '027012896718_EP41_713_20260801.CSV', lineNoThere: 1 }],
@@ -257,6 +258,8 @@ describe('the reconcile tab', () => {
     /* What was left out, and where it already is (docs/bugs/0823). */
     expect(screen.getByText(/1 line\(s\) already on 027012896718_EP41_713_20260801\.CSV left out/)).toBeTruthy();
     expect(screen.getByText(/the bank pays a card transaction once/)).toBeTruthy();
+    /* The merchant's own charge stays said after the drawer closes (owner 2026-12-30). */
+    expect(screen.getByText(/MONTHLY FEE RM 32\.40 left out — MBB's own charge, not a sale\./)).toBeTruthy();
     expect(screen.getAllByText('matched by reference').length).toBeGreaterThan(0);
     expect(screen.getByText('to check by hand')).toBeTruthy();
     expect(screen.getAllByText('no sale in the ERP').length).toBeGreaterThan(0);
@@ -532,7 +535,7 @@ describe('when every line is decided', () => {
       batchId: 1, rows: 2, skippedLines: 0, statedNetSen: null, adjustmentSen: 0,
       grossSen: 177700, feeSen: 2600, netSen: 175100,
       periodFrom: '2026-08-01', periodTo: '2026-08-03',
-      buckets: { MATCHED: 1, NEEDS_CONFIRM: 0, UNMATCHED: 0, IGNORED: 0 },
+      buckets: { MATCHED: 1, NEEDS_CONFIRM: 0, UNMATCHED: 0, IGNORED: 0 }, chargeLines: [], alreadyOnReport: 0, alreadyOnReportDetail: [],
     });
     draw();
     openUpload();
