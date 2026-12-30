@@ -11,6 +11,7 @@ import {
   isStandalone,
 } from "../pwa";
 import { shouldShowPwaPrompt } from "./pwaDismissal";
+import { useAppSurface } from "../routing/appSurface";
 
 
 const DISMISS_KEY = "pwa:install:dismissed-at";
@@ -18,6 +19,7 @@ const NAG_AFTER_DAYS = 7;
 
 export function PwaBanners() {
   const installBranding = useBranding();
+  const forCustomers = useAppSurface() === "portal";
   const [canInstall, setCanInstall] = useState(false);
   const [online, setOnline] = useState(true);
   const [showInstall, setShowInstall] = useState(false);
@@ -67,7 +69,7 @@ export function PwaBanners() {
           bottom "A newer version is ready · Refresh now" toast, so this
           top-centre pill was a duplicate prompt for the same event. */}
 
-      {showInstall && (
+      {showInstall && !forCustomers && (
         <div className={`fixed inset-x-3 bottom-3 z-[100] mx-auto max-w-md rounded-2xl border border-border bg-surface px-[18px] py-4 shadow-slab sm:inset-x-auto sm:right-6 sm:bottom-6 sm:w-[340px] ${ABOVE_PHONE_MENU}`}>
           <div className="flex items-start gap-3">
             <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl bg-ink p-2">

@@ -135,6 +135,23 @@ describe('the page of one SO', () => {
     expect(page.waiting).toEqual([]);
   });
 
+  test('a draft lorry DO lists only the goods and quantities no other DO took', async () => {
+    tables.mfg_sales_order_items = [soItem('SOFA'), soItem('LAMP', { qty: 3 })];
+    tables.delivery_orders = [lorry(1, { status: 'DRAFT' }), parcel(2)];
+    tables.delivery_order_items = [line(1, 'SOFA'), line(1, 'LAMP', { qty: 3, line_no: 2 }), line(2, 'LAMP', { qty: 2 })];
+    const { page } = await open();
+    expect(page.lorries[0]!.items).toEqual([{ name: 'The SOFA', qty: 1 }, { name: 'The LAMP', qty: 1 }]);
+    expect(page.parcels[0]!.items).toEqual([{ name: 'The LAMP', qty: 2, otherSo: null }]);
+    expect(page.waiting).toEqual([]);
+  });
+
+  test('a DO line without an SO line covers every SO line of that item', async () => {
+    tables.mfg_sales_order_items = [soItem('SOFA'), soItem('SOFA', { id: 'soi-SOFA-2' })];
+    tables.delivery_orders = [lorry(1, { status: 'DELIVERED', customer_delivered_date: '2026-12-29' })];
+    tables.delivery_order_items = [line(1, 'SOFA', { so_item_id: null, qty: 2 })];
+    expect((await open()).page).toMatchObject({ allDelivered: true, waiting: [], lorries: [{ items: [{ name: 'The SOFA', qty: 2 }] }] });
+  });
+
   test('the lorry steps follow the taps of today only', async () => {
     const stepOf = async (over: Row) => { tables.delivery_orders = [lorry(1, over), parcel(2)]; return (await open()).page.lorries[0]; };
     expect(await stepOf({ status: 'IN_TRANSIT', departure_at: '2026-12-30T01:00:00Z' })).toMatchObject({ step: 'on_the_way', at: '2026-12-30T01:00:00Z', timeRange: null });
@@ -149,6 +166,57 @@ describe('the page of one SO', () => {
     tables.delivery_orders![0]!.amended_delivery_date = null;
     tables.mfg_sales_orders![0]!.customer_state = 'Sabah';
     expect((await open()).page.lorries[0]).toMatchObject({ date: null, timeRange: null });
+  });
+});
+
+describe('a lorry delivery nobody marked', () => {
+  const first = async (over: Row, so: Row = {}) => {
+    tables.delivery_orders = [lorry(1, over)];
+    tables.mfg_sales_order_items = [soItem('SOFA')];
+    Object.assign(tables.mfg_sales_orders![0]!, so);
+    const { status, page } = await open();
+    return { status, allDelivered: page.allDelivered, lorry: page.lorries?.[0] };
+  };
+  const passed = { amended_delivery_date: '2026-12-29' };
+
+  test('is delivered once its day has passed with a driver on it, or on its crew', async () => {
+    expect(await first({ driver_id: 'dr-1' }, passed)).toMatchObject({ allDelivered: true, lorry: { step: 'delivered', date: '2026-12-29' } });
+    tables.delivery_order_crew = [{ do_id: id(1), company_id: 1, driver_1_id: null, driver_2_id: null, driver_1_name: 'Ali', driver_2_name: null }];
+    expect((await first({})).lorry).toMatchObject({ step: 'delivered' });
+  });
+
+  test('is delivered when the SO is, driver or not', async () => {
+    expect((await first({}, passed)).lorry).toMatchObject({ step: 'scheduled', date: null });
+    expect((await first({}, { status: 'DELIVERED' })).lorry).toMatchObject({ step: 'delivered', date: '2026-12-29' });
+  });
+
+  test('is still to come on its day, while its DO has a later day, on a draft, and in East Malaysia', async () => {
+    expect((await first({ driver_id: 'dr-1' }, { amended_delivery_date: '2026-12-30' })).lorry).toMatchObject({ step: 'scheduled', date: '2026-12-30' });
+    expect((await first({ driver_id: 'dr-1', customer_delivery_date: '2026-12-31' }, passed)).lorry).toMatchObject({ step: 'scheduled', date: null });
+    expect((await first({ driver_id: 'dr-1', status: 'DRAFT' })).lorry).toMatchObject({ step: 'scheduled' });
+    expect((await first({ driver_id: 'dr-1' }, { customer_state: 'Sabah' })).lorry).toMatchObject({ step: 'scheduled', date: null });
+  });
+
+  test('ends the link 30 days after that day', async () => {
+    expect((await first({ driver_id: 'dr-1' }, { amended_delivery_date: '2026-11-30' })).status).toBe(200);
+    expect((await first({ driver_id: 'dr-1' }, { amended_delivery_date: '2026-11-29' })).status).toBe(404);
+  });
+
+  test('a failed visit takes back "arrived" and the day, and the day passing does not make it delivered', async () => {
+    tables.delivery_issues = [{ id: 1, company_id: 1, delivery_order_id: id(1), not_delivered: true, reported_at: '2026-12-30T03:00:00Z' }];
+    const today = { driver_id: 'dr-1', status: 'IN_TRANSIT', departure_at: '2026-12-30T01:00:00Z', arrival_at: '2026-12-30T02:00:00Z' };
+    expect((await first(today, { amended_delivery_date: '2026-12-30' })).lorry).toMatchObject({ step: 'scheduled', at: null, date: null, timeRange: null });
+    expect((await first({ ...today, arrival_at: '2026-12-30T03:30:00Z' })).lorry).toMatchObject({ step: 'arrived' });
+    vi.setSystemTime(new Date('2027-01-02T04:00:00Z'));
+    expect((await first(today, { status: 'DELIVERED' })).lorry).toMatchObject({ step: 'scheduled', date: null });
+    expect((await first(today, { amended_delivery_date: '2027-01-03' })).lorry).toMatchObject({ step: 'scheduled', date: '2027-01-03' });
+    vi.setSystemTime(new Date('2027-01-04T04:00:00Z'));
+    expect((await first(today)).lorry).toMatchObject({ step: 'delivered', date: '2027-01-03' });
+  });
+
+  test('an issue on goods that did arrive is not a failed visit', async () => {
+    tables.delivery_issues = [{ id: 1, company_id: 1, delivery_order_id: id(1), not_delivered: false, reported_at: '2026-12-29T03:00:00Z' }];
+    expect((await first({ driver_id: 'dr-1' }, passed)).lorry).toMatchObject({ step: 'delivered' });
   });
 });
 
