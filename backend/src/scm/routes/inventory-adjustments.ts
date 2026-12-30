@@ -710,8 +710,6 @@ inventoryAdjustments.patch('/:id', async (c) => {
     return c.json({ error: 'stock_check_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
 
-  /* Compare-and-set on the version read above, before any movement: two saves of one version compute the same delta, and
-     only the one that gets the row may post it. */
   const newNotes = hasNotes ? (String(body.notes ?? '').trim() || null) : header.notes;
   const savedAt = new Date().toISOString();
   const { data: claimed, error: claimErr } = await db.from('stock_adjustments', companyScope(c))

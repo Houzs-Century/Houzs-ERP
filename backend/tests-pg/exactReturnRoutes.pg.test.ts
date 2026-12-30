@@ -91,6 +91,9 @@ beforeAll(async () => {
       await sql`INSERT INTO scm.warehouses (id, code, name, type, is_default, company_id) VALUES (${id!}, ${`${co}-${code}`}, ${code!}, 'warehouse', ${code === 'A'}, ${co})`;
     }
     await sql`INSERT INTO scm.suppliers (id, code, name, company_id) VALUES (${w.supplier}, ${`SUP-${co}`}, ${'Test supplier'}, ${co})`;
+    for (const code of ['BENCH', 'CHAIR', 'DESK', 'LAMP', 'RUG', 'STOOL']) {
+      await sql`INSERT INTO scm.mfg_products (id, code, name, category, company_id) VALUES (${`${co}-${code}`}, ${code}, ${code}, 'ACCESSORY', ${co})`;
+    }
   }
 }, 60_000);
 afterAll(async () => { await sql?.end(); await (db.tx as Sql | null)?.end(); });
