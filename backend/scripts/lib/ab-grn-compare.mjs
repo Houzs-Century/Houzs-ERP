@@ -31,3 +31,11 @@ export function sameRead(a, b) {
   const key = (r) => JSON.stringify([norm(r?.doNo), norm(r?.poNo), linesOf(r).map((l) => [norm(l.itemCode), norm(l.poNo), qtyOf(l.qty)])]);
   return key(a) === key(b);
 }
+
+/** Why a read failed, for a public log: the status and error type, never the text the model returned. */
+export function failureReason({ errorMsg, timedOut }) {
+  if (timedOut) return 'timed out';
+  const m = /^Anthropic (\d{3}): ([\s\S]*)$/.exec(errorMsg ?? '');
+  if (m) return `HTTP ${m[1]} ${/"type":\s*"(\w+_error)"/.exec(m[2])?.[1] ?? 'no error type'}${/credit balance/i.test(m[2]) ? ' (credit balance)' : ''}`;
+  return (errorMsg ?? 'no reason given').split(':')[0].slice(0, 60);
+}
