@@ -165,7 +165,7 @@ export function soDoAddress2(so: Record<string, unknown>): string | null {
   return addressLineTwoView(col('address2'), col('address3'), col('address4'), town).trim() || null;
 }
 
-/** `soDoAddress2` for the repair scripts, where nobody can be asked: lines 3 / 4
+/** `soDoAddress2` for postage DOs and repair scripts, where nobody is asked: lines 3 / 4
  *  stay out when they are an old town (`townLinesStale`). */
 export function soDoAddress2Unasked(so: Record<string, unknown>): string | null {
   const lines = [so.address1, so.address2, so.address3, so.address4] as Array<string | null | undefined>;
