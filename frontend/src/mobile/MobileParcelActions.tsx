@@ -36,8 +36,8 @@ function CancelSheet({ parcel, onClose, onAnswered, onMaybeCancelled }: { parcel
   return <ReasonSheet form={CANCEL_FORM} parcel={parcel} busy={cancelling} onClose={onClose} onSend={(reason) => cancel({ parcel, reason })} />;
 }
 
-export function MobileMarkPickedUp({ parcel, onClose }: { parcel: Parcel; onClose: () => void }) {
-  const { mark, marking } = useMarkPickedUp(onClose);
+export function MobileMarkPickedUp({ parcel, onClose, onAnswered }: { parcel: Parcel; onClose: () => void; onAnswered: () => void }) {
+  const { mark, marking } = useMarkPickedUp(onAnswered);
   return <ReasonSheet form={MARK_FORM} parcel={parcel} busy={marking} onClose={onClose} onSend={(reason) => mark({ parcel, reason })} />;
 }
 

@@ -146,7 +146,7 @@ export function MobileCourierShipment({ tab, job, canBook, canMoveBack, onView, 
           </div>
         )}
       </div>
-      {marking && <MobileMarkPickedUp parcel={marking} onClose={() => setMarking(null)} />}
+      {marking && <MobileMarkPickedUp parcel={marking} onClose={() => setMarking(null)} onAnswered={() => { setMarking(null); ticks.clear(); }} />}
       {canBook && tab !== 'ready' && <MobileParcelActionBar ticks={ticks} printing={printing} />}
     </div>
   );

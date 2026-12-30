@@ -40,8 +40,8 @@ function CancelSpxOrder({ parcel, onClose, onAnswered, onMaybeCancelled }: { par
   return <ReasonDrawer form={CANCEL_FORM} parcel={parcel} busy={cancelling} onClose={onClose} onSend={(reason) => cancel({ parcel, reason })} />;
 }
 
-export function MarkPickedUp({ parcel, onClose }: { parcel: Parcel; onClose: () => void }) {
-  const { mark, marking } = useMarkPickedUp(onClose);
+export function MarkPickedUp({ parcel, onClose, onAnswered }: { parcel: Parcel; onClose: () => void; onAnswered: () => void }) {
+  const { mark, marking } = useMarkPickedUp(onAnswered);
   return <ReasonDrawer form={MARK_FORM} parcel={parcel} busy={marking} onClose={onClose} onSend={(reason) => mark({ parcel, reason })} />;
 }
 

@@ -75,6 +75,16 @@ describe.each([['desktop', desktop], ['phone', phone]] as const)('marking a parc
     expect(h.notify).toHaveBeenCalledExactlyOnceWith({ title, body, tone: 'info' });
   });
 
+  it('unticks the parcel, so nothing can be done to one that left the list', async () => {
+    h.post.mockResolvedValue({ doId: 'a', doNumber: 'DO-A', result: 'MARKED', message: null });
+    open('pickup-late', true);
+    fireEvent.click(await screen.findByLabelText('Select DO-A'));
+    expect(screen.getByText('1 selected')).toBeTruthy();
+    await send();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.queryByText('1 selected')).toBeNull();
+  });
+
   it('keeps the form and the reason when it was refused', async () => {
     h.post.mockRejectedValue(new Error('Nothing changed.'));
     open('pickup-late', true);

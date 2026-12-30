@@ -241,7 +241,7 @@ export function CourierShipment() {
             </tbody>
           </table>
         </div>}
-        {marking && <MarkPickedUp parcel={marking} onClose={() => setMarking(null)} />}
+        {marking && <MarkPickedUp parcel={marking} onClose={() => setMarking(null)} onAnswered={() => { setMarking(null); allTicks.clear(); }} />}
         {ticks && tab !== 'ready' && <ParcelActionBar ticks={ticks} printing={printing} />}
         {pages !== null && pages > 1 && (
           <div className="mt-3 flex items-center justify-end gap-3 text-[12.5px] text-ink-secondary">
