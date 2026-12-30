@@ -16,14 +16,12 @@ import { draftQtyByDoc } from './so-gone-by-post';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
 type Sb = any;
 
-/** Houzs, the company whose accessories go by courier. */
 const HOUZS = HARD_BOUND_COMPANY_ID;
 const CALLS_AT_ONCE = 6;
 /** The most SOs one allocation marks or takes back; the next one goes on with the rest. */
 export const MOST_MARKS = 100;
 const MARKED_BY = 'auto-allocation';
 
-/** Statuses with no message conversation running: nothing sent yet, or the lorry delivery is finished. */
 const NO_CONVERSATION: ReadonlySet<string> = new Set(['', 'To Send Delivery Date', 'Done Delivered']);
 
 /** Can the system put "To Send Postage" over this status? `lorryArrived`: the SO has lorry DOs and every one has arrived, which ends a Driver Info conversation. */
@@ -44,7 +42,6 @@ async function readAll<T>(values: readonly string[], what: string, read: Paramet
   return r.data;
 }
 
-/** Which of these Houzs SOs are in Postage Planning by its own rule (`leftGoesByPost`), with no conversation running. Throws on a failed read. */
 async function goingByPost(sb: Sb, heads: readonly Head[]): Promise<Set<string>> {
   const docNos = heads.map((h) => h.doc_no);
   if (docNos.length === 0) return new Set();
@@ -70,8 +67,7 @@ async function goingByPost(sb: Sb, heads: readonly Head[]): Promise<Set<string>>
 
 type Audit = { so_doc_no: string; source: string | null; field_changes: Array<{ field?: string; from?: string | null; to?: string | null }>; created_at: string };
 
-/** The status each of these SOs had before the system marked it. An SO whose mark a person picked is not in the answer. */
-async function statusBeforeMark(sb: Sb, docNos: readonly string[]): Promise<Map<string, string | null>> {
+async function statusBeforeSystemMark(sb: Sb, docNos: readonly string[]): Promise<Map<string, string | null>> {
   const rows = await readAll<Audit>(docNos, 'the SO history', (batch, from, to) =>
     scopeToCompanyId(sb.from('mfg_so_audit_log').select('id, so_doc_no, source, field_changes, created_at'), HOUZS)
       .in('so_doc_no', batch).filter('field_changes', 'cs', JSON.stringify([{ field: 'deliveryMessageStatus', to: TO_SEND_POSTAGE }]))
@@ -121,7 +117,7 @@ export async function syncToSendPostage(sb: Sb, ready: readonly string[]): Promi
 
   const lost = (marked.data ?? []).filter((h) => !toSend.has(h.doc_no));
   const found = open.filter((h) => toSend.has(h.doc_no) && h.delivery_message_status !== TO_SEND_POSTAGE);
-  const [before, sent] = await Promise.all([statusBeforeMark(sb, lost.map((h) => h.doc_no)), postageConfirmSent(sb, [...lost, ...found].map((h) => h.doc_no))]);
+  const [before, sent] = await Promise.all([statusBeforeSystemMark(sb, lost.map((h) => h.doc_no)), postageConfirmSent(sb, [...lost, ...found].map((h) => h.doc_no))]);
   const backTo = (docNo: string): string | null => {
     const earlier = before.get(docNo) ?? null;
     return customerMessaged(HOUZS, earlier) ? null : earlier;

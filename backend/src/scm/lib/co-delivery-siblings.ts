@@ -177,6 +177,6 @@ export async function findDeliverySiblings(
     sb.from('delivery_orders').select('so_doc_no, status').in('so_doc_no', marked).neq('status', 'CANCELLED'), c,
   ));
   if (lorryErr) return { siblings: [], readError: { code: 'sibling_candidate_load_failed', reason: lorryErr.message } };
-  const onLorry = new Set(((lorry ?? []) as Array<{ so_doc_no: string; status: string | null }>).filter((d) => !doHasArrived(d.status)).map((d) => d.so_doc_no));
+  const onLorry = new Set((lorry as Array<{ so_doc_no: string; status: string | null }>).filter((d) => !doHasArrived(d.status)).map((d) => d.so_doc_no));
   return { siblings: siblings.filter((s) => s.delivery_message_status !== TO_SEND_POSTAGE || onLorry.has(s.so_doc_no)) };
 }
