@@ -1,5 +1,6 @@
 import { VARIANT_SPEC_FIELDS, canonicalizeVariants, computeVariantKey, isServiceLine, normaliseTypographicQuotes, type VariantAttrs } from '../shared';
 import { courierLockedHeaderChanges, postageStatusReason } from '../shared/do-header-lock';
+import { isSmallGoods } from './delivery-invoice-flow';
 import { chunkIn } from './paginate-all';
 import { scopeToCompanyId } from './companyScope';
 import { STOCK_TX_ROLLED_BACK, stockTxFor, type StockTxFailure } from './stock-post-tx';
@@ -131,6 +132,16 @@ export async function courierLockRefusal(sb: Db, companyId: number, doIds: reado
 export function courierMovesStatus(d: { delivery_type?: string | null; status?: string | null }): CourierLockRefusal | null {
   const message = postageStatusReason(d);
   return message ? { status: 409, body: { error: 'postage_waits_for_courier', message, reason: message } } : null;
+}
+
+/**
+ * The refusal for goods that cannot go by post: a postage DO carries accessories and charge lines, on a later
+ * line change as at its creation. It also keeps a postage DO from ever being drop-ship, which only a sofa line can start.
+ */
+export function postageGoodsRefusal(line: { itemCode: string | null; itemGroup: string | null }): CourierLockRefusal | null {
+  if (isServiceLine(line) || isSmallGoods(line)) return null;
+  const message = `${line.itemCode ?? 'This item'} is not an accessory, so it cannot go by post. Put it on a lorry DO.`;
+  return { status: 409, body: { error: 'not_accessory', message, reason: message } };
 }
 
 /** The sentence the DO screens show; null when the DO can be edited. An unreadable state shows nothing: the server still refuses the save. */

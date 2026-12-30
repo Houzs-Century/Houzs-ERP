@@ -222,6 +222,38 @@ describe('a postage DO with a courier order (Houzs-TMS D17)', () => {
   });
 });
 
+describe('goods that cannot go by post, on a postage draft without a courier order', () => {
+  const REFUSED = { status: 409, json: { error: 'not_accessory', message: 'SOFA-3S is not an accessory, so it cannot go by post. Put it on a lorry DO.' } };
+  beforeEach(() => {
+    free();
+    tables.mfg_products!.push({ id: 'p3', code: 'SOFA-3S', status: 'ACTIVE', company_id: 1, category: 'SOFA' });
+  });
+
+  test.each([
+    ['a sofa added as drop-ship', 'POST', '/do-1/items', { itemCode: 'SOFA-3S', itemGroup: 'sofa', qty: 1, dropShip: true }],
+    ['a sofa sent under the accessory group', 'POST', '/do-1/items', { itemCode: 'SOFA-3S', itemGroup: 'accessory', qty: 1, dropShip: true }],
+    ['a sofa in a batch', 'POST', '/do-1/items', { items: [{ itemCode: 'SOFA-3S', itemGroup: 'sofa', qty: 1, dropShip: true }] }],
+    ['a line changed into a sofa', 'PATCH', '/do-1/items/goods', { itemCode: 'SOFA-3S', qty: 3, dropShip: true }],
+  ])('refuses %s, so the DO never becomes drop-ship', async (_what, method, path, body) => {
+    const before = structuredClone(tables);
+    expect(await call(method, path, body)).toMatchObject(REFUSED);
+    expect([tables.delivery_orders, tables.delivery_order_items]).toEqual([before.delivery_orders, before.delivery_order_items]);
+  });
+
+  test('refuses more of a sofa that is on it already, and still lets it be taken off', async () => {
+    Object.assign(line('goods')!, { item_code: 'SOFA-3S', item_group: 'sofa' });
+    expect(await call('PATCH', '/do-1/items/goods', { qty: 3, dropShip: true })).toMatchObject(REFUSED);
+    expect(head().is_dropship).toBeUndefined();
+    expect((await call('PATCH', '/do-1/items/goods', { qty: 1 })).status).toBe(200);
+    expect((await call('DELETE', '/do-1/items/goods')).status).toBe(200);
+  });
+
+  test('leaves a lorry DO alone', async () => {
+    head().delivery_type = 'LORRY';
+    expect((await call('PATCH', '/do-1/items/goods', { itemCode: 'SOFA-3S' })).status).toBe(200);
+  });
+});
+
 describe('cancelling such a DO from the office', () => {
   const cancel = () => call('PATCH', '/do-1/status', { status: 'CANCELLED', reason: 'Customer changed their mind' });
 
