@@ -137,7 +137,7 @@ export const SECTIONS = [
 
     ctx.departments = {};
     for (const [i, name] of ["Management", "Sales", "Logistics", "Warehouse", "Procurement"].entries()) {
-      ctx.departments[name] = (await put(tx, "public.departments", { name, sort_order: i + 1 })).id;
+      ctx.departments[name] = (await put(tx, "public.departments", { name, color: "slate", sort_order: i + 1 })).id;
     }
     ctx.positions = {};
     for (const [i, [name, department]] of [
@@ -359,7 +359,7 @@ export const SECTIONS = [
       });
     }
     // Sales Attending on the running fair: what the New Sales Order form fills the Fair box from.
-    ctx.salesRep ??= (await put(tx, "public.sales_reps", { code: "DEMO-REP-1", name: REVIEWER_NAME, user_id: ctx.reviewer })).id;
+    ctx.salesRep ??= (await put(tx, "public.sales_reps", { code: "DEMO-REP-1", name: REVIEWER_NAME, user_id: ctx.reviewer, status: "active" })).id;
     await put(tx, "public.project_sales_attendees", { project_id: ctx.projects[1], sales_rep_id: ctx.salesRep });
     // The phone's Defect List reads the photos on a fair's "Defect List" checklist item; the pictures
     // themselves go into the copy's bucket (pictures.mjs).
@@ -650,15 +650,19 @@ export const SECTIONS = [
         warehouse_id: ctx.warehouses[0], road_tax_expiry: addDays(ctx.today, 120), insurance_expiry: addDays(ctx.today, 150),
       })).id);
     }
-    const drivers = await tx`SELECT id, user_id FROM scm.drivers WHERE company_id = ${ctx.co} AND user_id IN ${tx([ctx.reviewer, ...ctx.colleagues])}`;
-    let myDriver = drivers.find((d) => d.user_id === ctx.reviewer)?.id;
-    myDriver ??= (await put(tx, "scm.drivers", {
-      company_id: ctx.co, user_id: ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: REVIEWER_NAME, phone: "", in_house: true, active: true,
-    })).id;
-    const helper = await tx`SELECT id FROM scm.helpers WHERE company_id = ${ctx.co} AND user_id = ${ctx.colleagues[3]}`;
-    const helperId = helper[0]?.id ?? (await put(tx, "scm.helpers", {
-      company_id: ctx.co, helper_code: `${ctx.tag}-HLP-1`, name: "Devi Kumar", in_house: true, active: true, user_id: ctx.colleagues[3],
-    })).id;
+    // One driver and one helper record per person, whichever company it is in, so the second company runs with the
+    // reviewer's first one and shows an unlinked driver on its own Drivers screen.
+    const [own] = await tx`SELECT id FROM scm.drivers WHERE user_id = ${ctx.reviewer}`;
+    const driver = await put(tx, "scm.drivers", {
+      company_id: ctx.co, user_id: own ? null : ctx.reviewer, driver_code: `${ctx.tag}-DRV-1`, name: own ? "Chen Wei" : REVIEWER_NAME,
+      phone: "", in_house: true, active: true,
+    });
+    const myDriver = own?.id ?? driver.id;
+    const [helping] = await tx`SELECT id FROM scm.helpers WHERE user_id = ${ctx.colleagues[3]}`;
+    const helper = await put(tx, "scm.helpers", {
+      company_id: ctx.co, helper_code: `${ctx.tag}-HLP-1`, name: "Devi Kumar", in_house: true, active: true, user_id: helping ? null : ctx.colleagues[3],
+    });
+    const helperId = helping?.id ?? helper.id;
     for (const [i, lorry] of lorries.entries()) {
       await put(tx, "scm.lorry_mileage_readings", {
         company_id: ctx.co, lorry_id: lorry, reading_date: addDays(ctx.today, -7), odometer_km: 41000 + i * 900, source: "MANUAL",
@@ -752,7 +756,7 @@ export const SECTIONS = [
     }
     const fair = ctx.projects[2];
     await put(tx, "public.project_finance", { project_id: fair, rental: 12000, updated_at: `${addDays(ctx.today, -1)} 02:00:00`, updated_by: ctx.reviewer });
-    const [project] = await tx`SELECT code, name, to_jsonb(updated_at)::text AS stamp FROM public.projects WHERE id = ${fair}`;
+    const [project] = await tx`SELECT code, name, coalesce(to_jsonb(updated_at)::text, 'null') AS stamp FROM public.projects WHERE id = ${fair}`;
     changes.push(proposedChange({
       company, path: `/api/projects/${fair}/finance`, beforePath: `/api/projects/${fair}`, routeKey: "PATCH /api/projects/:id/finance",
       module: "projects", field: "rental", from: 12000, to: 10500, stamp: project.stamp, risk: "money: rates, pay, fees, charges, finance or KPI pay",

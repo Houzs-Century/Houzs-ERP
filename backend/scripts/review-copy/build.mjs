@@ -248,7 +248,10 @@ async function fill(tx, source) {
 /** What the database says now, as a list of what is wrong with it. */
 async function verify(db, source) {
   const wrong = [];
+  // A type is written with its schema only when the search_path does not hold it: read as readSource reads.
+  await db`SELECT set_config('search_path', 'pg_catalog', true)`;
   const have = await shape(db, source.members);
+  await db`SELECT set_config('search_path', ${`public, ${EXTENSION_SCHEMA}`}, true)`;
   const missing = [...source.shape].filter((line) => !have.has(line));
   if (missing.length) wrong.push(`${missing.length} object(s) of production's shape are missing, first: ${missing.slice(0, 5).join("; ")}`);
   const marks = await db`SELECT archive_schema FROM public.review_copy_marker`;
@@ -331,8 +334,7 @@ async function main() {
 
   const fresh = open(REVIEW);
   try {
-    await fresh.unsafe(`SET search_path = pg_catalog, public, ${EXTENSION_SCHEMA}`);
-    const wrong = await verify(fresh, source);
+    const wrong = await fresh.begin("read only", (tx) => verify(tx, source));
     if (wrong.length) throw new Error(`committed, but the read-back is wrong: ${wrong.join(" | ")}`);
     say("verified on a fresh connection: the shape, the reviewer, and rows behind the phone's lists (rehearse.mjs is what opens the screens)");
   } finally {
