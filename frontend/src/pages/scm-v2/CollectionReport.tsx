@@ -10,9 +10,9 @@
 //     paid. A salesman opens to the methods (the company's own names), a method
 //     to its detail — a card or instalment payment's bank with its plan after
 //     the name, a transfer's type — and the detail to the payments, each opening
-//     its sales order. Deposit and Balance stand side by side, split as the Cash
-//     Flow splits them, so their totals are the Cash Flow's Deposit and
-//     Settlement. Vouchers, moves between orders and money recorded in AutoCount
+//     its sales order. Deposit and Balance (the Cash Flow's) stand side by side,
+//     each with the value of the orders it came in on and its share of that
+//     (owner 2026-12-30). Vouchers, moves between orders and AutoCount money
 //     are listed under their salesman, greyed, in no total.
 //   DEPOSIT / BALANCE — the same money by method: a method opens to its detail —
 //     a card or instalment payment's bank, then its plan; a transfer's type —
@@ -25,7 +25,7 @@
 // The figures are the server's: GET /accounting/reports/collection, docs/modules/accounting.md.
 // ----------------------------------------------------------------------------
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { downloadCSV, guardFormula } from '../../lib/csv';
@@ -66,14 +66,22 @@ const THRESHOLDS = [10, 20, 30, 40, 50, 60, 70, 80, 90] as const;
 const marksUnder = (view: MoneyView): boolean => view !== 'balance';
 const dataOf = (r: CollectionReport, view: MoneyView): CollectionView => (view === 'salesman' ? r.bySalesman : r[view]);
 
-type Cell = { text: string; under?: boolean; sheet: SheetValue };
+type Cell = { text: string; under?: boolean; rate?: boolean; sheet: SheetValue };
 const BLANK: Cell = { text: '', sheet: null };
 
-const HEADS: Record<MoneyView, readonly string[]> = {
-  salesman: ['Salesman / method / detail / payment', 'Payments', 'Deposit', 'Balance', 'Total', 'Charges', 'Charge %', 'Not matched', 'Under N%'],
-  deposit: ['Method / detail / payment', 'Payments', 'Deposit', 'Charges', 'Charge %', 'Not matched', 'Under N%'],
-  balance: ['Method / detail / payment', 'Payments', 'Balance', 'Charges', 'Charge %', 'Not matched'],
+type Head = { label: string; group?: string };
+const heads = (...labels: string[]): Head[] => labels.map((label) => ({ label }));
+const sideHeads = (side: 'Deposit' | 'Balance'): Head[] =>
+  ['Sales amount', side, `${side} %`].map((label) => ({ label, group: `${side} collection` }));
+const HEADS: Record<MoneyView, readonly Head[]> = {
+  salesman: [
+    ...heads('Salesman / method / detail / payment', 'Payments'), ...sideHeads('Deposit'), ...sideHeads('Balance'),
+    ...heads('Total', 'Charges', 'Charge %', 'Not matched', 'Under N%'),
+  ],
+  deposit: heads('Method / detail / payment', 'Payments', 'Deposit', 'Charges', 'Charge %', 'Not matched', 'Under N%'),
+  balance: heads('Method / detail / payment', 'Payments', 'Balance', 'Charges', 'Charge %', 'Not matched'),
 };
+const COUNT_HEADS: readonly string[] = ['Payments', 'Not matched', 'Under N%'];
 const DEPOSIT_WIDTHS = {
   defaults: ['minmax(340px,1fr)', '80px', '124px', '100px', '84px', '100px', '96px'],
   min: [220, 56, 90, 72, 60, 72, 64],
@@ -81,9 +89,9 @@ const DEPOSIT_WIDTHS = {
 } satisfies ColumnWidthSpec;
 const WIDTHS: Record<MoneyView, ColumnWidthSpec> = {
   salesman: {
-    defaults: ['minmax(300px,1fr)', '80px', '116px', '116px', '124px', '96px', '80px', '96px', '90px'],
-    min: [200, 56, 84, 84, 90, 72, 60, 72, 64],
-    fit: [false, true, true, true, true, true, true, true, true],
+    defaults: ['minmax(232px,1fr)', '66px', '100px', '100px', '74px', '100px', '96px', '74px', '100px', '80px', '68px', '82px', '74px'],
+    min: [200, 56, 84, 84, 60, 84, 84, 60, 90, 72, 60, 72, 64],
+    fit: [false, true, true, true, true, true, true, true, true, true, true, true, true],
   },
   deposit: DEPOSIT_WIDTHS,
   balance: { defaults: DEPOSIT_WIDTHS.defaults.slice(0, -1), min: DEPOSIT_WIDTHS.min.slice(0, -1), fit: DEPOSIT_WIDTHS.fit.slice(0, -1) },
@@ -118,10 +126,15 @@ export function shownRows(
 
 type NodeRole = 'group' | 'total' | 'outside';
 const money = (sen: number): Cell => ({ text: fmtRm(sen), sheet: sen });
+const rate = (pct: number | null): Cell => ({ text: pct == null ? '' : pct1(pct), sheet: pct, rate: true });
 const nodeMoney = (n: CollectionNode, view: MoneyView, role: NodeRole): Cell[] => {
   if (view !== 'salesman') return [money(n.amountSen)];
-  const side = (sen: number): Cell => (sen === 0 && role !== 'total' ? { text: '', sheet: 0 } : money(sen));
-  return [side(n.depositSen), side(n.balanceSen), role === 'outside' ? BLANK : money(n.amountSen)];
+  const some = (sen: number): Cell => (sen === 0 && role !== 'total' ? { text: '', sheet: 0 } : money(sen));
+  const side = (salesSen: number, sen: number, pct: number | null): Cell[] => [role === 'outside' ? BLANK : some(salesSen), some(sen), rate(pct)];
+  return [
+    ...side(n.depositSalesSen, n.depositSen, n.depositPct), ...side(n.balanceSalesSen, n.balanceSen, n.balancePct),
+    role === 'outside' ? BLANK : money(n.amountSen),
+  ];
 };
 const nodeCells = (n: CollectionNode, view: MoneyView, role: NodeRole): Cell[] => {
   const charged = role !== 'outside';
@@ -137,7 +150,10 @@ const nodeCells = (n: CollectionNode, view: MoneyView, role: NodeRole): Cell[] =
 
 const lineMoney = (l: CollectionLine, view: MoneyView): Cell[] => {
   const amount = money(l.amountSen);
-  return view === 'salesman' ? [l.kind === 'deposit' ? amount : BLANK, l.kind === 'balance' ? amount : BLANK, BLANK] : [amount];
+  if (view !== 'salesman') return [amount];
+  const side = (kind: CollectionLine['kind']): Cell[] =>
+    (l.kind === kind ? [l.salesSen == null ? BLANK : money(l.salesSen), amount, rate(l.salesPct)] : [BLANK, BLANK, rate(null)]);
+  return [...side('deposit'), ...side('balance'), BLANK];
 };
 const lineCells = (l: CollectionLine, view: MoneyView): Cell[] => [
   BLANK,
@@ -148,20 +164,22 @@ const lineCells = (l: CollectionLine, view: MoneyView): Cell[] => [
   ...(marksUnder(view) ? [l.under ? { text: 'under', under: true, sheet: 'under' } : BLANK] : []),
 ];
 
-const lineSub = (l: CollectionLine, view: MoneyView): string =>
-  [view === 'salesman' ? '' : l.salesperson, fmtDate(l.paidOn), l.orderPaidPct == null ? '' : `order ${pct1(l.orderPaidPct)} paid`, l.note]
-    .filter(Boolean).join(' · ');
+const linePieces = (l: CollectionLine, view: MoneyView): string[] =>
+  [view === 'salesman' ? '' : l.salesperson, fmtDate(l.paidOn), l.orderPaidPct == null ? '' : `order ${pct1(l.orderPaidPct)} paid`, l.note].filter(Boolean);
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** The tiles of a view: the money in (the Cash Flow's lines), what the card money cost, the card payments not matched
- *  yet and, on By salesman and Deposit, the orders under the line. */
+/** The tiles of a view: the money in (the Cash Flow's lines; on By salesman with its share of the orders it came in on),
+ *  what the card money cost, the card payments not matched yet and, on By salesman and Deposit, the orders under the line. */
 export function collectionTiles(r: CollectionReport, view: MoneyView): ReportTile[] {
   const t = dataOf(r, view).total;
+  const rated = (payments: number, salesSen: number, pct: number | null): ReactNode => (
+    <>{plural(payments, 'payment')}{pct != null && <> · <b className={co.tileRate}>{pct1(pct)}</b> of {fmtRm(salesSen)}</>}</>
+  );
   const moneyIn: ReportTile[] = view === 'salesman'
     ? [
-      { key: 'deposit', label: 'Deposit in', value: fmtRm(t.depositSen), sub: `${plural(r.deposit.total.payments, 'payment')} · the Cash Flow's Deposit` },
-      { key: 'balance', label: 'Balance in', value: fmtRm(t.balanceSen), sub: `${plural(r.balance.total.payments, 'payment')} · the Cash Flow's Settlement` },
+      { key: 'deposit', label: 'Deposit in', value: fmtRm(t.depositSen), sub: rated(r.deposit.total.payments, t.depositSalesSen, t.depositPct) },
+      { key: 'balance', label: 'Balance in', value: fmtRm(t.balanceSen), sub: rated(r.balance.total.payments, t.balanceSalesSen, t.balancePct) },
     ]
     : [{
       key: 'in', label: view === 'deposit' ? 'Deposit in' : 'Balance in', value: fmtRm(t.amountSen),
@@ -191,6 +209,8 @@ const noteOf = (view: MoneyView, thresholdPct: number): string => {
     return 'Every salesman\'s order payments paid in the period, by the day paid. A salesman opens to the methods, under the company\'s own names; '
       + 'a method to its detail — a card or instalment payment\'s bank with its plan after the name, a transfer\'s type — and the detail to the payments. '
       + 'Deposit and Balance are split as the Cash Flow splits them, so their totals are the Cash Flow\'s Deposit and Settlement. '
+      + 'Sales amount is the amount of the orders this money came in on, each order once, whatever month they were taken in; '
+      + 'a payment for two orders counts both. Deposit % and Balance % are the money over it. '
       + `${CHARGES_NOTE} Vouchers, moves between orders and money recorded in AutoCount are listed under their salesman, greyed, in no total. `
       + underNote(thresholdPct);
   }
@@ -212,9 +232,16 @@ export function collectionCsv(r: CollectionReport, view: MoneyView, onlyUnder: b
   const bySeller = view === 'salesman';
   const under = `Under ${r.thresholdPct}%`;
   const first = bySeller ? 'Salesman / method / detail' : 'Method / detail';
-  const moneyHeads = bySeller ? ['Deposit', 'Balance', 'Total'] : [VIEW_NAME[view]];
-  const sums = (n: CollectionNode, counted: boolean): string[] =>
-    (bySeller ? [fmtRm(n.depositSen), fmtRm(n.balanceSen), counted ? fmtRm(n.amountSen) : ''] : [fmtRm(n.amountSen)]);
+  const moneyHeads = bySeller
+    ? ['Deposit sales amount', 'Deposit', 'Deposit %', 'Balance sales amount', 'Balance', 'Balance %', 'Total']
+    : [VIEW_NAME[view]];
+  const pctText = (pct: number | null): string => (pct == null ? '' : pct1(pct));
+  const sums = (n: CollectionNode, counted: boolean): string[] => (bySeller
+    ? [
+      counted ? fmtRm(n.depositSalesSen) : '', fmtRm(n.depositSen), pctText(n.depositPct),
+      counted ? fmtRm(n.balanceSalesSen) : '', fmtRm(n.balanceSen), pctText(n.balancePct), counted ? fmtRm(n.amountSen) : '',
+    ]
+    : [fmtRm(n.amountSen)]);
   const out: string[] = [];
   out.push([first, 'In total', 'Payments', ...moneyHeads, 'Charges', 'Charge %', 'Not matched', ...(marks ? [under] : [])].map(esc).join(','));
   const groups = (nodes: readonly CollectionNode[], trail: readonly string[], inTotal: boolean) => {
@@ -232,7 +259,7 @@ export function collectionCsv(r: CollectionReport, view: MoneyView, onlyUnder: b
   out.push(['Total', 'yes', t.payments, ...sums(t, true), fmtRm(t.chargeSen), pct2(t.chargePct), t.notMatched, ...(marks ? [t.under] : [])].map(esc).join(','));
   groups(v.outside, [], false);
   out.push('');
-  out.push([first, 'In total', 'SO', 'Paid on', ...(bySeller ? [] : ['Salesman']), 'Customer', ...(bySeller ? ['Deposit', 'Balance'] : ['Amount']),
+  out.push([first, 'In total', 'SO', 'Paid on', ...(bySeller ? [] : ['Salesman']), 'Customer', ...(bySeller ? ['Sales amount', 'Deposit', 'Deposit %', 'Balance', 'Balance %'] : ['Amount']),
     'Charges', 'Charge %', 'Not matched', ...(marks ? ['Order paid %', under] : []), 'Note'].map(esc).join(','));
   const payments = (nodes: readonly CollectionNode[], trail: readonly string[], inTotal: boolean) => {
     for (const n of nodes) {
@@ -241,8 +268,9 @@ export function collectionCsv(r: CollectionReport, view: MoneyView, onlyUnder: b
       payments(n.children, at, counted);
       for (const l of n.lines) {
         if (onlyUnder && !l.under) continue;
+        const own = [fmtRm(l.amountSen), pctText(l.salesPct)];
         const amounts = bySeller
-          ? [l.kind === 'deposit' ? fmtRm(l.amountSen) : '', l.kind === 'balance' ? fmtRm(l.amountSen) : '']
+          ? [l.salesSen == null ? '' : fmtRm(l.salesSen), ...(l.kind === 'deposit' ? [...own, '', ''] : ['', '', ...own])]
           : [fmtRm(l.amountSen)];
         out.push([at.join(' / '), counted ? 'yes' : 'no', l.docNo, l.paidOn, ...(bySeller ? [] : [l.salesperson]), l.customer, ...amounts,
           l.chargePct == null ? '' : fmtRm(l.chargeSen ?? 0), l.chargePct == null ? '' : pct2(l.chargePct), l.chargeSen == null ? 'not matched' : '',
@@ -261,14 +289,15 @@ const outsideBase = (view: MoneyView): string => `${view}:out`;
 /** The view as the screen shows it — the opened groups' levels and payments included — for Excel and PDF. */
 export function collectionSheet(r: CollectionReport, view: MoneyView, onlyUnder: boolean, open: ReadonlySet<string>, subtitle: string): ReportSheet {
   const v = dataOf(r, view);
-  const columns: SheetColumn[] = HEADS[view].slice(1).map((h) => {
-    const label = headOf(h, r.thresholdPct);
-    if (h === 'Charge %') return PCT_COLUMN(label);
-    return h === 'Payments' || h === 'Not matched' || h === 'Under N%' ? { label, kind: 'text' } : AMOUNT_COLUMN(label);
-  });
+  const columnOf = (h: Head): SheetColumn => {
+    const label = headOf(h.label, r.thresholdPct);
+    if (COUNT_HEADS.includes(h.label)) return { label, kind: 'text' };
+    return h.label.endsWith('%') ? PCT_COLUMN(label) : AMOUNT_COLUMN(label);
+  };
+  const columns = HEADS[view].slice(1).map((h): SheetColumn => ({ ...columnOf(h), ...(h.group ? { group: h.group } : {}) }));
   const toSheet = (s: Shown): SheetRow => (s.kind === 'node'
     ? { kind: 'row', depth: s.depth, label: s.node.label, cells: nodeCells(s.node, view, s.outside ? 'outside' : 'group').map((c) => c.sheet) }
-    : { kind: 'memo', depth: s.depth, label: `${s.line.docNo} · ${lineSub(s.line, view)}`, cells: lineCells(s.line, view).map((c) => c.sheet) });
+    : { kind: 'memo', depth: s.depth, label: [s.line.docNo, ...linePieces(s.line, view)].join(' · '), cells: lineCells(s.line, view).map((c) => c.sheet) });
   const rows: SheetRow[] = shownRows(v.groups, groupBase(view), [], open, onlyUnder, false).map(toSheet);
   rows.push({ kind: 'total', depth: 0, label: 'Total', cells: nodeCells(v.total, view, 'total').map((c) => c.sheet) });
   const outside = shownRows(v.outside, outsideBase(view), [], open, onlyUnder, true);
@@ -301,7 +330,8 @@ export const CollectionTab = () => {
 
 const EMPTY_TOTAL: CollectionNode = {
   key: 'total', label: 'Total', outside: false, payments: 0, depositSen: 0, balanceSen: 0, amountSen: 0,
-  chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0, children: [], lines: [],
+  chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0,
+  depositSalesSen: 0, depositPct: null, balanceSalesSen: 0, balancePct: null, children: [], lines: [],
 };
 const EMPTY_VIEW: CollectionView = { groups: [], outside: [], total: EMPTY_TOTAL };
 const emptyReport = (thresholdPct: number): CollectionReport => ({
@@ -418,10 +448,12 @@ function MoneyGrid({ d, view, onlyUnder, open, onToggle, template, minWidth, han
   return (
     <div className={co.card}>
       <div data-cw-root={WIDTH_KEY[view]} className={co.grid} style={{ minWidth }} role="table" aria-label={`Collection & merchant · ${VIEW_NAME[view]}`}>
+        <GroupHeads heads={HEADS[view]} template={template} />
         <div data-cw-row="" className={`${co.row} ${co.head}`} style={{ gridTemplateColumns: template }} role="row">
           {HEADS[view].map((h, i) => (
-            <div key={h} data-cw-cell={i} role="columnheader" className={`${co.headCell} ${i > 0 ? co.num : ''}`}>
-              <span data-cw-lbl="">{headOf(h, d.thresholdPct)}</span>
+            <div key={`${h.group ?? ''}/${h.label}`} data-cw-cell={i} role="columnheader"
+              className={`${co.headCell} ${i > 0 ? co.num : ''} ${h.group && h.label.endsWith('%') ? co.rateHead : ''}`}>
+              <span data-cw-lbl="">{headOf(h.label, d.thresholdPct)}</span>
               <span className={co.resize} {...handle(i)}><span className={co.resizeLine} /></span>
             </div>
           ))}
@@ -441,6 +473,22 @@ function MoneyGrid({ d, view, onlyUnder, open, onToggle, template, minWidth, han
   );
 }
 
+function GroupHeads({ heads: columns, template }: { heads: readonly Head[]; template: string }) {
+  const runs: Array<{ at: number; group: string | undefined; columns: number }> = [];
+  for (const [at, h] of columns.entries()) {
+    const last = runs.at(-1);
+    if (last && last.group === h.group) last.columns += 1; else runs.push({ at, group: h.group, columns: 1 });
+  }
+  if (!runs.some((r) => r.group)) return null;
+  return (
+    <div data-cw-row="" className={`${co.row} ${co.groups}`} style={{ gridTemplateColumns: template }} role="row">
+      {runs.map((r) => (r.group
+        ? <div key={r.at} role="columnheader" aria-colspan={r.columns} className={co.group} style={{ gridColumn: `span ${r.columns}` }}>{r.group}</div>
+        : <div key={r.at} style={{ gridColumn: `span ${r.columns}` }} />))}
+    </div>
+  );
+}
+
 const rowKey = (s: Shown): string => (s.kind === 'node' ? s.path : `${s.outside ? 'out' : 'in'}#${s.line.id}`);
 const INDENT = 18;
 
@@ -452,7 +500,7 @@ function ShownLine({ s, view, template, onToggle }: { s: Shown; view: MoneyView;
       <Line template={template} className={`${co.order} ${muted}`} cells={lineCells(l, view)} data={{ 'data-payment': l.id }} name={(
         <span className={co.lineName} style={{ paddingLeft: s.depth * INDENT }}>
           <FinanceDocLink to={`/scm/sales-orders/${encodeURIComponent(l.docNo)}`}>{l.docNo}</FinanceDocLink>
-          <span className={co.sub}> · {lineSub(l, view)}</span>
+          {linePieces(l, view).map((piece) => <Fragment key={piece}>{' '}<span className={co.piece}>· {piece}</span></Fragment>)}
         </span>
       )} />
     );
@@ -480,7 +528,7 @@ function Line({ template, className, name, cells, data }: {
     <div data-cw-row="" className={`${co.row} ${className}`} style={{ gridTemplateColumns: template }} role="row" {...data}>
       <div role="cell" className={co.cell}>{name}</div>
       {cells.map((c, i) => (
-        <div key={i} role="cell" className={`${co.cell} ${co.num} ${c.under ? co.under : ''}`}><span data-cw-lbl="">{c.text}</span></div>
+        <div key={i} role="cell" className={`${co.cell} ${co.num} ${c.under ? co.under : ''} ${c.rate ? co.rate : ''}`}><span data-cw-lbl="">{c.text}</span></div>
       ))}
     </div>
   );
