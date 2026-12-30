@@ -2,7 +2,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowLeftRight, Banknote, BookOpen, CalendarDays, Columns3, CreditCard, FileText, Flag, HandCoins, History,
-  LayoutDashboard, ListChecks, Network, Package, PenLine, PieChart, Replace, Scale, TrendingUp, Truck, Users, Wallet,
+  LayoutDashboard, ListChecks, Network, Package, PenLine, PieChart, Presentation, Replace, Scale, TrendingUp, Truck, Users, Wallet,
 } from 'lucide-react';
 import type { PnlFamily, ReportId } from '../reports-catalog';
 
@@ -30,6 +30,7 @@ export const REPORT_LOOK: Readonly<Record<ReportId, { icon: LucideIcon; desc: st
   commission: { icon: Users, desc: 'Each fair’s commission and the orders under it' },
   logistics: { icon: Truck, desc: 'What delivery cost by DO: the P&L by region, per trip, setup & dismantle, and repairs by lorry' },
   forecast: { icon: Flag, desc: 'Months across, P&L accounts down on the layout tree, a target per account' },
+  board: { icon: Presentation, desc: 'One finished month in eight A4 pages: results, balance sheet, cash, orders, who owes whom, purchasing, delivery and service' },
   dashboard: { icon: LayoutDashboard, desc: 'The statements’ actuals beside the forecast, per month or quarter' },
   je: { icon: BookOpen, desc: 'Every journal with its lines, search and filters' },
   gl: { icon: FileText, desc: 'One account’s lines with a running balance, any date range' },

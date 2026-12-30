@@ -133,6 +133,7 @@ const ScmPaymentListingV2 = lazyPage(() => import("./pages/scm-v2/PaymentListing
 const ScmCreditNotesV2 = lazyPage(() => import("./pages/scm-v2/CreditNotes").then((m) => ({ default: m.CreditNotes })));
 const ScmMoneyInNotesV2 = lazyPage(() => import("./pages/scm-v2/money-in/MoneyInNotes").then((m) => ({ default: m.MoneyInNotes })));
 const ScmForecastPnlV2 = lazyPage(() => import("./pages/scm-v2/ForecastPnl").then((m) => ({ default: m.ForecastPnl })));
+const ScmBoardReport = lazyPage(() => import("./pages/scm-v2/BoardReport").then((m) => ({ default: m.BoardReport })));
 const ScmFinanceDashboardV2 = lazyPage(() => import("./pages/scm-v2/FinanceDashboard").then((m) => ({ default: m.FinanceDashboard })));
 const ScmPaymentVoucherDetailV2 = lazyPage(() => import("./pages/scm-v2/PaymentVoucherDetail").then((m) => ({ default: m.PaymentVoucherDetail })));
 const ScmStockAdjustmentsV2 = lazyPage(() => import("./pages/scm-v2/StockAdjustments").then((m) => ({ default: m.StockAdjustments })));
@@ -783,6 +784,7 @@ const APP_ROUTES = (
         <Route path="/scm/deposit-invoices" element={<FoldRedirect to="/scm/ar-invoices" add={{ kind: "deposit" }} />} />
         {/* The Forecast P&L (owner 2026-09-21): targets on the P&L's own tree; nothing posts. */}
         <Route path="/scm/forecast" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmForecastPnlV2 /></Scm2990Shell></ScmGuard>} />
+        <Route path="/scm/board-report" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmBoardReport /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/finance-dashboard" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmFinanceDashboardV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/payment-vouchers/:id" element={<ScmGuard area="scm.finance.accounting"><Scm2990Shell><ScmPaymentVoucherDetailV2 /></Scm2990Shell></ScmGuard>} />
         <Route path="/scm/stock-adjustments" element={<ScmGuard area="scm.warehouse.adjustments"><Scm2990Shell><ScmStockAdjustmentsV2 /></Scm2990Shell></ScmGuard>} />
