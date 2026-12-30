@@ -23,12 +23,13 @@ const TOKEN_IN_PATH: readonly RegExp[] = [
   /^(\/api\/mcp\/brief\/unsubscribe\/)[^/]+/,
   /^(\/api\/public\/meetings\/(?:links|bookings)\/)[^/]+/,
   /^(\/api\/public\/do-scan\/)(?!batch\/)[^/]+/,
+  /^(\/api\/public\/track-order\/)[^/]+/,
   /^(\/api\/public\/(?:contractor-calendar|brand-calendar|region-calendar|print-preview)\/)[^/]+/,
 ];
 
 /**
  * The request path as it may be logged: a bearer secret carried in the path
- * (password-reset and invite links, survey, DO-scan, share-calendar, booking
+ * (password-reset and invite links, survey, DO-scan, order tracking, share-calendar, booking
  * and unsubscribe tokens) is replaced by `:token` (security audit ERP-23).
  */
 export function redactLogPath(path: string): string {

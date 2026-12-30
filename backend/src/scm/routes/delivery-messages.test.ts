@@ -139,3 +139,60 @@ describe('sendDeliveryMessageForDocs — a send whose log row did not land', () 
     expect(res.notLogged).toEqual([]);
   });
 });
+
+describe('the tracking page link in Driver Info', () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  const DRIVER = { driverInfo: { driverName: 'Ali', driverContact: '019', driverIc: '', carPlate: 'WXY 1', deliveryTime: '10am' } };
+  const CODE = 'q3J8vN2xT0aBcD4eFgH5iw';
+
+  async function send(tms: ((init: RequestInit) => Response | Promise<Response>) | null, kind: 'driver_info' | 'delivery' = 'driver_info', more: Record<string, unknown>[] = []) {
+    const posted: Array<{ attributes: Record<string, string> }> = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      posted.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify({ triggered: ['Driver Info'] }), { status: 200 });
+    }));
+    const asked = vi.fn(async (_url: string, init: RequestInit) => tms!(init));
+    const all = tables();
+    all.mfg_sales_orders.push(...(more as typeof all.mfg_sales_orders));
+    const c = ctx(fakeSb(all), 1);
+    Object.assign(c, { env: { ...ENV, ...(tms ? { TMS: { fetch: asked }, ERP_SERVICE_TOKEN: 'k' } : {}) } });
+    const res = await sendDeliveryMessageForDocs(c, ['HC-SO-001', ...more.map((r) => String(r.doc_no))], kind, DRIVER);
+    return { res, asked, links: posted.map((p) => p.attributes.tracking_link) };
+  }
+  const gives: (init: RequestInit) => Response = (init) => {
+    const { soNumber } = JSON.parse(String(init.body)) as { soNumber: string };
+    return Response.json({ soNumber, code: soNumber === 'HC-SO-001' ? CODE : `${CODE}2` });
+  };
+
+  it("is the SO's own page, asked from the TMS with the order's company", async () => {
+    const { links, asked } = await send(gives);
+    expect(links).toEqual([`https://erp.houzscentury.com/portal/order/${CODE}`]);
+    const [url, init] = asked.mock.calls[0]!;
+    expect(url).toBe('http://tms.internal/internal/erp/tracking-links');
+    expect(init).toMatchObject({ method: 'POST', body: '{"soNumber":"HC-SO-001"}', headers: { Authorization: 'Bearer k', 'X-Company-Id': '1' } });
+  });
+
+  it('one message for two SOs names the SO before each link', async () => {
+    const { links } = await send(gives, 'driver_info', [{ ...tables().mfg_sales_orders[0]!, doc_no: 'HC-SO-002' }]);
+    expect(links).toEqual([`HC-SO-001: https://erp.houzscentury.com/portal/order/${CODE} | HC-SO-002: https://erp.houzscentury.com/portal/order/${CODE}2`]);
+  });
+
+  it.each<[string, ((init: RequestInit) => Response) | null]>([
+    ['is not set up', null],
+    ['is down', () => { throw new Error('down'); }],
+    ['refuses the company', () => Response.json({ error: 'invalid_query' }, { status: 400 })],
+    ['answers without a code', () => Response.json({})],
+  ])('Driver Info still goes out, with a blank link, when the TMS %s', async (_name, tms) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { res, links } = await send(tms);
+    expect(res.sent).toHaveLength(1);
+    expect(links).toEqual(['']);
+  });
+
+  it('no other message asks for a link', async () => {
+    const { asked, links } = await send(gives, 'delivery');
+    expect(asked).not.toHaveBeenCalled();
+    expect(links).toEqual([undefined]);
+  });
+});

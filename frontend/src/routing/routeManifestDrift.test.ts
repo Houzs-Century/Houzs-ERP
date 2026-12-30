@@ -157,6 +157,7 @@ describe("executable route contract", () => {
       "/portal/case/:ref/:token",
       "/portal/case/:token",
       "/portal/supplier/:token",
+      "/portal/order/:code",
       "/reset/:token",
       "/invite/:token",
       "/privacy",
@@ -166,7 +167,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(221);
+    expect(ROUTE_CONTRACT).toHaveLength(222);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {

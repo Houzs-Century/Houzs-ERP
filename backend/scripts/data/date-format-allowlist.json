@@ -391,6 +391,11 @@
       "file": "backend/src/services/assrAlerts.ts",
       "text": "const utcDay = new Date().toISOString().slice(0, 10);",
       "why": "Not shown to anyone: the SQL lower bound for announcements.created_at, stored as UTC ISO text. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
+    },
+    {
+      "file": "frontend/src/portal/orderTrack.ts",
+      "text": "const p = new Intl.DateTimeFormat(\"en-GB\", { weekday: \"short\", day: \"numeric\", month: \"short\", hour: \"numeric\", minute: \"2-digit\", hour12: true, timeZone }).formatToParts(at);",
+      "why": "The customer's order tracking page: 'Thu, 31 Dec' and '28 Dec, 10:00 AM', as in design v3 the owner approved on 2026-12-30. A page for customers, not a staff screen; its day and time words are all made on this one line."
     }
   ]
 }

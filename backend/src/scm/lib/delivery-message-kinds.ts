@@ -176,6 +176,7 @@ export function kindAttributes(
           drivers_contact: clean(d.driverContact),
           drivers_ic: clean(d.driverIc),
           car_plate: clean(d.carPlate),
+          tracking_link: '',
         },
       };
     }
