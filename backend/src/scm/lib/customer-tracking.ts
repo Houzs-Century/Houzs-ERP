@@ -40,6 +40,7 @@ const STAGE: Record<CourierStatus, ParcelStage | null> = {
   BOOKED: 'preparing', PACKED: 'preparing', IN_TRANSIT: 'on_the_way', DELIVERING: 'out_for_delivery', DELIVERED: 'delivered', PROBLEM: 'delayed', CANCELLED: null,
 };
 
+const SO_WITHOUT_PAGE: ReadonlySet<string> = new Set(['DRAFT', 'CANCELLED']);
 const nameOf = (l: { description: string | null; item_code: string }): string => l.description?.trim() || l.item_code;
 const isGoods = (l: { item_group: string | null; item_code: string }): boolean => !isServiceLine({ itemGroup: l.item_group, itemCode: l.item_code });
 const dayOf = (v: string | null): string | null => v?.slice(0, 10) || null;
@@ -84,7 +85,7 @@ export async function readCustomerTracking(sb: Sb, env: Env, companyId: number, 
     .eq('doc_no', soNumber).maybeSingle();
   if (so.error) throw new Error('Could not read the SO');
   const head = so.data as SoRow | null;
-  if (!head || head.status === 'CANCELLED' || head.status === 'DRAFT') return null;
+  if (!head || SO_WITHOUT_PAGE.has(head.status ?? '')) return null;
 
   const [soParcels, members, byHeader, ordered] = await Promise.all([
     readSoParcels(sb, env, companyId, soNumber),
