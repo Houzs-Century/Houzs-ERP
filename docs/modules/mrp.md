@@ -143,7 +143,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   shows "MRP as of hh:mm". SO detail coverage reads the same snapshot, and runs
   live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`).
 - The cron refreshes both snapshots every 30 min in office hours (:15 and :45,
-  away from the :00 / :30 jobs), hourly otherwise (`lib/cron-cadence.ts`).
+  away from the Procurement Overview at :00 and the half-hourly jobs at :03 / :33),
+  hourly at :45 otherwise (`lib/cron-cadence.ts`).
 - **Transfer instead of PO** (both companies; owner 2026-12-03 Houzs,
   2026-12-17 2990). Each short row (and each short sofa
   set) is offered the same item in the company's other warehouse / showroom / display

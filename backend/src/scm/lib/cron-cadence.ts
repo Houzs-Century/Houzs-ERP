@@ -18,8 +18,8 @@ export const planningRefreshStepMin = (ms: number): number => (inOfficeHours(ms 
  * Schedule A (owner, 2 Dec 2026): the MRP snapshot
  * rebuilds every OFFICE_HOURS_REFRESH_MIN in office hours and hourly otherwise. Office hours are
  * Mon-Sat 08:00-20:00 MYT, which is 00:00-12:00 UTC on the same weekday. The whole schedule runs
- * MRP_LEAD_MS early, on the :45 and :15 ticks: the half-hour jobs and the Procurement Overview start
- * at :00 and :30.
+ * MRP_LEAD_MS early, on the :45 and :15 ticks: the Procurement Overview starts at :00 and the
+ * half-hourly jobs at :03 and :33.
  * `scheduledTime` is the cron event's epoch ms.
  */
 export function planningRefreshDue(scheduledTime: number): boolean {

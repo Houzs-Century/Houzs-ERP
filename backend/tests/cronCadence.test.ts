@@ -48,7 +48,7 @@ describe('schedule A: MRP cadence', () => {
     expect(planningRefreshDue(at('2026-12-06T04:45:00Z'))).toBe(true);
   });
 
-  it('never starts on a :00 or :30 tick, where the other heavy jobs start (database froze 28 and 29 Dec 2026)', async () => {
+  it('never starts on a :00 or :30 tick, just before the half-hourly jobs, nor with the Procurement Overview (database froze 28 and 29 Dec 2026)', async () => {
     const week = quarterHours('2026-11-30T00:00:00Z', 96 * 7);
     expect(week.filter(planningRefreshDue).filter((t) => new Date(t).getUTCMinutes() % 30 === 0)).toEqual([]);
     const overview = await ticksStarting('procurement-overview', week);
