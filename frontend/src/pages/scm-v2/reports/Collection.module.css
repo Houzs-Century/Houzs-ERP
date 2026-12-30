@@ -5,14 +5,22 @@
 
 .card { min-width: 0; overflow-x: auto; background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; }
 .grid { font-size: 13px; color: var(--fin-text); }
-.row { display: grid; column-gap: 8px; align-items: center; padding: 0 15px; border-bottom: 1px solid var(--fin-rule-soft); }
+.row { display: grid; column-gap: 8px; align-items: center; padding: 0 15px; background: var(--fin-surface); border-bottom: 1px solid var(--fin-rule-soft); }
 .cell { min-width: 0; padding: 7px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .head {
-  position: sticky; top: 0; z-index: 1; background: var(--fin-row); border-bottom: 1px solid var(--fin-rule);
+  position: sticky; top: 0; z-index: 2; background: var(--fin-row); border-bottom: 1px solid var(--fin-rule);
   font-size: 11px; font-weight: 600; color: var(--fin-muted);
 }
 .headCell { position: relative; padding: 8px 0; white-space: nowrap; }
+.groups { background: var(--fin-row); border-bottom: 0; }
+.group {
+  padding: 7px 0 3px; border-bottom: 2px solid var(--fin-petrol);
+  font-size: 11px; font-weight: 600; text-align: center; white-space: nowrap; color: var(--fin-petrol-ink);
+}
+.rate, .rateHead { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; margin: 0 -4px; padding-left: 4px; padding-right: 4px; }
+.rate { background: color-mix(in srgb, var(--fin-petrol) 6%, transparent); font-weight: 600; color: var(--fin-petrol-ink); }
+.rateHead, .total .rate { background: color-mix(in srgb, var(--fin-petrol) 11%, transparent); }
 .resize { position: absolute; top: 0; right: -6px; bottom: 0; width: 9px; cursor: col-resize; display: flex; justify-content: center; }
 .resizeLine { width: 1px; height: 100%; background: transparent; }
 .resize:hover .resizeLine { background: var(--fin-petrol-line); }
@@ -27,7 +35,8 @@
 .methodName { display: block; padding-left: 20px; }
 .methodName .toggle { font-weight: 500; }
 .nodeName { display: block; }
-.lineName { display: block; }
+.lineName { display: block; white-space: normal; }
+.piece { display: inline-block; max-width: 100%; font-weight: 400; color: var(--fin-muted); }
 .outside { color: var(--fin-muted); }
 .outsideHead {
   padding: 10px 15px 6px; font-size: 11px; font-weight: 600; color: var(--fin-muted);
@@ -36,6 +45,8 @@
 .sub { font-weight: 400; color: var(--fin-muted); }
 .under { color: var(--fin-late-fg); font-weight: 600; }
 .total { font-weight: 700; color: var(--fin-ink); border-top: 2px solid var(--fin-ink); border-bottom: 0; }
+.tileNote { display: block; white-space: normal; }
+.tileRate { font-weight: 600; color: var(--fin-petrol); }
 .empty { margin: 0; padding: 14px 15px; font-size: 13px; color: var(--fin-muted); }
 .foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 6px; }
 .note { margin: 0; font-size: 12px; line-height: 1.5; color: var(--fin-muted); }
@@ -45,3 +56,6 @@
   background: var(--fin-surface); font: 13px 'IBM Plex Sans', system-ui, sans-serif; color: var(--fin-ink);
 }
 .other { width: 64px; text-align: right; }
+
+/* Scrolled sideways, a figure keeps its salesman beside it; a phone has no room to spare for the name. */
+@media (min-width: 768px) { .row > :first-child { position: sticky; left: 0; z-index: 1; background: inherit; } }

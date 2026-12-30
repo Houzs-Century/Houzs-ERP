@@ -172,7 +172,8 @@ export const fakeAging = (side: 'ar' | 'ap', month: string): AgingReportData => 
 
 const collected = (key: 'deposit' | 'balance', amountSen: number, payments: number): CollectionNode => ({
   key, label: key, outside: false, payments, depositSen: key === 'deposit' ? amountSen : 0, balanceSen: key === 'balance' ? amountSen : 0, amountSen,
-  chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0, children: [], lines: [],
+  chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0, under: 0,
+  depositSalesSen: 0, depositPct: null, balanceSalesSen: 0, balancePct: null, children: [], lines: [],
 });
 
 export const fakeCollection = (month: string): CollectionReport => {
