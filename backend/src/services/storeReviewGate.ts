@@ -112,7 +112,6 @@ export const PRE_AUTH_PREFIXES = [
   "/api/public",
 ];
 
-/** The product pictures of scm/routes/public-images.ts, also mounted ahead of it. */
 const PRE_AUTH_PICTURES = [
   /^\/api\/scm\/product-models\/[^/]+\/photo\/[^/]+$/,
   /^\/api\/scm\/categories\/[^/]+\/hero-blob$/,
