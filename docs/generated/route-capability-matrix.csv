@@ -767,6 +767,7 @@ GET,/api/public/region-calendar/:token/events/:eventId/schedule/:fileId,NO_STATI
 GET,/api/public/region-calendar/:token/events/:eventId/stockout,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/events/:eventId/stockout/:fileId,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
 GET,/api/public/region-calendar/:token/export,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicRegionCalendar.ts
+GET,/api/public/track-order/:code,NO_STATIC_AUTH_GATE,NO_GLOBAL_COMPANY_CONTEXT,,,,,NO,INHERITED_ONLY,backend/src/routes/publicOrderTracking.ts
 POST,/api/push/devices,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/push.ts
 DELETE,/api/push/devices/:token,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/push.ts
 GET,/api/record-reads/:slug/:a,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/mcpRecordReads.ts
