@@ -8,7 +8,7 @@ import { parcel } from '../../vendor/scm/lib/courier-parcels.fixture';
 const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), notify: vi.fn(), ticks: [] as string[] }));
 vi.mock('../../lib/tmsClient', () => ({ tms: { get: h.get, post: h.post } }));
 vi.mock('../../vendor/scm/lib/authed-fetch', () => ({ authedFetch: async () => ({ salesOrders: [] }) }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks }, can: () => false, pageAccess: () => 'full' }) }));
+vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ user: { permissions: ['scm.access'], position_capabilities: h.ticks, capabilities: { 'scm.postage.on': true } }, can: () => false, pageAccess: () => 'full' }) }));
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: h.notify, serviceConfirm: vi.fn() }));
 

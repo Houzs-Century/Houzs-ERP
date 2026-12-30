@@ -20,6 +20,7 @@ vi.mock('../../../vendor/scm/lib/mfg-products-queries', async (importOriginal) =
   useDeleteMfgProduct: () => idle,
   useUpdateMfgProductStatus: () => idle,
 }));
+vi.mock('../../../auth/AuthContext', () => ({ useAuth: () => ({ user: null, can: () => true, pageAccess: () => 'full' }) }));
 vi.mock('../../../vendor/scm/lib/product-models-queries', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../vendor/scm/lib/product-models-queries')>()),
   useBrandingPool: () => ({ pool: [] }),

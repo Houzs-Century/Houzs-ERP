@@ -56,6 +56,7 @@ const NEVER_SEGMENTS = {
   users: "it is part of a person's sign-in account, so that person or an admin changes it",
   roles: "roles decide what people may do, and the AI must never give anyone more access",
   agents: "one AI must not approve what another AI suggests",
+  "postage-switch": "it shows or hides postage for everybody, so a person turns it on or off on Settings > Courier, where what is still open is listed first",
 };
 
 const NEVER_PATH = [

@@ -46,6 +46,8 @@ describePg('raiseTmsAlert on Postgres', () => {
       CREATE TABLE public.users (id integer PRIMARY KEY, status text, position_id integer);
       CREATE TABLE public.user_companies (user_id integer, company_id bigint);
       CREATE TABLE public.position_capabilities (position_id integer, capability text);
+      CREATE TABLE scm.app_config (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+      INSERT INTO scm.app_config (key, value) VALUES ('scm.postage_by_spx', '{"on":true,"by":"Mei"}');
       INSERT INTO scm.delivery_orders VALUES ('${DO_1}', 1);
       INSERT INTO public.users VALUES (1, 'active', 9), (2, 'active', 9), (3, 'disabled', 9);
       INSERT INTO public.user_companies VALUES (1, 1), (2, 2), (3, 1);`).simple();
