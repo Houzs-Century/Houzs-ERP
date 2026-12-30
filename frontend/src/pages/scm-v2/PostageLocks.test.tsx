@@ -114,12 +114,12 @@ describe.each(SCREENS)('Stock locked on the %s', (name, row, open) => {
     expect(sent).toHaveLength(1);
   });
 
-  it('shows a failed release and lets staff try again', async () => {
+  it('does not claim that nothing was released when the answer is lost, and lets staff try again', async () => {
     release = () => { throw new Error('No connection'); };
     open(true);
     const dialog = await ask('SO-1');
     fireEvent.click(dialog.getByRole('button', { name: 'Release stock' }));
-    expect((await dialog.findByRole('alert')).textContent).toContain('No connection');
+    expect((await dialog.findByRole('alert')).textContent).toBe('The release was not confirmed. No connection Check the list before you try again.');
     release = (n) => ({ done: n, refused: [] });
     fireEvent.click(dialog.getByRole('button', { name: 'Release stock' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

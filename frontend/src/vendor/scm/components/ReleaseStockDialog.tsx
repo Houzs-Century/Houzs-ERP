@@ -17,7 +17,7 @@ export function ReleaseStockDialog({ locks, onClose, onDone }: { locks: readonly
   return (
     <CenteredModal width="100%" onClose={close} title={refused ? `${sos(shown.length)} not released` : `Release the stock of ${sos(locks.length)}?`}>
       <div className="space-y-4 sm:w-[488px]">
-      {error && <div role="alert" className={RED}><b>The stock was not released.</b> {error}</div>}
+      {error && <div role="alert" className={RED}><b>The release was not confirmed.</b> {error} Check the list before you try again.</div>}
       {refused && locks.length > shown.length && <div role="status" className="text-[12.5px] font-semibold text-synced">{sos(locks.length - shown.length)} released.</div>}
       <div className="max-h-[40vh] space-y-2 overflow-y-auto">
         {shown.map((l) => (
