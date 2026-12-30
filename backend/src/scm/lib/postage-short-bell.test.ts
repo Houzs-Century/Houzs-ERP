@@ -123,6 +123,32 @@ describe('stock set aside for postage runs short', () => {
     expect(rung().map((n) => n.body)).toEqual([`Latex pillow (PILLOW-1): 2 were set aside for this SO, 0 now. ${reason}`]);
   });
 
+  it.each([[2, 'PENDING', null], [4, 'PARTIAL', 4]])('no bell for the 2 of %i that a DO shipped while the allocation ran', async (qty, status, markLeft) => {
+    locked();
+    Object.assign(lineOf('a'), { qty, stock_qty_ready: qty });
+    stock(qty);
+    const sb = fakeSb(tables);
+    const from = sb.from.bind(sb);
+    sb.from = (table: string) => {
+      if (table === 'inventory_balances' && tables.delivery_orders!.length === 0) {
+        tables.delivery_orders!.push({ id: 'DO-1', company_id: 1, so_doc_no: 'SO-1', status: 'CONFIRMED', delivery_type: 'POSTAGE', courier_tracking_no: 'SPXMY1', courier_status: null });
+        tables.delivery_order_items!.push({ id: 'dl', delivery_order_id: 'DO-1', so_item_id: 'a', qty: 2, company_id: 1 });
+        Object.assign(lineOf('a'), { do_items: [{ id: 'dl', qty: 2, delivery_order_id: 'DO-1' }], do_lines: [{ id: 'dl', qty: 2, parent: { status: 'CONFIRMED' } }] });
+        stock(qty - 2);
+      }
+      return from(table);
+    };
+    expect(await recomputeSoStockAllocation(sb)).toMatchObject({ ok: true });
+    expect(lineOf('a')).toMatchObject({ stock_status: status, postage_short_from: qty });
+    await ring();
+    expect(rung()).toEqual([]);
+    expect(lineOf('a').postage_short_from).toBe(markLeft);
+    await allocate();
+    await ring();
+    expect(rung()).toEqual([]);
+    expect(lineOf('a').postage_short_at).toBeNull();
+  });
+
   it('says so when the SO needs more, not when the stock dropped', async () => {
     locked();
     lineOf('a').qty = 3;

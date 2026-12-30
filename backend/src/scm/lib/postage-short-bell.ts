@@ -12,6 +12,7 @@ import { isDocumentHeld } from './document-hold';
 import { DONE_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
 import { postageConfirmSent } from './postage-to-send-mark';
+import { soDeliveredCounts } from './so-deliverable-remaining';
 
 type Sb = ReturnType<typeof getSupabaseService>;
 
@@ -87,6 +88,8 @@ function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly stri
  * Confirm was sent and that still hold their stock. Runs in the five-minute job, apart from the allocation, so it can neither
  * fail nor slow one. The notice id is the line and the moment of the drop: a repeat rings nobody. A mark is removed once
  * rung or when there is nothing to tell; while nobody may manage postage, or after an error, it stays for the next run.
+ * A DO that ships while an allocation runs makes it see less stock and nothing delivered, so what is left to deliver is
+ * counted again here: a shipped line loses its mark, and one whose stock covers the rest waits for the next allocation.
  */
 export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: number }> {
   const marked = await paginateAll<ShortLine>((from, to) =>
@@ -96,20 +99,23 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const lines = marked.data ?? [];
   if (lines.length === 0) return { rung: 0 };
 
-  const docNos = lines.map((l) => l.doc_no);
-  const [heads, sent] = await Promise.all([
+  const docNos = [...new Set(lines.map((l) => l.doc_no))];
+  const [heads, sent, deliverable] = await Promise.all([
     readAll<Head>(docNos, 'the SOs', (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status, on_hold, processing_date, delivery_message_status, postage_converted_at'), HOUZS).in('doc_no', batch).order('doc_no').range(from, to)),
-    postageConfirmSent(sb, [...new Set(docNos)]),
+    postageConfirmSent(sb, docNos),
+    soDeliveredCounts(sb, docNos),
   ]);
   const open = new Map(heads.filter((h) => !CLOSED.has(String(h.status ?? '').toUpperCase())).map((h) => [h.doc_no, h]));
-  const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no);
+  const leftToDeliver = (l: ShortLine) => deliverable.get(l.id)?.remaining ?? Infinity;
+  const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no) && leftToDeliver(l) > 0;
+  const waitsForStock = (l: ShortLine) => Number(l.stock_qty_ready ?? 0) < leftToDeliver(l);
   const confirmSent = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE;
   const isLocked = (l: ShortLine) => confirmSent(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
   const recordBy = Date.now() - CONFIRM_ON_RECORD_WITHIN_MS;
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && Date.parse(l.postage_short_at) < recordBy)));
 
-  const toRing = lines.filter((l) => isShort(l) && isLocked(l)).slice(0, MOST_BELLS_PER_RUN);
+  const toRing = lines.filter((l) => isShort(l) && isLocked(l) && waitsForStock(l)).slice(0, MOST_BELLS_PER_RUN);
   if (toRing.length === 0) return { rung: 0 };
   const userIds = await capabilityHolders(env, MANAGE_POSTAGE_CAPABILITY, HOUZS);
   if (userIds.length === 0) return { rung: 0 };
