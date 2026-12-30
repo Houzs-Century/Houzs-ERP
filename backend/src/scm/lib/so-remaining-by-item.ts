@@ -15,6 +15,11 @@ export async function soRemainingByItemId(
   return out;
 }
 
+/** The 409 for a new DO line above what its SO line has left; a line that could not be read has 0 left. */
+export const overRemaining = (soItemId: string, remaining: number, requested: number) => ({
+  error: 'over_remaining', message: `Pick qty ${requested} exceeds remaining ${remaining} on the linked Sales Order line.`, soItemId, remaining, requested,
+});
+
 /** SQLSTATE raised by scm.assert_so_line_not_over_delivered (mig
  *  20261014T1300): the write would push an SO line's live delivered total up
  *  past its qty. Callers answer it with their existing 409, not a 500. */

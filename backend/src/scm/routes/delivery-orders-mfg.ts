@@ -104,7 +104,7 @@ import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mo
 import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls, withSoLineCosts } from '../lib/do-item-row';
 import { salesRepSoScopeIds, soDocNosInSight } from '../lib/so-self-scope';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
-import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
+import { isSoLineOverDelivered, overRemaining, soRemainingByItemId } from '../lib/so-remaining-by-item';
 import { lineLinkItemMismatch, assertLinkedLineItemsMatch } from '../lib/line-link-item-identity';
 import { checkStockAvailability, shortStockResponse, stockCheckableLines, uncoveredStockCheckLines, type StockShortage } from '../lib/check-stock-availability';
 import { findSofaLinesWithoutCompleteBatch, sofaNoCompleteBatchResponse, findIncompleteSofaSets, sofaIncompleteSetResponse, detectSofaSoItemIds } from '../lib/sofa-batch-guard';
@@ -124,6 +124,7 @@ import { doWarehouseLabels } from '../lib/do-warehouse-labels';
 import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
+import { cancelPostageDrafts, choosePostageDrafts, cutToLeft, type PostageDraftRefusal } from '../lib/postage-draft-choice';
 import { postageLockRefusal, savedDoLockRefusal, shippedDoLockRefusal } from '../lib/postage-goods-lock';
 import { changesParcelLine, changesRecipient, courierGuard, courierLockNotice, courierLockRefusal, courierMovesStatus, postageGoodsRefusal, writeDoGoodsLine, type ParcelLine, type Db as CourierDb } from '../lib/postage-courier-lock';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
@@ -1978,6 +1979,15 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     if (!whCheck.ok) { markIdempotencyNoWrite(c); return c.json(whCheck.body, whCheck.status); }
   }
   const headerWarehouseId = (body.warehouseId as string | undefined) ?? null;
+  const linkedItems = items.filter((it) => typeof it.soItemId === 'string' && Number(it.qty ?? 0) > 0);
+  const postage = await choosePostageDrafts(
+    sb, activeCompanyId(c),
+    linkedItems.map((it) => ({ soItemId: it.soItemId as string, qty: Number(it.qty), itemCode: (it.itemCode as string | null) ?? null, itemGroup: (it.itemGroup as string | null) ?? null })),
+    (ids) => soRemainingByItemId(sb, ids), body.postageDraft,
+    items.some((it) => !it.soItemId && Number(it.qty ?? 0) > 0 && !isServiceLine({ itemGroup: (it.itemGroup as string | null) ?? null, itemCode: (it.itemCode as string | null) ?? null })),
+  );
+  if (!postage.ok) { markIdempotencyNoWrite(c); return c.json(postage.body, postage.status); }
+  items = cutToLeft(items, postage.left);
   const stockLines = items.map((it, idx) => ({
     lineRef: String(idx),
     soItemId: (it.soItemId as string | null) ?? null,
@@ -2099,13 +2109,7 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
       const remaining = (await remainingProm)();
       for (const [sid, addQty] of additions) {
         const rem = remaining.get(sid) ?? 0;
-        if (addQty > rem) {
-          return c.json({
-            error: 'over_remaining',
-            message: `Pick qty ${addQty} exceeds remaining ${rem} on the linked Sales Order line.`,
-            soItemId: sid, remaining: rem, requested: addQty,
-          }, 409);
-        }
+        if (addQty > rem) return c.json(overRemaining(sid, rem, addQty), 409);
       }
     }
   }
@@ -2221,6 +2225,8 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
+  const notCancelled = await cancelPostageDrafts(sb, c.env, activeCompanyId(c) ?? 0, postage.cancel, h.do_number, c.get('houzsUser'));
+  if (notCancelled) return takeBackNewDo(c, sb, h.id, notCancelled);
   await recordDoCreate(sb, c.get('houzsUser'), activeCompanyId(c), h.id, items.length);
   lap('do-write');
 
@@ -2314,15 +2320,23 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
 deliveryOrdersMfg.post('/', createDeliveryOrderHandler);
 
 
+async function takeBackNewDo(c: Context<{ Bindings: Env; Variables: Variables }>, sb: Variables['supabase'], doId: string, refusal: PostageDraftRefusal) {
+  // company-scope: `doId` is the DO this request has just inserted, never one from the caller.
+  const lines = await sb.from('delivery_order_items').delete().eq('delivery_order_id', doId);
+  const head = await sb.from('delivery_orders').delete().eq('id', doId);
+  if (!lines.error && !head.error) markIdempotencyNoWrite(c);
+  return c.json(refusal.body, refusal.status);
+}
+
 export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   /* company-scope: the only by-id write here is the ROLLBACK of the header this
      handler just inserted; the insert stamps the SOURCE company, so the id is
      not caller-supplied. */
   const sb = c.get('supabase'); const user = c.get('user');
-  let body: { picks?: Array<{ soItemId?: string; qty?: number }>; confirmShortStock?: boolean; confirmNotReady?: boolean; confirmAddress?: boolean; confirmedAddress?: unknown; warehouseId?: string; asDraft?: boolean; dropShip?: boolean };
+  let body: { picks?: Array<{ soItemId?: string; qty?: number }>; confirmShortStock?: boolean; confirmNotReady?: boolean; confirmAddress?: boolean; confirmedAddress?: unknown; warehouseId?: string; asDraft?: boolean; dropShip?: boolean; postageDraft?: unknown };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
 
-  const pickQtyById = new Map<string, number>();
+  let pickQtyById = new Map<string, number>();
   for (const p of (body.picks ?? [])) {
     if (!p || !p.soItemId) continue;
     const q = Number(p.qty ?? 0);
@@ -2331,7 +2345,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   }
   if (pickQtyById.size === 0) return c.json({ error: 'picks_required' }, 400);
 
-  const pickedIds = [...pickQtyById.keys()];
+  let pickedIds = [...pickQtyById.keys()];
   const { data: pickedItemRows, error: pErr } = await scopeToAllowedCompanies(sb
     .from('mfg_sales_order_items')
     .select('id, doc_no, company_id')
@@ -2343,7 +2357,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
   const missing = pickedIds.filter((id) => !idToDoc.has(id));
   if (missing.length > 0) return c.json({ error: 'so_item_not_found', missing }, 404);
 
-  const docNos = [...new Set([...idToDoc.values()])];
+  let docNos = [...new Set([...idToDoc.values()])];
 
   const sourceCompanies = new Set<number>();
   let sourceCompanyMissing = false;
@@ -2408,6 +2422,16 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     }
   }
 
+  const postage = await choosePostageDrafts(
+    sb, doCompanyId, pickedIds.map((id) => ({ ...remainingMap.get(id)!, qty: pickQtyById.get(id)! })),
+    async (ids) => new Map(ids.map((id) => [id, remainingMap.get(id)!.remaining])), body.postageDraft, false,
+  );
+  if (postage.ok) {
+    pickQtyById = new Map([...postage.left].filter(([, qty]) => qty > 0));
+    pickedIds = [...pickQtyById.keys()];
+    docNos = [...new Set(pickedIds.map((id) => idToDoc.get(id)!))];
+  }
+
   const sortedPicks = pickedIds
     .map((id) => remainingMap.get(id)!)
     .sort((a, b) => a.docNo.localeCompare(b.docNo) || (a.lineSeq - b.lineSeq) || a.soItemId.localeCompare(b.soItemId));
@@ -2447,6 +2471,7 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
     markIdempotencyNoWrite(c);
     return c.json({ ...check, companyId: doCompanyId ?? null }, 409);
   }
+  if (!postage.ok) { markIdempotencyNoWrite(c); return c.json(postage.body, postage.status); }
 
   let dropShipped = false;
   {
@@ -2640,6 +2665,8 @@ export const createDoFromSoLinesHandler = async (c: Context<{ Bindings: Env; Var
       }, 409);
     }
   }
+  const notCancelled = await cancelPostageDrafts(sb, c.env, doCompanyId ?? 0, postage.cancel, dh.do_number, c.get('houzsUser'));
+  if (notCancelled) return takeBackNewDo(c, sb, dh.id, notCancelled);
 
   await recomputeTotals(sb, dh.id);
 
