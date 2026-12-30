@@ -1069,6 +1069,22 @@
    "reason": "deletes the SO lines it swaps, with their photos and PO links (re-review 2026-12-15)",
    "open": true
   },
+  "PATCH /api/scm/stock-takes/:id/post": {
+   "body": [
+    "acceptMoved"
+   ],
+   "types": {
+    "acceptMoved": "boolean"
+   }
+  },
+  "PATCH /api/scm/stock-takes/:id/approve": {
+   "body": [
+    "acceptMoved"
+   ],
+   "types": {
+    "acceptMoved": "boolean"
+   }
+  },
   "PATCH /api/scm/stock-takes/:id/reopen": {
    "tier": "high",
    "reason": "reopens a cancelled stock take; through the AI it keeps the counts (owner 2026-12-15)",

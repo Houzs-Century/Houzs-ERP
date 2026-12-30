@@ -22,9 +22,10 @@ import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import {
-  useStockTakeDetail, useApproveStockTake, useRejectStockTake,
+  useStockTakeDetail, useApproveStockTake, useRejectStockTake, type BookStockTake,
   type StockTakeRow, type StockTakeLine,
 } from '../../vendor/scm/lib/stock-queries';
+import { useAskMovedCount } from './stock-take-moved';
 
 export const stockTakePath = (r: Pick<StockTakeRow, 'id'>): string => `/scm/stock-takes/${r.id}`;
 
@@ -59,6 +60,7 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
   const detail = useStockTakeDetail(row.id);
   const approve = useApproveStockTake();
   const reject = useRejectStockTake();
+  const askMovedCount = useAskMovedCount();
 
   const take = detail.data?.take ?? row;
   const lines = detail.data?.lines ?? [];
@@ -72,12 +74,17 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
   const netSen = varianceLines.reduce((s, l) => s + (lineValueSen(l) ?? 0), 0);
   const uncosted = varianceLines.filter((l) => l.variance != null && l.variance > 0 && l.est_unit_cost_sen == null).length;
 
-  const onApprove = () => {
-    approve.mutate(row.id, {
+  const bookApproved = (booking: BookStockTake) => {
+    approve.mutate(booking, {
       onSuccess: () => { onClose(); void notify({ title: `${take.take_no} approved`, body: 'The count is posted and stock updated.' }); },
-      onError: (err) => { void notify({ title: "Couldn't approve", body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }); },
+      onError: async (err) => {
+        const stillRight = await askMovedCount(err);
+        if (stillRight) bookApproved({ id: row.id, acceptMoved: true });
+        if (stillRight === null) void notify({ title: "Couldn't approve", body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      },
     });
   };
+  const onApprove = () => { bookApproved(row.id); };
   const onReject = () => {
     reject.mutate(row.id, {
       onSuccess: () => { onClose(); void notify({ title: `${take.take_no} returned`, body: 'Sent back to Open for a recount.' }); },

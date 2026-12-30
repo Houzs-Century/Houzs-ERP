@@ -390,7 +390,7 @@
       "catches": 3
     },
     "backend/src/scm/routes/stock-takes.ts": {
-      "reads": 6,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/stock-transfers.ts": {
