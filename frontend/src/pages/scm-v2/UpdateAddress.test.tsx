@@ -45,6 +45,7 @@ beforeEach(() => {
   h.confirm.mockReset().mockResolvedValue(true);
   h.erp.mockReset().mockImplementation(async (path: string, init?: { method?: string }) => {
     if (path === '/delivery-planning/postage') return { rows: ROWS, regions: [] };
+    if (path === '/delivery-orders-mfg/postage-locks') return { locks: [], maxDays: 7 };
     if (path.startsWith('/localities')) return { localities: [{ postcode: '81300', city: 'Skudai', state: 'Johor', country: 'Malaysia' }] };
     if (path.endsWith('/amendments')) return { amendment: { id: 'am-1' }, amendments: [{ id: 'am-1' }], selfApprovable: [] };
     if (init?.method === 'PATCH') return { ok: true, version: 5 };

@@ -109,7 +109,7 @@ describe('the list of SOs locked for postage', () => {
     stock(1); sent('SO-1', 1, extra); item('a', 'SO-1');
     await allocate();
     expect(line('a')).toMatchObject({ stock_status: 'PENDING', stock_qty_ready: 0 });
-    expect(await list()).toMatchObject([{ firm: false, items: [{ held: 0 }] }]);
+    expect(await list()).toMatchObject([{ firm: false, onHold: !!extra.on_hold, noProcessingDate: extra.processing_date === null, items: [{ held: 0 }] }]);
   });
 
   it('an SO converted while the list is read is on it once', async () => {

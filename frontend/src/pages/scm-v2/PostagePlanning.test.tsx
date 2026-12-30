@@ -25,7 +25,8 @@ const ROWS = [
 const onRetry = vi.fn();
 function Desktop({ rows, error }: { rows: PostageRow[] | null; error: Error | null }) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
-  return <MemoryRouter><PostagePlanningTab rows={rows} error={error} onRetry={onRetry} ticked={ticked} onTick={setTicked} canConvert={false} /></MemoryRouter>;
+  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  return <QueryClientProvider client={client}><MemoryRouter><PostagePlanningTab rows={rows} error={error} onRetry={onRetry} ticked={ticked} onTick={setTicked} canConvert={false} /></MemoryRouter></QueryClientProvider>;
 }
 const phone = (onOpenSo = vi.fn()) => {
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><MobilePostagePlanning canConvert={false} onBack={() => {}} onOpenSo={onOpenSo} /></QueryClientProvider>);
@@ -33,7 +34,7 @@ const phone = (onOpenSo = vi.fn()) => {
 };
 const search = (value: string) => fireEvent.change(screen.getByLabelText('Search Postage Planning'), { target: { value } });
 
-beforeEach(() => { h.erp.mockResolvedValue({ rows: ROWS, regions: [{ key: 'KL', label: 'KL/SEL' }, { key: 'SOUTHERN', label: 'Southern' }] }); });
+beforeEach(() => { h.erp.mockImplementation(async (path: string) => (path === '/delivery-planning/postage' ? { rows: ROWS, regions: [{ key: 'KL', label: 'KL/SEL' }, { key: 'SOUTHERN', label: 'Southern' }] } : { locks: [], maxDays: 7 })); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Postage Planning on the desktop', () => {

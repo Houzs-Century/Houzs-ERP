@@ -49,6 +49,7 @@ import { boardReadState, useBandedBoard, useBoardCounts, sumDelivered } from '..
 import { BoardLoadStatus, stillLoadingMessage } from '../../vendor/scm/components/BoardLoadStatus';
 import { CONVERT_HELP, POSTAGE_TAB, POSTAGE_TAB_HELP, usePostagePlanning } from '../../vendor/scm/lib/postage-planning';
 import { DeliveryStateTabs } from '../../vendor/scm/components/DeliveryStateTabs';
+import { LOCKED_VIEW, POSTAGE_VIEW_PARAM } from '../../vendor/scm/lib/postage-locks';
 import { PostagePlanningTab } from './PostagePlanningTab';
 import { useDeliveryRowOrder, useSetRowOrder, orderComparator, mergeShownOrder } from '../../vendor/scm/lib/delivery-row-order';
 import { compareByDeliverySlot } from '../../vendor/scm/lib/delivery-date-group';
@@ -304,6 +305,7 @@ export const DeliveryPlanning = () => {
   const boardCounts = useBoardCounts(true).data;
   const serverCounts = boardCounts?.counts_by_region;
   const onPostageTab = activeState === POSTAGE_TAB;
+  const onStockLocked = onPostageTab && params.get(POSTAGE_VIEW_PARAM) === LOCKED_VIEW;
   const postage = usePostagePlanning(onPostageTab);
   const [postageSel, setPostageSel] = useState<ReadonlySet<string>>(new Set());
   const isLoading = bands.firstLoading;
@@ -315,6 +317,7 @@ export const DeliveryPlanning = () => {
   const setState = (s: string) => {
     const next = new URLSearchParams(params);
     if (s === 'ALL') next.delete('state'); else next.set('state', s);
+    next.delete(POSTAGE_VIEW_PARAM);
     setParams(next, { replace: true });
   };
   const setRegion = (r: string) => {
@@ -326,6 +329,7 @@ export const DeliveryPlanning = () => {
     const next = new URLSearchParams(params);
     next.delete('state');
     next.delete('region');
+    next.delete(POSTAGE_VIEW_PARAM);
     setParams(next, { replace: true });
   };
 
@@ -491,12 +495,12 @@ export const DeliveryPlanning = () => {
       <PageHeader
         eyebrow="Delivery"
         title="Delivery Planning"
-        description={onPostageTab
+        description={onStockLocked ? POSTAGE_TAB_HELP : onPostageTab
           ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.${canConvertToDo ? ` ${CONVERT_HELP}` : ''}`
           : `${counts.ALL} in ${activeRegionLabel}. Accessories-only SOs are in the Postage Planning tab.`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
-            {onPostageTab ? (
+            {onStockLocked ? null : onPostageTab ? (
               <Button
                 variant="primary"
                 style={{ background: '#1D9E75', borderColor: '#1D9E75' }}
@@ -651,7 +655,7 @@ export const DeliveryPlanning = () => {
       {onPostageTab && (
         <>
           <DeliveryStateTabs active={activeState} counts={counts} postageCount={postageCount} onChange={setState} />
-          <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={setRegion} />
+          {!onStockLocked && <RegionChips regionTabs={regionTabs} activeRegion={activeRegion} onRegionChange={setRegion} />}
           <PostagePlanningTab rows={postageRows} error={postage.error} onRetry={() => void postage.refetch()} ticked={postageSel} onTick={setPostageSel} canConvert={canConvertToDo} />
         </>
       )}

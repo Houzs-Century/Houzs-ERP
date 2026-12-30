@@ -6,7 +6,9 @@ import { MOST_CONVERTED } from '../vendor/scm/lib/postage-convert';
 import { addressStatus, CONVERT_HELP, itemsCount, POSTAGE_TAB_HELP, POSTAGE_TAB_LABEL, searchPostage, shipToPostage, toUpdate, usePostagePlanning, type PostageRow } from '../vendor/scm/lib/postage-planning';
 import { itemsText } from '../vendor/scm/lib/spx-parcels';
 import { UPDATE_ADDRESS } from '../vendor/scm/lib/postage-address-update';
+import { overdueCount, overdueTitle, usePostageLocks } from '../vendor/scm/lib/postage-locks';
 import { MobileConvertToPostage } from './MobileConvertToPostage';
+import { MobileStockLocked } from './MobileStockLocked';
 import { MobileUpdateAddress } from './MobileUpdateAddress';
 import './mobile.css';
 
@@ -47,9 +49,13 @@ export function MobilePostagePlanning({ canConvert, onBack, onOpenSo }: { canCon
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [converting, setConverting] = useState<readonly string[] | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
+  const [onLocked, setOnLocked] = useState(false);
   const list = usePostagePlanning(true);
+  const locks = usePostageLocks();
+  const late = overdueCount(locks.data?.locks ?? []);
   const regions = regionTabsFrom(list.data?.regions);
-  const rows = searchPostage(filterOrdersByRegion(list.data?.rows ?? [], region, new Set(regions.map((r) => r.key))), search);
+  const inRegion = filterOrdersByRegion(list.data?.rows ?? [], region, new Set(regions.map((r) => r.key)));
+  const rows = searchPostage(inRegion, search);
   const selected = (list.data?.rows ?? []).map((o) => o.so_doc_no).filter((n) => ticked.has(n));
   const tick = (n: string, on: boolean) => setTicked((was) => new Set(on ? [...was, n] : [...was].filter((x) => x !== n)));
   const tooMany = selected.length > MOST_CONVERTED;
@@ -61,17 +67,25 @@ export function MobilePostagePlanning({ canConvert, onBack, onOpenSo }: { canCon
             <button type="button" onClick={onBack} className="back" style={{ marginBottom: 4 }}><span className="chev">‹</span> Back</button>
             <div className="eyebrow">Delivery</div>
             <div className="scr-title">{POSTAGE_TAB_LABEL}</div>
-            <div style={MUTED}>{POSTAGE_TAB_HELP}{canConvert && ` ${CONVERT_HELP}`}</div>
+            <div style={MUTED}>{POSTAGE_TAB_HELP}{canConvert && !onLocked && ` ${CONVERT_HELP}`}</div>
           </div>
         </div>
         <div className="searchbar" style={{ marginTop: 10 }}>
-          <input type="search" value={search} maxLength={100} aria-label="Search Postage Planning" placeholder="Search SO / ref / customer / phone" onChange={(e) => setSearch(e.target.value)} />
+          <input type="search" value={search} maxLength={100} aria-label="Search Postage Planning" placeholder={onLocked ? 'Search SO / customer / phone / item' : 'Search SO / ref / customer / phone'} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        <div className="chips" style={{ marginTop: 10 }}>
+        <div className="seg" role="group" aria-label="Postage Planning view" style={{ marginTop: 10 }}>
+          <button type="button" aria-pressed={!onLocked} className={onLocked ? '' : 'on'} style={{ minHeight: 40 }} onClick={() => setOnLocked(false)}>To post{list.data && ` (${inRegion.length})`}</button>
+          <button type="button" aria-pressed={onLocked} className={onLocked ? 'on' : ''} style={{ minHeight: 40 }} onClick={() => setOnLocked(true)}>
+            Stock locked{locks.data && ` (${locks.data.locks.length})`}
+            {locks.data && late > 0 && <span title={overdueTitle(locks.data.maxDays)} style={{ marginLeft: 6, padding: '0 7px', borderRadius: 999, background: 'var(--red, #b8331f)', color: '#fff', fontSize: 11 }}>{late}</span>}
+          </button>
+        </div>
+        {!onLocked && <div className="chips" style={{ marginTop: 10 }}>
           {regions.map((r) => <button key={r.key} type="button" aria-pressed={r.key === region} className={r.key === region ? 'chip on' : 'chip'} onClick={() => setRegion(r.key)}>{r.label}</button>)}
-        </div>
+        </div>}
       </header>
       <div className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 40 }}>
+        {onLocked ? <MobileStockLocked query={locks} search={search} canRelease={canConvert} onOpenSo={onOpenSo} /> : <>
         {list.isError && (
           <div role="alert" style={{ ...CARD, color: 'var(--red, #b8331f)', fontSize: 12.5 }}>
             <b>The Postage Planning list could not be loaded.</b> {list.error.message}{' '}
@@ -87,6 +101,7 @@ export function MobilePostagePlanning({ canConvert, onBack, onOpenSo }: { canCon
             <button type="button" className="btn" style={{ width: '100%', border: 0, ...(tooMany ? { opacity: 0.5 } : {}) }} disabled={tooMany} onClick={() => setConverting(selected)}>{tooMany ? `Pick up to ${MOST_CONVERTED} SOs` : `Convert to postage (${selected.length})`}</button>
           </div>
         )}
+        </>}
       </div>
       {updating && <MobileUpdateAddress soNumber={updating} onClose={() => setUpdating(null)} />}
       {converting && <MobileConvertToPostage soNumbers={converting} onClose={() => setConverting(null)} onDone={() => { setConverting(null); setTicked(new Set()); }} />}

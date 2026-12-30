@@ -73,7 +73,7 @@ export function ListToolbar({ search, onSearch, placeholder, filters, shown, tot
 
 /** The segmented filter the Lorries tab uses. */
 export function Segmented<T extends string>({ value, options, onChange, label }: {
-  value: T; options: ReadonlyArray<readonly [T, string]>; onChange: (v: T) => void; label: string;
+  value: T; options: ReadonlyArray<readonly [T, ReactNode]>; onChange: (v: T) => void; label: string;
 }) {
   return (
     <div role="group" aria-label={label} className="flex rounded-lg bg-surface-2 p-0.5">

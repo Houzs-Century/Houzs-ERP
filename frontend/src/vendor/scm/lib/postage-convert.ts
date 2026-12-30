@@ -24,7 +24,7 @@ export const MOST_CONVERTED = 100;
 export const CONVERT_HINT = 'Stock is kept for the SO from 5 days before its delivery date, the same as after a customer is messaged.';
 
 const PATH = '/delivery-orders-mfg/postage-convert';
-const sos = (n: number): string => `${n} SO${n === 1 ? '' : 's'}`;
+export const sos = (n: number): string => `${n} SO${n === 1 ? '' : 's'}`;
 const reasonOf = (e: unknown): string => (e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 export const storedOf = (s: Omit<ConvertSo, 'items' | 'problem'>): ConvertAddress => ({ address1: s.address1 ?? '', address2: s.address2 ?? '', city: s.city ?? '', postcode: s.postcode ?? '', state: s.state ?? '' });
 const post = (path: string, soNumbers: readonly string[], addresses: Record<string, ConvertAddress>) =>
