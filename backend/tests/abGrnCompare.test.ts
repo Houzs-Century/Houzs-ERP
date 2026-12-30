@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 // @ts-expect-error plain .mjs module
-import { compareGrnRead, copiedFromExamples, sameRead } from '../scripts/lib/ab-grn-compare.mjs';
+import { compareGrnRead, copiedFromExamples, failureReason, sameRead } from '../scripts/lib/ab-grn-compare.mjs';
 import { grnExamplesText } from '../src/scm/lib/grn-scan-extract';
 
 const line = (itemCode: string, qty: number, poNo: string | null = null) => ({ itemCode, barcode: null, description: null, qty, poNo, rack: null });
@@ -35,4 +35,11 @@ test('sameRead looks at numbers, codes and quantities, not wording', () => {
 
 test('no past reads means no examples text', () => {
   expect(grnExamplesText([])).toBe('');
+});
+
+test('a failed read says why without repeating what the document says', () => {
+  expect(failureReason({ errorMsg: 'Anthropic 401: {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}' })).toBe('HTTP 401 authentication_error');
+  expect(failureReason({ errorMsg: 'Anthropic 400: {"error":{"type":"invalid_request_error","message":"Your credit balance is too low"}}' })).toBe('HTTP 400 invalid_request_error (credit balance)');
+  expect(failureReason({ errorMsg: 'Claude returned invalid JSON: Unexpected token. Raw: ACME SDN BHD DO-1' })).toBe('Claude returned invalid JSON');
+  expect(failureReason({ errorMsg: null, timedOut: true })).toBe('timed out');
 });

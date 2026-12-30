@@ -17,7 +17,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import postgres from 'postgres';
 import { callClaudeGrExtract, grnExamplesText } from '../src/scm/lib/grn-scan-extract.ts';
-import { compareGrnRead, copiedFromExamples, sameRead } from './lib/ab-grn-compare.mjs';
+import { compareGrnRead, copiedFromExamples, failureReason, sameRead } from './lib/ab-grn-compare.mjs';
 
 const MODE = (process.env.MODE || 'plan').toLowerCase();
 const N = Math.max(1, Math.min(60, Number(process.env.N || 20)));
@@ -57,7 +57,7 @@ try {
   const usage = { env: {}, feature: 'scan_gr', model: '', companyId: null, userId: null, waitUntil: null };
   const arms = { without: { ok: {}, n: {}, ms: 0, failed: 0 }, with: { ok: {}, n: {}, ms: 0, failed: 0 } };
   let read = 0, same = 0, copied = 0, docsWithCopies = 0, exampleChars = 0;
-  const differing = [];
+  const differing = [], reasons = {};
 
   async function readBoth(r) {
     const file = path.join(dir, r.id);
@@ -73,18 +73,21 @@ try {
     const readWith = async (text) => {
       const t0 = performance.now();
       const call = await callClaudeGrExtract(apiKey, [block], text, usage);
-      return { parsed: call.parsed, ms: performance.now() - t0 };
+      return { parsed: call.parsed, reason: call.parsed ? null : failureReason(call), ms: performance.now() - t0 };
     };
     const [without, withThem] = await Promise.all([readWith(''), readWith(examples)]);
     return { examples, truth: { doNo: r.delivery_note_ref, lines }, reads: { without, with: withThem } };
   }
 
   const done = [];
-  for (let i = 0; i < rows.length; i += AT_ONCE) done.push(...await Promise.all(rows.slice(i, i + AT_ONCE).map(readBoth)));
+  for (let i = 0; i < rows.length; i += AT_ONCE) {
+    done.push(...await Promise.all(rows.slice(i, i + AT_ONCE).map(readBoth)));
+    if (!done.some((d) => d?.reads.without.parsed || d?.reads.with.parsed)) { console.log(`stopped after ${done.length}: nothing could be read`); break; }
+  }
 
   for (const d of done) {
     if (!d) { console.log('skip one: file not readable'); continue; }
-    for (const arm of ['without', 'with']) if (!d.reads[arm].parsed) arms[arm].failed += 1;
+    for (const arm of ['without', 'with']) if (!d.reads[arm].parsed) { arms[arm].failed += 1; reasons[d.reads[arm].reason] = (reasons[d.reads[arm].reason] ?? 0) + 1; }
     if (!d.reads.without.parsed || !d.reads.with.parsed) continue;
     read += 1;
     exampleChars += d.examples.length;
@@ -111,7 +114,7 @@ try {
   console.log(JSON.stringify({
     documentsRead: read, identicalReads: same, valuesCopiedFromExamples: copied, documentsWithCopies: docsWithCopies,
     averageExampleTokens: read ? Math.round(exampleChars / read / 4) : null,
-    withoutExamples: report(arms.without), withExamples: report(arms.with), differing,
+    withoutExamples: report(arms.without), withExamples: report(arms.with), failureReasons: reasons, differing,
   }, null, 2));
 } finally {
   await sql.end();
