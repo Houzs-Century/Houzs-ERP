@@ -69,8 +69,6 @@ export async function grnReverseWouldGoNegative(
   for (const r of (balRows ?? []) as Array<{ item_code: string; variant_key: string | null; qty: number | null }>) {
     onHand.set(`${r.item_code}::${r.variant_key ?? ''}`, Number(r.qty ?? 0));
   }
-  /* On-hand alone misreads a bucket that was negative before the receipt: -2 then +4 leaves 2 on hand, so a GRN nobody
-     drew on read as consumed. FIFO lowers qty_remaining on any draw, so a lot still holding the qty was not touched. */
   const ownLeft = new Map<string, number>();
   if (grnId) {
     const { data: lots, error: lotErr } = await pgrestIn(sb

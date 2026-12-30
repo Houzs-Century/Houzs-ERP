@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { grnReverseWouldGoNegative } from './grn-reverse-guard';
 
-/* A PostgREST-shaped stub: every filter chains, awaiting it answers the table's rows. */
 const fakeSb = (tables: Record<string, unknown[]>) => ({
   from(table: string) {
     const rows = tables[table] ?? [];
