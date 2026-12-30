@@ -15,7 +15,7 @@ import { filterOutstandingGrnLines, notePoLabel } from '../../vendor/scm/lib/out
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
-import { BillDocPicker, type BillPickerAdapter } from '../../components/scm-v2/BillDocPicker';
+import { BillDocPicker, type BillPickerAdapter, type BillPickerColumn } from '../../components/scm-v2/BillDocPicker';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -33,6 +33,8 @@ export const GRN_BILL_ADAPTER: BillPickerAdapter<OutstandingGrnItem> = {
   currency: () => 'MYR',
   unavailable: () => null,
 };
+
+const NO_EXTRA_COLUMNS: BillPickerColumn<OutstandingGrnItem>[] = [];
 
 export const PurchaseInvoiceFromGrn = () => {
   const navigate = useNavigate();
@@ -294,7 +296,7 @@ export const PurchaseInvoiceFromGrn = () => {
         lines={visibleItems}
         adapter={GRN_BILL_ADAPTER}
         remainingHead="Remaining"
-        extraColumns={[]}
+        extraColumns={NO_EXTRA_COLUMNS}
         picks={picks}
         lockReason={(meta) => (activeSupplierId && activeSupplierId !== meta.supplierId
           ? 'Different supplier — clear your picks to bill this note instead'
