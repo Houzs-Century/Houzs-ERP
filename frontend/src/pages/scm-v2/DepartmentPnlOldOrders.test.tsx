@@ -2,8 +2,9 @@
    P&L in Performance; the server half is backend/tests/performanceBooksStart.test.ts. Made-up replies
    in the handler's shape. Pinned:
      • the pages say which orders count, only where the server names the day; Actual never does;
-     • a figure of orders says under its lines how many old ones it leaves out and what they would have
-       put there; they open on a press, and are still open on the way back from one of them;
+     • a figure of orders says over its lines how many old ones it leaves out and what they would have
+       put there; they open on a press, apart from the ones counted, and are still open on the way back
+       from one of them;
      • an order is marked as old at the end of its row: asked first, then every figure is read again;
        one left out counts again with no question; a refusal is said;
      • no such button on a figure of the books, nor in a company whose books have no start day. */
@@ -100,7 +101,7 @@ describe('which orders count', () => {
 });
 
 describe('the old orders a figure leaves out', () => {
-  test('under its lines: how many, what they would have put there, and, on a press, the orders themselves', async () => {
+  test('over its lines: how many, what they would have put there, and, on a press, the orders themselves, apart from the ones counted', async () => {
     draw(EXHIBITION);
     const panel = await openRow('Bedframe');
     const old = await within(panel).findByRole('region', { name: 'Old orders not counted' });
@@ -110,8 +111,11 @@ describe('the old orders a figure leaves out', () => {
     fireEvent.click(within(old).getByRole('button', { name: 'Show' }));
     expect(documents(old)).toEqual(['SO-8', 'SO-9']);
     expect(within(old).getByText('BUYER NINE')).toBeTruthy();
+    expect(within(panel).getByText('2 orders counted, RM 25,000.00:')).toBeTruthy();
+    expect(documents(panel)).toEqual(['SO-8', 'SO-9', 'SO-1', 'SO-2']);
     fireEvent.click(within(old).getByRole('button', { name: 'Hide' }));
     expect(documents(panel)).toEqual(['SO-1', 'SO-2']);
+    expect(within(panel).queryByText(/orders counted/)).toBeNull();
   });
 
   test('back from one of them, they are open as they were left', async () => {
@@ -147,6 +151,7 @@ describe("Finance's mark on an order", () => {
     draw(EXHIBITION);
     const panel = await openRow('Bedframe');
     const mark = await within(panel).findByRole('button', { name: 'Mark SO-1 as an old order' });
+    expect(mark.textContent).toBe('Mark as old');
     fireEvent.click(mark);
     const asked = await screen.findByRole('dialog');
     expect(asked.textContent).toContain('Is SO-1 an old order?');

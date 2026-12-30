@@ -101,7 +101,7 @@ function Head({ title, sub, count, ledger, onClose }: { title: string; sub: stri
 
 type RowPress = { label: string; says: (doc: string) => string; saving: string | null; press: (doc: string) => void };
 const pressColumn = ({ label, says, saving, press }: RowPress): Column<DrillRow> => ({
-  key: 'press', label: '', align: 'right', width: '92px', disableSort: true, disableFilter: true,
+  key: 'press', label: '', align: 'right', width: '104px', disableSort: true, disableFilter: true,
   render: ({ doc }) => doc && (
     <button type="button" className={s.press} aria-label={says(doc)} disabled={saving !== null} onClick={() => press(doc)}>{saving === doc ? 'Saving…' : label}</button>
   ),
@@ -139,6 +139,8 @@ const entryRow = (release: ReleaseEstimate | null) => (e: DeptEntry): DrillRow =
   sen: e.sen,
 });
 
+const countOf = (n: number, what: string): string => `${n.toLocaleString('en-US')} ${what}${n === 1 ? '' : 's'}`;
+
 function OrderLines({ rows, old }: { rows: DrillRow[]; old: OldOrders }) {
   const confirm = useConfirm();
   const { mutate, isPending, variables } = useSaveOldOrder();
@@ -146,27 +148,28 @@ function OrderLines({ rows, old }: { rows: DrillRow[]; old: OldOrders }) {
   const saving = isPending ? variables.docNo : null;
   const before = fmtDate(old.soldBefore);
   const leaveOut = useMemo<RowPress>(() => ({
-    label: 'Old order', says: (doc) => `Mark ${doc} as an old order`, saving,
+    label: 'Mark as old', says: (doc) => `Mark ${doc} as an old order`, saving,
     press: (doc) => void confirm({
       title: `Is ${doc} an old order?`,
       body: `An old order was sold before ${before} and keyed in again after. Performance stops counting it, on every page.\n\nThe order itself, Actual and its commission do not change, and you can count it again here at any time.`,
       confirmLabel: 'Yes, leave it out',
     }).then((yes) => { if (yes) mutate({ docNo: doc, old: true }); }),
   }), [before, confirm, mutate, saving]);
-  const countIt = useMemo<RowPress>(() => ({ label: 'Count it', says: (doc) => `Count ${doc} again`, saving, press: (doc) => mutate({ docNo: doc, old: false }) }), [mutate, saving]);
+  const countIt = useMemo<RowPress>(() => ({ label: 'Count again', says: (doc) => `Count ${doc} again`, saving, press: (doc) => mutate({ docNo: doc, old: false }) }), [mutate, saving]);
   const oldRows = useMemo(() => old.lines.map(entryRow(null)), [old]);
   return (
     <>
-      <Lines rows={rows} press={leaveOut} />
       {oldRows.length > 0 && (
         <section aria-label="Old orders not counted">
           <p className={s.old}>
-            {oldRows.length === 1 ? '1 old order' : `${oldRows.length.toLocaleString('en-US')} old orders`} not counted, RM {fmtMoney(old.totalSen)}: sold before {before} and keyed in again after.
+            {countOf(oldRows.length, 'old order')} not counted, RM {fmtMoney(old.totalSen)}: sold before {before} and keyed in again after.
             <button type="button" className={st.linesGl} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
           </p>
           {open && <Lines rows={oldRows} press={countIt} />}
         </section>
       )}
+      {open && oldRows.length > 0 && <p className={s.old}>{countOf(rows.length, 'order')} counted, RM {fmtMoney(rows.reduce((sum, r) => sum + r.sen, 0))}:</p>}
+      <Lines rows={rows} press={leaveOut} />
     </>
   );
 }

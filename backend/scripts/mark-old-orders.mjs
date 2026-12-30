@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// mark-old-orders.mjs — the Department P&L's "Old order" on a list of orders at
+// mark-old-orders.mjs — the Department P&L's "Mark as old" on a list of orders at
 // once, through the page's own handler (PUT /acc-events/departments/old-orders),
 // so each order's History reads exactly as a press on the page would. An order
 // marked is out of the Performance P&L: sold before the company's books start and

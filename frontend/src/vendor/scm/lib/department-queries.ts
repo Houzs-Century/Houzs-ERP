@@ -302,12 +302,11 @@ export function useDepartmentsOperation(from: string, to: string, enabled: boole
   });
 }
 
-const useReadAgain = (reads: ReadonlyArray<readonly string[]>) => {
+const useReadAgain = (andReads: ReadonlyArray<readonly string[]>) => {
   const qc = useQueryClient();
-  return async (): Promise<void> => { await Promise.all(reads.map((queryKey) => qc.invalidateQueries({ queryKey }))); };
+  return async (): Promise<void> => { await Promise.all([KEY, ...FORECAST_SPLITS, ...andReads].map((queryKey) => qc.invalidateQueries({ queryKey }))); };
 };
-const SETTING_READS = [KEY, ...FORECAST_SPLITS] as const;
-const useSettingSaved = () => useReadAgain(SETTING_READS);
+const useSettingSaved = () => useReadAgain([]);
 
 /** G&A's share, Operation's rate or merchandise's, each of the sales excluding service, in percent. */
 export type RateKey = 'ga' | 'operation' | 'merchandise';
@@ -349,12 +348,11 @@ export function useSaveShowroomAccounts() {
   });
 }
 
-const PERFORMANCE_READS = [...SETTING_READS, ['report-pnl-views'], ['finance-dashboard']] as const;
 /** An order marked as old, so Performance leaves it out, or its mark taken away, so it counts again (owner 2026-12-30). */
 export function useSaveOldOrder() {
   return useMutation({
     mutationFn: (mark: { docNo: string; old: boolean }) => authedFetch<{ ok: true }>('/acc-events/departments/old-orders', { method: 'PUT', body: JSON.stringify(mark) }),
-    onSuccess: useReadAgain(PERFORMANCE_READS),
+    onSuccess: useReadAgain([['report-pnl-views'], ['finance-dashboard']]),
     onError: writeFailedAs('Order not changed'),
   });
 }
