@@ -1,4 +1,4 @@
--- 20261230T1100_scm_acc_old_orders.sql
+-- 20261230T1200_scm_acc_old_orders.sql
 -- REVERSAL: deploy the previous Worker first (the Performance P&L reads this table, and
 --   PUT /acc-events/departments/old-orders writes it), then (the marks live only here:
 --   export them before dropping it)
