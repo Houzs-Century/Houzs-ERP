@@ -9,7 +9,7 @@ vi.mock('../../vendor/scm/lib/mutation-error', () => ({ writeFailedAs: () => () 
 
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
 import {
-  useAcquirerSetup, useSaveAcquirerSetup, useSettlementBatches, useSettlementBatch, useSettlementBatchRow, BATCH_DETAIL_STALE_MS,
+  useAcquirerSetup, useSaveAcquirerSetup, useSettlementBatches, useSettlementBatch, useSettlementBatchRow, useSettlementBatchDetails, BATCH_DETAIL_STALE_MS, REPORTS_AT_ONCE,
   useUploadStatement, useConfirmSettlementRow, useConfirmMatched, useIgnoreSettlementRow,
   useSettlementWatchlist, usePayouts, useUploadPayoutAdvice,
 } from './settlement-queries';
@@ -42,6 +42,23 @@ describe('the reads', () => {
     const one = renderHook(() => useSettlementBatch(9), { wrapper });
     await waitFor(() => expect(one.result.current.isSuccess).toBe(true));
     expect(mockedFetch).toHaveBeenCalledWith('/accounting/settlement/batches/9');
+  });
+
+  test('a list reads its reports a few at a time, and an opened report does not wait for them', async () => {
+    const waiting: Array<() => void> = [];
+    mockedFetch.mockImplementation(() => new Promise((resolve) => { waiting.push(() => resolve({ rows: [] })); }));
+    const list = renderHook(() => useSettlementBatchDetails([1, 2, 3, 4, 5, 6]), { wrapper });
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(REPORTS_AT_ONCE));
+
+    renderHook(() => useSettlementBatch(9), { wrapper });
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith('/accounting/settlement/batches/9'));
+    expect(mockedFetch).toHaveBeenCalledTimes(REPORTS_AT_ONCE + 1);
+
+    waiting.splice(0).forEach((answer) => answer());
+    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(7));
+    waiting.splice(0).forEach((answer) => answer());
+    await waitFor(() => expect(list.result.current.loading).toBe(false));
+    expect(list.result.current.details).toHaveLength(6);
   });
 
   test('useSettlementBatch stays idle until there is a batch to read', () => {

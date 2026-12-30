@@ -368,6 +368,13 @@ export function scopeToCompany<Q>(query: Q, c: CompanyScopeCtx): Q {
   return query;
 }
 
+/** scopeToCompany's rule for rows already read: the same company, checked on `company_id`. */
+export function rowsInCompany<T extends { company_id?: number | string | null }>(rows: readonly T[], c: CompanyScopeCtx): T[] {
+  const id = activeCompanyId(c);
+  if (id != null) return rows.filter((r) => Number(r.company_id) === Number(id));
+  return allowedCompanyIds(c) !== undefined ? [] : [...rows];
+}
+
 /**
  * CROSS-COMPANY: widen a supabase-js query to every company the caller may see.
  * No-op when the allow-list is empty (unresolved). Returns the builder for

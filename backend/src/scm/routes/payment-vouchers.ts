@@ -70,6 +70,7 @@ import { finishPostedVoucher, finishCancelledVoucher } from './payment-vouchers-
 import { normalizeVendor } from '../../acc/bill-extract';
 import { extractBillsHandler, splitPdfHandler, enqueueBillReadsHandler, pollBillReadsHandler } from './pv-extract';
 import { lineAccountsHandler } from './pv-line-accounts';
+import { eager } from '../lib/concurrency';
 import { HEADER, SUPPLIER_EMBED, journalNumbers, listPaymentVouchersHandler } from './payment-vouchers-list';
 import { describeVouchers, payToFields, payToUpdates, PAY_TO_AUDIT_FIELDS } from './payment-vouchers-describe';
 import { paymentListingHandler } from './payment-vouchers-listing';
@@ -365,19 +366,25 @@ paymentVouchers.get('/:id', async (c) => {
       status: inv?.status ?? null,
     };
   });
-  const jn = await journalNumbers(sb, c, [String((h.data as { pv_number: string }).pv_number)]);
-  if (!jn.ok) return c.json({ error: 'load_failed', reason: jn.reason }, 500);
-  const described = await describeVouchers(sb, c, [h.data as Record<string, unknown> & { id: string }]);
-  if (!described.ok) return c.json({ error: 'load_failed', reason: described.reason }, 500);
   const head = h.data as { status?: string; purpose?: string | null; pv_number?: string };
   const rawAllocs = (a.data ?? []) as Array<{ applied_sen?: number | null; settled_at?: string | null }>;
+  const partlyApplied = rawAllocs.some((r) => Number(r.applied_sen ?? 0) > 0);
+  const numbering = eager(journalNumbers(sb, c, [String((h.data as { pv_number: string }).pv_number)]));
+  const describing = eager(describeVouchers(sb, c, [h.data as Record<string, unknown> & { id: string }]));
+  const liveEntry = head.status === 'CANCELLED' && !partlyApplied && head.pv_number
+    ? eager((async () => scopeToCompany(sb.from('journal_entries')
+      .select('id').eq('source_type', 'PV').eq('source_doc_no', head.pv_number).or('reversed.is.null,reversed.eq.false'), c).limit(1))())
+    : null;
+  const jn = (await numbering)();
+  if (!jn.ok) return c.json({ error: 'load_failed', reason: jn.reason }, 500);
+  const described = (await describing)();
+  if (!described.ok) return c.json({ error: 'load_failed', reason: described.reason }, 500);
   let unfinished: 'post' | 'cancel' | null = null;
   if (head.status === 'POSTED' && normalizePurpose(head.purpose ?? null) === 'SUPPLIER_PAYMENT' && rawAllocs.some((r) => !r.settled_at)) unfinished = 'post';
   if (head.status === 'CANCELLED') {
-    if (rawAllocs.some((r) => Number(r.applied_sen ?? 0) > 0)) unfinished = 'cancel';
-    else if (head.pv_number) {
-      const { data: liveJe, error: liveErr } = await scopeToCompany(sb.from('journal_entries')
-        .select('id').eq('source_type', 'PV').eq('source_doc_no', head.pv_number).or('reversed.is.null,reversed.eq.false'), c).limit(1);
+    if (partlyApplied) unfinished = 'cancel';
+    else if (liveEntry) {
+      const { data: liveJe, error: liveErr } = (await liveEntry)();
       if (liveErr) return c.json({ error: 'load_failed', reason: liveErr.message }, 500);
       if (((liveJe ?? []) as unknown[]).length > 0) unfinished = 'cancel';
     }

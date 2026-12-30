@@ -138,8 +138,8 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   displayed rows, so a stored result can never be safely post-filtered.
 - The PO / GRN / PI / SO **list** enrichments read a second stored run,
   `scm.mrp_list_snapshots` (undated included), refreshed by the same cron and
-  writes (`lib/list-mrp-source.ts`). Older than 45 min or missing = live, and
-  the list says so; **Refresh** recomputes at most once a minute. Each list
+  writes (`lib/list-mrp-source.ts`). Older than its next refresh plus
+  15 min (45 min in office hours, 75 at night and on Sunday) or missing = live, and the list says so; **Refresh** recomputes at most once a minute. Each list
   shows "MRP as of hh:mm". SO detail coverage reads the same snapshot, and runs
   live only when that order was saved after it (`SO_COVERAGE_FROM_SNAPSHOT`).
 - The cron refreshes both snapshots every 30 min in office hours (:15 and :45,

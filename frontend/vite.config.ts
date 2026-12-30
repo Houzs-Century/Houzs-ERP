@@ -212,7 +212,9 @@ export default defineConfig(({ mode }) => {
       // HOOKKA's resolveDependencies trick.
       modulePreload: {
         resolveDependencies: (_filename, deps) =>
-          deps.filter((d) => !/(jspdf|xlsx|leaflet)/i.test(d)),
+          deps.filter((d) => !/(jspdf|xlsx|leaflet)/i.test(d)
+            // Loaded by index.html before any page asks: naming them in each page's list only made the first file bigger.
+            && !/\/(initial-core|initial-app|react-vendor|lucide-initial|rolldown-runtime)-/.test(d)),
       },
       rollupOptions: {
         // Cast is type-only: `codeSplitting` is Rolldown's chunking API, which
@@ -253,10 +255,31 @@ export default defineConfig(({ mode }) => {
                 priority: 30,
               },
               {
+                // The shell code the pages use too. Kept apart from the list of
+                // pages (App.tsx, main.tsx): that list names every page file, so
+                // together, one changed page renamed the shared file and with it
+                // 3 of 4 files of the app, downloaded again after each release.
+                // scripts/check-release-renames.mjs watches this.
+                name: "initial-core",
+                test: (id: string) => !id.includes("node_modules") && !/[\\/]src[\\/](?:App|main)\.tsx/.test(id),
+                tags: ["$initial"],
+                minShareCount: 2,
+                priority: 11,
+              },
+              {
                 name: "initial-app",
                 test: (id: string) => !id.includes("node_modules"),
                 tags: ["$initial"],
                 priority: 10,
+              },
+              {
+                // Tiny modules that 30 or more pages use travel together: a
+                // sales order page fetched 126 files of code, now 88.
+                name: "shared-small",
+                test: (id: string) => !id.includes("node_modules"),
+                minShareCount: 30,
+                maxModuleSize: 3000,
+                priority: 5,
               },
             ],
             // Everything else: let Rolldown assign the chunk from what actually

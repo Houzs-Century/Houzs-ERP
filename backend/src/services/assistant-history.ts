@@ -75,7 +75,8 @@ export async function appendExchange(
     agents?: AgentRef[];
     degraded?: boolean;
   },
-): Promise<void> {
+): Promise<string> {
+  const answerId = crypto.randomUUID();
   const base = Date.now();
   const userTs = new Date(base).toISOString();
   const asstTs = new Date(base + 1).toISOString();
@@ -88,7 +89,7 @@ export async function appendExchange(
     "INSERT INTO assistant_messages (id, conversation_id, user_id, role, content, agents, degraded, created_at) VALUES (?,?,?,?,?,?,?,?)",
   )
     .bind(
-      crypto.randomUUID(),
+      answerId,
       p.conversationId,
       p.userId,
       "assistant",
@@ -103,6 +104,7 @@ export async function appendExchange(
   )
     .bind(asstTs, p.conversationId, p.userId)
     .run();
+  return answerId;
 }
 
 /** The caller's live threads, newest first. */

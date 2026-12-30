@@ -244,29 +244,32 @@ export async function stampPoListGrns<R extends { id: string }>(
   }
   const poIds = rows.map((r) => r.id);
 
-  const { data: headerRows, error: hErr } = await chunkIn<GrnRow>(poIds, (batch, from, to) =>
-    (sb as GrnReader)
-      .from('grns')
-      .select('id, purchase_order_id, grn_number, received_at')
-      .in('purchase_order_id', batch)
-      .neq('status', 'CANCELLED')
-      .order('grn_number', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, to));
+  const [{ data: headerRows, error: hErr }, itemRead] = await Promise.all([
+    chunkIn<GrnRow>(poIds, (batch, from, to) =>
+      (sb as GrnReader)
+        .from('grns')
+        .select('id, purchase_order_id, grn_number, received_at')
+        .in('purchase_order_id', batch)
+        .neq('status', 'CANCELLED')
+        .order('grn_number', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to)),
+    includeLineLinked ? chunkIn<PoItemRow>(poIds, (batch, from, to) =>
+      (sb as PlainInReader<PoItemRow>)
+        .from('purchase_order_items')
+        .select('id, purchase_order_id')
+        .in('purchase_order_id', batch)
+        .order('id', { ascending: true })
+        .range(from, to)) : null,
+  ]);
   if (hErr) return { error: hErr.message, rows: [] };
   const headerLinks = headerRows
     .filter((g) => g.purchase_order_id)
     .map((g) => ({ poId: g.purchase_order_id as string, grnId: g.id, grnNumber: g.grn_number, receivedAt: g.received_at }));
 
   let lineLinks: Array<{ poId: string; grnId: string; grnNumber: string | null; receivedAt: string | null; cancelled: boolean }> = [];
-  if (includeLineLinked) {
-    const { data: itemRows, error: iErr } = await chunkIn<PoItemRow>(poIds, (batch, from, to) =>
-      (sb as PlainInReader<PoItemRow>)
-        .from('purchase_order_items')
-        .select('id, purchase_order_id')
-        .in('purchase_order_id', batch)
-        .order('id', { ascending: true })
-        .range(from, to));
+  if (itemRead) {
+    const { data: itemRows, error: iErr } = itemRead;
     if (iErr) return { error: iErr.message, rows: [] };
     const itemToPo = new Map<string, string>();
     for (const it of itemRows) if (it.purchase_order_id) itemToPo.set(it.id, it.purchase_order_id);

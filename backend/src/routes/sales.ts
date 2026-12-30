@@ -4,9 +4,13 @@ import type { Env } from "../types";
 import { requirePageAccess, requirePageAccessOrSalesView } from "../middleware/auth";
 import { getDb } from "../db/client";
 import { sales_entries, users, projects } from "../db/schema";
-import { and, desc, eq, gte, ilike, isNull, lte, or, sql } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { syncFinanceRollup } from "../services/projects";
+import { isDirectorUser, isSalesUser } from "../services/pmsAccess";
+import { hasPermission } from "../services/permissions";
+import type { AuthUser } from "../services/auth";
+import { subtreeUserIds } from "../services/orgScope";
 import {
   nextSalesEntryDocNo,
   replaceItems,
@@ -173,12 +177,21 @@ async function logSalesActivity(
   }
 }
 
-function buildOwnershipWhere(user: any, canManage: boolean) {
-  if (canManage) return { sql: "", binds: [] as any[] };
-  if (user?.scope_to_pic) {
-    return { sql: "s.created_by = ?", binds: [user.id] };
+type Ownership = { ids: number[]; bySalesPerson: boolean } | null;
+async function ownershipOf(env: Env, user: AuthUser, canManage: boolean): Promise<Ownership> {
+  if (canManage) return null;
+  if (isSalesUser(user) && !isDirectorUser(user) && !hasPermission(user.permissions_set ?? user.permissions, "scm.so.view_all")) {
+    return { ids: await subtreeUserIds(env, user.id), bySalesPerson: true };
   }
-  return { sql: "", binds: [] as any[] };
+  return user?.scope_to_pic ? { ids: [user.id], bySalesPerson: false } : null;
+}
+
+function buildOwnershipWhere(owned: Ownership) {
+  if (!owned) return { sql: "", binds: [] as number[] };
+  const marks = owned.ids.map(() => "?").join(",");
+  return owned.bySalesPerson
+    ? { sql: `(s.created_by IN (${marks}) OR s.sales_person_id IN (${marks}))`, binds: [...owned.ids, ...owned.ids] }
+    : { sql: `s.created_by IN (${marks})`, binds: [...owned.ids] };
 }
 
 app.get("/entries", requirePageAccessOrSalesView("sales"), async (c) => {
@@ -234,7 +247,7 @@ app.get("/entries", requirePageAccessOrSalesView("sales"), async (c) => {
     binds.push(QUICK_LOG_SENTINEL);
   }
 
-  const ownership = buildOwnershipWhere(user, canManage);
+  const ownership = buildOwnershipWhere(await ownershipOf(c.env, user, canManage));
   if (ownership.sql) where.push(ownership.sql);
   const fullWhere = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const fullBinds = [...binds, ...ownership.binds];
@@ -346,8 +359,10 @@ app.get("/entries/export", requirePageAccess("sales"), async (c) => {
       )!
     );
   }
-  if (!canManage && user?.scope_to_pic) {
-    conds.push(eq(sales_entries.created_by, user.id));
+  const owned = await ownershipOf(c.env, user, canManage);
+  if (owned) {
+    const mine = inArray(sales_entries.created_by, owned.ids);
+    conds.push(owned.bySalesPerson ? or(mine, inArray(sales_entries.sales_person_id, owned.ids))! : mine);
   }
 
   const rows = await db
@@ -586,7 +601,9 @@ app.get("/entries/:id", requirePageAccess("sales"), async (c) => {
     .first<any>();
   if (!row) return c.json({ error: "Not found" }, 404);
 
-  if (!canManage && user?.scope_to_pic && row.created_by !== user.id) {
+  const owned = await ownershipOf(c.env, user, canManage);
+  const theirs = (id: unknown) => owned!.ids.includes(Number(id));
+  if (owned && !theirs(row.created_by) && !(owned.bySalesPerson && theirs(row.sales_person_id))) {
     return c.json({ error: "Not found" }, 404);
   }
 

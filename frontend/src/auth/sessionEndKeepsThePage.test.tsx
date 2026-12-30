@@ -169,6 +169,16 @@ describe.each([["computer", false], ["phone", true]])("the session ends on the %
     expect(reloaded).not.toHaveBeenCalled();
   });
 
+  it("drops the saved print previews while the page stays covered", async () => {
+    const dropped = vi.fn(async (_name: string) => true);
+    vi.stubGlobal("caches", { delete: dropped });
+    await open(false);
+    dropped.mockClear();
+    await endSession();
+    expect(cover()).not.toBeNull();
+    expect(dropped).toHaveBeenCalledWith("houzs-print-preview");
+  });
+
   it("with nothing typed: says why, and anyone may sign in", async () => {
     await open(phone);
     await endSession();

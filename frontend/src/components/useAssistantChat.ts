@@ -9,6 +9,7 @@ export interface AgentRef {
 export interface Msg {
   role: "user" | "bot";
   text: string;
+  id?: string | null;
   agents?: AgentRef[];
   degraded?: boolean;
 }
@@ -19,7 +20,7 @@ export interface ConversationSummary {
   updated_at: string;
 }
 
-type ChatResponse = { answer: string; agents: AgentRef[]; degraded: boolean; conversationId?: string | null };
+type ChatResponse = { answer: string; agents: AgentRef[]; degraded: boolean; conversationId?: string | null; messageId?: string | null };
 
 /** Starter prompts shown on the empty state — shared so both surfaces suggest
  *  the same things. */
@@ -93,7 +94,7 @@ export function useAssistantChat(): AssistantChatController {
         d = res.data;
       }
       if (d.conversationId) setConversationId(d.conversationId);
-      setMsgs((m) => [...m, { role: "bot", text: d.answer, agents: d.agents, degraded: d.degraded }]);
+      setMsgs((m) => [...m, { role: "bot", text: d.answer, agents: d.agents, degraded: d.degraded, id: d.messageId }]);
     } catch (e) {
       setMsgs((m) => [
         ...m,
@@ -146,7 +147,7 @@ export function useAssistantChat(): AssistantChatController {
         data: { conversation: { id: string; title: string | null }; messages: Msg[] };
       }>(`/api/assistant/conversations/${id}/messages`);
       setConversationId(id);
-      setMsgs((res.data.messages ?? []).map((m) => ({ role: m.role, text: m.text, agents: m.agents, degraded: m.degraded })));
+      setMsgs((res.data.messages ?? []).map((m) => ({ id: m.id, role: m.role, text: m.text, agents: m.agents, degraded: m.degraded })));
       setHistoryView(false);
     } catch {
     } finally {

@@ -68,3 +68,11 @@ export async function soLineOverConvertRefusal(
   const requested = Math.max(0, Number(requestedQty ?? 0));
   return requested > remaining ? { soItemId, requested, remaining } : null;
 }
+
+/** The sentence a purchase order sends for an over-order. Goods receipt shares the code, and its screen sentence is about receiving. */
+export function overConvertMessage(o: { requested: number; remaining: number }): string {
+  const left = Math.max(0, o.remaining);
+  return left <= 0
+    ? `This sales-order line is already fully ordered on other purchase orders, so ${o.requested} more cannot be added. Check the purchase orders already raised for it.`
+    : `Only ${left} of this sales-order line is still to be ordered, but ${o.requested} was entered. Lower the quantity to ${left} or less.`;
+}

@@ -15,12 +15,16 @@
 //                                  payment request for Finance, the caller's
 //                                  own (owner 2026-10-14; lib/refund-request.ts)
 //   GET  /:docNo/convert-sources   the orders THIS order may draw on
-//                                  (?also=SO-a,SO-b names orders outright)
+//                                  (?also=SO-a,SO-b names orders outright;
+//                                  a salesperson, those they may see)
 //   GET  /cancelled-with-money     Finance's list: cancelled orders still
 //                                  holding money (?phone= narrows it to one
 //                                  customer's, for a page with no order yet)
 //   GET  /with-money               the same for orders of ANY status — the
-//                                  Sales Orders list's bar, the New SO page
+//                                  Sales Orders list's bar, the New SO page.
+//                                  Both lists: a salesperson gets the orders
+//                                  their order list shows, unless ?phone= is a
+//                                  complete number
 //   GET  /convert-search?q=        the Convert pickers' type-ahead: orders
 //                                  whose number, customer or phone holds q,
 //                                  with money to move, those the caller sees
@@ -34,6 +38,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { applySoScope, resolveSalesScopeIds } from '../lib/salesScope';
 import { canViewAllSalesOrders } from '../lib/houzs-perms';
 import { convertSources, orderMoney, ordersWithMoney, searchConvertSources } from '../lib/so-money';
+import { completePhone, salesRepSoScopeIds, soDocNosInSight } from '../lib/so-self-scope';
 import { raiseRefundRequest, readRefundAsk } from '../lib/refund-request';
 import { fmtSen } from '../shared/format';
 
@@ -90,7 +95,9 @@ export const soConvertSourcesHandler = async (c: Ctx): Promise<Response> => {
   const row = so as { company_id: number | null; customer_id: string | null; debtor_code: string | null; debtor_name: string | null; phone: string | null } | null;
   if (!row || Number(row.company_id) !== co.companyId) return c.json({ error: 'not_found' }, 404);
   const also = String(c.req.query('also') ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  const r = await convertSources(sb, co.companyId, { customerId: row.customer_id, debtorCode: row.debtor_code, debtorName: row.debtor_name, phone: row.phone, also, exclude: docNo });
+  const seen = also.length > 0 && (await salesRepSoScopeIds(c)) ? await soDocNosInSight(c, also) : { ok: true as const, ids: also };
+  if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+  const r = await convertSources(sb, co.companyId, { customerId: row.customer_id, debtorCode: row.debtor_code, debtorName: row.debtor_name, phone: row.phone, also: seen.ids, exclude: docNo });
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   return c.json({ sources: r.sources });
 };
@@ -98,7 +105,9 @@ export const soConvertSourcesHandler = async (c: Ctx): Promise<Response> => {
 const withMoney = (cancelledOnly: boolean) => async (c: Ctx): Promise<Response> => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
-  const r = await ordersWithMoney(c.get('supabase'), co.companyId, { phone: String(c.req.query('phone') ?? '').trim() || null, cancelledOnly });
+  const phone = String(c.req.query('phone') ?? '').trim() || null;
+  const repIds = completePhone(phone) ? null : await salesRepSoScopeIds(c);
+  const r = await ordersWithMoney(c.get('supabase'), co.companyId, { phone, cancelledOnly, scope: (q) => applySoScope(q, repIds) });
   if (!r.ok) return c.json({ error: 'load_failed', reason: r.reason }, 500);
   return c.json({ orders: r.rows, totalRemainingSen: r.rows.reduce((s, x) => s + x.remainingSen, 0) });
 };

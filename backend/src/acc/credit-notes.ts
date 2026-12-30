@@ -181,7 +181,10 @@ export async function insertCreditNote(sb: Db, p: InsertCreditNoteInput): Promis
 
 type Booked = { ok: true; jeNo: string; status: 'posted' | 'already_posted' } | { ok: false; status: string; reason: string };
 
-async function bookNote(sb: Db, p: { companyId: number; note: Row; edited: boolean }): Promise<Booked> {
+/** Why a posted note's entry is written again: the words its contra and its new entry carry; a first entry has none. */
+export type RepostWhy = 'edited' | 'posted again with the cost it releases';
+
+async function bookNote(sb: Db, p: { companyId: number; note: Row; because: RepostWhy | null; takenBeforeSen: number | null }): Promise<Booked> {
   const note = p.note;
   const { data: lineRows, error: lErr } = await sb.from('acc_credit_note_lines')
     .select(CREDIT_NOTE_LINE).eq('company_id', p.companyId).eq('note_id', note.id).order('line_no');
@@ -216,7 +219,7 @@ async function bookNote(sb: Db, p: { companyId: number; note: Row; edited: boole
   } else if (kind === 'CN') {
     const release = await depositCostRelease(sb, {
       companyId: p.companyId, noteId: String(note.id), sourceDocNo: note.source_doc_no == null ? null : String(note.source_doc_no),
-      thisSen: lines.reduce((t, l) => t + l.amountSen, 0),
+      thisSen: lines.reduce((t, l) => t + l.amountSen, 0), priorSen: p.takenBeforeSen,
     });
     if (!release.ok) return { ok: false, status: 'deposit_cost_read_failed', reason: release.reason };
     if (release.sen > 0) {
@@ -232,7 +235,7 @@ async function bookNote(sb: Db, p: { companyId: number; note: Row; edited: boole
     entryDate: String(note.note_date),
     sourceType: kind,
     sourceDocNo: String(note.note_number),
-    narration: `${NOTE_KIND_WORD[kind]} ${note.note_number} — ${party.name ?? party.code ?? 'party'}${note.reason ? ` (${note.reason})` : ''}${p.edited ? ' — edited' : ''}`,
+    narration: `${NOTE_KIND_WORD[kind]} ${note.note_number} — ${party.name ?? party.code ?? 'party'}${note.reason ? ` (${note.reason})` : ''}${p.because === null ? '' : ` — ${p.because}`}`,
     lines: ruleLines,
   });
   if (!je.ok) return { ok: false, status: je.status, reason: (je as { reason?: string }).reason ?? je.status };
@@ -244,7 +247,7 @@ async function bookNote(sb: Db, p: { companyId: number; note: Row; edited: boole
 export async function postCreditNote(sb: Db, p: { companyId: number; note: Row; actor: string | null }): Promise<Booked> {
   const note = p.note;
   if (note.status === 'CANCELLED') return { ok: false, status: 'cancelled', reason: `${note.note_number} is cancelled.` };
-  const je = await bookNote(sb, { companyId: p.companyId, note, edited: false });
+  const je = await bookNote(sb, { companyId: p.companyId, note, because: null, takenBeforeSen: null });
   if (!je.ok) return je;
   if (note.status === 'DRAFT') {
     const { error: upErr } = await sb.from('acc_credit_notes').update({
@@ -258,21 +261,23 @@ export async function postCreditNote(sb: Db, p: { companyId: number; note: Row; 
 /** A posted note's journal written again for the note as it now stands (owner
     2026-12-29: 「可以做了」 — as a posted supplier bill's): the old entry gets
     its contra on the note's old date, the fresh one is dated as the note now
-    is, and the note names it. One transaction with the edit, or neither. */
+    is, and the note names it. One transaction with the edit, or neither.
+    `takenBeforeSen`: what the notes before it took back of its deposit invoice
+    when they are posted again with it, else null. */
 export async function repostCreditNote(
   sb: Db,
-  p: { companyId: number; note: Row; oldDate: string },
+  p: { companyId: number; note: Row; oldDate: string; because: RepostWhy; takenBeforeSen: number | null },
 ): Promise<{ ok: true; jeNo: string; note: Row } | { ok: false; status: string; reason: string }> {
   const kind = String(p.note.kind) as NoteKind;
   const rev = await reverseJournal(sb, {
     sourceType: kind,
     sourceDocNo: String(p.note.note_number),
     companyId: p.companyId,
-    narration: (orig) => `Reversal of ${orig.je_no} — ${NOTE_KIND_WORD[kind].toLowerCase()} ${p.note.note_number} edited`,
+    narration: (orig) => `Reversal of ${orig.je_no} — ${NOTE_KIND_WORD[kind].toLowerCase()} ${p.note.note_number} ${p.because}`,
     entryDate: p.oldDate,
   });
   if (!rev.ok) return { ok: false, status: rev.status, reason: (rev as { reason?: string }).reason ?? rev.status };
-  const je = await bookNote(sb, { companyId: p.companyId, note: p.note, edited: true });
+  const je = await bookNote(sb, { companyId: p.companyId, note: p.note, because: p.because, takenBeforeSen: p.takenBeforeSen });
   if (!je.ok) return je;
   const { data, error } = await sb.from('acc_credit_notes').update({ je_no: je.jeNo })
     .eq('company_id', p.companyId).eq('id', p.note.id).select(CREDIT_NOTE_HEADER).single();

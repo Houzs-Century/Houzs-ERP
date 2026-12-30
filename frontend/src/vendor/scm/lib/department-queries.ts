@@ -12,6 +12,7 @@
 
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { retryUnlessClientError } from '../../../lib/retryPolicy';
+import type { OpexRate } from '../../shared/opex-rate';
 import type { LaidNode, PnlBlock, PnlLaid } from '../../shared/report-laying';
 import { authedFetch } from './authed-fetch';
 import { FORECAST_SPLITS } from './forecast-queries';
@@ -59,6 +60,10 @@ export type CommissionStandIn = { code: string; months: string[] };
 /** On orders, in a company selling at fairs (owner 2026-12-16): the account that shows Project Overview's Setup of
     each fair in the month it starts, in place of the bills booked for those fairs; null where the booth setup is as booked. */
 export type BoothSetup = { code: string };
+/** On orders, in a company with no Operation department (owner 2026-12-29: 「应该是用percentage的16%， above 400k 14%」): the
+    rates its operating and logistics are at, each place's on its own sales excluding service, and the accounts they stand in
+    for, the first the one that shows them, each with the accounts under it. */
+export type OperatingRate = OpexRate & { accounts: string[] };
 
 /** A charge between departments month by month (owner 2026-12-03): who pays it, who is paid, its
     rate of the month's sales excluding service (null: the in-house trips, priced trip by trip). */
@@ -94,6 +99,7 @@ export type DepartmentsAll = DepartmentPlan & {
   commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
   boothSetup: BoothSetup | null;
+  operating: OperatingRate | null;
 };
 
 export type GaTeam = 'DIRECTOR OFFICE' | 'FINANCE' | 'HR' | 'IT' | 'MANAGEMENT' | 'OTHER';
@@ -181,6 +187,7 @@ export type DepartmentView = {
   commissionBills: boolean;
   commissionStandIn: CommissionStandIn | null;
   boothSetup: BoothSetup | null;
+  operating: OperatingRate | null;
   showrooms: ShowroomsView | null;
 };
 
@@ -295,6 +302,16 @@ export type RateKey = 'ga' | 'operation' | 'merchandise';
 export function useSaveDepartmentRate() {
   return useMutation({
     mutationFn: (body: { dept: RateKey; pct: number }) => authedFetch<{ ok: true }>('/acc-events/departments/rate', { method: 'PUT', body: JSON.stringify(body) }),
+    onSuccess: useSettingSaved(),
+    onError: writeFailedAs('Rate not saved'),
+  });
+}
+
+/** Operating and logistics' rate, and the one of a month above an amount in sen (null: one rate whatever the month sells). */
+export function useSaveOperatingRate() {
+  return useMutation({
+    mutationFn: (rate: { pct: number; above: { sen: number; pct: number } | null }) =>
+      authedFetch<{ ok: true }>('/acc-events/departments/rate', { method: 'PUT', body: JSON.stringify({ dept: 'operating', ...rate }) }),
     onSuccess: useSettingSaved(),
     onError: writeFailedAs('Rate not saved'),
   });

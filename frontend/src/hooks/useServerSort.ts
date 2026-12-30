@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 /**
  * Server-side sort state for paginated list pages.
@@ -15,10 +15,11 @@ import { useCallback, useState } from "react";
  * use it to reset pagination back to page 1 (otherwise you'd land on
  * page 5 of a freshly-sorted result, which is rarely what you want).
  *
- * Deliberately minimal: no localStorage, no URL sync. The DataTable
- * itself persists the local SortState (asc/desc/none) for header
- * arrow display, so a refresh restores the visual but re-fetches
- * unsorted on first load — fine for our usage.
+ * The DataTable remembers the sort and reports it once when it is first
+ * drawn. A page showing the table waits for `sortKnown` before it asks for
+ * the list; without it the list is asked for twice, unsorted then sorted.
+ * That first report is not a change: it leaves the page number in the
+ * address alone.
  */
 export type SortDir = "asc" | "desc";
 export interface SortState {
@@ -28,17 +29,24 @@ export interface SortState {
 
 export function useServerSort(onChange?: () => void) {
   const [sort, setSort] = useState<SortState | null>(null);
+  const [sortKnown, setSortKnown] = useState(false);
+  const last = useRef<string | null | undefined>(undefined);
 
   const handleSortChange = useCallback(
     (next: SortState | null) => {
+      const reported = next ? `${next.key}:${next.dir}` : null;
+      const changed = last.current !== undefined && last.current !== reported;
+      last.current = reported;
       setSort(next);
-      onChange?.();
+      setSortKnown(true);
+      if (changed) onChange?.();
     },
     [onChange]
   );
 
   return {
     sort,
+    sortKnown,
     sortParams: {
       sort_by: sort?.key,
       sort_dir: sort?.dir,

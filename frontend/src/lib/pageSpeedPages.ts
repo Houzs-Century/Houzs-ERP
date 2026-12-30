@@ -1,5 +1,6 @@
 import { routePatternMatches, STAFF_ROUTE_PATTERNS } from "../routing/routeManifest";
 import type { PageSpeedRow } from "./pageSpeed";
+import type { RequestTimes } from "./requestTimes";
 
 const STAFF_PAGE_ON_PHONE = "phone:staff-page";
 const paramCount = (pattern: string): number => pattern.split("/:").length - 1;
@@ -36,4 +37,13 @@ export function toPatternRows(rows: PageSpeedRow[]): PageSpeedRow[] {
     sum.stuck_n += row.stuck_n;
   }
   return [...out.values()];
+}
+
+/** The requests behind the pages, under the same names; a request of an unlisted page is only counted. */
+export function toPatternRequests(requests: RequestTimes): RequestTimes {
+  const slow = requests.slow.flatMap((row) => {
+    const page = patternName(row.page);
+    return page ? [{ ...row, page }] : [];
+  });
+  return { ...requests, slow };
 }

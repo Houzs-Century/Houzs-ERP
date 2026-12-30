@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { StaffRoutes } from "../App";
+import { pageTable } from "../lib/pageTable";
 import { PhoneFrameContext, type FrameHead } from "./phoneFrame";
 import { PullToRefresh, PullToRefreshGuardProvider } from "../components/PullToRefresh";
 
 export function MobileStaffPage({ title, onBack }: { title: string; onBack: () => void }) {
+  const { StaffRoutes } = pageTable();
   const [head, setHead] = useState<FrameHead | null>(null);
   return (
     <div className="hz-staff-page fixed inset-0 flex flex-col bg-surface pt-[env(safe-area-inset-top)]">

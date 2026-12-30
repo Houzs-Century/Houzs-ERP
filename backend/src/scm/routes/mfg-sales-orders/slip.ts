@@ -1,6 +1,7 @@
 import type { Hono } from 'hono';
 import type { Env, Variables } from '../../env';
 import { scopeToCompany } from '../../lib/companyScope';
+import { salesRepSoGate } from '../../lib/so-self-scope';
 import { mimeFromKey } from '../../lib/r2';
 import { slipBindings } from '../../lib/slip';
 
@@ -16,7 +17,7 @@ export function registerSlipRoutes(mfgSalesOrders: Hono<{ Bindings: Env; Variabl
    (vendor/scm/lib/slip.ts fetchSoSlipUrl / fetchPaymentSlipUrl) blob-fetches
    this and hands consumers an object URL, keeping their {url, contentType}
    contract intact. */
-mfgSalesOrders.get('/:docNo/slip-url', async (c) => {
+mfgSalesOrders.get('/:docNo/slip-url', salesRepSoGate, async (c) => {
   const sb = c.get('supabase');
   const docNo = c.req.param('docNo');
   const { data: row, error } = await scopeToCompany(sb

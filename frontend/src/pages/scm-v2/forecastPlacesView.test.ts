@@ -1,15 +1,15 @@
 /* What the Forecast's Performance view says of a company told apart by place (owner 2026-12-28), with made-up figures. Pinned:
    where a line may be typed — the sales on a product's line, for a place that sells, any other line anywhere; what each % is
    of; what a sales figure says, typed or at its average, and what typing does to it, in a month kept to what is typed too;
-   what a cost or any other line says: typed here, on All departments or on Actual, or its average; what showrooms added up
-   say; what the bar says of each choice; the months switched off, named. */
+   what a cost or any other line says: typed here, on All departments or on Actual, or its average, operating and logistics
+   the month's rate (owner 2026-12-29); what showrooms added up say; what the bar says of each choice; the months switched off, named. */
 import { describe, expect, test } from 'vitest';
-import { typedOn, type ForecastAccount, type TypedLine } from '../../vendor/shared/forecast-pnl';
+import { typedOn, type ForecastAccount, type ForecastPlaces, type TypedLine } from '../../vendor/shared/forecast-pnl';
 import { placeSalesCodes } from '../../vendor/shared/forecast-places';
 import type { ActualLine } from './forecastActualView';
 import { ALL_DEPARTMENTS, departmentHint } from './forecastPerformanceView';
 import { PLACES, PLACE_ACCOUNTS, PLACE_DEPTS } from './forecastPlaces.testutil';
-import { actualHint, addedSay, isAveraged, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
+import { actualHint, addedSay, isAveraged, isOpex, keptToTyped, mayType, onItsSales, pctOfWhat, placeHint, placeSays, showroomsSay } from './forecastPlacesView';
 
 const account = (code: string): ForecastAccount => PLACE_ACCOUNTS.find((a) => a.code === code)!;
 const [SOFA, DEPOSITS, GOODS, ADS] = ['500-0003', '509-0000', '601-0003', '900-A014'].map(account) as [ForecastAccount, ForecastAccount, ForecastAccount, ForecastAccount];
@@ -17,7 +17,7 @@ const OVER = 'Sep 2026 – Nov 2026';
 const line = (over: Partial<ActualLine>): ActualLine =>
   ({ code: 'x', name: 'x', section: 'x', block: 'expenses', amountSen: 100, bp: null, basisSen: 0, keyed: 'average', bySupplier: [], typed: null, systemSen: 0, ...over });
 const says = (over: Partial<Parameters<typeof placeSays>[0]>): string =>
-  placeSays({ line: line({}), account: ADS, on: '11', cells: {}, onActual: {}, typedAt: new Set(), auto: true, over: OVER, columns: PLACE_DEPTS.columns, canType: true, ...over });
+  placeSays({ line: line({}), account: ADS, on: '11', cells: {}, onActual: {}, typedAt: new Set(), auto: true, over: OVER, columns: PLACE_DEPTS.columns, canType: true, places: PLACES, companySen: 0, ...over });
 const TYPED = { typed: 'amount', systemSen: 30_000 } as const;
 
 test('the sales are typed on a product’s line, for a place that sells; any other line for any column or the company', () => {
@@ -95,6 +95,19 @@ describe('any other figure', () => {
     expect([says({ line: keyed, on: ALL_DEPARTMENTS }), says({ line: line({ keyed: 'suppliers' }), on: ALL_DEPARTMENTS })]).toEqual(['As keyed on Actual.', 'As keyed on Actual, for its suppliers.']);
   });
 
+  test("operating and logistics: the month's rate and, at the second one, why; keyed on Actual, its part by its own sales", () => {
+    const places: ForecastPlaces = { ...PLACES, opex: { code: ADS.code, covers: [], rateBp: 1600, above: { sen: 40_000_000, bp: 1400 } } };
+    const opex = (over: Partial<Parameters<typeof placeSays>[0]>) => says({ places, ...over });
+    const SET = "the rate under Settings on the Department P&L's Performance.";
+    expect([isOpex(ADS, places), isOpex(GOODS, places), isOpex(ADS, PLACES)]).toEqual([true, false, false]);
+    expect(opex({ companySen: 40_000_000 })).toBe(`Operating and logistics at 16% of its own sales excluding service: ${SET}`);
+    expect(opex({ companySen: 40_000_001 })).toBe(`Operating and logistics at 14% of its own sales excluding service, the company selling more than RM 400,000 in the month: ${SET}`);
+    expect(opex({ companySen: 40_000_000, on: ALL_DEPARTMENTS })).toBe(`Operating and logistics at 16% of the month's sales excluding service: ${SET}`);
+    expect(opex({ line: line({ keyed: 'amount' }) })).toBe("Its part of what is keyed on Actual, by each place's sales excluding service.");
+    expect([opex({ line: line(TYPED) }), opex({ cells: { all: { amtSen: 1 } } }), opex({ account: GOODS })])
+      .toEqual([says({ line: line(TYPED) }), says({ cells: { all: { amtSen: 1 } } }), says({ account: GOODS })]);
+  });
+
   test('it stands at an average only while nothing is typed on All departments over it', () => {
     const typed = { '2026-12': { 'acc:900-A014': { all: { amtSen: 1 } } } };
     expect([isAveraged(line({}), {}), isAveraged(line({ keyed: 'percent' }), {}), isAveraged(line({}), typedOn(typed, '2026-12', 'acc:900-A014')), isAveraged(undefined, {})]).toEqual([true, false, false, false]);
@@ -104,8 +117,8 @@ describe('any other figure', () => {
 test('what the department bar says of the choice, to someone who may type and to someone who may not', () => {
   const [all, place, others, ga, showrooms] = [ALL_DEPARTMENTS, '11', 'others', 'ga', 'showroom'].map((on) => [placeHint(on, PLACES, true), placeHint(on, PLACES, false)]);
   expect(showrooms).toEqual([
-    'The showrooms ticked, added up. Type each one’s figures on its own row, under the line; tick one alone for its page. A showroom’s % is of its own sales.',
-    'The showrooms ticked, added up. A showroom’s % is of its own sales.',
+    'The showrooms ticked, side by side in every month, then their Total. Type each one’s figures in its own column; tick one alone for its page. A showroom’s % is of its own sales.',
+    'The showrooms ticked, side by side in every month, then their Total. A showroom’s % is of its own sales.',
   ]);
   expect(all).toEqual([
     "All departments is the places and departments added up. Type each place's sales under the product's line; any other figure typed here is the company's, given out to them.",

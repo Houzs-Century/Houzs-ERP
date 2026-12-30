@@ -6,6 +6,14 @@ export const hourlyRefreshDue = (scheduledTime: number): boolean => new Date(sch
 
 const MRP_LEAD_MS = 15 * 60_000;
 
+function inOfficeHours(slot: number): boolean {
+  const t = new Date(slot);
+  return t.getUTCDay() !== 0 && t.getUTCHours() < 12;
+}
+
+/** Minutes from a planning refresh at `ms` to the next one. */
+export const planningRefreshStepMin = (ms: number): number => (inOfficeHours(ms + MRP_LEAD_MS) ? OFFICE_HOURS_REFRESH_MIN : 60);
+
 /**
  * Schedule A (owner, 2 Dec 2026): the MRP snapshot
  * rebuilds every OFFICE_HOURS_REFRESH_MIN in office hours and hourly otherwise. Office hours are
@@ -16,7 +24,5 @@ const MRP_LEAD_MS = 15 * 60_000;
  */
 export function planningRefreshDue(scheduledTime: number): boolean {
   const slot = scheduledTime + MRP_LEAD_MS;
-  const t = new Date(slot);
-  const officeHours = t.getUTCDay() !== 0 && t.getUTCHours() < 12;
-  return (officeHours && t.getUTCMinutes() % OFFICE_HOURS_REFRESH_MIN < 15) || hourlyRefreshDue(slot);
+  return (inOfficeHours(slot) && new Date(slot).getUTCMinutes() % OFFICE_HOURS_REFRESH_MIN < 15) || hourlyRefreshDue(slot);
 }

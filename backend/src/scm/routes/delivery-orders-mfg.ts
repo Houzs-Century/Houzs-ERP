@@ -100,7 +100,8 @@ import { resolveItemGroups } from '../lib/sku-category';
 import { foldTargetsIntoOwnBuckets, stockBucketKeyResolver } from '../lib/stock-bucket-key';
 import { adoptSoLineSpecs } from '../lib/do-so-spec';
 import { canonicalBucketCompany, variantTrackedCompany } from '../lib/binding-mode';
-import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls } from '../lib/do-item-row';
+import { buildDoItemRow as buildItemRow, loadCarriedSoLinePhotos, carriedPhotoUrls, withSoLineCosts } from '../lib/do-item-row';
+import { salesRepSoScopeIds, soDocNosInSight } from '../lib/so-self-scope';
 import { recomputeDoTotals as recomputeTotals } from '../lib/do-totals';
 import { isSoLineOverDelivered, soRemainingByItemId } from '../lib/so-remaining-by-item';
 import { lineLinkItemMismatch, assertLinkedLineItemsMatch } from '../lib/line-link-item-identity';
@@ -123,6 +124,7 @@ import { loadDoLineSoFacts } from '../lib/do-line-so-facts';
 import { isMigratedNoStock } from '../lib/migrated-no-stock';
 import { doConfirmPreflight } from '../lib/do-confirm-preflight';
 import { currentDocNoByKey, type CurrentEvent } from '../lib/current-doc';
+import { isLiveDo, settleSoFlow, startSoFlowReads, type SoFlowDocs } from '../lib/so-flow-docs';
 import { doLifecycleFrom, type DoLifecycle, type DoLifecycleSi, type DoLifecycleDr } from '../lib/do-lifecycle';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { recordSoAudit, type FieldChange } from '../lib/so-audit';
@@ -1536,6 +1538,7 @@ export type SoLifecycle = 'none' | 'delivered' | 'invoiced' | 'returned';
 export async function computeSoLifecycle(
   sb: any,
   docNos: string[],
+  flow?: SoFlowDocs,
 ): Promise<Map<string, SoLifecycle>> {
   const out = new Map<string, SoLifecycle>();
   const ids = [...new Set(docNos.filter(Boolean))];
@@ -1550,38 +1553,18 @@ export async function computeSoLifecycle(
     events.set(doc, arr);
   };
 
-  const [doRes, siRes] = await Promise.all([
-    sb.from('delivery_orders')
-      .select('id, so_doc_no, do_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-    sb.from('sales_invoices')
-      .select('so_doc_no, invoice_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-  ]);
-  if (doRes.error || siRes.error) throw readFailureError('so_lifecycle', doRes.error ?? siRes.error);
-
+  const { dos, invoices, returns } = flow ?? await settleSoFlow(startSoFlowReads(sb, ids));
   const doToSo = new Map<string, string>();
-  for (const d of (doRes.data ?? []) as Array<{ id: string; so_doc_no: string | null; do_date: string | null; created_at: string | null }>) {
+  for (const d of dos.filter(isLiveDo)) {
     if (d.so_doc_no) doToSo.set(d.id, d.so_doc_no);
     push(d.so_doc_no, { date: d.do_date ?? d.created_at ?? '', createdAt: d.created_at ?? '', kind: 'delivered' });
   }
-  for (const s of (siRes.data ?? []) as Array<{ so_doc_no: string | null; invoice_date: string | null; created_at: string | null }>) {
+  for (const s of invoices) {
     push(s.so_doc_no, { date: s.invoice_date ?? s.created_at ?? '', createdAt: s.created_at ?? '', kind: 'invoiced' });
   }
-
-  const doIds = [...doToSo.keys()];
-  if (doIds.length > 0) {
-    const { data: drRows, error: drErr } = await sb.from('delivery_returns')
-      .select('delivery_order_id, return_date, created_at, status')
-      .in('delivery_order_id', doIds)
-      .neq('status', 'CANCELLED');
-    if (drErr) throw readFailureError('so_lifecycle', drErr);
-    for (const r of (drRows ?? []) as Array<{ delivery_order_id: string | null; return_date: string | null; created_at: string | null }>) {
-      const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
-      push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', kind: 'returned' });
-    }
+  for (const r of returns) {
+    const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
+    push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', kind: 'returned' });
   }
 
   const priority: Record<SoLifecycle, number> = { none: 0, delivered: 1, invoiced: 2, returned: 3 };
@@ -1626,6 +1609,7 @@ export async function computeDoLifecycle(
 export async function soCurrentDocNo(
   sb: any,
   docNos: string[],
+  flow?: SoFlowDocs,
 ): Promise<Map<string, string>> {
   const ids = [...new Set(docNos.filter(Boolean))];
   if (ids.length === 0) return new Map();
@@ -1638,38 +1622,18 @@ export async function soCurrentDocNo(
     byKey.set(doc, arr);
   };
 
-  const [doRes, siRes] = await Promise.all([
-    sb.from('delivery_orders')
-      .select('id, so_doc_no, do_number, do_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-    sb.from('sales_invoices')
-      .select('so_doc_no, invoice_number, invoice_date, created_at, status')
-      .in('so_doc_no', ids)
-      .neq('status', 'CANCELLED'),
-  ]);
-  if (doRes.error || siRes.error) throw readFailureError('so_lifecycle', doRes.error ?? siRes.error);
-
+  const { dos, invoices, returns } = flow ?? await settleSoFlow(startSoFlowReads(sb, ids));
   const doToSo = new Map<string, string>();
-  for (const d of (doRes.data ?? []) as Array<{ id: string; so_doc_no: string | null; do_number: string | null; do_date: string | null; created_at: string | null }>) {
+  for (const d of dos.filter(isLiveDo)) {
     if (d.so_doc_no) doToSo.set(d.id, d.so_doc_no);
     push(d.so_doc_no, { date: d.do_date ?? d.created_at ?? '', createdAt: d.created_at ?? '', rank: 1, docNumber: d.do_number ?? '—' });
   }
-  for (const s of (siRes.data ?? []) as Array<{ so_doc_no: string | null; invoice_number: string | null; invoice_date: string | null; created_at: string | null }>) {
+  for (const s of invoices) {
     push(s.so_doc_no, { date: s.invoice_date ?? s.created_at ?? '', createdAt: s.created_at ?? '', rank: 2, docNumber: s.invoice_number ?? '—' });
   }
-
-  const doIds = [...doToSo.keys()];
-  if (doIds.length > 0) {
-    const { data: drRows, error: drErr } = await sb.from('delivery_returns')
-      .select('delivery_order_id, return_number, return_date, created_at, status')
-      .in('delivery_order_id', doIds)
-      .neq('status', 'CANCELLED');
-    if (drErr) throw readFailureError('so_lifecycle', drErr);
-    for (const r of (drRows ?? []) as Array<{ delivery_order_id: string | null; return_number: string | null; return_date: string | null; created_at: string | null }>) {
-      const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
-      push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', rank: 3, docNumber: r.return_number ?? '—' });
-    }
+  for (const r of returns) {
+    const so = r.delivery_order_id ? doToSo.get(r.delivery_order_id) : undefined;
+    push(so, { date: r.return_date ?? r.created_at ?? '', createdAt: r.created_at ?? '', rank: 3, docNumber: r.return_number ?? '—' });
   }
 
   return currentDocNoByKey(byKey);
@@ -1711,16 +1675,18 @@ deliveryOrdersMfg.get('/', async (c) => {
     const listParams = await withSoRefDocNos(sb, c, readDoListParams((k) => c.req.query(k)));
     let q = filterDoList(orderDoList(fromDoList(sb, DO_LIST_HEADER, { count: 'exact' }), listParams.sort), listParams, c, scopeIds);
     q = q.range(page * pageSize, page * pageSize + pageSize - 1);
-    const res = await q;
+    const pageRead = eager((async () => q)());
+    const countsRead = eager(doListStatusCounts((sel) => {
+      let cq = scopeToCompany(sb.from('delivery_orders').select(sel), c);
+      if (scopeIds) cq = cq.in('salesperson_id', scopeIds);
+      return windowDoList(cq, listParams);
+    }));
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
 
-    const counted = await doListStatusCounts((sel) => {
-      let cq = scopeToCompany(sb.from('delivery_orders').select(sel), c);
-      if (scopeIds) cq = cq.in('salesperson_id', scopeIds);
-      return windowDoList(cq, listParams);
-    });
+    const counted = (await countsRead)();
     if (counted.ok) statusCounts = counted.counts; else countError = counted.reason;
   }
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
@@ -1746,6 +1712,7 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
   const sb = c.get('supabase');
 
   const docNosParam = c.req.query('docNos');
+  const named = !!docNosParam?.trim();
   let docNos: string[];
   if (docNosParam && docNosParam.trim()) {
     docNos = [...new Set(docNosParam.split(',').map((d) => d.trim()).filter(Boolean))];
@@ -1754,8 +1721,15 @@ deliveryOrdersMfg.get('/deliverable-so-lines', async (c) => {
     if ('error' in open) return c.json({ error: 'load_failed', reason: open.error.message }, 500);
     docNos = open.docNos;
   }
+  if (named || await salesRepSoScopeIds(c)) {
+    const seen = await soDocNosInSight(c, docNos);
+    if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+    if (named && docNos.length > 0 && seen.ids.length === 0) return c.json({ error: 'so_not_found', docNo: docNos[0] }, 404);
+    docNos = seen.ids;
+  }
   if (docNos.length === 0) return c.json({ lines: [] });
-  return c.json({ lines: await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos) });
+  const lines = await deliverableSoLines(sb, c, () => getSql(resolveDatabaseUrl(c.env)), docNos);
+  return c.json({ lines: canViewScmFinance(c) ? lines : lines.map(({ unitCostSen: _cost, ...l }) => l) });
 });
 
 async function loadSoHeaderForConversion(
@@ -1777,6 +1751,10 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
   const sb = c.get('supabase');
   const docNo = c.req.param('docNo');
   if (!docNo) return c.json({ error: 'doc_no_required' }, 400);
+
+  const seen = await soDocNosInSight(c, [docNo]);
+  if (!seen.ok) return c.json({ error: 'load_failed', reason: seen.reason }, 500);
+  if (seen.ids.length === 0) return c.json({ error: 'so_not_found', docNo }, 404);
 
   const { data: row, error } = await scopeToAllowedCompanies(
     sb.from('mfg_sales_orders').select(`${SO_CONVERT_HEADER}, customer_deliver_by_date`).eq('doc_no', docNo),
@@ -1965,6 +1943,11 @@ export const createDeliveryOrderHandler = async (c: Context<{ Bindings: Env; Var
        the service/sofa guards and buildItemRow all read these same objects, so
        the answer they get cannot differ. #2660 closed the inbound half. */
     items = await resolveItemGroups(sb, linked.items, activeCompanyId(c) ?? null);
+    if (!canViewScmFinance(c)) {
+      const costed = await withSoLineCosts(sb, items, (q) => scopeToCompany(q, c));
+      if (!costed.ok) return c.json({ error: 'lookup_failed', reason: costed.reason }, 500);
+      items = costed.items;
+    }
     if (variantTrackedCompany(activeCompanyId(c) ?? null)) {
       try { items = await adoptSoLineSpecs(sb, items, activeCompanyId(c) ?? null); } catch (e) {
         return c.json({ error: 'lookup_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
@@ -3114,7 +3097,9 @@ const addOneDeliveryOrderItem = async (c: Context<{ Bindings: Env; Variables: Va
   const soIdc = await assertLinkedLineItemsMatch(sb, 'mfg_sales_order_items', [{ linkId: (it.soItemId as string | undefined) ?? null, itemCode: it.itemCode }], { source: 'Sales Order line' });
   if (!soIdc.ok) return c.json(soIdc.body, soIdc.status);
   const addPhotos = await loadCarriedSoLinePhotos(sb, [it as { soItemId?: unknown }], (q) => scopeToCompany(q, c));
-  const row = buildItemRow(id, it, nextLineNo, addCommitments.get('add') ?? null, addPhotos);
+  const costed = canViewScmFinance(c) ? null : await withSoLineCosts(sb, [it], (q) => scopeToCompany(q, c));
+  if (costed && !costed.ok) return c.json({ error: 'lookup_failed', reason: costed.reason }, 500);
+  const row = buildItemRow(id, costed?.items[0] ?? it, nextLineNo, addCommitments.get('add') ?? null, addPhotos);
   const { data, error } = await sb.from('delivery_order_items').insert({ ...row, company_id: activeCompanyId(c) }).select(ITEM).single();
   if (isSoLineOverDelivered(error)) return c.json({ error: 'over_remaining', message: 'Add qty exceeds remaining on the linked Sales Order line.', soItemId: it.soItemId ?? null, reason: error?.message }, 409);
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);

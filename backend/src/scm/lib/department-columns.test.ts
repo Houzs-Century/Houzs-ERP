@@ -49,7 +49,7 @@ describe('the charges between departments', () => {
   const rates = { gaBp: 500, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp: 200 };
   const base = new Map([['2026-09', 100_000], ['2026-10', 50_000]]);
   const all = { ga: true, operation: true, logistics: true, setupDismantle: true };
-  const charges = chargesOf({ months: ['2026-09', '2026-10'], base, rates, payees: all, basis: 'actual' });
+  const charges = chargesOf({ months: ['2026-09', '2026-10'], base, rates, payees: all, basis: 'actual', opexBp: new Map() });
   const rows = betweenRows({ charges, rates, selling: 'exhibition', trips: new Map([['2026-09', 2_500], ['2026-10', 0]]) });
 
   test('who pays whom, at what rate, month by month; a month with nothing is left out', () => {
@@ -77,7 +77,7 @@ describe('the charges between departments', () => {
   });
 
   test('2990 (Showroom and G&A) pays G&A only; no trips without Setup & dismantle', () => {
-    const only = chargesOf({ months: ['2026-09'], base, rates: { ...rates, gaBp: 800 }, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'actual' });
+    const only = chargesOf({ months: ['2026-09'], base, rates: { ...rates, gaBp: 800 }, payees: { ga: true, operation: false, logistics: false, setupDismantle: false }, basis: 'actual', opexBp: new Map() });
     expect(betweenRows({ charges: only, rates: { ...rates, gaBp: 800 }, selling: 'showroom', trips: null }).map((r) => [r.id, r.payer, r.payee, r.months]))
       .toEqual([['charge:ga', 'showroom', 'ga', { '2026-09': 8_000 }]]);
   });

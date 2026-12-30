@@ -289,7 +289,7 @@ dataset = "houzs_erp_metrics"
 #                          needs rotating.
 #   HRIS_ATTENDANCE_KEY  — same value as ERP_ATTENDANCE_KEY on Houzs-HRMS, 32+
 #                          characters. Unset = the clock records are not sent
-#                          (routes/lib/hr-hris-push.ts, */30 cron).
+#                          (routes/lib/hr-hris-push.ts, 3,33 cron).
 #   HRIS_SETTINGS_KEY    — same value as ERP_SETTINGS_KEY on Houzs-HRMS, 32+
 #                          characters. Unset = the leave picker uses the built-in
 #                          list (routes/lib/hr-leave-settings.ts).
@@ -327,11 +327,13 @@ dataset = "houzs_erp_metrics"
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
 #            Every 30 min in office hours (Mon-Sat 08:00-20:00 MYT), hourly
 #            otherwise; the Procurement Overview hourly (scm/lib/cron-cadence.ts)
-#   */30   → ASSR per-stage alert scan + scheduled lead-time activations
+#   3,33   → (minutes 3 and 33, so it does not start in the same second as
+#            the */5 and */15 groups and slow the staff's own reads)
+#            ASSR per-stage alert scan + scheduled lead-time activations
 #            + announcement overdue escalation (supervisors notified once a
 #            must-acknowledge notice is 48h old, 2026-09-06) + 3PL bills read
 #            off their AP invoices, four a run (2026-10-24) + ASSR daily
-#            digest at 10:00 and 10:30 MYT, the second only if the first posted none
+#            digest at 10:03 and 10:33 MYT, the second only if the first posted none
 #   0 2    → Daily batch: SLA escalation, project
 #            checklist reminders, idempotency-key TTL sweep
 #   10 2   → Delivered orders and their sales invoices (10:10 MYT), then the
@@ -345,7 +347,7 @@ crons = [
   "* * * * *",
   "*/5 * * * *",
   "*/15 * * * *",
-  "*/30 * * * *",
+  "3,33 * * * *",
   "0 2 * * *",
   "10 2 * * *",
   "5 16 * * *"
@@ -484,3 +486,39 @@ id = "5f33988b7dc64e96837a1d76eec615e8"
 
 [env.staging.triggers]
 crons = []
+
+# ── Store-review copy (src/review/). NOTHING DEPLOYS THIS: no workflow or npm
+# script names `--env review`. It answers 503 until it has its own Hyperdrive,
+# KV namespace, project ref and secrets, so none of those is written here yet.
+# Reached only through the Pages service binding, so no route and no
+# workers.dev address. Crons are inherited from the top level unless emptied.
+[env.review]
+name = "houzs-erp-review"
+main = "src/review/index.ts"
+workers_dev = false
+preview_urls = false
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[env.review.triggers]
+crons = []
+
+[env.review.vars]
+PUBLIC_APP_URL = "https://erp.houzscentury.com"
+
+# One bucket of its own, under all four names the app uses.
+[[env.review.r2_buckets]]
+binding = "POD_BUCKET"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "SO_ITEM_PHOTOS"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "PUBLIC_ASSETS"
+bucket_name = "houzs-erp-review"
+
+[[env.review.r2_buckets]]
+binding = "SLIPS"
+bucket_name = "houzs-erp-review"

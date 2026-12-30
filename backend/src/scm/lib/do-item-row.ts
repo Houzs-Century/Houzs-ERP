@@ -74,6 +74,23 @@ export function carriedPhotoUrls(
   return (soItemId ? photosBySoItem.get(soItemId) : null) ?? [];
 }
 
+/** Request lines with the cost of their Sales Order line, for a caller who is
+ *  not shown cost and so cannot have sent it. Unlinked lines are untouched. */
+export async function withSoLineCosts<T extends Record<string, unknown>>(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client, as loadCarriedSoLinePhotos above
+  sb: any,
+  items: T[],
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- same untyped builder
+  scope: (q: any) => any,
+): Promise<{ ok: true; items: T[] } | { ok: false; reason: string }> {
+  const ids = [...new Set(items.map((l) => l.soItemId).filter((x): x is string => typeof x === 'string' && x.length > 0))];
+  if (ids.length === 0) return { ok: true, items };
+  const { data, error } = await scope(sb.from('mfg_sales_order_items').select('id, unit_cost_sen')).in('id', ids);
+  if (error) return { ok: false, reason: error.message };
+  const cost = new Map(((data ?? []) as Array<{ id: string; unit_cost_sen: number | null }>).map((r) => [r.id, Number(r.unit_cost_sen ?? 0)]));
+  return { ok: true, items: items.map((l) => (cost.has(String(l.soItemId)) ? { ...l, unitCostSen: cost.get(String(l.soItemId)) } : l)) };
+}
+
 export function buildDoItemRow(
   deliveryOrderId: string,
   it: Record<string, unknown>,

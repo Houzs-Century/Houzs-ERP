@@ -613,12 +613,13 @@ export type PoStatusCounts = {
 /** The paged Purchase Order list's cache key: every parameter it sends. */
 export const poPagedQueryKey = (usp: URLSearchParams): string[] => pagedListKey(['mfg-purchase-orders-paged'], usp);
 
-export function usePurchaseOrdersPaged(params: { from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; cols?: Record<string, string[]> }) {
+export function usePurchaseOrdersPaged(params: { enabled?: boolean; from?: string; to?: string; page: number; pageSize: number; status?: string; supplierId?: string; q?: string; sort?: string; creditorNames?: string[]; creditorCodes?: string[]; currencies?: string[]; docDates?: string[]; cols?: Record<string, string[]> }) {
   const { page, pageSize, status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols } = params;
   const usp = poListParams({ status, supplierId, q, sort, creditorNames, creditorCodes, currencies, docDates, from, to, cols });
   usp.set('page', String(page));
   usp.set('pageSize', String(pageSize));
   return useQuery({
+    enabled: params.enabled ?? true,
     queryKey: poPagedQueryKey(usp),
     queryFn: ({ signal }) => authedFetch<{ purchaseOrders: PoHeaderRow[]; total: number; page: number; pageSize: number; statusCounts: PoStatusCounts }>(`/mfg-purchase-orders?${usp.toString()}`, { signal }),
     placeholderData: (prev: any) => prev,

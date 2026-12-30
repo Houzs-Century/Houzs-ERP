@@ -60,6 +60,7 @@ const LABELS: Partial<Record<string, string>> = {
   ai_brief: "Morning brief",
   ai_alert: "Alert",
   ai_connector: "AI Connector",
+  content_report: "Report",
 };
 
 const HR_LABELS: Partial<Record<string, string>> = { leave: "Leave", punch: "Make-up punch", ot: "Overtime" };

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { afterTheScreen } from "../lib/sideRequests";
 import { identityStorageKey } from "../lib/storageIdentity";
 import { useVisiblePoll } from "../lib/visiblePoll";
 import {
@@ -178,7 +179,7 @@ export function useAnnouncementBanner(options?: {
   const { data, isPending, isError } = useQuery({
     queryKey: announcementFeedKey(scope),
     queryFn: () =>
-      api.get<BannerResponse>(`/api/announcements/banner?scope=${scope}`),
+      afterTheScreen(() => api.get<BannerResponse>(`/api/announcements/banner?scope=${scope}`)),
     staleTime: pollMs,
     enabled: !!user?.id,
   });

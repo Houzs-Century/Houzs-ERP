@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cachedSwr, writeSwr } from '../src/scm/lib/kv-swr';
-import { planningRefreshDue } from '../src/scm/lib/cron-cadence';
+import { planningRefreshDue, planningRefreshStepMin } from '../src/scm/lib/cron-cadence';
 import { JOB_CADENCE_MIN } from '../src/services/jobHealth';
 import { PROCOV_HARD_SECONDS, PROCOV_SOFT_SECONDS } from '../src/scm/routes/procurement-overview';
 
@@ -66,6 +66,11 @@ describe('schedule A: MRP cadence', () => {
     const gapMin = Math.max(...due.slice(1).map((t, i) => (t - due[i]) / 60_000));
     expect(gapMin).toBe(60);
     expect(JOB_CADENCE_MIN['mrp-snapshot']).toBe(gapMin);
+  });
+
+  it('planningRefreshStepMin says how long until the next run, for every run of the week', () => {
+    const due = quarterHours('2026-11-30T00:00:00Z', 96 * 8).filter(planningRefreshDue);
+    expect(due.slice(0, -1).map(planningRefreshStepMin)).toEqual(due.slice(1).map((t, i) => (t - due[i]!) / 60_000));
   });
 
   it('is what the worker runs mrp-snapshot on', async () => {

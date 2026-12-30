@@ -38,7 +38,7 @@ import { companyCodeById, docMonthTag, mintMonthlyDocNo } from '../scm/lib/doc-n
 import { docPrefixForCode } from '../scm/lib/companyScope';
 import { absorbsOrderDeposit } from '../scm/lib/si-order-deposit';
 import { mytDateOf, todayMyt } from '../scm/lib/my-time';
-import { CREDIT_NOTE_HEADER, cancelCreditNote, insertCreditNote, postCreditNote } from './credit-notes';
+import { CREDIT_NOTE_HEADER, cancelCreditNote, insertCreditNote, postCreditNote, repostCreditNote } from './credit-notes';
 import { creditMoneyThatLeft, refundedByInvoice } from './deposit-refunds';
 import { depositCostPct, depositCostSen } from './deposit-cost';
 import { SO_NOT_AN_ORDER } from '../scm/shared/so-deliverable-states';
@@ -283,21 +283,25 @@ export async function postDepositInvoice(
   return { ok: true, jeNo: r.jeNo, status: r.status === 'already_posted' ? 'already_posted' : 'posted' };
 }
 
+/** A note posted again beside its deposit invoice: the entry it had and the one it has now. */
+export type RepostedNote = { noteNumber: string; oldJeNo: string | null; jeNo: string };
+
 /**
  * Post a deposit invoice's entry again with the cost its company now books —
  * the back-fill for invoices posted before (scripts/backfill-deposit-invoice-cost.mjs).
  * The old entry is reversed on its own day, so the pair stays out of the
- * month; the new one is posted and the cost recorded. An invoice a note
- * already stands against is left alone: that note released nothing, and
- * booking the cost now would leave it booked for good. Resumable: an
- * invoice whose old entry was reversed before a cut-off is posted.
+ * month; the new one is posted and the cost recorded. Every posted note that
+ * took the deposit back (its final invoice's, a refund's, a move's) is then
+ * posted again on its own day too, in the order they were posted, so each
+ * releases its share and a deposit taken back in full keeps no cost. Give it
+ * one transaction: a cut-off between the two would leave a cost no note releases.
  */
 export async function repostDepositInvoiceCost(
   sb: Db,
   p: { companyId: number; diNumber: string },
 ): Promise<
-  | { ok: true; status: 'reposted'; oldJeNo: string | null; jeNo: string; costSen: number }
-  | { ok: true; status: 'not_needed' | 'noted'; why: string }
+  | { ok: true; status: 'reposted'; oldJeNo: string | null; jeNo: string; costSen: number; notes: RepostedNote[] }
+  | { ok: true; status: 'not_needed'; why: string }
   | { ok: false; reason: string }
 > {
   const { data, error } = await sb.from('acc_deposit_invoices')
@@ -307,25 +311,36 @@ export async function repostDepositInvoiceCost(
   if (!di) return { ok: false, reason: `${p.diNumber}: no such deposit invoice` };
   if (di.status === 'CANCELLED') return { ok: true, status: 'not_needed', why: 'cancelled' };
   if (Number(di.cost_sen ?? 0) > 0) return { ok: true, status: 'not_needed', why: 'its cost is already recorded' };
-  const { data: noted, error: nErr } = await sb.from('acc_credit_notes')
-    .select('note_number').eq('company_id', p.companyId).eq('kind', 'CN').eq('source_doc_no', di.di_number).neq('status', 'CANCELLED');
-  if (nErr) return { ok: false, reason: `${p.diNumber}: notes: ${nErr.message}` };
-  if (((noted ?? []) as unknown[]).length > 0) return { ok: true, status: 'noted', why: `a note stands against it (${((noted ?? []) as Array<{ note_number: string }>).map((n) => n.note_number).join(', ')})` };
   const pct = await depositCostPct(sb, p.companyId);
   if (!pct.ok) return { ok: false, reason: `deposit cost: ${pct.reason}` };
   if (pct.pct == null) return { ok: false, reason: `company ${p.companyId} books no deposit cost` };
+  const { data: posted, error: nErr } = await sb.from('acc_credit_notes')
+    .select(CREDIT_NOTE_HEADER).eq('company_id', p.companyId).eq('kind', 'CN').eq('source_doc_no', di.di_number).eq('status', 'POSTED')
+    .order('posted_at').order('note_number');
+  if (nErr) return { ok: false, reason: `${p.diNumber}: notes: ${nErr.message}` };
   const oldJeNo = di.je_no;
   const rev = await reverseJournal(sb, {
     sourceType: 'DI', sourceDocNo: di.di_number, companyId: p.companyId, onOriginalDate: true,
     narration: (orig) => `Deposit invoice ${di.di_number} posted again with its cost — reverses ${orig.je_no}`,
   });
   if (!rev.ok) return { ok: false, reason: `${p.diNumber}: old entry not reversed: ${rev.status}${rev.reason ? `: ${rev.reason}` : ''}` };
-  const posted = await postDepositInvoice(sb, {
+  const fresh = await postDepositInvoice(sb, {
     id: di.id, companyId: p.companyId, diNumber: di.di_number, soDocNo: di.so_doc_no, partyCode: di.party_code, partyName: di.party_name,
     amountSen: Number(di.amount_sen), invoiceDate: dayOf(di.invoice_date) ?? String(di.invoice_date).slice(0, 10),
   });
-  if (!posted.ok) return { ok: false, reason: `${p.diNumber}: old entry reversed, new one not posted: ${posted.reason}` };
-  return { ok: true, status: 'reposted', oldJeNo, jeNo: posted.jeNo, costSen: depositCostSen(Number(di.amount_sen), pct.pct) };
+  if (!fresh.ok) return { ok: false, reason: `${p.diNumber}: old entry reversed, new one not posted: ${fresh.reason}` };
+  const notes: RepostedNote[] = [];
+  let takenSen = 0;
+  for (const note of (posted ?? []) as Array<{ note_number: string; note_date: string; total_sen: number; je_no: string | null }>) {
+    const oldNoteJeNo = note.je_no;
+    const r = await repostCreditNote(sb, {
+      companyId: p.companyId, note, oldDate: note.note_date, because: 'posted again with the cost it releases', takenBeforeSen: takenSen,
+    });
+    if (!r.ok) return { ok: false, reason: `${p.diNumber}: its note ${note.note_number} was not posted again: ${r.status}: ${r.reason}` };
+    notes.push({ noteNumber: note.note_number, oldJeNo: oldNoteJeNo, jeNo: r.jeNo });
+    takenSen += Number(note.total_sen);
+  }
+  return { ok: true, status: 'reposted', oldJeNo, jeNo: fresh.jeNo, costSen: depositCostSen(Number(di.amount_sen), pct.pct), notes };
 }
 
 

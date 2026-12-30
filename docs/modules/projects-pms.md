@@ -118,6 +118,12 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
 - Money/finance fields on the project list are stripped **server-side**
   (`financeHiddenForUser`) before the response is built, for any caller who
   is not a finance viewer — never hidden only in the UI.
+- Project activity has one money rule (`routes/lib/project-activity-visibility.ts`)
+  for `GET /projects/:id`, `GET /projects/:id/activity` and the notification
+  feed: finance, payment and `sales_report_add` entries are for finance viewers;
+  sales-report chat messages and `sales_report_voided` rows are for whoever may
+  save that event's report (`canSaveSalesReport`). A new activity action that
+  carries money goes into that list.
 - The P&L total query and its drill-down keep **separate copies** of the
   same filter fragment (`projectCostFrom`/`serviceCostFrom`); a filter added
   to one and not the other makes a drilled total disagree with its card.
@@ -365,3 +371,7 @@ list. Holding `projects.write` escapes crew scoping entirely on both.
   `PageGuard.tsx`, `roleLabelAdmits.ts`, `crewScope.ts`,
   `frontend/src/vendor/scm/lib/pms-ledger-categories.ts`,
   `pms-reviewable-titles.ts`, `pms-project-status.ts`.
+
+## Reporting chat messages
+
+Messages by other people carry Report links, and a first post asks for the chat rules: `docs/modules/content-reports.md`.

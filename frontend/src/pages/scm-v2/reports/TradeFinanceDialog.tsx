@@ -6,9 +6,10 @@
 // TRADE FINANCE): the tenor and the interest per draw (blank = 60 days and the
 // recent repayments' rate), what is owed today, and the suppliers it pays.
 // Each chosen supplier's dues — a bill the books owe it (blue) or its Forecast
-// P&L figure from this month on (beige) — are drawn in their month unless
-// unticked; below them the drawdown, the repayment, its interest and what is
-// owed at each month's end, worked out as you change the plan.
+// P&L figure from this month on (beige) — are drawn in the month its payment
+// term gives, not on the bill's due date (owner 2026-12-29), unless unticked;
+// below them the drawdown, the repayment, its interest and what is owed at
+// each month's end, worked out as you change the plan.
 // Forecast only: nothing posts. Save keeps the whole plan.
 // ----------------------------------------------------------------------------
 
@@ -253,7 +254,7 @@ export function TradeFinanceDialog({ onClose, canWrite }: { onClose: () => void;
       <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
         <div className={f.note} style={{ padding: 0, borderTop: 0 }}>
           What is owed today is repaid on the due date typed on each payment voucher, with the interest typed there; a draw with none typed is repaid a tenor after it at the interest below, as every planned draw is. A past-due draw is repaid this month.
-          The facility pays the suppliers you add here: each one&apos;s dues — a bill the books owe it (blue) or its Forecast P&amp;L figure from this month on (beige) — are drawn in their month; untick one the facility will not pay.
+          The facility pays the suppliers you add here: each one&apos;s dues — a bill the books owe it (blue) or its Forecast P&amp;L figure from this month on (beige) — are drawn in the month its payment term gives, not on the due date of the bill; untick one the facility will not pay.
           No limit. Forecast only — nothing posts.
         </div>
         {q.isError && <p role="alert" className={f.alert}>The plan did not load. Close it and try again.</p>}

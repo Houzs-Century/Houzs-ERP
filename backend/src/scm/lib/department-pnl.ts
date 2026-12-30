@@ -12,8 +12,9 @@
 //     Performance P&L's own by product group, its commission the month's commission
 //     bills in place of the release (owner 2026-11-25), merchandise at its rate in
 //     place of the terminal charges, its fairs' booth set up in the month each starts
-//     (department-booth-setup.ts), the supplier rebates under other income. The
-//     fair transport goes whole to Setup & dismantle; G&A shows its HQ teams.
+//     (department-booth-setup.ts), operating and logistics at the month's rate where the
+//     company has no Operation (department-opex.ts), the supplier rebates under other
+//     income. The fair transport goes whole to Setup & dismantle; G&A shows its HQ teams.
 //
 //   ALL (department-all.ts) — every department's column side by side on the
 //     Overall P&L's rows (owner 2026-12-03: 「就和overall 一样…就是每个account的
@@ -49,6 +50,7 @@ import type { DeptBasis, MonthCharges } from './department-charges';
 import { betweenCells, columnPart, type BetweenRow, type DeptColumn } from './department-columns';
 import { fmtMoneySen } from '../shared/format';
 import { boothSetupLabel, type DeptBoothSetup } from './department-booth-setup';
+import type { DeptOpex } from './department-opex';
 import type { RebateFigure } from './supplier-rebates';
 import { isEstimateLine } from '../../acc/expense-estimates';
 import {
@@ -609,14 +611,16 @@ export const figureNode = (id: string, label: string, cells: Record<string, numb
 
 /** What makes one column's own P&L: the month-by-month split, the fair transport Setup & dismantle
     carries (`moved`), on orders the selling department's orders, merchandise and booth set up, the
-    charges between departments, the selling department's supplier rebates on orders, and on G&A's own
-    page its HQ teams carved out of the payroll accounts (`teams`; All shows the accounts). */
+    operating and logistics at the month's rate (its accounts leave every column), the charges between
+    departments, the selling department's supplier rebates on orders, and on G&A's own page its HQ
+    teams carved out of the payroll accounts (`teams`; All shows the accounts). */
 export type DeptLinesInput = {
   dept: DeptColumn; months: readonly string[]; split: readonly DeptMonthSplit[];
   moved: ReadonlySet<string>;
   orders: DeptOrders | null;
   merchandise: DeptMerchandise | null;
   booth: DeptBoothSetup | null;
+  opex: DeptOpex | null;
   between: readonly BetweenRow[];
   rebates: readonly RebateFigure[] | null;
   teams: Pick<GaTeams, 'onTree' | 'parts'> | null;
@@ -634,8 +638,9 @@ export type DeptLines = {
 /** One column's own P&L month by month (the Exhibition P&L, G&A, Operation …): each block's
     lines as the column took them — the books split as All splits them. By order, sales and
     cost of sales are the product groups' from the orders and the commission account reads
-    its bills; merchandise stands where the terminal charges stood; the fairs' booth set up is added
-    to what is left booked on its account; the supplier rebates estimated from purchases
+    its bills; merchandise stands where the terminal charges stood, operating and logistics at their
+    rate where their bills stood; the fairs' booth set up is added to what is left booked on its
+    account; the supplier rebates estimated from purchases
     (lib/supplier-rebates.ts) are added under other income. */
 export function deptLines(input: DeptLinesInput): DeptLines {
   const orders = input.orders;
@@ -654,11 +659,12 @@ export function deptLines(input: DeptLinesInput): DeptLines {
       byCode.set(code, cur);
     };
     const merch = block === 'expenses' ? input.merchandise : null;
+    const opex = block === 'expenses' ? input.opex : null;
     const replaced: Array<{ code: string; name: string; sen: number }> = [];
     for (const m of input.split) {
       for (const l of m.blocks[block]) {
         const v = columnPart(input.dept, block, l, input.moved);
-        if (v === 0) continue;
+        if (v === 0 || opex?.codes.has(l.code)) continue;
         const e = l.est ? columnPart(input.dept, block, { code: l.code, cells: l.est }, input.moved) : 0;
         if (merch?.codes.has(l.code)) { replaced.push({ code: l.code, name: l.name, sen: v - e }); continue; }
         add(l.code, l.name, m.month, v);
@@ -694,6 +700,11 @@ export function deptLines(input: DeptLinesInput): DeptLines {
       for (const m of merch.months) if (m.merchandise !== 0) add(first, 'Merchandise', m.month, m.merchandise);
       const cur = byCode.get(first);
       if (cur) cur.label = `Merchandise — ${pctWords(merch.bp)} of sales excluding service, in place of ${named || 'the terminal charges'} (${fmtMoneySen(bookedSen)} booked)`;
+    }
+    if (opex) {
+      for (const [month, sen] of Object.entries(opex.cells)) add(opex.code, opex.name, month, sen);
+      const cur = byCode.get(opex.code);
+      if (cur) cur.label = opex.label;
     }
     const booth = block === 'expenses' ? input.booth : null;
     if (booth) {

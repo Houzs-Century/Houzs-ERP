@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { phoneScreenName } from "./phoneScreenName";
-import { staffPagePattern, toPatternRows } from "./pageSpeedPages";
+import { staffPagePattern, toPatternRequests, toPatternRows } from "./pageSpeedPages";
 import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -119,6 +119,12 @@ test("only patterns are sent: ids are merged away and unlisted paths are dropped
     row("phone:staff-page/scm/grns/:id", 7),
     row("phone:tab/orders", 9),
   ]);
+});
+
+test("a slow request is sent under its page's pattern, and one from an unlisted page is only counted", () => {
+  const slow = { page: "/scm/grns/42", device: "desktop" as const, path: "/api/scm/grns/:id", slow_n: 1, failed_n: 0, worst_ms: 4000 };
+  const sent = toPatternRequests({ n: 9, over_1500: 2, over_2000: 2, failed_n: 0, slow: [slow, { ...slow, page: "/no-such-page/secret" }] });
+  expect(sent).toEqual({ n: 9, over_1500: 2, over_2000: 2, failed_n: 0, slow: [{ ...slow, page: "/scm/grns/:id" }] });
 });
 
 test("requests still out when the meter arrives are handed to it, finished ones are not", async () => {
