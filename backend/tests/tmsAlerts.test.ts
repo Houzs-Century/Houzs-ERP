@@ -159,9 +159,9 @@ describe('POST /internal/tms/alerts: refused', () => {
     ['a body over 2000', { ...problem, body: 'x'.repeat(2001) }],
     ['no dedupeKey', { ...problem, dedupeKey: undefined }],
     ['a dedupeKey over 200', { ...problem, dedupeKey: 'x'.repeat(201) }],
-  ])('%s: 400 invalid_body', async (_name, body) => {
+  ])('%s: 400 invalid_body, and only the ERP\'s own bell to IT', async (_name, body) => {
     const r = await ring(body);
     expect([r.status, r.json.error]).toEqual([400, 'invalid_body']);
-    expect(await notices()).toEqual([]);
+    expect((await notices()).map((n) => n.title)).toEqual(['The ERP refused a request of the TMS as invalid']);
   });
 });
