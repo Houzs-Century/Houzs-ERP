@@ -7,7 +7,8 @@
 // The rule, per item code at the take's warehouse:
 //   - every counted line of the code (counted > 0) names a rack → the code's
 //     old placements in this warehouse are taken off (STOCK_OUT) and the counted
-//     quantity is placed on the named rack(s) (STOCK_IN);
+//     quantity is placed on the named rack(s) (STOCK_IN); a placement of a
+//     variant the take did not count stays, one with no variant goes;
 //   - any counted line of the code has no rack → the code is left alone: a
 //     partial answer would wipe placements nobody re-stated.
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -16,7 +17,7 @@ import { refreshRackStatus } from './grn-rack-sync';
 import { rackMoveStamp } from './doc-rack-sync';
 
 export type RackCountLine = { item_code: string; variant_key: string | null; product_name: string | null; counted_qty: number | null; rack_id: string | null };
-export type RackPlacement = { id: string; rack_id: string; item_code: string; product_name: string | null; qty: number };
+export type RackPlacement = { id: string; rack_id: string; item_code: string; variant_key?: string | null; product_name: string | null; qty: number };
 
 export type RackMovePlan = {
   remove: RackPlacement[];
@@ -35,7 +36,8 @@ export const planStockTakeRackMoves = (lines: readonly RackCountLine[], existing
   for (const [code, ls] of byCode) {
     if (!ls.some((l) => l.rack_id)) continue;
     if (ls.some((l) => !l.rack_id)) { plan.skippedCodes.push(code); continue; }
-    plan.remove.push(...existing.filter((p) => p.item_code === code));
+    const counted = new Set(lines.filter((l) => l.item_code === code && l.counted_qty != null).map((l) => l.variant_key ?? ''));
+    plan.remove.push(...existing.filter((p) => p.item_code === code && (!p.variant_key || counted.has(p.variant_key))));
     const perSpot = new Map<string, { rack_id: string; variant_key: string; qty: number }>();
     for (const l of ls) {
       const vk = l.variant_key ?? '';
@@ -72,7 +74,7 @@ export async function applyStockTakeRacks(
   const { data: existing, error: eErr } = rackRows.length === 0
     ? { data: [], error: null }
     : await sb.from('warehouse_rack_items')
-      .select('id, rack_id, item_code, product_name, qty')
+      .select('id, rack_id, item_code, variant_key, product_name, qty')
       .eq('company_id', args.companyId)
       .in('rack_id', rackRows.map((r) => r.id))
       .in('item_code', codes);
@@ -87,7 +89,7 @@ export async function applyStockTakeRacks(
     if (dErr) return { moved: 0, skippedCodes: plan.skippedCodes, error: dErr.message };
     await sb.from('warehouse_rack_movements').insert(plan.remove.map((p) => ({
       ...base, movement_type: 'STOCK_OUT', rack_id: p.rack_id, rack_label: label.get(p.rack_id) ?? null,
-      item_code: p.item_code, product_name: p.product_name, quantity: p.qty, reason: 'Stock take — moved to counted rack',
+      item_code: p.item_code, variant_key: p.variant_key, product_name: p.product_name, quantity: p.qty, reason: 'Stock take — moved to counted rack',
     })));
   }
   const today = todayMyt();
