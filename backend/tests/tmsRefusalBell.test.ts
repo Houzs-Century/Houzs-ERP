@@ -4,7 +4,7 @@ import type { Env } from '../src/types';
 import { tmsInternalApp } from '../src/scm/routes/tms-internal-app';
 
 const DO_ID = '6f1c2a3e-0000-4000-8000-000000000001';
-const SECRET_IN_CALL = 'wrong-key-7731';
+const NOT_OURS = 'mismatch';
 const IT_ROLE = 9401;
 const IT = 9402;
 const SALES = 9403;
@@ -56,7 +56,7 @@ afterEach(() => {
 describe('401', () => {
   test('rings IT once a day, whatever the endpoint and the company', async () => {
     for (const c of [delivered(), cancel({ company: '2' }), lines({ company: null }), { path: '/nope' }]) {
-      expect((await call({ ...c, key: SECRET_IN_CALL })).status).toBe(401);
+      expect((await call({ ...c, key: NOT_OURS })).status).toBe(401);
     }
     const rang = await notices();
     expect(rang).toHaveLength(1);
@@ -120,13 +120,13 @@ describe('400', () => {
 });
 
 test('nothing of the request is in the text', async () => {
-  await call(delivered({ key: SECRET_IN_CALL, company: '77' }));
+  await call(delivered({ key: NOT_OURS, company: '77' }));
   await call(lines({ company: '77' }));
   await call(delivered({ company: '77', body: { deliveredAt: 'Ali 012-3456789' } }));
   await call({ path: '/delivery-orders/postage-drafts', company: '77', body: { secretField: 1 } });
   const text = JSON.stringify(await notices());
   expect(await notices()).toHaveLength(4);
-  expect(text).not.toMatch(/wrong-key|77|DO-2612|6f1c2a3e|012-3456789|Ali|secretField|user-42/);
+  expect(text).not.toMatch(/mismatch|77|DO-2612|6f1c2a3e|012-3456789|Ali|secretField|user-42/);
 });
 
 describe('no bell', () => {
