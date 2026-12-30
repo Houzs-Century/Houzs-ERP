@@ -90,7 +90,7 @@ describe('stock set aside for postage runs short', () => {
   });
 
   it.each<[string, () => void]>([
-    ['Postage Confirm was not sent', () => { so('SO-1'); item('a', 'SO-1'); }],
+    ['Postage Confirm was not sent', () => { so('SO-1', { delivery_message_status: 'Done Send' }); item('a', 'SO-1'); }],
     ['the stock was released again', () => { locked(); tables.mfg_sales_orders![0]!.delivery_message_status = null; }],
     ['not an accessory', () => { so('SO-1'); item('a', 'SO-1', { item_group: 'mattress' }); confirmSent('SO-1'); }],
     ['another company', () => { so('SO-1', { company_id: 2 }); item('a', 'SO-1', { company_id: 2 }); confirmSent('SO-1'); }],
@@ -101,6 +101,26 @@ describe('stock set aside for postage runs short', () => {
     await allocate();
     await ring();
     expect(rung()).toEqual([]);
+  });
+
+  it('rings for a Postage Confirm that went out but could not be logged', async () => {
+    so('SO-1');
+    item('a', 'SO-1');
+    stock(0);
+    await allocate();
+    await ring();
+    expect(rung().map((n) => n.title)).toEqual(['Postage stock short: SO-1']);
+  });
+
+  it.each([
+    ['is on hold', { on_hold: true }, 'The SO is on hold, so it gets no stock.'],
+    ['has no Processing Date', { processing_date: null }, 'The SO has no Processing Date, so it gets no stock.'],
+  ])('gives the reason when no stock left but the SO %s', async (_name, change, reason) => {
+    locked();
+    Object.assign(tables.mfg_sales_orders![0]!, change);
+    await allocate();
+    await ring();
+    expect(rung().map((n) => n.body)).toEqual([`Latex pillow (PILLOW-1): 2 were set aside for this SO, 0 now. ${reason}`]);
   });
 
   it('says so when the SO needs more, not when the stock dropped', async () => {

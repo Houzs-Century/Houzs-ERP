@@ -8,6 +8,8 @@ import { scopeToCompanyId } from './companyScope';
 import { mapBounded } from './concurrency';
 import { contactStatusOf, customerMessaged } from './contacted-orders';
 import { capabilityHolders } from './delivery-problems';
+import { isDocumentHeld } from './document-hold';
+import { DONE_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
 import { postageConfirmSent } from './postage-to-send-mark';
 
@@ -17,7 +19,7 @@ type ShortLine = {
   id: string; doc_no: string; item_code: string; description: string | null; cancelled: boolean | null;
   stock_status: string | null; stock_qty_ready: number | null; postage_short_at: string; postage_short_from: number | null;
 };
-type Head = { doc_no: string; status: string | null; delivery_message_status: string | null; postage_converted_at: string | null };
+type Head = { doc_no: string; status: string | null; on_hold: boolean | null; processing_date: string | null; delivery_message_status: string | null; postage_converted_at: string | null };
 type Parcel = { id: string; status: string | null; courier_tracking_no: string; courier_status: string | null };
 
 const MANAGE_POSTAGE_CAPABILITY = 'scm.do.courier_manage';
@@ -66,10 +68,16 @@ async function trackingOfParcelsNotArrived(sb: Sb, docNos: readonly string[]): P
   return out;
 }
 
-function shortNotice(l: Pick<ShortLine, 'doc_no' | 'item_code' | 'description' | 'stock_qty_ready' | 'postage_short_from'>, tracking: readonly string[]): { title: string; body: string } {
+function whyNoStockIsSetAside(so: Head | undefined): string | null {
+  if (isDocumentHeld(so)) return 'The SO is on hold, so it gets no stock.';
+  return so && !so.processing_date ? 'The SO has no Processing Date, so it gets no stock.' : null;
+}
+
+function shortNotice(l: ShortLine, so: Head | undefined, tracking: readonly string[]): { title: string; body: string } {
   const name = l.description?.trim();
   const [before, now] = [Number(l.postage_short_from ?? 0), Number(l.stock_qty_ready ?? 0)];
-  const lines = [`${name ? `${name} (${l.item_code})` : l.item_code}: ${before} ${before === 1 ? 'was' : 'were'} set aside for this SO, ${now} now.${now >= before ? ' The SO needs more than that.' : ''}`];
+  const reason = whyNoStockIsSetAside(so) ?? (now >= before ? 'The SO needs more than that.' : null);
+  const lines = [`${name ? `${name} (${l.item_code})` : l.item_code}: ${before} ${before === 1 ? 'was' : 'were'} set aside for this SO, ${now} now.${reason ? ` ${reason}` : ''}`];
   if (tracking.length > 0) lines.push(`SPX tracking number${tracking.length > 1 ? 's' : ''} of this SO: ${tracking.join(', ')}.`);
   return { title: `Postage stock short: ${l.doc_no}`, body: lines.join('\n') };
 }
@@ -91,12 +99,13 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const docNos = lines.map((l) => l.doc_no);
   const [heads, sent] = await Promise.all([
     readAll<Head>(docNos, 'the SOs', (batch, from, to) =>
-      scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status, delivery_message_status, postage_converted_at'), HOUZS).in('doc_no', batch).order('doc_no').range(from, to)),
+      scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status, on_hold, processing_date, delivery_message_status, postage_converted_at'), HOUZS).in('doc_no', batch).order('doc_no').range(from, to)),
     postageConfirmSent(sb, [...new Set(docNos)]),
   ]);
   const open = new Map(heads.filter((h) => !CLOSED.has(String(h.status ?? '').toUpperCase())).map((h) => [h.doc_no, h]));
   const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no);
-  const isLocked = (l: ShortLine) => sent.has(l.doc_no) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
+  const confirmSent = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE;
+  const isLocked = (l: ShortLine) => confirmSent(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
   const recordBy = Date.now() - CONFIRM_ON_RECORD_WITHIN_MS;
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && Date.parse(l.postage_short_at) < recordBy)));
 
@@ -110,7 +119,7 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const answers = await mapBounded(toRing, CALLS_AT_ONCE, async (l) => {
     try {
       const { sent: isNew } = await postPersonalNoticeOnce(env, `postage-short-${l.id}-${Date.parse(l.postage_short_at)}`, {
-        userIds, category: 'WARNING', source: POSTAGE_SHORT_SOURCE, ...shortNotice(l, tracking.get(l.doc_no) ?? []),
+        userIds, category: 'WARNING', source: POSTAGE_SHORT_SOURCE, ...shortNotice(l, open.get(l.doc_no), tracking.get(l.doc_no) ?? []),
       });
       return { line: l, isNew };
     } catch (e) {
