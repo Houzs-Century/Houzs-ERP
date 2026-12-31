@@ -8,7 +8,7 @@ import { deviceApi, erpReachable } from "./api";
 import { clearDeviceState, loadDeviceState, platformName, saveDeviceState, stateFromBundle } from "./deviceStore";
 import { currentManager, managerCashier, managerLogout, provisionalState, type Manager, type ManagerContext } from "./manager";
 import { reconnectPrinter } from "./printer";
-import { onUpdateAvailable } from "./pwa";
+import { onUpdateAvailable, setUpdateScreen } from "./pwa";
 import { LeaveDialog } from "./sell/SyncPanel";
 import { heartbeat, onDeviceStateChanged, setSyncCashier, startSyncEngine, syncNow, syncStatus } from "./sync";
 import { Login } from "./screens/Login";
@@ -54,6 +54,8 @@ export function App() {
       .catch((e) => setBootError(e instanceof Error ? e.message : "Local storage could not be opened"));
     return onUpdateAvailable(setUpdateWaiting);
   }, []);
+
+  useEffect(() => { setUpdateScreen(screen); }, [screen]);
 
   useEffect(() => {
     let alive = true;
