@@ -7,6 +7,7 @@ const HOUR = 60 * 60_000;
 async function openTab(updateReady = true) {
   vi.resetModules();
   const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
+  await import("../lib/newVersionMoments");
   const { correlatedFetch } = await import("../lib/requestCorrelation");
   const { holdUnsavedWork } = await import("../lib/unsavedWork");
   const { holdLeaveGuard } = await import("../lib/leaveGuard");
@@ -19,6 +20,7 @@ async function openTab(updateReady = true) {
     window.history.replaceState(null, "", pathname);
     rerender({ pathname, updateReady });
   };
+  await act(async () => { await vi.dynamicImportSettled(); });
   rerender({ pathname: "/scm/purchase-invoices", updateReady });
   return { go, reload, correlatedFetch, holdUnsavedWork, holdLeaveGuard };
 }
@@ -138,16 +140,21 @@ describe("a tab the person stays on takes the new version when they are free", (
     vi.resetModules();
     const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
     const { watchFields } = await import("../mobile/workInProgress");
-    const { isPersonBusy } = await import("../lib/appBusy");
-    const { setBusyCheck } = await import("../lib/unsavedWork");
-    setBusyCheck(isPersonBusy);
+    await import("../lib/newVersionMoments");
     const { correlatedFetch } = await import("../lib/requestCorrelation");
     const stop = watchFields();
     const reload = vi.fn();
-    const view = renderHook((p: { version: string | null }) => {
-      useNewVersionOnPageChange({ updateReady: p.version !== null, version: p.version, pathname: "/", reload });
-    }, { initialProps: { version } });
-    return { reload, correlatedFetch, stop, found: (v: string) => view.rerender({ version: v }) };
+    const view = renderHook((p: { version: string | null; pathname: string }) => {
+      useNewVersionOnPageChange({ updateReady: p.version !== null, version: p.version, pathname: p.pathname, reload });
+    }, { initialProps: { version, pathname: "/" } });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    return {
+      reload,
+      correlatedFetch,
+      stop,
+      found: (v: string) => view.rerender({ version: v, pathname: "/" }),
+      open: (pathname: string, v: string | null) => view.rerender({ version: v, pathname }),
+    };
   }
   const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
   const away = (ms: number) => {
@@ -181,15 +188,6 @@ describe("a tab the person stays on takes the new version when they are free", (
     expect(tab.reload).toHaveBeenCalledTimes(1);
   });
 
-  it("counts the person as busy until the busy check has arrived", async () => {
-    vi.resetModules();
-    const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
-    const reload = vi.fn();
-    renderHook(() => { useNewVersionOnPageChange({ updateReady: true, version: "new1", pathname: "/", reload }); });
-    wait(30 * 60_000);
-    expect(reload).not.toHaveBeenCalled();
-  });
-
   it("never while hidden, and not in a tab younger than two hours", async () => {
     const tab = await stay();
     setHidden(true);
@@ -221,6 +219,43 @@ describe("a tab the person stays on takes the new version when they are free", (
     expect(tab.reload).not.toHaveBeenCalled();
   });
 
+  const touch = (html: string, type: string) => act(() => {
+    document.body.innerHTML = html;
+    document.body.firstElementChild!.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+  });
+
+  it.each([
+    ["a tap on a chip", "<button>Today</button>", "click"],
+    ["a tick", '<input type="checkbox">', "change"],
+    ["a key in a field", "<textarea></textarea>", "keydown"],
+    ["the file picker", '<input type="file">', "click"],
+    ["a paste", "<div></div>", "paste"],
+    ["a drop", "<div></div>", "drop"],
+  ])("after %s, waits until another screen is on show", async (_what, html, type) => {
+    const tab = await stay(null);
+    touch(html, type);
+    document.body.innerHTML = "";
+    tab.found("new1");
+    wait(11 * 60_000);
+    away(3 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+    tab.open("/other", null);
+    tab.open("/other", "new1");
+    wait(11 * 60_000);
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not held by following a link or scrolling", async () => {
+    const tab = await stay();
+    act(() => {
+      document.body.innerHTML = '<a href="#x"><span>go</span></a>';
+      document.querySelector("span")!.click();
+      document.dispatchEvent(new Event("scroll"));
+    });
+    wait(11 * 60_000);
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     ["typed text", () => {
       document.body.innerHTML = '<input aria-label="Name">';
@@ -247,9 +282,6 @@ describe("a tab the person stays on takes the new version when they are free", (
     wait(11 * 60_000);
     away(3 * 60_000);
     expect(tab.reload).not.toHaveBeenCalled();
-    document.body.innerHTML = "";
-    wait(11 * 60_000);
-    expect(tab.reload).toHaveBeenCalledTimes(1);
     tab.stop();
   });
 

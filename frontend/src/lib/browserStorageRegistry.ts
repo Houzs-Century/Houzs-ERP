@@ -182,6 +182,8 @@ export const PRODUCTION_STORAGE_CALLERS = [
   "hooks/useNewVersionOnPageChange.ts",
   "lib/chunkActionRecovery.ts",
   "lib/phonePlace.ts",
+  "lib/newVersionMoments.ts",
+  "lib/storageIdentity.ts",
   "lib/nativeSession.ts",
   "lib/nativePush.ts",
   "lib/query-persist.ts",

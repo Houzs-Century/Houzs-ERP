@@ -50,7 +50,7 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 }
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
-const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat)$/;
+const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
 type End = () => void;
 let requestStarted: (() => End) | null = null;
 const beforeTheMeter = new Set<{ end?: End }>();

@@ -1,11 +1,11 @@
 import type { useDialogOptional } from "../hooks/useDialog";
+import { shouldAskBeforeReload } from "./appBusy";
 import { runBeforeManualReload } from "./beforeManualReload";
 import { allowNextUnload } from "./leaveGuard";
 
-/** A reload the person asked for. False when they chose to stay. */
+/** Asks in the app's own words when something could be lost, then reloads. */
 export async function askThenReload(dialog: ReturnType<typeof useDialogOptional>): Promise<boolean> {
-  const ask = await import("./appBusy").then((busy) => busy.shouldAskBeforeReload(), () => true);
-  if (ask) {
+  if (shouldAskBeforeReload()) {
     const leave = await dialog?.confirm({
       title: "Reload and lose your work?",
       message: "Something on this page is not saved yet, or is still being saved. Reloading now can lose it.",

@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { useQuery } from "../hooks/useQuery";
@@ -54,7 +53,6 @@ const SELECT_STYLE: React.CSSProperties = {
 export function MobileTitles({ onBack }: { onBack: () => void }) {
   const policyQ = useQuery<TitlePolicyPayload>("/api/position-policy", () => api.get("/api/position-policy"));
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  useInMemoryOnly(selectedId !== null, "view");
 
   const payload = policyQ.data ?? null;
   const positions = payload ? orderedPositions(payload) : [];

@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { useEffect, useMemo, useState } from "react";
 import { FileDown, FileUp } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -53,7 +52,6 @@ export function MobileRoles({ onBack }: { onBack: () => void }) {
     api.get("/api/roles/page-access")
   );
   const [selectedId, setSelectedId] = useState<number | null>(null);
-  useInMemoryOnly(selectedId !== null, "view");
   const [importing, setImporting] = useState(false);
 
   const roles = rolesQ.data?.roles ?? [];

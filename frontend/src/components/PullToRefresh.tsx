@@ -11,7 +11,6 @@ import {
 import { ArrowDown, RefreshCw } from "lucide-react";
 import { useDialogOptional } from "../hooks/useDialog";
 import { useToast } from "../hooks/useToast";
-import { askThenReload } from "../lib/askBeforeReload";
 import { cn } from "../lib/utils";
 
 
@@ -169,7 +168,10 @@ export function PullToRefresh({
           if (onRefresh) {
             await onRefresh();
           } else {
-            await askThenReload(dialog);
+            await import("../lib/askBeforeReload").then(
+              (lazy) => lazy.askThenReload(dialog),
+              () => { window.location.reload(); },
+            );
           }
         } catch {
         } finally {

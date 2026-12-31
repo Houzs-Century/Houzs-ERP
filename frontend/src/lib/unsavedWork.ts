@@ -40,15 +40,9 @@ export function setTypedTextCheck(check: () => boolean): void {
   hasTypedText = check;
 }
 
-let personBusy = () => true;
-
-/** The lazy busy check (lib/appBusy.ts). Until it has arrived, the person counts as busy. */
-export function setBusyCheck(check: () => boolean): void {
-  personBusy = check;
-}
-
-export function personIsBusy(): boolean {
-  return personBusy();
+/** Declared, typed or picked. The address alone says nothing was entered. */
+export function hasUnsavedInput(): boolean {
+  return holders.size > 0 || hasTypedText();
 }
 
 export function hasTypedWork(): boolean {

@@ -51,14 +51,13 @@ export function useVersionCheck(
     let stopped = false;
 
     const check = async () => {
-      if (stopped || document.hidden || updateReady) return;
+      if (stopped || document.hidden) return;
       try {
         const res = await fetch(`/version.json?_=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const latest = latestBuildIdFrom(await res.text());
         if (latest && latest !== boot) {
           setVersion(latest);
-          stopped = true;
         }
       } catch {
       }
@@ -80,7 +79,7 @@ export function useVersionCheck(
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [intervalMs, updateReady]);
+  }, [intervalMs]);
 
   const mounted = useRef(false);
   useEffect(() => {

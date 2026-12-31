@@ -53,6 +53,23 @@ describe("useVersionCheck detection window", () => {
     });
   };
 
+  it("keeps checking after a new build, so a later one is heard of", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => versionFile("new1") });
+    let version: string | null = null;
+    render(createElement(() => {
+      version = useVersionCheck({ routeKey: "/a" }).version;
+      return null;
+    }));
+    await flush();
+    expect(version).toBe("new1");
+    fetchMock.mockResolvedValue({ ok: true, text: async () => versionFile("new2") });
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      for (let i = 0; i < 10; i += 1) await Promise.resolve();
+    });
+    expect(version).toBe("new2");
+  });
+
   it("checks once on mount, not twice", async () => {
     render(createElement(Harness, { routeKey: "/scm/sales-orders" }));
     await flush();

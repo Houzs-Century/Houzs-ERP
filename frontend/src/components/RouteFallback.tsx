@@ -11,7 +11,7 @@ import {
   probeChunk,
 } from "../lib/staleBuild";
 import { BUILD_ID, isJustReleased } from "../lib/buildId";
-import { hasTypedWork } from "../lib/unsavedWork";
+import { hasTypedWork, hasUnsavedInput } from "../lib/unsavedWork";
 import { leaveGuardActive } from "../lib/leaveGuard";
 import { savingOrJustSaved } from "../lib/requestCorrelation";
 import { dropCopyOfEarlierRelease } from "../lib/query-persist";
@@ -228,7 +228,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
   }
 
   private holdForWork(error: Error): boolean {
-    if (!hasTypedWork() && !leaveGuardActive() && !savingOrJustSaved(performance.now())) return false;
+    if (!hasUnsavedInput() && !leaveGuardActive() && !savingOrJustSaved(performance.now())) return false;
     noteChunkFailure(error);
     this.giveUp(error);
     return true;
@@ -238,7 +238,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
     // eslint-disable-next-line houzs/no-imperative-timers -- a file of a new release arrives without an event to wait for; cleared by clearReleaseTimer
     this.releaseTimer = window.setTimeout(() => {
       this.releaseTimer = null;
-      if (!hasTypedWork() && markHardRecover("soft", (readRecoverMark()?.waits ?? 0) + 1)) defaultReload();
+      if (!hasUnsavedInput() && markHardRecover("soft", (readRecoverMark()?.waits ?? 0) + 1)) defaultReload();
       else this.giveUp(error);
     }, RELEASE_WAIT_MS);
   }

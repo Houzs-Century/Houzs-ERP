@@ -358,6 +358,19 @@ describe("ChunkReloadBoundary", () => {
     release();
   });
 
+  it.each(["/scm/sales-orders/new", "/scm/ap-invoices/from-po"])("recovers %s by itself when nothing was typed", async (path) => {
+    window.history.replaceState(null, "", path);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse(true, "text/html")));
+    render(
+      <ChunkReloadBoundary resetKey={path}>
+        <ThrowError message={chunkError()} />
+      </ChunkReloadBoundary>,
+    );
+    await flush();
+    expect(sessionStorage.getItem(RECOVER_AT_KEY)).toContain('"hard"');
+    window.history.replaceState(null, "", "/");
+  });
+
   it("honours a legacy bare-timestamp mark as a same-build attempt", () => {
     sessionStorage.setItem(RECOVER_AT_KEY, String(Date.now() - 1_000));
 

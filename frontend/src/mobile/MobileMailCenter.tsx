@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { api } from "../api/client";
@@ -219,7 +218,6 @@ export function MobileMailCenter({ onBack, initialOpenId }: { onBack?: () => voi
   const [q, setQ] = useState("");
   const [labelFilter, setLabelFilter] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
-  useInMemoryOnly(openId !== initialOpenId, "view");
   const [compose, setCompose] = useState<{ mode: ComposeMode } | null>(null);
 
   const { data: addresses } = useQuery<MailAddress[]>("/api/mail-center/addresses", () => api.get("/api/mail-center/addresses"), []);
@@ -1605,7 +1603,6 @@ function OutboxList({ q }: { q: string }) {
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  useInMemoryOnly(openId !== null, "view");
 
   useEffect(() => {
     let live = true;

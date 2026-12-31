@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { LifeBuoy, Paperclip } from "lucide-react";
@@ -164,7 +163,6 @@ function NewRequest({ onSent }: { onSent: (code: string) => void }) {
 
 function OneRequest({ code }: { code: string }) {
   const [detail, setDetail] = useState<ItDetail | null>(null);
-  useInMemoryOnly(detail !== null, "view");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [files, setFiles] = useState<File[]>([]);

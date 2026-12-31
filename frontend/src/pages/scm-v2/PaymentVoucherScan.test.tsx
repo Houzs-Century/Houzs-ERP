@@ -16,8 +16,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ExtractedBill } from '../../vendor/scm/lib/payment-voucher-queries';
 import type { BillMatch } from '../../vendor/scm/lib/payment-request-queries';
 import { takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
-import { clearAllPiles } from '../../vendor/scm/lib/bill-pile-store';
+import { clearAllPiles, pileKey, updatePile } from '../../vendor/scm/lib/bill-pile-store';
 import { setActiveCompanyId } from '../../lib/activeCompany';
+import { hasUnsavedWork } from '../../lib/unsavedWork';
 import { BackToPile } from '../../vendor/scm/components/BackToPile';
 
 type Bills = Array<{ files: Array<{ name: string; mime: string; dataBase64: string }> }>;
@@ -684,5 +685,41 @@ describe('the pile stays while the tab lives', () => {
     } finally {
       act(() => { setActiveCompanyId(null); });
     }
+  });
+});
+
+describe('a pile is unsaved work for as long as something in it would be lost', () => {
+  const unsaved = () => hasUnsavedWork({ pathname: '/scm/payment-vouchers/scan', search: '' });
+  const choose = (name: string) => fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [pdf(name)] } });
+
+  test('picked, left and come back to: still declared, and released on Clear', async () => {
+    const page = draw();
+    expect(unsaved()).toBe(false);
+    choose('a.pdf');
+    await waitFor(() => expect(unsaved()).toBe(true));
+    page.unmount();
+    expect(unsaved()).toBe(true);
+    draw();
+    expect(screen.getByText(/a\.pdf/)).toBeTruthy();
+    expect(unsaved()).toBe(true);
+    clearAllPiles();
+    expect(unsaved()).toBe(false);
+  });
+
+  test('a pasted picture is declared too', async () => {
+    draw();
+    const paste = new Event('paste');
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [new File(['x'], 'shot.png', { type: 'image/png' })] } });
+    act(() => { window.dispatchEvent(paste); });
+    await waitFor(() => expect(unsaved()).toBe(true));
+  });
+
+  test('read bills are declared until every one is opened', () => {
+    const key = pileKey(null, 'pv');
+    const bill = { index: 0, ok: true } as ExtractedBill;
+    updatePile(key, (p) => ({ ...p, results: [bill] }));
+    expect(unsaved()).toBe(true);
+    updatePile(key, (p) => ({ ...p, opened: [0] }));
+    expect(unsaved()).toBe(false);
   });
 });

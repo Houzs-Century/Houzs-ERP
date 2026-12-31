@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { rowPartOf, rowRefOf, soRowTarget } from "../../../shared/src/lib/fleet-day/row-target";
 import { formatPhone } from "@2990s/shared/phone";
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
@@ -267,7 +266,6 @@ export function MobileDeliveryPlanning({
 }) {
   const [day, setDay] = useState<Day>("today");
   const [openStop, setOpenStop] = useState<string | null>(null);
-  useInMemoryOnly(openStop !== null, "view");
 
   const board = useBandedBoard({ state: "ALL", first: 1 });
   const boardStarted = board.parts.length > 0;

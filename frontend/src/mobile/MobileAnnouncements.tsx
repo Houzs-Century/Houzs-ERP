@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { useMayReadMembers } from "../hooks/peopleReads";
@@ -324,7 +323,6 @@ export function MobileAnnouncements({ onBack, initialOpenId, onOpenNotifications
   const [filter, setFilter] = useState<"pending" | "all" | "sop">("all");
   const [ackingId, setAckingId] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(initialOpenId);
-  useInMemoryOnly(openId !== initialOpenId, "view");
   const todoCount = useTodoCount().total;
 
   const feedQ = useQuery({

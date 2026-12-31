@@ -1,16 +1,10 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
-import { GripVertical, RefreshCw } from "lucide-react";
 import { useVersionCheck } from "../hooks/useVersionCheck";
-import { mayLoadByItself, useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
-import { useDialogOptional } from "../hooks/useDialog";
-import { askThenReload } from "../lib/askBeforeReload";
+import { useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
+import { headStartFailed } from "../lib/lazyPage";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
-
-export const LATER_MS = 30 * 60_000;
-
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+import type { VersionBar } from "./VersionBar";
 
 /**
  * NewVersionBanner — a non-blocking "this tab is behind the deploy" prompt.
@@ -39,8 +33,8 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
  * screen; when it declines, this banner is what the operator gets, and its
  * button reopens that print after the reload.)
  *
- * The pill can be dragged anywhere on screen (mouse or touch) so it never sits
- * on top of the field the operator is working in. The move lasts until reload.
+ * The pill itself (VersionBar.tsx) is fetched as the app starts and held, so it
+ * is already here when a later file is missing.
  *
  * useLocation is read HERE and not in App(): App creates the element tree for
  * 137 lazy routes on every render, and subscribing it to the location would
@@ -53,101 +47,14 @@ export function NewVersionBanner() {
   const { pathname } = useLocation();
   const { updateReady, version } = useVersionCheck({ routeKey: pathname });
   useNewVersionOnPageChange({ updateReady, version, pathname });
-  const dialog = useDialogOptional();
-  const [later, setLater] = useState(false);
-  useEffect(() => {
-    if (!later) return;
-    // eslint-disable-next-line houzs/no-imperative-timers -- the half hour of Later; cleared in this cleanup
-    const id = window.setTimeout(() => setLater(false), LATER_MS);
-    return () => window.clearTimeout(id);
-  }, [later]);
   const chunkFailed = useSyncExternalStore(
     subscribeChunkFailure,
     chunkFailureSnapshot,
     chunkFailureSnapshot,
   );
-  const [reloading, setReloading] = useState(false);
-  const [offset, setOffset] = useState([0, 0]);
-  const drag = useRef<
-    [grabX: number, grabY: number, minX: number, maxX: number, minY: number, maxY: number] | null
-  >(null);
-  if (later || (!updateReady && !chunkFailed)) return null;
-
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const [x, y] = offset;
-    drag.current = [
-      e.clientX - x,
-      e.clientY - y,
-      x - r.left,
-      x + innerWidth - r.right,
-      y - r.top,
-      y + innerHeight - r.bottom,
-    ];
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (d) setOffset([clamp(e.clientX - d[0], d[2], d[3]), clamp(e.clientY - d[1], d[4], d[5])]);
-  };
-
-  const onPointerUp = () => {
-    drag.current = null;
-  };
-
-  const reload = () => {
-    setReloading(true);
-    void askThenReload(dialog).then((left) => {
-      if (!left) setReloading(false);
-    });
-  };
-
-  return (
-    <div
-      className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+90px)] left-1/2 z-[100] w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 text-[12.5px] text-white sm:w-auto lg:bottom-6"
-      role="status"
-      aria-live="polite"
-    >
-      <div
-        title="Drag to move"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        style={{ transform: `translate(${offset[0]}px,${offset[1]}px)` }}
-        className="pointer-events-auto flex cursor-grab touch-none select-none items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 shadow-slab active:cursor-grabbing sm:rounded-full sm:pl-2.5 sm:pr-3"
-      >
-        <GripVertical size={14} className="shrink-0 text-ink-muted" aria-hidden />
-        <span className="relative flex h-2 w-2 shrink-0">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-        </span>
-        <span className="min-w-0 leading-snug">
-          {chunkFailed
-            ? "This tab is on an older version. Refresh to finish that action."
-            : mayLoadByItself(version)
-              ? "A newer version is ready. It will load by itself when you are free."
-              : "A newer version is ready."}
-        </span>
-        <button
-          type="button"
-          onClick={reload}
-          disabled={reloading}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold text-white hover:bg-primary-ink disabled:opacity-80"
-        >
-          <RefreshCw size={14} strokeWidth={2} className={reloading ? "animate-spin" : ""} />
-          {reloading ? "Refreshing…" : "Refresh now"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setLater(true)}
-          className="shrink-0 rounded-full px-1.5 py-1.5 text-[11px] font-semibold text-ink-muted hover:text-white"
-        >
-          Later
-        </button>
-      </div>
-    </div>
-  );
+  const [Bar, setBar] = useState<typeof VersionBar | null>(null);
+  useEffect(() => {
+    void import("./VersionBar").then((m) => { setBar(() => m.VersionBar); }).catch(headStartFailed);
+  }, []);
+  return Bar && <Bar updateReady={updateReady} version={version} chunkFailed={chunkFailed} />;
 }

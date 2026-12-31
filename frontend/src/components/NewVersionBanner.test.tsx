@@ -23,6 +23,7 @@ async function mount({ updateReady }: { updateReady: boolean }) {
       <NewVersionBanner />
     </MemoryRouter>,
   );
+  await act(async () => { await vi.dynamicImportSettled(); });
   return { dispose };
 }
 
@@ -70,6 +71,16 @@ describe("NewVersionBanner", () => {
     expect(screen.queryByRole("status")).toBeNull();
     act(() => { vi.advanceTimersByTime(30 * 60_000); });
     expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("shows a missing-file message that comes after Later was pressed", async () => {
+    disposers.push((await mount({ updateReady: true })).dispose);
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    dispatchPreloadError(CHUNK_GONE);
+    expect(screen.getByText(/This tab is on an older version/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("appears on a FAILED dynamic import even when no poll has noticed yet", async () => {
@@ -147,13 +158,13 @@ describe("the mobile tab bar cannot be covered by the banner", () => {
       /\.hz-m \.navwrap \{[^}]*padding: 0 \d+px calc\(env\(safe-area-inset-bottom\) \+ (\d+)px\)/,
     );
     const bannerOffset = px(
-      src("components/NewVersionBanner.tsx"),
+      src("components/VersionBar.tsx"),
       /bottom-\[calc\(env\(safe-area-inset-bottom\)\+(\d+)px\)\]/,
     );
 
     expect(bannerOffset).toBeGreaterThan(tabBarHeight + navWrapPadding);
 
-    expect(src("components/NewVersionBanner.tsx")).toContain("lg:bottom-6");
+    expect(src("components/VersionBar.tsx")).toContain("lg:bottom-6");
     expect(src("mobile/useIsMobile.ts")).toContain("breakpoint = 1024");
     expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(
       /\bscreens\b/,

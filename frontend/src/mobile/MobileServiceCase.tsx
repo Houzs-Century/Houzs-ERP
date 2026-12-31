@@ -1,4 +1,3 @@
-import { useInMemoryOnly } from "../lib/phonePlace";
 import { MobileCaseDocChips } from "./MobileCaseDocChips";
 import { MobileCaseDeliveryInfo } from "./MobileCaseDeliveryInfo";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -206,7 +205,6 @@ export function MobileServiceCase({ onBack, startNew = false, opened = null, onR
 }) {
   const { user } = useAuth();
   const [openId, setOpenId] = useState<number | null>(opened?.id ?? null);
-  useInMemoryOnly(openId !== (opened?.id ?? null), "view");
   const [showNew, setShowNew] = useState(startNew);
 
   if (openId != null) {

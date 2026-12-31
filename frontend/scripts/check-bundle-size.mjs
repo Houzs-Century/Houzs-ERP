@@ -329,11 +329,7 @@ const CEILINGS = {
   // 185 -> 191 on 2026-12-26: React Router 6.30 -> 7.18 (PR #6897), for its
   // security fixes. The package itself is larger: 183.5 -> 189.2 KB on the
   // merge base, the same through `react-router` and `react-router-dom`.
-  // 191 -> 192 on 2026-12-31: main sat at 190.8 in a local build of the branch
-  // base; a newer release loading by itself when the person is free (the two new
-  // moments in the hook, the bar's Later, the ask before reload) adds +0.9 KB.
-  // The busy check itself is lazy.
-  INITIAL_JS_GZIP: 192 * KB,
+  INITIAL_JS_GZIP: 191 * KB,
   // Everything the app can lazy-load (users only fetch the routes they visit).
   // A soft guard against unbounded total growth, not a first-paint cost. Left
   // at 1800 deliberately — main is at ~99% of it and RAISING IT AGAIN IS NOT
