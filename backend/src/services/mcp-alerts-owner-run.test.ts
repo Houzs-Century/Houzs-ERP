@@ -65,6 +65,13 @@ describe("the daily alert send", () => {
     expect((await run({ done: [7, 8], recorded: [yesterday] })).record).toHaveBeenCalledTimes(1);
   });
 
+  it("a run recorded before the run hour does not stand in for the day's run", async () => {
+    const threeAm = "2026-12-16T19:00:00.000Z";
+    const halfPastEight = Date.parse("2026-12-17T00:30:00Z");
+    expect((await run({ off: true, recorded: [threeAm] }, Date.parse(today))).record).toHaveBeenCalledTimes(1);
+    expect((await run({ off: true, recorded: [threeAm, today] }, halfPastEight)).record).not.toHaveBeenCalled();
+  });
+
   it("before the run hour, records only for a job that has never run", async () => {
     expect((await run({}, beforeRunHour)).record).toHaveBeenCalledTimes(1);
     expect((await run({ recorded: [yesterday] }, beforeRunHour)).record).not.toHaveBeenCalled();

@@ -74,14 +74,16 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
     const ran = await q("SELECT 1 AS ran FROM job_runs WHERE job = ? AND started_at >= ? LIMIT 1", [OWNER_ALERTS_JOB, since]);
     if (!ran.length) await opts.record(async () => {});
   };
-  const dayStart = new Date(`${day}T00:00:00+08:00`).toISOString();
+  // From the run hour, not midnight: a first run recorded at 03:00 must not stand in for the 08:00 one.
+  const runHour = hour < ALERTS_CONFIG.runFromHourMyt ? 0 : ALERTS_CONFIG.runFromHourMyt;
+  const dueSince = new Date(Date.parse(`${day}T00:00:00+08:00`) + runHour * 3_600_000).toISOString();
   if (!opts.anyHour && hour < ALERTS_CONFIG.runFromHourMyt) {
     await recordIdle(new Date(0).toISOString());
     return { ...out, reason: "before the run hour" };
   }
   const enabled = enabledSet(await alertSwitches(q));
   if (!enabled.size) {
-    await recordIdle(dayStart);
+    await recordIdle(dueSince);
     return { ...out, reason: "no alert type is switched on" };
   }
   const done = opts.dryRun ? new Set<number>() : await doneToday(q, day);
@@ -90,7 +92,7 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
   const people = [...byPerson.keys()].filter((u) => !done.has(u)).sort((a, b) => a - b);
   Object.assign(out, { ran: true, items: items.length, people: byPerson.size, problems });
   if (!people.length) {
-    await recordIdle(dayStart);
+    await recordIdle(dueSince);
     return out;
   }
   await opts.record(() => sendToPeople(env, execCtx, people, byPerson, day, opts.dryRun, out, problems));
