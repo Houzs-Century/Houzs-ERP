@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { InnerCaller } from "../routes/mcp";
+import { connectorUser, type InnerCaller } from "../routes/mcp";
 import { postPersonalNotice } from "./personalNotice";
 import { asPerson, cronOrigin, type ReadIn } from "./mcp-proactive-run";
 import { ALERT_TYPES, ALERTS_CONFIG, alertText, enabledSet, freshForPerson, mytDay, overflowText, roomToday, routeAlerts, type AlertItem } from "./mcp-alerts";
@@ -55,12 +55,15 @@ export async function visibleFor(userId: number, fresh: readonly AlertItem[], ro
   return { send, deferred, hidden };
 }
 
+/** Runs the sending under its own job name, so System Health times it against other sends. */
+export type RecordRun = (send: () => Promise<void>) => Promise<void>;
+
 /**
  * The daily run (from runFromHourMyt, on the 30-minute alert cron). Each person is claimed for the day before their
  * turn, so an overlapping or later run never alerts them twice; people left when the time budget runs out are done
  * by the next run the same day. dryRun writes nothing and sends nothing.
  */
-export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, opts: { dryRun: boolean; anyHour: boolean }): Promise<OwnerAlertsSummary> {
+export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, opts: { dryRun: boolean; anyHour: boolean; record: RecordRun }): Promise<OwnerAlertsSummary> {
   const { day, hour } = mytDay(nowMs);
   const q = dbRead(env.DB);
   const out: OwnerAlertsSummary = { ran: false, day, items: 0, people: 0, done: 0, sent: 0, deferred: 0, duplicates: 0, hidden: 0, noAccess: 0, left: 0, problems: [] };
@@ -72,29 +75,39 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
   const byPerson = routeAlerts(items, enabled, await allOptOuts(q));
   const people = [...byPerson.keys()].filter((u) => !done.has(u)).sort((a, b) => a - b);
   Object.assign(out, { ran: true, items: items.length, people: byPerson.size, problems });
-  if (!people.length) return out;
+  if (byPerson.size && !people.length) return out;
+  await opts.record(() => sendToPeople(env, execCtx, people, byPerson, day, opts.dryRun, out, problems));
+  out.left = people.length - out.done;
+  return out;
+}
+
+async function sendToPeople(env: Env, execCtx: unknown, people: number[], byPerson: ReadonlyMap<number, AlertItem[]>, day: string, dryRun: boolean, out: OwnerAlertsSummary, problems: string[]): Promise<void> {
+  if (!people.length) return;
+  const q = dbRead(env.DB);
   const ledger = await sentLedger(q, people, day);
   const grants = await companyGrants(q, people);
   const k: InnerCaller = { env, ctx: execCtx, origin: cronOrigin(env) };
   const started = Date.now();
   for (const userId of people) {
     if (Date.now() - started > ALERTS_CONFIG.runBudgetMs) break;
-    if (!opts.dryRun && !(await claimPerson(env.DB, day, userId))) continue;
+    if (!dryRun && !(await claimPerson(env.DB, day, userId))) continue;
     out.done += 1;
     const { fresh, duplicate } = freshForPerson(userId, byPerson.get(userId) ?? [], ledger.last);
     out.duplicates += duplicate;
     try {
       const room = roomToday(ledger.today.get(userId) ?? 0);
-      const got = fresh.length ? await asPerson(k, userId, (_ctx, _user, readIn) => visibleFor(userId, fresh, room, grants, readIn)) : { ok: true as const, value: { send: [], deferred: 0, hidden: 0 } };
+      const nothing = { ok: true as const, value: { send: [], deferred: 0, hidden: 0 } };
+      const allowed = !fresh.length || (await connectorUser(env, userId)) !== null;
+      const got = !allowed ? { ok: false as const } : fresh.length ? await asPerson(k, userId, (_ctx, _user, readIn) => visibleFor(userId, fresh, room, grants, readIn)) : nothing;
       if (!got.ok) {
         out.noAccess += 1;
-        if (!opts.dryRun) await finishPerson(env.DB, day, userId, { sent: 0, deferred: 0, hidden: fresh.length, note: "no connector access" });
+        if (!dryRun) await finishPerson(env.DB, day, userId, { sent: 0, deferred: 0, hidden: fresh.length, note: "no connector access" });
         continue;
       }
       const v = got.value;
       out.hidden += v.hidden;
       out.deferred += v.deferred;
-      if (opts.dryRun) {
+      if (dryRun) {
         out.sent += v.send.length;
         continue;
       }
@@ -113,8 +126,6 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
       problems.push(`person ${userId}: ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`);
     }
   }
-  out.left = people.length - out.done;
-  return out;
 }
 
 const json = (v: unknown, isError = false, note = ""): SlotOut => ({ text: JSON.stringify(v), isError, status: isError ? 503 : 200, note, target: "my_alerts" });

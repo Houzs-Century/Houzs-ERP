@@ -7,7 +7,6 @@ import { issueTokens, logCall, randomToken, revokeToken } from "./mcp-store";
 import { runRound3Tool, type R3Ctx } from "./mcp-round3";
 import { openSalesOrders, pagedRows } from "./mcp-faq";
 import { addDays } from "./mcp-brief";
-import { runOwnerAlerts } from "./mcp-alerts-run";
 import { weeklyReportIfDue } from "./mcp-proactive-weekly";
 import {
   ALERT_THRESHOLDS,
@@ -275,12 +274,6 @@ export async function runAlerts(env: Env, execCtx: unknown, nowMs: number): Prom
     }
   }
   out.deferred = subs.length - out.processed;
-  try {
-    const owner = await runOwnerAlerts(env, execCtx, nowMs, { dryRun: false, anyHour: false });
-    if (owner.done || owner.problems.length) console.log(`[cron mcp-owner-alerts] ${JSON.stringify(owner)}`);
-  } catch (e) {
-    console.error("[cron mcp-owner-alerts]", e instanceof Error ? e.message : String(e));
-  }
   try {
     const weekly = await weeklyReportIfDue(env.DB, nowMs);
     if (weekly && (!weekly.ok || weekly.created)) console.log(`[cron mcp-weekly-report] ${JSON.stringify(weekly)}`);

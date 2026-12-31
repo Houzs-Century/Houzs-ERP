@@ -85,7 +85,7 @@ alertsRoutes.post("/admin/alerts/run", superAdminOnly, async (c) => {
   } catch {
     ctx = undefined;
   }
-  const r = await runOwnerAlerts(c.env, ctx, Date.now(), { dryRun, anyHour: true });
+  const r = await runOwnerAlerts(c.env, ctx, Date.now(), { dryRun, anyHour: true, record: (send) => send() });
   if (!dryRun) await audit(c, { action: "ai_connector.alerts_run", entityType: "ai_connector", entityId: r.day, summary: `Alerts run by hand: ${r.sent} sent to ${r.done} people`, meta: { ...r, limit: ALERTS_CONFIG.maxPerPersonPerDay } });
   return c.json(r);
 });
