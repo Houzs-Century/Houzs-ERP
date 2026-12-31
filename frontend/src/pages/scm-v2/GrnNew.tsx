@@ -28,6 +28,8 @@ import { linePoLink, type LinePoFields } from '../../vendor/scm/lib/line-po-link
 import { sortByText } from '../../vendor/scm/lib/sort-options';
 import { ActionResultDialog } from '../../vendor/scm/components/ActionResultDialog';
 import { MoneyInput } from '../../vendor/scm/components/MoneyInput';
+import { DiscountInput } from '../../vendor/scm/components/DiscountInput';
+import { lineDiscountShare } from '../../vendor/shared/line-discount-share';
 import { SpecialOrders } from '../../vendor/scm/components/SpecialOrders';
 import { specialOrderSurface } from '../../vendor/scm/lib/special-order-surface';
 import type { GrnFromPoPick } from './GrnFromPo';
@@ -98,9 +100,27 @@ type DraftLine = {
   qtyAccepted:       number;
   qtyRejected:       number;
   unitPriceSen:    number;
+  discountSen?:      number;
+  poDiscount?:       PoDiscount;
   notes:             string;
   rackId:            string;
   sourcePo?:         LinePoFields | null;
+};
+
+type PoDiscount = { discountSen: number; qty: number; receivedQty: number };
+
+const discountFor = (d: PoDiscount, receiving: number): number =>
+  lineDiscountShare(d.discountSen, d.qty, d.receivedQty, receiving);
+
+const lineNetSen = (l: DraftLine): number =>
+  Math.max(0, l.qtyReceived * l.unitPriceSen - (l.discountSen ?? 0));
+
+const receiveQtyPatch = (l: DraftLine, qty: number): Partial<DraftLine> => {
+  const untouched = l.poDiscount && l.discountSen === discountFor(l.poDiscount, l.qtyReceived);
+  return {
+    qtyReceived: qty, qtyAccepted: qty, qtyRejected: 0,
+    ...(l.poDiscount && untouched ? { discountSen: discountFor(l.poDiscount, qty) } : {}),
+  };
 };
 
 type GrnNewDraft = {
@@ -220,7 +240,9 @@ export const GrnNew = () => {
     const seen = new Set(baseLines.map((l) => l.purchaseOrderItemId).filter(Boolean) as string[]);
     const pickLines: DraftLine[] = newPicks
       .filter((p) => !seen.has(p.poItemId))
-      .map((p) => ({
+      .map((p) => {
+        const poDiscount: PoDiscount = { discountSen: p.discountSen, qty: p.qty, receivedQty: p.receivedQty };
+        return {
         rid:                 `p${p.poItemId}`,
         purchaseOrderItemId: p.poItemId,
         materialKind:        'mfg_product',
@@ -234,10 +256,13 @@ export const GrnNew = () => {
         qtyAccepted:         p._pickQty,
         qtyRejected:         0,
         unitPriceSen:      p.unitPriceSen ?? 0,
+        discountSen:         discountFor(poDiscount, p._pickQty),
+        poDiscount,
         notes:               '',
         rackId:              '',
         sourcePo:            { source_po_id: p.poId, source_po_number: p.poDocNo },
-      }));
+        };
+      });
     setLines([...baseLines, ...pickLines]);
 
     const pickMap = new Map<string, GrnFromPoPick>();
@@ -275,6 +300,7 @@ export const GrnNew = () => {
     const next: DraftLine[] = poQ.data.items
       .map((it: any) => {
         const outstanding = (it.qty ?? 0) - (it.received_qty ?? 0);
+        const poDiscount: PoDiscount = { discountSen: it.discount_sen ?? 0, qty: it.qty ?? 0, receivedQty: it.received_qty ?? 0 };
         return {
           rid:               `r${it.id}`,
           purchaseOrderItemId: it.id,
@@ -289,6 +315,8 @@ export const GrnNew = () => {
           qtyAccepted:       outstanding,
           qtyRejected:       0,
           unitPriceSen:    it.unit_price_sen ?? 0,
+          discountSen:       discountFor(poDiscount, outstanding),
+          poDiscount,
           notes:             '',
           rackId:            '',
           sourcePo:          { source_po_id: header.id, source_po_number: header.po_number },
@@ -316,7 +344,7 @@ export const GrnNew = () => {
   };
 
   const subtotalSen = useMemo(
-    () => lines.reduce((s, l) => s + l.qtyReceived * l.unitPriceSen, 0),
+    () => lines.reduce((s, l) => s + lineNetSen(l), 0),
     [lines],
   );
   const totalQty = lines
@@ -333,7 +361,7 @@ export const GrnNew = () => {
     const goods = lines.filter((l) => l.itemCode.trim() && !isSvc(l));
     const chargePool = lines
       .filter((l) => l.itemCode.trim() && isSvc(l))
-      .reduce((s, l) => s + l.qtyReceived * l.unitPriceSen, 0);
+      .reduce((s, l) => s + lineNetSen(l), 0);
     const basisOf = (l: DraftLine): number => {
       if (allocationMethod === 'VALUE') return l.qtyReceived * l.unitPriceSen;
       if (allocationMethod === 'CBM') return l.qtyReceived;
@@ -533,6 +561,7 @@ export const GrnNew = () => {
           qtyAccepted:         l.qtyReceived,
           qtyRejected:         0,
           unitPriceSen:      l.unitPriceSen,
+          discountSen:         l.discountSen ?? 0,
           notes:               l.notes || undefined,
           itemGroup:           l.itemGroup,
           variants:            l.variants,
@@ -800,7 +829,7 @@ export const GrnNew = () => {
                picker (manual) / read-only code (PO-sourced), description, the
                per-category variant editor, then a fields row. */
             lines.map((l, idx) => {
-              const lineValueSen = l.qtyReceived * l.unitPriceSen;
+              const lineValueSen = lineNetSen(l);
               const variantSummary = buildVariantSummary(l.itemGroup, l.variants);
               const lineIsSvc = isServiceLine({ itemGroup: l.itemGroup, itemCode: l.itemCode });
               const lineAllocSen = allocPreview.allocByRid.get(l.rid) ?? 0;
@@ -1065,7 +1094,7 @@ export const GrnNew = () => {
                         aria-label={`Received qty for line ${idx + 1}`}
                         onValueChange={(n) => {
                           const v = n ?? 0;
-                          setLine(l.rid, { qtyReceived: v, qtyAccepted: v, qtyRejected: 0 });
+                          setLine(l.rid, receiveQtyPatch(l, v));
                         }}
                         className={styles.fieldInput} style={{ textAlign: 'right', ...(qtyProblem ? { borderColor: 'var(--c-festive-b)', color: 'var(--c-festive-b)' } : {}) }} />
                       {qtyProblem && <span role="alert" style={{ fontSize: 'var(--fs-12)', color: 'var(--c-festive-b)' }}>{qtyProblem}</span>}
@@ -1075,6 +1104,13 @@ export const GrnNew = () => {
                       <MoneyInput bare valueSen={l.unitPriceSen}
                         onCommit={(sen) => setLine(l.rid, { unitPriceSen: sen ?? 0 })}
                         inputClassName={styles.fieldInput} selectOnFocus />
+                    </label>
+                    <label className={styles.field}>
+                      <span className={styles.fieldLabel}>Discount</span>
+                      <DiscountInput bare selectOnFocus inputClassName={styles.fieldInput}
+                        valueSen={l.discountSen ?? 0} baseSen={l.qtyReceived * l.unitPriceSen}
+                        onCommit={(sen) => setLine(l.rid, { discountSen: sen ?? 0 })}
+                        currency={currency} />
                     </label>
                     <label className={styles.field}>
                       <span className={styles.fieldLabel}>Line Value</span>
@@ -1141,7 +1177,7 @@ export const GrnNew = () => {
                     <td style={{ padding: '6px 8px 6px 0', maxWidth: 260, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={l.itemCode}>{l.itemCode}</td>
                     <td style={{ textAlign: 'right', padding: '6px 8px' }}>{l.qtyReceived}</td>
                     <td style={{ textAlign: 'right', padding: '6px 8px' }}>{fmtAmt(l.unitPriceSen)}</td>
-                    <td style={{ textAlign: 'right', padding: '6px 0 6px 8px' }}>{fmtAmt(l.qtyReceived * l.unitPriceSen)}</td>
+                    <td style={{ textAlign: 'right', padding: '6px 0 6px 8px' }}>{fmtAmt(lineNetSen(l))}</td>
                   </tr>
                 ))}
               </tbody>

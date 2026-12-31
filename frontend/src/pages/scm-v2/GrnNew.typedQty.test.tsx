@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
   const idle = { data: [], isLoading: false };
@@ -9,7 +9,7 @@ const h = vi.hoisted(() => {
     po: {
       data: {
         purchaseOrder: { id: 'po-1', po_number: 'TC-PO-2612-001', supplier_id: 'sup-1', supplier: { name: 'Tile Supplier', code: 'S-1' }, currency: 'MYR', purchase_location_id: 'wh-1' },
-        items: [{ id: 'poi-1', material_kind: 'mfg_product', item_code: 'RN-TILE', material_name: 'Floor tile', supplier_sku: null, item_group: 'others', variants: null, qty: 12, received_qty: 0, unit_price_sen: 1000 }],
+        items: [{ id: 'poi-1', material_kind: 'mfg_product', item_code: 'RN-TILE', material_name: 'Floor tile', supplier_sku: null, item_group: 'others', variants: null, qty: 12, received_qty: 0, unit_price_sen: 1000, discount_sen: 2400 }],
       },
       isLoading: false,
     },
@@ -59,6 +59,7 @@ vi.mock('../../vendor/scm/components/NotifyDialog', () => ({ useNotify: () => no
 
 import { GrnNew } from './GrnNew';
 
+beforeEach(() => { createGrn.mockResolvedValue({ id: 'grn-1', grnNumber: 'TC-GRN-2612-001' }); });
 afterEach(() => { cleanup(); createGrn.mockReset(); });
 
 const open = () => render(
@@ -98,5 +99,40 @@ describe('New Goods Receipt keeps the quantity typed', () => {
     fireEvent.blur(box);
     expect(screen.queryByText(/Only 12 left|Whole numbers only/)).toBeNull();
     expect((screen.getByRole('button', { name: /Create Goods Receipt/ }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('New Goods Receipt brings the PO discount along (HC-0311)', () => {
+  const receive = (qty: string) => {
+    const box = screen.getByLabelText('Received qty for line 1');
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: qty } });
+    fireEvent.blur(box);
+  };
+  const savedLine = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Save as Draft/ }));
+    await vi.waitFor(() => { expect(createGrn).toHaveBeenCalledTimes(1); });
+    return (createGrn.mock.calls[0]![0] as { items: unknown[] }).items[0];
+  };
+
+  it('the whole line takes the whole discount', async () => {
+    open();
+    expect(await savedLine()).toMatchObject({ qtyReceived: 12, unitPriceSen: 1000, discountSen: 2400 });
+  });
+
+  it('half the line takes half the discount', async () => {
+    open();
+    receive('6');
+    expect(await savedLine()).toMatchObject({ qtyReceived: 6, discountSen: 1200 });
+  });
+
+  it('a discount typed by hand stays when the quantity changes', async () => {
+    open();
+    const discount = screen.getByPlaceholderText(/or 25%/);
+    fireEvent.focus(discount);
+    fireEvent.change(discount, { target: { value: '5' } });
+    fireEvent.blur(discount);
+    receive('6');
+    expect(await savedLine()).toMatchObject({ qtyReceived: 6, discountSen: 500 });
   });
 });
