@@ -13,7 +13,7 @@ import { supplierFormFor } from "./supplier-form";
 import { capability, type CapabilityKey } from "../auth/capabilities";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { UnloadedNotice } from "../components/UnloadedNotice";
-import { makeNavFilter, makeNavVisible } from "../components/navFilter";
+import { makeNavFilter } from "../components/navFilter";
 import { NotifyProvider, useNotify } from "../vendor/scm/components/NotifyDialog";
 import { ConfirmProvider, useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { PromptProvider } from "../vendor/scm/components/PromptDialog";
@@ -30,7 +30,8 @@ import { IosInstallGuide } from "../components/IosInstallGuide";
 import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
-import { mobileDestinationMatches, resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
+import { phoneAllows, phoneTabs, type PhoneTab } from "./firstTab";
+import { resolveMobileRoute, type MobileDestination, type MobileRoute } from "./mobileRoute";
 import { CLOSED_PAGE } from "../lib/closedPage";
 import { menuOpenToRole, openToRole } from "./reviewAccount";
 import { menuForJob, staffPageGroups, staffPageTitle, withStaffPages } from "./staffPages";
@@ -111,7 +112,7 @@ const PendingTasksReminder = lazyPage(() =>
 const TransferDeliveryNotice = lazyPage(() =>
   import("../components/TransferDeliveryNotice").then((m) => ({ default: m.TransferDeliveryNotice })));
 
-type Tab = "orders" | "service" | "calendar" | "profile";
+type Tab = PhoneTab;
 type Screen =
   | { t: "tab" }
   | { t: "search" }
@@ -579,19 +580,8 @@ function MobileAppInner() {
   const itConnected = useItSupportConnected();
   const profileUnread = annUnread + useItSupportUnread() + useTodoCount().system;
 
-  const navVisible = makeNavVisible({ user, can, pageAccess });
-  const flatNav: NavTab[] = [];
-  const walkNav = (t: NavTab) => { flatNav.push(t); (t.children ?? []).forEach(walkNav); };
-  NAV_TABS.forEach(walkNav);
-  const allowed = (to: string): boolean => {
-    const matches = flatNav.filter((t) => t.to != null && mobileDestinationMatches(to, t.to));
-    return matches.length === 0 ? false : matches.some(navVisible);
-  };
-
-  const canOrders = allowed("/scm/sales-orders");
-  const canService = allowed("/assr");
-  const canCalendar = pageAccess("projects.calendar") !== "none";
-  const firstTab: Tab = canOrders ? "orders" : canService ? "service" : canCalendar ? "calendar" : "profile";
+  const allowed = phoneAllows({ user, can, pageAccess });
+  const { canOrders, canService, canCalendar, firstTab } = phoneTabs({ user, can, pageAccess }, allowed);
 
   const menuGroups = MOBILE_MENU_GROUPS
     .map((g) => ({ group: g.group, items: g.items.filter((it) => openToRole(user?.role_name, it.to) && (it.capability ? capability(user, it.capability) : (it.alwaysShow || allowed(it.gateVia ?? it.to)))) }))
