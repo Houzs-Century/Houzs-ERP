@@ -137,6 +137,15 @@ export const needsModel = (r: Pick<ProductRequest, 'status' | 'lines'>): boolean
 export const mayRaisePco = (r: Pick<ProductRequest, 'status' | 'lines'>): boolean => r.status === 'APPROVED' && r.lines.length > 0 && linesNeedingModel(r).length === 0;
 /** The Purchaser may close it. */
 export const mayClose = (r: Pick<ProductRequest, 'status'>): boolean => r.status === 'APPROVED' || r.status === 'PCO_ISSUED' || r.status === 'PO_ISSUED';
+/** Closed by mistake: the Purchaser may open it again. */
+export const mayReopen = (r: Pick<ProductRequest, 'status'>): boolean => r.status === 'CLOSED';
+/** What the reopen question says: where the request goes back to. */
+export const reopenText = (r: Pick<ProductRequest, 'pco' | 'po'>): string => {
+  const order = [r.pco && { no: r.pco.pcNumber, status: r.pco.status }, r.po && { no: r.po.poNumber, status: r.po.status }].find((o) => o && o.status !== 'CANCELLED');
+  return order
+    ? `It goes back to being linked to ${order.no}. The order itself does not change.`
+    : 'It goes back to Approved, so an order can be raised from it.';
+};
 /** An order — of either kind — has been raised from it. */
 export const orderIssued = (r: Pick<ProductRequest, 'status'>): boolean => r.status === 'PCO_ISSUED' || r.status === 'PO_ISSUED';
 
@@ -325,6 +334,16 @@ export const useCloseProductRequest = () => {
       authedFetch<{ ok: true }>(`/product-requests/${id}/close`, { method: 'POST', body: JSON.stringify({ note: note ?? null }) }),
     onSuccess: () => invalidate(qc),
     onError: writeFailedAs('The request was not closed'),
+  });
+};
+
+export const useReopenProductRequest = () => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id }: { id: string }) =>
+      authedFetch<{ ok: true; status: ProductRequestStatus }>(`/product-requests/${id}/reopen`, { method: 'POST', body: JSON.stringify({}) }),
+    onSuccess: () => invalidate(qc),
+    onError: writeFailedAs('The request was not reopened'),
   });
 };
 

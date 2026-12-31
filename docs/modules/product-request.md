@@ -4,7 +4,7 @@ A salesperson's request for new products or repacks: a HEADER (new product or re
 
 ## Statuses and flow
 
-`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` and `CLOSED` are terminal. Cancelling the PC Order or the PO raised from a request sends the request back to `APPROVED` with its `pco_id` / `po_id` cleared (`lib/product-request-link.ts`). Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
+`REQUESTED -> APPROVED -> PCO_ISSUED | PO_ISSUED -> CLOSED`, plus `REJECTED` (goes back to `REQUESTED` when the requester fixes and resends it) and `WITHDRAWN`. `WITHDRAWN` is terminal. A `CLOSED` request only reopens: to `PCO_ISSUED` / `PO_ISSUED` while its order is live, else to `APPROVED` with the link to a cancelled order cleared. Cancelling the PC Order or the PO raised from a request sends the request back to `APPROVED` with its `pco_id` / `po_id` cleared (`lib/product-request-link.ts`). Approval is for the whole request, never per line. A request carries one order, of either kind. The pure state machine is `backend/src/scm/shared/product-request.ts`.
 
 | Method | Path | Who | Effect |
 |---|---|---|---|
@@ -18,6 +18,7 @@ A salesperson's request for new products or repacks: a HEADER (new product or re
 | POST | `/:id/reject` | `scm.product_request.approve` | `REQUESTED` -> `REJECTED`, note required |
 | POST | `/:id/lines/:lineId/create-model` | `scm.product_request.approve` | `APPROVED`, a line with no SKU: creates the Model (find-or-create) + first SKU, stamps the line's `item_code` / `model_id`; status unchanged |
 | POST | `/:id/close` | `scm.product_request.approve` | `APPROVED` / `PCO_ISSUED` / `PO_ISSUED` -> `CLOSED` |
+| POST | `/:id/reopen` | `scm.product_request.approve` | `CLOSED` -> `PCO_ISSUED` / `PO_ISSUED` / `APPROVED`, by the order it still has; the order is untouched |
 | POST | `/:id/link-po` | `scm.product_request.approve` | body `{poId}`, called by PO New once the PO stands: same refusals as the PC Order door, PO must be in the company (`po_not_found`); `APPROVED` -> `PO_ISSUED` with `po_id` |
 | POST / GET | `/:id/files`, GET + DELETE `/:id/files/:fileId` | requester (own), Purchaser (any) | the request's files (quotation, photos, drawing; image or PDF, 20 MB each) through `lib/doc-files.ts` on `scm.product_request_files`, bytes in the SLIPS R2 bucket under `product-request-files/<company>/<request>/` |
 
@@ -44,7 +45,7 @@ An `APPROVED`, `PCO_ISSUED` or `PO_ISSUED` request is changed by an amendment in
 
 - No area guard. `requireScmAccess` admits a Sales caller (position policy cohort `sales`, else position / department, `isSalesUser`) and either flat key for `/scm/product-requests` alone; the handlers check the real caller.
 - Raise / edit / withdraw: any Sales caller, or `scm.product_request.create`. A requester sees only their own requests.
-- Approve / reject / create-model / close: `scm.product_request.approve` (the Purchaser). Owner + IT Admin via `*`. Grant it to the purchasing role under Team > Roles & Permissions; nobody holds it by default.
+- Approve / reject / create-model / close / reopen: `scm.product_request.approve` (the Purchaser). Owner + IT Admin via `*`. Grant it to the purchasing role under Team > Roles & Permissions; nobody holds it by default.
 - Desktop route `/scm/product-requests`: `ScmGuard area="scm" allowSales` (any `scm.*` grant, or Sales staff). Nav: a `showForSales` leaf under Supply Chain for every Sales position (director included), and an office leaf under Consignment shown by the two keys or the consignment / procurement areas, hidden from Sales. The phone row is gated by the same NAV_TABS entries.
 
 ## Rules that must not break

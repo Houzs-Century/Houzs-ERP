@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  canTransition, nextStatus, requesterMayChange, awaitsPurchaser, productRefusal, linesRefusal, orderFromRequestRefusal,
+  canReopen, canTransition, nextStatus, reopenedStatus, requesterMayChange, awaitsPurchaser, productRefusal, linesRefusal, orderFromRequestRefusal,
   defaultSkuCode, requestVariants, PRODUCT_REQUEST_STATUSES, PRODUCT_REQUEST_MAX_LINES, type ProductRequestStatus, type ProductRequestAction,
 } from './product-request';
 
@@ -50,6 +50,13 @@ describe('product request — state machine', () => {
     for (const s of ['WITHDRAWN', 'CLOSED'] as ProductRequestStatus[]) {
       for (const a of actions) expect(canTransition(s, a)).toBe(false);
     }
+  });
+
+  test('only a CLOSED request is reopened, onto the order it still has or back to APPROVED', () => {
+    expect(PRODUCT_REQUEST_STATUSES.filter(canReopen)).toEqual(['CLOSED']);
+    expect(reopenedStatus('PCO')).toBe('PCO_ISSUED');
+    expect(reopenedStatus('PO')).toBe('PO_ISSUED');
+    expect(reopenedStatus(null)).toBe('APPROVED');
   });
 });
 

@@ -38,6 +38,15 @@ export const canTransition = (s: ProductRequestStatus, a: ProductRequestAction):
 export const nextStatus = (s: ProductRequestStatus, a: ProductRequestAction): ProductRequestStatus | null =>
   canTransition(s, a) ? FLOW[a].to : null;
 
+/** A request closed by mistake opens again; a withdrawn one does not. */
+export const canReopen = (s: ProductRequestStatus): boolean => s === 'CLOSED';
+
+/** Where a reopened request lands: on the order it still has, or approved when it has none (or that order was cancelled). */
+export const reopenedStatus = (liveOrder: 'PCO' | 'PO' | null): ProductRequestStatus => {
+  if (liveOrder === 'PCO') return 'PCO_ISSUED';
+  return liveOrder === 'PO' ? 'PO_ISSUED' : 'APPROVED';
+};
+
 /** The requester may still change the request (edit, withdraw) while nobody
     has acted on it, or after the Purchaser sent it back. */
 export const requesterMayChange = (s: ProductRequestStatus): boolean => s === 'REQUESTED' || s === 'REJECTED';
