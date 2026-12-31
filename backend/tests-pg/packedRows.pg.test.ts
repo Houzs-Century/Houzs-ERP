@@ -5,7 +5,7 @@ import { unsealRows } from '../src/db/packed';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
 const describePg = url ? describe : describe.skip;
-const MIGRATION = readFileSync('src/db/migrations-pg/20261229T2340_scm_packed_rows.sql', 'utf8');
+const MIGRATION = readFileSync('src/db/migrations-pg/20261231T2340_scm_packed_rows.sql', 'utf8');
 const REVERSAL = [...MIGRATION.matchAll(/^--\s+(DROP .*;)$/gm)].map((m) => m[1]).join('\n');
 
 const page = (n: number) => `SELECT g AS id, 'row 沙发 "q" \\ ' || md5(g::text) AS note, NULL::int AS none, g * 1.10::numeric AS amount,
