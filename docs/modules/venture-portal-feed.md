@@ -58,7 +58,7 @@ non-2xx"):
 | 2xx | `sent` | yes |
 | 401 / 503 | stays `pending` | no — ours to fix, not the document's |
 | 400 / 422 | `failed` at once | yes — the portal could not read it; will not self-heal |
-| 5xx / timeout / transport | stays `pending` | yes — parked `failed` at 6 |
+| 5xx / timeout / transport | stays `pending` | yes — parked `failed` at 6; the half-hourly reconcile re-queues it after 1 h unless a later row already carries the order (400 / 422 stay parked) |
 
 ## Permissions
 
