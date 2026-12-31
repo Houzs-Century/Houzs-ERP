@@ -18,7 +18,7 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
-import { oneTimeMessages } from '../../vendor/scm/lib/one-time-messages';
+import { oneTimeHint, oneTimeMessages } from '../../vendor/scm/lib/one-time-messages';
 import { isDpDelivery } from '../../vendor/scm/lib/dp-message';
 import { isDpSendKind } from '../../../../shared/src/lib/dp-message-kinds';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
@@ -502,7 +502,7 @@ export const DeliveryPlanning = () => {
         title="Delivery Planning"
         description={onStockLocked ? POSTAGE_TAB_HELP : onPostageTab
           ? `${POSTAGE_TAB_HELP} Tick them and send Postage Confirm.${canConvertToDo ? ` ${CONVERT_HELP}` : ''}`
-          : `${counts.ALL} in ${activeRegionLabel}.${postageOn ? ' Accessories-only SOs are in the Postage Planning tab.' : ''}`}
+          : `${counts.ALL} in ${activeRegionLabel}${postageOn ? '. Accessories-only SOs are in the Postage Planning tab.' : ''}`}
         primaryAction={
           <span style={{ display: 'inline-flex', flexWrap: 'wrap', maxWidth: '100%', gap: 'var(--space-2)' }}>
             {onStockLocked ? null : onPostageTab ? (
@@ -613,7 +613,7 @@ export const DeliveryPlanning = () => {
                             <MessageSquare size={14} strokeWidth={1.75} /> One Time Send Now
                             <ChevronDown size={13} strokeWidth={1.75} style={{ marginLeft: 'auto', transform: oneTimeOpen ? 'rotate(180deg)' : 'none' }} />
                           </span>
-                          <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>Pick one: postpone, driver info, balance, reminders, thanks, East Malaysia</span>
+                          <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>{oneTimeHint(postageOn)}</span>
                         </button>
                         {oneTimeOpen && oneTimeMessages(postageOn).map((it) => renderKind(it, true))}
                       </>
@@ -842,7 +842,7 @@ export const DeliveryPlanning = () => {
       )}
 
       {sendingRows && sendingRows.length > 0 && (
-        <SendDeliveryMessageModal rows={sendingRows} kind={sendKind} onClose={() => setSendingRows(null)} onSent={untickSent} />
+        <SendDeliveryMessageModal rows={sendingRows} kind={sendKind} postageOn={postageOn} onClose={() => setSendingRows(null)} onSent={untickSent} />
       )}
 
       {editing && (

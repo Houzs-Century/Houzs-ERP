@@ -624,7 +624,7 @@ describe('GET /delivery-planning — an order that reaches Pending Schedule stay
       { row_type: 'so', so_doc_no: 'B', delivery_state: 'PENDING_DELIVERY', delivery_state_override: null, ...contacted },
       { row_type: 'so', so_doc_no: 'C', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: 'PENDING_SCHEDULE', ...contacted },
       { row_type: 'assr', so_doc_no: 'D#delivery', delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null, ...contacted },
-    ])).toEqual(['A']);
+    ], true)).toEqual(['A']);
   });
 
   it('stamps only an order whose customer was contacted: a Delivery Status past "To Send", or a confirmed date (HC-0295)', () => {
@@ -632,7 +632,7 @@ describe('GET /delivery-planning — an order that reaches Pending Schedule stay
       row_type: 'so', so_doc_no: doc, delivery_state: 'PENDING_SCHEDULE', delivery_state_override: null,
       delivery_message_status: status, amended_delivery_date: amended,
     });
-    expect(docsEnteringPendingSchedule([
+    const rows = [
       ps('BLANK', null, null),
       ps('SPACES', '  ', null),
       ps('TO-SEND', 'To Send Delivery Date', null),
@@ -644,7 +644,9 @@ describe('GET /delivery-planning — an order that reaches Pending Schedule stay
       ps('RESCHEDULE', 'Pending Reschedule (D)', null),
       ps('DATE-ONLY', null, '2027-01-16'),
       ps('TO-SEND-WITH-DATE', 'To Send Delivery Date', '2026-12-23'),
-    ])).toEqual(['DONE', 'RESCHEDULE', 'DATE-ONLY', 'TO-SEND-WITH-DATE']);
+    ];
+    expect(docsEnteringPendingSchedule(rows, true)).toEqual(['DONE', 'RESCHEDULE', 'DATE-ONLY', 'TO-SEND-WITH-DATE']);
+    expect(docsEnteringPendingSchedule(rows, false)).toEqual(['TO-SEND-POSTAGE', 'DONE', 'RESCHEDULE', 'DATE-ONLY', 'TO-SEND-WITH-DATE']);
   });
 });
 

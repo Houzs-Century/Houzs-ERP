@@ -28,10 +28,11 @@ export function docsEnteringPendingSchedule(
     row_type: string; so_doc_no: string; delivery_state: string; delivery_state_override: string | null;
     delivery_message_status: string | null; amended_delivery_date: string | null;
   }>,
+  postageOn: boolean,
 ): string[] {
   return [...new Set(rows
     .filter((o) => o.row_type === 'so' && o.delivery_state === 'PENDING_SCHEDULE' && o.delivery_state_override == null)
-    .filter((o) => contactedForPendingSchedule(o.delivery_message_status, o.amended_delivery_date))
+    .filter((o) => contactedForPendingSchedule(o.delivery_message_status, o.amended_delivery_date, postageOn))
     .map((o) => o.so_doc_no))];
 }
 

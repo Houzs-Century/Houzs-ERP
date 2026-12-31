@@ -30,14 +30,14 @@ const orders = [
 describe('mrp-claim-key.mjs mirrors the engine queue key', () => {
   test('the window is the same', () => { expect(js.DELIVERY_DATE_JUMP_DAYS).toBe(tsJump); });
 
-  test.each(orders.flatMap((o) => [1, 2, null].flatMap((co) => [true, false].map((draft) => [o, co, draft] as const))))(
-    'order %j, company %s, on draft DO %s',
-    (o, co, draft) => {
+  test.each(orders.flatMap((o) => [1, 2, null].flatMap((co) => [true, false].flatMap((draft) => [true, false].map((postageOn) => [o, co, draft, postageOn] as const)))))(
+    'order %j, company %s, on draft DO %s, postage by SPX on %s',
+    (o, co, draft, postageOn) => {
       expect(js.stockClaimKey(o, JUMP, draft)).toBe(tsStock(o, JUMP, draft));
-      expect(js.contactedClaimKey(co, o, JUMP, draft)).toBe(tsContacted(co, o, JUMP, draft));
+      expect(js.contactedClaimKey(co, o, JUMP, draft, postageOn)).toBe(tsContacted(co, o, JUMP, draft, postageOn));
       expect(js.queueDateOf(o)).toBe(tsQueue(o));
-      expect(js.contactedHoldsStock(co, js.contactStatusOf(o), js.queueDateOf(o), JUMP))
-        .toBe(tsHolds(co, tsStatus(o), tsQueue(o), JUMP));
+      expect(js.contactedHoldsStock(co, js.contactStatusOf(o), js.queueDateOf(o), JUMP, postageOn))
+        .toBe(tsHolds(co, tsStatus(o), tsQueue(o), JUMP, postageOn));
     },
   );
 });

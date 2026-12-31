@@ -13,6 +13,7 @@
  * mapper runs in a plain unit test.
  */
 import { lorryDoSql } from "../scm/lib/delivery-type";
+import { POSTAGE_SWITCH_KEY } from "../scm/lib/postage-switch";
 import { LOCATION_MAP } from "../services/autocount-master-maps";
 import { bookSpellingOrOwn, resolveAcAgent } from "../services/autocount-writeback";
 import { soStreetTail, soTownLines } from "../services/autocount-address-fit";
@@ -56,7 +57,7 @@ export type FeedHeadRow = {
   status: string;
   delivery_message_status: string | null;
   dp_remark: string | null;
-  /** Every live DO, each labelled with how it goes, `HC-DO-1 (Lorry), HC-DO-2 (SPX)` (owner, 2026-12-28). */
+  /** Every live DO, each labelled with how it goes, `HC-DO-1 (Lorry), HC-DO-2 (SPX)` (owner, 2026-12-28). While postage by SPX is off a lorry DO has no label. */
   do_numbers: string | null;
   shipout_date: string | null;
   ctn: string | null;
@@ -132,6 +133,8 @@ export function parseLimit(raw: string | undefined | null): number {
   return Math.min(n, FEED_MAX_LIMIT);
 }
 
+const POSTAGE_ON_SQL = `SELECT (value::jsonb ->> 'on') = 'true' FROM scm.app_config WHERE key = '${POSTAGE_SWITCH_KEY}'`;
+
 const FEED_BASE_SQL = `
   SELECT so.doc_no, so.linked_ac_docno,
          so.so_date::text AS so_date, so.ref, so.customer_so_no, so.branding, so.debtor_name, so.phone,
@@ -151,7 +154,7 @@ const FEED_BASE_SQL = `
     LEFT JOIN (SELECT so_doc_no, SUM(amount_sen) AS paid_sen, MAX(created_at) AS last_paid_at
                  FROM scm.mfg_sales_order_payments GROUP BY so_doc_no) pay ON pay.so_doc_no = so.doc_no
     LEFT JOIN (SELECT so_doc_no,
-                      string_agg(do_number || CASE WHEN delivery_type = 'POSTAGE' THEN ' (SPX)' ELSE ' (Lorry)' END, ', ' ORDER BY do_number) FILTER (WHERE status::text <> 'CANCELLED') AS do_numbers,
+                      string_agg(do_number || CASE WHEN delivery_type = 'POSTAGE' THEN ' (SPX)' WHEN (${POSTAGE_ON_SQL}) THEN ' (Lorry)' ELSE '' END, ', ' ORDER BY do_number) FILTER (WHERE status::text <> 'CANCELLED') AS do_numbers,
                       MAX(do_date) FILTER (WHERE status::text <> 'CANCELLED' AND delivery_type IS DISTINCT FROM 'POSTAGE') AS shipout_date,
                       MAX(updated_at) AS last_do_at
                  FROM scm.delivery_orders GROUP BY so_doc_no) dos ON dos.so_doc_no = so.doc_no

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { fakeSb, type Row } from './fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from './fake-postgrest';
 import {
   findDeliverySiblings,
   expandWithSiblings,
@@ -100,13 +100,15 @@ describe('findDeliverySiblings', () => {
     }
   });
 
-  it.each<[string, Row[], string[]]>([
+  it.each<[string, Row[], string[], boolean?]>([
     ['is on a lorry DO that has not arrived', [{ status: 'DRAFT', delivery_type: 'LORRY' }], ['HC-SO-PILLOW']],
+    ['is on a lorry DO while postage by SPX is off', [{ status: 'DRAFT', delivery_type: 'LORRY' }], [], true],
     ['goes by courier', [{ status: 'DRAFT', delivery_type: 'POSTAGE' }], []],
     ['had its lorry DO delivered already', [{ status: 'DELIVERED', delivery_type: null }], []],
     ['has no DO', [], []],
-  ])('an order marked To Send Postage that %s', async (_name, dos, want) => {
+  ])('an order marked To Send Postage that %s', async (_name, dos, want, off) => {
     const tables = {
+      app_config: off ? [] : [POSTAGE_ON],
       mfg_sales_orders: [so({ doc_no: 'HC-SO-BED' }), so({ doc_no: 'HC-SO-PILLOW', delivery_message_status: 'To Send Postage' })],
       delivery_orders: dos.map((d, i) => ({ id: `d${i}`, company_id: 1, so_doc_no: 'HC-SO-PILLOW', ...d })),
     };

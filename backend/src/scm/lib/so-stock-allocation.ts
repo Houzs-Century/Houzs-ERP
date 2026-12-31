@@ -73,7 +73,7 @@ import { loadDsAllocInfo } from './dead-stock-tags';
 import { virtualizeDsLots, virtualizeSofaStock, concreteDsFor, isDsSetBatch, type DsMember } from './ds-sofa-sets';
 import { labelPooledDs } from './ds-pool-label';
 import { isSmallGoods } from './delivery-invoice-flow';
-import { syncToSendPostage } from './postage-to-send-mark';
+import { syncAfterAllocation } from './postage-to-send-mark';
 import { postageIsOn } from './postage-switch';
 import { shortMarkOf, type ShortMark } from './postage-short-mark';
 
@@ -560,10 +560,11 @@ async function runSoStockAllocation(
     const FAR_FUTURE = '9999-12-31';
     const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
     await lock.keep();
+    const postageOn = await postageIsOn(sb);
     const draftDoLines = await loadDraftDoLineIds(sb, [...new Set(orders.map((o) => Number(o.company_id ?? 0)).filter((co) => co > 0))]);
     const rankDate = (docNo: string, lineIds: readonly string[]): string => {
       const o = orderByDoc.get(docNo);
-      return o ? contactedClaimKey(companyByDoc.get(docNo) ?? null, o, jumpUntil, lineIds.some((id) => draftDoLines.has(id))) ?? '' : '';
+      return o ? contactedClaimKey(companyByDoc.get(docNo) ?? null, o, jumpUntil, lineIds.some((id) => draftDoLines.has(id)), postageOn) ?? '' : '';
     };
     const stampKey = (v: unknown): string =>
       v instanceof Date ? v.toISOString() : String(v ?? '');
@@ -614,7 +615,7 @@ async function runSoStockAllocation(
     const hardBound = (n: { doc_no: string; group: string | null; item_code: string; c2Bound: boolean }): boolean =>
       isBoundLineForCompany(companyByDoc.get(n.doc_no) ?? null, n.group, n.item_code, n.c2Bound);
     const contactedDoc = (docNo: string): boolean =>
-      contactedHoldsStock(companyByDoc.get(docNo) ?? null, contactStatusOf(orderByDoc.get(docNo)), queueDateOf(orderByDoc.get(docNo)), jumpUntil);
+      contactedHoldsStock(companyByDoc.get(docNo) ?? null, contactStatusOf(orderByDoc.get(docNo)), queueDateOf(orderByDoc.get(docNo)), jumpUntil, postageOn);
     const boundNeeds = needs.filter((n) => isHardBoundLine(n.group, n.item_code));
     const c2BoundIds = new Set([
       ...boundNeeds.filter((n) => !hardBound(n)).map((n) => n.id),
@@ -1147,8 +1148,8 @@ async function runSoStockAllocation(
       const owed = [...needs.map((n) => ({ ...n, itemGroup: n.group })), ...sofaLineRecs.map((s) => ({ ...s, itemGroup: 'sofa' }))]
         .filter((n) => companyByDoc.get(n.doc_no) === HARD_BOUND_COMPANY_ID);
       const notReady = new Set(owed.filter((n) => targetById.get(n.id)?.status !== 'READY' || !isSmallGoods({ itemGroup: n.itemGroup, itemCode: n.item_code })).map((n) => n.doc_no));
-      try { await syncToSendPostage(sb, (await postageIsOn(sb)) ? [...new Set(owed.map((n) => n.doc_no))].filter((d) => !notReady.has(d)) : []); }
-      catch (e) { console.error('[so-allocation] To Send Postage marks not updated:', e); } // eslint-disable-line no-console -- the marks hold no stock; the next sweep sets them
+      try { await syncAfterAllocation(sb, postageOn, [...new Set(owed.map((n) => n.doc_no))].filter((d) => !notReady.has(d))); }
+      catch (e) { console.error('[so-allocation] To Send Postage marks not updated:', e); } // eslint-disable-line no-console -- the next sweep sets them
     }
 
     return {

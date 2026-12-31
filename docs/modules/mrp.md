@@ -102,7 +102,7 @@ to decide what to buy, and read by SO/PO/GRN/PI/Inventory screens as
   allocator alike.
 - **Pooled and soft-bound goods go strictly by delivery date** (owner
   2026-12-03): no line keeps a unit from an older order; only hard binding is
-  exempt, and an order (both companies) Delivery Planning already messaged (Delivery Status past "To Send Delivery Date" and not "To Send Postage", `lib/contacted-orders.ts`)
+  exempt, and an order (both companies) Delivery Planning already messaged (Delivery Status past "To Send Delivery Date" and, while postage by SPX is on, not "To Send Postage", `lib/contacted-orders.ts`)
   keeps the READY units it holds once its queue date is within 5 days. Dated later (D), it ranks at D minus 5 days, first on
   that day: only an order due before then takes its units (owner 2026-12-17). 2990 sofa sets rank this way but have no outright hold. The queue date is the order's
   (Delivery Date, else Sales Exemption), in MRP and the stored allocator, both

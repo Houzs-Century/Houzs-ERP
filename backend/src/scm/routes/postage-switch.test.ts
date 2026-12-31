@@ -7,6 +7,7 @@ import { resolveCapabilities } from '../../services/capabilities';
 import type { Env, Variables } from '../env';
 import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 import { postageShownInErp } from '../lib/postage-switch';
+import { MOST_MARKS } from '../lib/postage-to-send-mark';
 import { deliveryOrderPostageAddress } from './delivery-order-postage-address';
 import { deliveryOrderPostageConvert } from './delivery-order-postage-convert';
 import { deliveryOrderPostageLocks } from './delivery-order-postage-locks';
@@ -16,6 +17,7 @@ import { postageSwitch } from './postage-switch';
 
 let tables: Record<string, Row[]>;
 let down = false;
+let beforeSave: () => void = () => {};
 const audits: Row[] = [];
 const client = () => {
   const sb = fakeSb(tables);
@@ -23,6 +25,7 @@ const client = () => {
   sb.from = (t: string) => {
     const q = from(t);
     if (down && t === 'app_config') q.maybeSingle = () => Promise.resolve({ data: null, error: { message: 'db down' } });
+    if (t === 'app_config') { const upsert = q.upsert; q.upsert = (...a: Parameters<typeof upsert>) => { beforeSave(); return upsert(...a); }; }
     return q;
   };
   return sb;
@@ -51,6 +54,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   audits.length = 0;
   down = false;
+  beforeSave = () => {};
   tables = { app_config: [], mfg_sales_orders: [], delivery_orders: [] };
 });
 
@@ -68,6 +72,28 @@ describe('the switch of postage by SPX', () => {
     tables.app_config = [POSTAGE_ON];
     expect((await put(true)).json).toMatchObject({ on: true, changedBy: 'Mei' });
     expect(audits).toEqual([]);
+  });
+
+  it('turned off, it takes back a mark an allocation set just before the switch was saved', async () => {
+    tables = { app_config: [{ ...POSTAGE_ON }], delivery_orders: [], wa_message_log: [], mfg_so_audit_log: [], mfg_sales_orders: [{ doc_no: 'SO-1', company_id: 1, status: 'CONFIRMED', version: 1, delivery_message_status: null }] };
+    beforeSave = () => {
+      tables.mfg_sales_orders![0]!.delivery_message_status = 'To Send Postage';
+      tables.mfg_so_audit_log!.push({ id: 'a', company_id: 1, so_doc_no: 'SO-1', source: 'auto-allocation', created_at: '2026-12-31T00:00:00Z', field_changes: [{ field: 'deliveryMessageStatus', from: null, to: 'To Send Postage' }] });
+    };
+    expect((await put(false)).json).toMatchObject({ on: false });
+    expect(tables.mfg_sales_orders![0]!.delivery_message_status).toBeNull();
+  });
+
+  it('turned off, it takes back every "To Send Postage" the system set, and leaves the one staff set', async () => {
+    const mark = (docNo: string, source: string) => ({ id: docNo, company_id: 1, so_doc_no: docNo, source, created_at: '2026-12-30T00:00:00Z', field_changes: [{ field: 'deliveryMessageStatus', from: null, to: 'To Send Postage' }] });
+    const system = Array.from({ length: MOST_MARKS + 1 }, (_, i) => `SO-${i}`);
+    tables = {
+      app_config: [{ ...POSTAGE_ON }], delivery_orders: [], wa_message_log: [],
+      mfg_sales_orders: [...system, 'SO-STAFF'].map((doc_no) => ({ doc_no, company_id: 1, status: 'CONFIRMED', version: 1, delivery_message_status: 'To Send Postage' })),
+      mfg_so_audit_log: [...system.map((docNo) => mark(docNo, 'auto-allocation')), mark('SO-STAFF', 'delivery-planning')],
+    };
+    expect((await put(false)).json).toMatchObject({ on: false });
+    expect(tables.mfg_sales_orders!.filter((r) => r.delivery_message_status !== null).map((r) => r.doc_no)).toEqual(['SO-STAFF']);
   });
 
   it.each(['yes', null, 1])('refuses %s', async (on) => {

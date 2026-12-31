@@ -127,7 +127,7 @@ export async function ringPostageShortages(env: Env, sb: Sb): Promise<{ rung: nu
   const isShort = (l: ShortLine) => l.cancelled !== true && l.stock_status !== 'READY' && open.has(l.doc_no) && leftToDeliver(l) > 0;
   const waitsForStock = (l: ShortLine) => Number(l.stock_qty_ready ?? 0) < leftToDeliver(l);
   const goesByPost = (l: ShortLine) => sent.has(l.doc_no) || open.get(l.doc_no)?.delivery_message_status === DONE_POSTAGE || !!open.get(l.doc_no)?.postage_converted_at;
-  const isLocked = (l: ShortLine) => goesByPost(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)));
+  const isLocked = (l: ShortLine) => goesByPost(l) && customerMessaged(HOUZS, contactStatusOf(open.get(l.doc_no)), true);
   const olderThan = (l: ShortLine, ms: number) => Date.parse(l.postage_short_at) < Date.now() - ms;
   const isSettled = (l: ShortLine) => olderThan(l, mayStillChange ? ALLOCATION_SETTLES_WITHIN_MS : ALLOCATION_IS_QUEUED_WITHIN_MS);
   await clearMarks(sb, lines.filter((l) => !isShort(l) || (!isLocked(l) && olderThan(l, CONFIRM_ON_RECORD_WITHIN_MS))));

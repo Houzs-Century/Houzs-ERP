@@ -176,12 +176,13 @@ const fieldStyle = { display: 'grid', gap: 4, fontSize: 'var(--fs-12)' } as cons
 const inputStyle = { padding: '6px 8px', border: '1px solid var(--line)', borderRadius: 8, fontSize: 'var(--fs-13)', background: 'var(--hz-c-surface)' } as const;
 const noteStyle = { marginBottom: 'var(--space-3)', padding: 'var(--space-3)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', fontSize: 'var(--fs-12)', color: 'var(--c-muted, var(--hz-dk-ink-muted, #767b6e))' } as const;
 
-export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delivery' }: {
+export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delivery', postageOn }: {
   rows: PlanningOrder[];
   onClose: () => void;
   /** The rows whose message went out — the board unticks them (HC-0197). */
   onSent?: (rows: PlanningOrder[]) => void;
   kind?: SendMessageKind;
+  postageOn: boolean;
 }) => {
   const send = useSendDeliveryMessages();
   const notify = useNotify();
@@ -201,7 +202,7 @@ export const SendDeliveryMessageModal = ({ rows, onClose, onSent, kind = 'delive
   const noPhone: PlanningOrder[] = [];
   const noDpNumber = rows.filter((r) => r.row_type === 'dp' && !r.dp_no);
   const twoDates = docsOnTwoDates(rows);
-  const needsDate = (r: PlanningOrder) => kind !== 'postage' && isUndatedBalance(r);
+  const needsDate = (r: PlanningOrder) => !(kind === 'postage' && postageOn) && isUndatedBalance(r);
   const undatedDocs = uniqDocs(rows.filter(needsDate));
   for (const r of rows) {
     if (needsDate(r)) continue;

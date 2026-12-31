@@ -23,7 +23,7 @@ const renderWith = (kind: SendMessageKind) => {
   render(
     <QueryClientProvider client={qc}>
       <NotifyProvider>
-        <SendDeliveryMessageModal rows={[emRow]} kind={kind} onClose={vi.fn()} onSent={vi.fn()} />
+        <SendDeliveryMessageModal postageOn rows={[emRow]} kind={kind} onClose={vi.fn()} onSent={vi.fn()} />
       </NotifyProvider>
     </QueryClientProvider>,
   );

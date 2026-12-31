@@ -1,6 +1,7 @@
 import type { Env } from '../../types';
 import { LIST_MRP_MAX_AGE_MS } from './list-mrp-source';
 import { MRP_GATE_TABLES } from './mrp-snapshot';
+import { postageIsOn } from './postage-switch';
 import { readChangeCounter } from './scm-change-gate';
 
 export const transferPlanR2Key = (companyId: number): string => `mrp-transfer-plan/${companyId}.json`;
@@ -14,12 +15,17 @@ export const TRANSFER_PLAN_TABLES: readonly string[] = [
 
 type StoredPlan = { fingerprint: string; startedAt: string; plan: Record<string, unknown> };
 
-/** Everything the suggestions depend on, read before they are worked out; null when the change counter is
-    unreadable. Staging reads production's files where it has none of its own (middleware/stagingFiles.ts),
+/** Everything the suggestions depend on, read before they are worked out; null when the change counter or
+    the postage switch is unreadable. Staging reads production's files where it has none of its own (middleware/stagingFiles.ts),
     so the environment is part of it. */
-export async function transferPlanFingerprint(env: Env, today: string, leadBuffers: unknown): Promise<string | null> {
-  const counter = await readChangeCounter(env, 'scm', TRANSFER_PLAN_TABLES);
-  return counter === null ? null : [env.SENTRY_ENVIRONMENT ?? '', today, counter, JSON.stringify(leadBuffers)].join('|');
+export async function transferPlanFingerprint(env: Env, sb: Parameters<typeof postageIsOn>[0], today: string, leadBuffers: unknown): Promise<string | null> {
+  const [counter, postageOn] = await Promise.all([readChangeCounter(env, 'scm', TRANSFER_PLAN_TABLES), postageIsOn(sb).catch((e: Error) => e)]);
+  if (postageOn instanceof Error) {
+    // eslint-disable-next-line no-console -- the request runs live; the log says why
+    console.warn('[mrp-transfer-plan] postage switch unreadable, working it out afresh:', postageOn.message);
+    return null;
+  }
+  return counter === null ? null : [env.SENTRY_ENVIRONMENT ?? '', today, counter, JSON.stringify(leadBuffers), postageOn].join('|');
 }
 
 /** The company's stored suggestions while nothing they depend on has changed, else null. Never throws. */

@@ -21,6 +21,7 @@ import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from './companyScope';
 import { lorryDosOnly } from './delivery-type';
 import { TO_SEND_POSTAGE } from './message-status-values';
+import { postageIsOn } from './postage-switch';
 import { doHasArrived } from '../shared/do-shipped-states';
 import { effectiveSoDelivery, type SoDeliveryDateRow } from '../shared';
 import { normalizePhone } from '../shared/phone';
@@ -173,6 +174,9 @@ export async function findDeliverySiblings(
   }
   const marked = siblings.filter((s) => s.delivery_message_status === TO_SEND_POSTAGE).map((s) => s.so_doc_no);
   if (marked.length === 0) return { siblings };
+  const postageOn = await postageIsOn(sb).catch((e: Error) => e);
+  if (postageOn instanceof Error) return { siblings: [], readError: { code: 'sibling_candidate_load_failed', reason: postageOn.message } };
+  if (!postageOn) return { siblings: siblings.filter((s) => s.delivery_message_status !== TO_SEND_POSTAGE) };
   const { data: lorry, error: lorryErr } = await lorryDosOnly(scopeToAllowedCompanies(
     sb.from('delivery_orders').select('so_doc_no, status').in('so_doc_no', marked).neq('status', 'CANCELLED'), c,
   ));

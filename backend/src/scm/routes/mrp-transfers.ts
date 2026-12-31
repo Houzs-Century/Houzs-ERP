@@ -111,7 +111,7 @@ mrpTransfers.get('/', async (c) => {
   try {
     const sb = c.get('supabase');
     const leadBuffers = await loadLeadBuffers(c.env.DB);
-    const fingerprint = includeUndated ? null : await transferPlanFingerprint(c.env, todayMyt(), leadBuffers);
+    const fingerprint = includeUndated ? null : await transferPlanFingerprint(c.env, sb, todayMyt(), leadBuffers);
     const stored = await readTransferPlan(c.env.POD_BUCKET, companyId!, fingerprint, Date.now());
     if (stored) return c.json(stored);
     const startedAt = new Date().toISOString();
