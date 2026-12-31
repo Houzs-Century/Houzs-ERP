@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { packedAll } from "../db/d1-compat";
 import { slaHoursFor, slaHoursForPriority } from "./assrSla";
 import { listSupplierReturns } from "./assrSupplierReturns";
 import { listReturnDos } from "./assrReturnDos";
@@ -1595,13 +1596,12 @@ export async function listAssrCases(env: Env, f: ListAssrFilters) {
     env.DB.prepare(`SELECT COUNT(*) as count FROM assr_cases c ${whereSql}`)
       .bind(...binds)
       .first<{ count: number }>(),
-    env.DB.prepare(
+    packedAll(env, env.DB.prepare(
       `SELECT * FROM (${baseSelect})
      ${orderBy}
      LIMIT ? OFFSET ?`
     )
-      .bind(...binds, perPage, offset)
-      .all(),
+      .bind(...binds, perPage, offset)),
   ]);
 
   const data = rows.results ?? [];

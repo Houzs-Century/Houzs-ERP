@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { packedAll } from "../db/d1-compat";
 import { isProjectPhaseKey, isScriptType } from "../lib/served-file";
 import { storedTokenKey } from "./storedToken";
 
@@ -103,7 +104,7 @@ export async function listShareEvents(env: Env, scope: ShareScope): Promise<Shar
   // session and no companyContext; the tenant boundary is the token's party
   // (`scope`), and only confirmed, non-archived, whitelisted columns leave.
   const who = scopeWhere(scope, "p.");
-  const rows = await env.DB.prepare(
+  const rows = await packedAll<EventRow>(env, env.DB.prepare(
     `SELECT p.id, p.brand, p.organizer, p.state, p.venue, p.booth_no, p.start_date, p.end_date, p.name, et.name AS event_type
        FROM projects p
        LEFT JOIN project_event_types et ON et.id = p.event_type_id
@@ -111,8 +112,7 @@ export async function listShareEvents(env: Env, scope: ShareScope): Promise<Shar
         AND lower(p.status) = 'confirmed' AND p.archived_at IS NULL
       ORDER BY p.start_date`
   )
-    .bind(...who.binds)
-    .all<EventRow>();
+    .bind(...who.binds));
   return rows.results.map((r) => ({
     eventId: r.id,
     brand: r.brand,
