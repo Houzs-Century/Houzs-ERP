@@ -38,7 +38,7 @@ const CHART: Row[] = [
   acct('509-0000', 'DEPOSIT PAY BY CUSTOMER', 'INCOME'),
 ];
 const ON = { company_id: CO, deposit_invoice_enabled: true, deposit_invoice_from: '2026-09-01' };
-const yymm = (): string => { const d = new Date(); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const yymm = (): string => { const d = new Date(Date.now() + 8 * 3600_000); return `${String(d.getUTCFullYear()).slice(2)}${String(d.getUTCMonth() + 1).padStart(2, '0')}`; };
 
 const doLine = (id: string, over: Row = {}): Row => ({
   id, company_id: CO, delivery_order_id: 'do-1', item_code: 'SOFA-3S', item_group: 'sofa', description: '3-seater', description2: null, uom: 'UNIT',
