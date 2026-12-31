@@ -33,6 +33,47 @@ body,
   height: 100%;
 }
 
+/* The update bar (components/VersionBar.tsx) and its plain built-in message. */
+[data-update-bar] {
+  @apply order-first w-full shrink-0 bg-ink text-[12.5px] text-white lg:pointer-events-none lg:fixed lg:bottom-6 lg:left-1/2 lg:z-[100] lg:w-auto lg:max-w-[calc(100vw-1.5rem)] lg:-translate-x-1/2 lg:bg-transparent;
+  padding-top: env(safe-area-inset-top);
+}
+[data-update-bar="plain"] {
+  @apply flex items-center justify-center gap-3 pb-2 lg:pointer-events-auto lg:rounded-full lg:bg-ink lg:px-3 lg:py-2.5;
+  padding-top: calc(env(safe-area-inset-top) + 0.5rem);
+}
+[data-update-bar="plain"] > button {
+  @apply rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold;
+}
+@media (min-width: 1024px) {
+  [data-update-bar] {
+    padding-top: 0;
+  }
+  [data-update-bar="plain"] {
+    @apply py-2.5;
+  }
+}
+
+/* Below the computer width the update bar takes its own row at the top, and the
+   app, fixed screens included (hence the transform), fills what is left. */
+@media screen and (max-width: 1023.98px) {
+  #root:has(> [data-update-bar]) {
+    display: flex;
+    flex-direction: column;
+  }
+  #root:has(> [data-update-bar]) > [data-app-frame] {
+    display: block;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    transform: translateZ(0);
+  }
+  #root:has(> [data-update-bar]) > [data-app-frame] .h-dvh {
+    height: 100%;
+    min-height: 100%;
+  }
+}
+
 body {
   background: var(--hz-c-bg);
   color: var(--hz-c-ink);

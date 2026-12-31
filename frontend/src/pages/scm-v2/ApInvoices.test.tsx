@@ -14,9 +14,10 @@
    as one document (With files), ⋯ Print / Print + files, a paid row's Print,
    and the bill page's print preview. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { describe, expect, test, vi } from 'vitest';
+import { hasUnsavedInput } from '../../lib/unsavedWork';
 import { stashPvFiles } from '../../vendor/scm/lib/pv-file-handoff';
 
 const createAsync = vi.fn(async (_b: unknown) => ({ ok: true, invoice: { id: 'api-2', invoice_number: '2990-API-2609-002', total_sen: 42_000 } }));
@@ -179,6 +180,9 @@ vi.mock('../../vendor/scm/lib/event-queries', async (importOriginal) => ({
 
 import { ApInvoices } from './ApInvoices';
 import { ApBillPage } from './ApBillPage';
+import { PaymentVoucherScan } from './PaymentVoucherScan';
+import { useNewVersionOnPageChange } from '../../hooks/useNewVersionOnPageChange';
+import { clearAllPiles } from '../../vendor/scm/lib/bill-pile-store';
 
 const draw = (at = '/scm/ap-invoices') => render(
   <MemoryRouter initialEntries={[at]}>
@@ -915,5 +919,41 @@ describe('printing supplier bills', () => {
     fireEvent.click(within(again).getByLabelText('Include attached files in the print'));
     fireEvent.click(within(again).getByText('Download PDF'));
     await waitFor(() => expect(printBills).toHaveBeenCalledWith([API_DOC], { withFiles: false, action: 'save' }));
+  });
+});
+
+describe('the last bill of a pile, with a newer release waiting', () => {
+  const reload = vi.fn();
+  const Moments = () => {
+    const { pathname } = useLocation();
+    useNewVersionOnPageChange({ updateReady: true, version: 'new1', pathname, reload });
+    return null;
+  };
+
+  test('nothing reloads between the pile letting go and the form holding the bill', async () => {
+    clearAllPiles();
+    sessionStorage.clear();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(performance.timeOrigin + 3 * 60 * 60_000);
+    try {
+      render(
+        <MemoryRouter initialEntries={['/scm/ap-invoices/scan']}>
+          <Moments />
+          <Routes>
+            <Route path="/scm/ap-invoices/scan" element={<PaymentVoucherScan target="ap" />} />
+            <Route path="/scm/ap-invoices" element={<ApInvoices />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await act(async () => { await vi.dynamicImportSettled(); });
+      fireEvent.change(screen.getByLabelText('Add bill files'), { target: { files: [new File(['%PDF'], 'last.pdf', { type: 'application/pdf' })] } });
+      fireEvent.click(screen.getByText('Read 1 bill(s)'));
+      fireEvent.click(await screen.findByText('Open as AP invoice'));
+      await waitFor(() => expect(within(dialog()).getByText(/Read — check every figure/)).toBeTruthy());
+      await act(async () => { await vi.dynamicImportSettled(); });
+      expect(reload).not.toHaveBeenCalled();
+      expect(hasUnsavedInput()).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { holdUnsavedWork } from "../lib/unsavedWork";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CURRENT_BUILD_ID, ChunkReloadBoundary, hardRecover } from "./RouteFallback";
@@ -333,6 +334,55 @@ describe("ChunkReloadBoundary", () => {
 
     expect(getRegistrations).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Loading page")).toBeTruthy();
+  });
+
+  it("does not reload over unsaved work, on the first step or the second", async () => {
+    const release = holdUnsavedWork();
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(true, "application/javascript"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const mark of [null, { at: Date.now() - 1_000, buildId: CURRENT_BUILD_ID, kind: "soft" }]) {
+      sessionStorage.clear();
+      if (mark) sessionStorage.setItem(RECOVER_AT_KEY, JSON.stringify(mark));
+      render(
+        <ChunkReloadBoundary resetKey="/scm/sales-orders/SO-1">
+          <ThrowError message={chunkError()} />
+        </ChunkReloadBoundary>,
+      );
+      await flush();
+      expect(screen.getByRole("button", { name: "Reload now" })).toBeTruthy();
+      expect(sessionStorage.getItem(RECOVER_AT_KEY)).toBe(mark ? JSON.stringify(mark) : null);
+      cleanup();
+    }
+    expect(getRegistrations).not.toHaveBeenCalled();
+    release();
+  });
+
+  it.each(["/scm/sales-orders/new", "/scm/ap-invoices/from-po"])("recovers %s by itself when nothing was typed", async (path) => {
+    window.history.replaceState(null, "", path);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(fakeResponse(true, "text/html")));
+    render(
+      <ChunkReloadBoundary resetKey={path}>
+        <ThrowError message={chunkError()} />
+      </ChunkReloadBoundary>,
+    );
+    await flush();
+    expect(sessionStorage.getItem(RECOVER_AT_KEY)).toContain('"hard"');
+    window.history.replaceState(null, "", "/");
+  });
+
+  it("recovers by itself just after a save has answered", async () => {
+    const { correlatedFetch } = await import("../lib/requestCorrelation");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    await correlatedFetch("/api/x", { method: "POST", body: "{}" });
+    render(
+      <ChunkReloadBoundary resetKey="/orders">
+        <ThrowError message="Failed to fetch dynamically imported module" />
+      </ChunkReloadBoundary>,
+    );
+    await act(async () => {});
+    expect(sessionStorage.getItem(RECOVER_AT_KEY)).not.toBeNull();
+    expect(reportClientError).not.toHaveBeenCalled();
   });
 
   it("honours a legacy bare-timestamp mark as a same-build attempt", () => {

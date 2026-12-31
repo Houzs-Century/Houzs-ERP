@@ -65,7 +65,8 @@ import { SupplierBillsList, type BillAction } from './SupplierBillsList';
 import { BillPlanDialog } from './BillPlanDialog';
 import { listingRowOf, type BillRow } from './supplier-bills';
 import { usePaymentRequest } from '../../vendor/scm/lib/payment-request-queries';
-import { takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
+import { useUnsavedWork } from '../../lib/unsavedWork';
+import { pvFilesTakenOver, takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
 import { generateApListingPdf, listingRowOfAp } from '../../vendor/scm/lib/ap-invoice-listing-pdf';
 import { DocFilesCard } from '../../vendor/scm/components/DocFilesCard';
 import { Modal } from '../../vendor/scm/components/Modal';
@@ -157,6 +158,8 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
   const uploadFile = useUploadApInvoiceFile();
 
   const [form, setForm] = useState<FormState | null>(null);
+  useUnsavedWork(form?.scan !== undefined);
+  useEffect(() => { if (form?.scan) pvFilesTakenOver(); }, [form]);
   const openNew = () => setForm({ mode: 'new', initial: emptyApForm(), ...(debitNotes ? { docKind: 'DN' as const } : {}) });
 
   const [noteForm, setNoteForm] = useState<{ mode: 'new' | 'edit'; id?: string; values: NoteFormValues; scan?: ScnScan; files?: File[] } | null>(null);
