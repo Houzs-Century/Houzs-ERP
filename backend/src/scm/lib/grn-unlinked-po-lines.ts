@@ -128,6 +128,6 @@ export function unlinkedPoLinesResponse(offenders: UnlinkedPoOffender[]) {
   const full = [...new Set(offenders.filter((o) => o.fullyReceived).map((o) => o.itemCode))];
   const message = open.length > 0
     ? `${nameCodes(open)} ${open.length > 1 ? 'are' : 'is'} on ${po}. Use "From Purchase Order" to add ${open.length > 1 ? 'them' : 'it'}.`
-    : `${nameCodes(full)} on ${po} ${full.length > 1 ? 'are' : 'is'} already fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.`;
+    : `${nameCodes(full)} on ${po} ${full.length > 1 ? 'are' : 'is'} fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.`;
   return { error: 'unlinked_po_lines', message, poNumber: po, offenders };
 }

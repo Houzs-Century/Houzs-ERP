@@ -141,9 +141,9 @@ describe('unlinkedPoLinesResponse', () => {
     expect(body.message).toBe('DL-MP(K) is on HC-PO-2612-347. Use "From Purchase Order" to add it.');
   });
 
-  it('does not send the operator to a picker that has nothing left to offer', () => {
+  it('sends the operator to a PO Amendment when the picker has no units to offer', () => {
     expect(unlinkedPoLinesResponse([off('DL-MP(K)', true)]).message).toBe(
-      'DL-MP(K) on HC-PO-2612-347 is already fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.',
+      'DL-MP(K) on HC-PO-2612-347 is fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.',
     );
   });
 

@@ -569,7 +569,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
   qty_exceeds_remaining:
     'This line is already fully received on its purchase order, so no more can be received against it — refreshing will not change that. Receive the purchase-order line that still has an outstanding balance instead.',
   unlinked_po_lines:
-    'This item is on the purchase order this receipt is for. Use "From Purchase Order" to add it instead of adding it by hand.',
+    'This item is on the purchase order this receipt is for. Use "From Purchase Order" to add it. For more units than the purchase order has, raise a PO Amendment.',
   duplicate_code:   'That code is already in use. Please choose a different one.',
   phone_required:   'A phone number is required.',
   not_found:        'That item could no longer be found. Please refresh.',
