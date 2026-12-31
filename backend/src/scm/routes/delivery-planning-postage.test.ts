@@ -259,6 +259,20 @@ describe('Convert to postage', () => {
       expect(row('SO-1').postage_address).toBeNull();
     });
 
+    it('does not write a typed address over the reply of the customer that comes at the same moment', async () => {
+      withDo();
+      const sb = fakeSb(tables);
+      const reply = { postage_address: { address1: '1 Jalan Reply' }, postage_address_status: 'CONFIRMED', postage_customer_reply: { at: '2026-12-28T03:00:00.000Z', words: '1 Jalan Reply' }, version: 5 };
+      const supabase = { ...sb, from: (table: string) => {
+        const query = sb.from(table);
+        const update = query.update;
+        query.update = (patch: Row) => { if (table === 'mfg_sales_orders') Object.assign(row('SO-1'), reply); return update(patch); };
+        return query;
+      } };
+      expect(await ask('POST', '/convert', ['SO-1'], { supabase }, { 'SO-1': NEW })).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/changed by someone else just now/) }] });
+      expect(row('SO-1')).toMatchObject(reply);
+    });
+
     it('converts one whose SO has no postcode once the parcel address has it', async () => {
       withDo({ postcode: null });
       expect((await convert('SO-1')).done).toEqual([]);

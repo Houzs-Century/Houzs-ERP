@@ -34,6 +34,8 @@ const EMBED_FK: Record<string, string> = {
 };
 
 const pick = (r: Row, col: string): unknown => {
+  const arrow = col.match(ARROW_SPEC);
+  if (arrow) return arrowMember(r, arrow)[1];
   const dot = col.indexOf('.');
   return dot < 0 ? r[col] : (r[col.slice(0, dot)] as Row | null | undefined)?.[col.slice(dot + 1)];
 };
@@ -308,7 +310,7 @@ export function fakeSb(
       delete() { pendingDelete = true; return builder; },
       eq(col: string, val: unknown) { filters.push((r) => String(pick(r, col)) === String(val)); return builder; },
       is(col: string, val: unknown) {
-        filters.push((r) => (val === null ? r[col] === null || r[col] === undefined : r[col] === val));
+        filters.push((r) => (val === null ? (pick(r, col) ?? null) === null : pick(r, col) === val));
         return builder;
       },
       not(col: string, op: string, val: unknown) {

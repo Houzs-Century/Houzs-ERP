@@ -11,7 +11,7 @@ import { readItemMeasures, type ItemMeasures } from './pack-measures';
 import { chunkIn, paginateAll } from './paginate-all';
 import { addressChangeWaits, sosWithAddressChangeWaiting } from './postage-address-locks';
 import { addressToUpdate } from './postage-converted';
-import type { CustomerReply, PostageAddressStatus } from './postage-customer-reply';
+import { REPLY_AT_COLUMN, type CustomerReply, type PostageAddressStatus } from './postage-customer-reply';
 import { openPostageDos } from './postage-open-dos';
 import { withParcelAddress, type ParcelAddress } from './postage-parcel-address';
 import { applySoScope } from './salesScope';
@@ -87,7 +87,7 @@ export async function readPostageSos(
     blockedSos(sb, companyId, docNos),
     takenByDos(sb, companyId, itemIds, []),
     chunkIn<SoHead>(docNos, (batch, from, to) =>
-      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date, postage_address, postage_address_status`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
+      applySoScope(scopeToCompanyId(sb.from('mfg_sales_orders').select<string, SoHead>(`${SO_CONVERT_HEADER}, version, status, processing_date, postage_address, postage_address_status, ${REPLY_AT_COLUMN}`), companyId), salespeople).in('doc_no', batch).order('doc_no').range(from, to)),
     chunkIn<{ id: string; warehouse_id: string | null }>(itemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('mfg_sales_order_items').select('id, warehouse_id'), companyId).in('id', batch).order('id').range(from, to)),
     readCompanyWarehouses(sb, companyId),

@@ -45,6 +45,19 @@ async function ask(method: 'GET' | 'POST', path: string, body: unknown, set: Row
 const check = (docNo = 'SO-1', set: Row = {}) => ask('GET', `/address?soNumber=${docNo}`, null, set);
 const save = (body: Row = {}, set: Row = {}) => ask('POST', '/address', { soNumber: 'SO-1', replyAt: AT, ...body }, set);
 
+const soChangesBeforeTheSave = (change: () => void) => {
+  const sb = fakeSb(tables);
+  return { ...sb, from: (table: string) => {
+    const query = sb.from(table);
+    const update = query.update;
+    query.update = (patch: Row) => {
+      if (table === 'mfg_sales_orders') change();
+      return update(patch);
+    };
+    return query;
+  } };
+};
+
 beforeEach(() => {
   sweep.mockReset();
   tables = Object.fromEntries(['delivery_orders', 'delivery_order_items', 'delivery_returns', 'delivery_return_items', 'delivery_order_crew', 'drivers', 'helpers', 'trip_stops', 'trips', 'dp_orders',
@@ -104,6 +117,13 @@ describe('Update delivery address', () => {
     expect(row()).toEqual(before);
   });
 
+  it('keeps the mark and the words of a reply that comes while staff save', async () => {
+    const reply = { postage_address_status: 'TO_UPDATE', postage_customer_reply: { ...REPLY, at: '2026-12-29T09:00:00.000Z', words: 'no, 5 Jalan Lain' } };
+    expect(await save({}, { supabase: soChangesBeforeTheSave(() => Object.assign(row(), reply)) })).toMatchObject({ status: 409, message: expect.stringMatching(/changed by someone else just now/) });
+    expect(row()).toMatchObject({ ...reply, postage_converted_at: null, version: 4 });
+    expect(tables.mfg_so_audit_log).toEqual([]);
+  });
+
   it('does not find an SO of another company, and refuses a caller without Houzs', async () => {
     tables.mfg_sales_orders = [so('SO-1', { company_id: 2 })];
     expect((await check()).status).toBe(404);
@@ -124,6 +144,32 @@ describe('an SO whose customer sent another address', () => {
     expect((await ask('GET', '/ready', null)).salesOrders).toMatchObject([{ addressStatus: 'TO_UPDATE', problem: expect.stringContaining('Update address') }]);
     await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] });
     expect(row()).toMatchObject({ postage_converted_at: null, postage_address_status: 'TO_UPDATE' });
+  });
+
+  it.each<[string, Row | null, Row]>([
+    ['its first reply', null, { postage_address_status: 'TO_UPDATE' }],
+    ['another reply that could not be used', { ...REPLY, at: '2026-12-28T01:00:00.000Z' }, { postage_address_status: 'TO_UPDATE' }],
+    ['a new address for the parcel', { ...REPLY, at: '2026-12-28T01:00:00.000Z' }, { postage_address_status: 'CONFIRMED', postage_address: { ...NEW, name: null, phone: null, country: 'Malaysia' }, version: 5 }],
+  ])('is not moved back over %s that comes at the same moment', async (_name, had, reply) => {
+    Object.assign(row(), { postage_converted_at: AT, postage_address_status: 'CONFIRMED', postage_customer_reply: had });
+    const written = { ...reply, postage_customer_reply: { ...REPLY, words: 'the new one' } };
+    const answer = await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => Object.assign(row(), written)) });
+    expect(answer).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/changed by someone else just now/) }] });
+    expect(row()).toMatchObject({ ...written, postage_converted_at: AT });
+    expect(tables.mfg_so_audit_log).toEqual([]);
+  });
+
+  it.each([['CONFIRMED', 'TO_UPDATE'], ['TO_UPDATE', 'CONFIRMED']])('is not moved back when its mark goes from %s to %s for the same reply', async (from, to) => {
+    Object.assign(row(), { postage_converted_at: AT, postage_address_status: from });
+    const answer = await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => { row().postage_address_status = to; }) });
+    expect(answer).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/changed by someone else just now/) }] });
+    expect(row()).toMatchObject({ postage_converted_at: AT, postage_address_status: to });
+  });
+
+  it('is moved back when only something else on the SO changed at the same moment', async () => {
+    Object.assign(row(), { postage_converted_at: AT, postage_address_status: 'CONFIRMED' });
+    expect(await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => { if (row().version === 4) row().version = 9; }) })).toMatchObject({ done: ['SO-1'], refused: [] });
+    expect(row()).toMatchObject({ postage_converted_at: null, postage_address_status: null, version: 10 });
   });
 
   it('loses "Confirmed" when it is moved back', async () => {

@@ -10,6 +10,9 @@ export type ReplyFields = { name: string; phone: string; address: string; postco
  *  `fields`: null unless the reply has six fields in a good form. `amendmentId`: the SO Amendment that waits with the new address. */
 export type CustomerReply = { at: string; event: PostageReplyEvent; words: string; problem: string | null; fields: ReplyFields | null; amendmentId: string | null };
 
+/** Select-list entry: when the reply on an SO came, as `postage_reply_at`. */
+export const REPLY_AT_COLUMN = 'postage_reply_at:postage_customer_reply->>at';
+
 /** The most of a reply that is kept. A longer one says that it was cut. */
 export const REPLY_WORDS_MAX = 2000;
 /** The longest address the form takes (section 5). */
