@@ -1725,10 +1725,16 @@ async function handleRpc(c: Context<HonoEnv>, id: Identity, token: string, m: Rp
 export async function mcpIdentity(env: Env, token: string): Promise<Identity | null> {
   const row = await resolveAccessToken(env.DB, token);
   if (!row) return null;
-  const user = await getUserById(env, row.userId);
-  if (!user || user.status !== "active") return null;
-  if (!(await hasMcpAccess(env.DB, user.id, isMcpAdmin(user)))) return null;
+  const user = await connectorUser(env, row.userId);
+  if (!user) return null;
   return { tokenId: row.tokenId, clientId: row.clientId, user };
+}
+
+/** The person, when they are active and may use the AI Connector. */
+export async function connectorUser(env: Env, userId: number): Promise<AuthUser | null> {
+  const user = await getUserById(env, userId);
+  if (!user || user.status !== "active") return null;
+  return (await hasMcpAccess(env.DB, user.id, isMcpAdmin(user))) ? user : null;
 }
 
 app.post("/", async (c) => {
