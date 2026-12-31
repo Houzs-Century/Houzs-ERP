@@ -186,11 +186,10 @@ type MeasuredConnections =
   | { ok: true; verdict: "ok" | "warning" | "critical"; value: number; maxConnections: number; poolerCap: number; accounts: ReadonlyArray<{ account: string; used: number }> }
   | { ok: false };
 
-/** The figures behind a connection warning, so a past one can be told from the report. */
 function connectionFigures(c: MeasuredConnections): string {
   if (!c.ok || c.verdict === "ok") return "";
-  const top = c.accounts[0];
-  return ` (${c.value} of ${c.maxConnections}${top ? `; ${top.account} ${top.used} of ${c.poolerCap}` : ""})`;
+  const top = c.accounts.slice(0, 1).map((a) => `; ${a.account} ${a.used} of ${c.poolerCap}`).join("");
+  return ` (${c.value} of ${c.maxConnections}${top})`;
 }
 
 /** Pure: the database load card, the worst of the Database panel's verdicts.
