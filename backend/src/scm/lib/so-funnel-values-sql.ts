@@ -2,8 +2,9 @@
 import { OUTSTANDING_MAX_PAGES, OUTSTANDING_PAGE } from './outstanding-po-lines';
 import { FRESH_READ, SqlParams, selectCol, whereOf, type SqlFilterRecorder } from './pgrest-sql';
 import { jsonRows, trySql } from './list-sql';
+import { isPackingOn } from '../../db/packed';
 
-export type SqlEnv = { HYPERDRIVE?: { connectionString: string }; DATABASE_URL?: string };
+export type SqlEnv = { HYPERDRIVE?: { connectionString: string }; DATABASE_URL?: string; DB_PACKED?: string };
 
 const BASE_COLS = ['doc_no', 'linked_ac_docno'];
 const CAP = OUTSTANDING_PAGE * OUTSTANDING_MAX_PAGES;
@@ -37,8 +38,8 @@ export function soFunnelRowsSql<V, B>(
   return trySql(env, 'so-funnel-values', async (sql) => {
     const st = soFunnelStatements(cols, scope);
     const [view, base] = await Promise.all([
-      jsonRows<V>(sql, st.view.text, st.view.values, st.view.cols),
-      jsonRows<B>(sql, st.base.text, st.base.values, st.base.cols),
+      jsonRows<V>(sql, st.view.text, st.view.values, st.view.cols, isPackingOn(env)),
+      jsonRows<B>(sql, st.base.text, st.base.values, st.base.cols, isPackingOn(env)),
     ]);
     return {
       view: { data: view, error: null, truncated: view.length >= CAP },
