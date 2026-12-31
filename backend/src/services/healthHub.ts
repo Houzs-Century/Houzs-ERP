@@ -182,10 +182,21 @@ export function loginsCheck(s: { verdict: LoginsVerdict; failed_24h: number; rat
 
 type Measured = { ok: true; verdict: "ok" | "warning" | "critical" } | { ok: false };
 
+type MeasuredConnections =
+  | { ok: true; verdict: "ok" | "warning" | "critical"; value: number; maxConnections: number; poolerCap: number; accounts: ReadonlyArray<{ account: string; used: number }> }
+  | { ok: false };
+
+/** The figures behind a connection warning, so a past one can be told from the report. */
+function connectionFigures(c: MeasuredConnections): string {
+  if (!c.ok || c.verdict === "ok") return "";
+  const top = c.accounts[0];
+  return ` (${c.value} of ${c.maxConnections}${top ? `; ${top.account} ${top.used} of ${c.poolerCap}` : ""})`;
+}
+
 /** Pure: the database load card, the worst of the Database panel's verdicts.
  *  A metric that could not be read is a warning: a dead database already shows as db.ok false. */
 export function databaseCheck(load: {
-  longTransactions: Measured; lockWaits: Measured; connections: Measured;
+  longTransactions: Measured; lockWaits: Measured; connections: MeasuredConnections;
 }): HealthCheck {
   const base = { key: "db_load", label: "Database load" };
   const parts: Array<[string, Measured]> = [
@@ -200,8 +211,10 @@ export function databaseCheck(load: {
     ...of("warning").map((n) => `${n}: warning`),
     ...parts.filter(([, m]) => !m.ok).map(([n]) => `${n}: could not be checked`),
   ];
+  const figures = connectionFigures(load.connections);
+  const said = bad.map((b) => (b.startsWith("Connections in use: ") ? `${b}${figures}` : b));
   if (!bad.length) return { ...base, value: "OK", status: "ok", summary: "No long transactions, lock waits or connection pressure" };
-  return { ...base, value: String(bad.length), status: critical.length ? "critical" : "warning", summary: bad[0]!, ...lines(bad) };
+  return { ...base, value: String(bad.length), status: critical.length ? "critical" : "warning", summary: said[0]!, ...lines(said) };
 }
 
 /** Pure: the database size card. A size is not a fault, so it is always ok when

@@ -196,7 +196,7 @@ describe("loginsCheck", () => {
 });
 
 describe("databaseCheck", () => {
-  const ok = { ok: true as const, verdict: "ok" as const };
+  const ok = { ok: true as const, verdict: "ok" as const, value: 20, maxConnections: 90, poolerCap: 60, accounts: [{ account: "postgres", used: 10 }] };
   it("takes the worst verdict", () => {
     expect(databaseCheck({ longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({ key: "db_load", status: "ok" });
     expect(
@@ -207,6 +207,10 @@ describe("databaseCheck", () => {
     expect(databaseCheck({ longTransactions: ok, lockWaits: { ok: false }, connections: ok })).toMatchObject({
       status: "warning", summary: "Waiting on locks: could not be checked",
     });
+  });
+  it("says how many connections were in use when it warns about them", () => {
+    const busy = { ...ok, verdict: "warning" as const, value: 66, accounts: [{ account: "postgres", used: 44 }] };
+    expect(databaseCheck({ longTransactions: ok, lockWaits: ok, connections: busy }).summary).toBe("Connections in use: warning (66 of 90; postgres 44 of 60)");
   });
 });
 
