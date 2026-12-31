@@ -29,6 +29,7 @@ type Waiting = { ok: true; payments: WaitingCardPayment[] } | { ok: false; reaso
 export async function loadWaitingCardPayments(
   sb: Sb, companyId: number, merchants: readonly WaitingMerchant[], from: string, to: string,
 ): Promise<Waiting> {
+  if (merchants.length === 0) return { ok: true, payments: [] };
   const read = await loadPaymentWindow(sb, companyId, from, to, widestTolerance(merchants));
   return read.ok ? waitingCards(sb, companyId, merchants, from, to, read.window) : read;
 }

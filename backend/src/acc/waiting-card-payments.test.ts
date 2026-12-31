@@ -98,4 +98,14 @@ describe('the waiting payments, picked out of one read', () => {
       expect(reads.filter((t) => t === 'sales_invoice_payments')).toHaveLength(1);
     }
   });
+
+  it('reads nothing for the card list when the company has no merchant, and still lists the cash', async () => {
+    const cards = world();
+    expect(await loadWaitingCardPayments(cards.sb, CO, [], FROM, TO)).toEqual({ ok: true, payments: [] });
+    expect(cards.reads).toEqual([]);
+    const both = await loadWaitingCardAndCashPayments(world().sb, CO, [], FROM, TO);
+    if (!both.ok) throw new Error(both.reason);
+    expect(both.card).toEqual([]);
+    expect(both.cash.map((p) => p.id).sort()).toEqual(['cash-first', 'cash-last']);
+  });
 });
