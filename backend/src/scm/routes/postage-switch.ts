@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { houzsCompanyId } from '../lib/companyScope';
 import { requireHouzsPerm } from '../lib/houzs-perms';
 import { postageStillOpen } from '../lib/postage-still-open';
-import { syncToSendPostage } from '../lib/postage-to-send-mark';
+import { takeBackSystemMarks } from '../lib/postage-to-send-mark';
 import { POSTAGE_SWITCH_KEY, readPostageSwitch, savePostageSwitch } from '../lib/postage-switch';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -28,7 +28,10 @@ export async function postageStillOpenHandler(c: Ctx) {
   return result.ok ? c.json(result.open) : failed(c, `Could not read ${result.what}.`, result.what);
 }
 
-/** PUT /postage-switch { on }: for both companies. Already so: nothing is written. */
+const takeBack = (sb: Parameters<typeof takeBackSystemMarks>[0]): Promise<void> =>
+  takeBackSystemMarks(sb).catch((e: unknown) => console.error('[postage-switch] To Send Postage marks not taken back, the next stock allocation does it:', e));
+
+/** PUT /postage-switch { on }: for both companies. Already so: nothing is written. Off takes the system's marks back first, so none counts as messaged, and once more after the save, for an allocation that marked meanwhile. */
 export async function setPostageSwitchHandler(c: Ctx) {
   let body: { on?: unknown } | null;
   try { body = await c.req.json(); } catch { return c.json({ error: 'invalid_json', message: 'The request could not be read. Please try again.' }, 400); }
@@ -39,13 +42,14 @@ export async function setPostageSwitchHandler(c: Ctx) {
   try {
     const now = await readPostageSwitch(sb, null);
     if (now.on === on) return c.json(now);
+    if (!on) await takeBack(sb);
     const saved = await savePostageSwitch(sb, on, user?.name || user?.email || 'Unknown');
     await writeAudit(c.env, {
       action: 'postage.switch', entityType: 'app_config', entityId: POSTAGE_SWITCH_KEY,
       summary: `Postage by SPX was turned ${on ? 'on' : 'off'} for both companies`, meta: { on },
       actorId: user?.id ?? null, actorEmail: user?.email ?? null,
     });
-    if (!on) await syncToSendPostage(sb, []).catch((e: unknown) => console.error('[postage-switch] To Send Postage marks not taken back, the next stock allocation does it:', e));
+    if (!on) await takeBack(sb);
     return c.json(saved);
   } catch (e) {
     return failed(c, 'The change was not saved.', e);

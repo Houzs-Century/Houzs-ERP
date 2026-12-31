@@ -4,6 +4,7 @@ import type { Env } from '../../types';
 import { getSupabaseService } from '../../db/supabase';
 import { loadLeadBuffers } from '../../services/agents/procurement-learning';
 import { computeMrp, type MrpSharedReads, type MrpResult } from '../routes/mrp';
+import { postageIsOn } from './postage-switch';
 import { refreshUnlessUnchanged } from './scm-change-gate';
 
 type Sb = any;
@@ -264,8 +265,8 @@ export const MRP_GATE_TABLES: readonly string[] = [
  * whole job is fire-and-forget (`ctx.waitUntil`) so a slow run never stalls the
  * cron slot. `nowIso` is injected by the caller.
  *
- * When no row of a table the plan is built from (MRP_GATE_TABLES) and no lead
- * buffer changed since the last full run (and that
+ * When no row of a table the plan is built from (MRP_GATE_TABLES), no lead
+ * buffer and not the postage switch (`computeMrp` reads it) changed since the last full run (and that
  * run is under an hour old), the stored results are still right: only their
  * time moves to now, so the lists keep reading them (listMrpMaxAgeMs) with no MRP
  * reads. Supabase egress, 2 Dec 2026: this job read millions of rows a night.
@@ -286,7 +287,12 @@ export async function refreshAllMrpSnapshots(env: Env, nowIso: string, today: st
       refresh: (companyId: number, sharedReads: MrpSharedReads) => refreshListMrpSnapshot(sb, bucket, companyId, leadBuffers, nowIso, sharedReads),
     },
   ];
-  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, MRP_GATE_TABLES, `${today}|${JSON.stringify(leadBuffers)}`, async (unchanged) => {
+  const postageOn = await postageIsOn(sb).catch((e: Error) => {
+    // eslint-disable-next-line no-console -- cron outcome line, read in the Worker log
+    console.warn('[cron mrp-snapshot] postage switch unreadable, refreshing anyway:', e.message);
+    return nowIso;
+  });
+  await refreshUnlessUnchanged(env, MRP_CHANGE_GATE_KEY, MRP_GATE_TABLES, `${today}|${JSON.stringify(leadBuffers)}|${postageOn}`, async (unchanged) => {
     let allOk = true;
     for (const companyId of MRP_REFRESH_COMPANY_IDS) {
       const sharedReads: MrpSharedReads = new Map();

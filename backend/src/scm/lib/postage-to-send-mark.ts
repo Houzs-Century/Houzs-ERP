@@ -9,6 +9,7 @@ import { lorryDosOnly } from './delivery-type';
 import { DONE_POSTAGE, TO_SEND_POSTAGE } from './message-status-values';
 import { chunkIn, paginateAll } from './paginate-all';
 import { accessoriesLeftDocs, leftGoesByPost, POSTAGE_COMPANY_CODE } from './postage-planning';
+import { postageIsOn } from './postage-switch';
 import { recordSoAudit } from './so-audit';
 import { advanceSoGeneration } from './so-generation';
 import { draftQtyByDoc } from './so-gone-by-post';
@@ -129,4 +130,17 @@ export async function syncToSendPostage(sb: Sb, ready: readonly string[]): Promi
   const saved = await mapBounded(changes, CALLS_AT_ONCE, async (change) => ({ change, ok: await write(sb, change) }));
   const done = (isMark: boolean) => saved.filter((s) => s.ok && (s.change.to === TO_SEND_POSTAGE) === isMark).map((s) => s.change.head.doc_no);
   return { marked: done(true), takenBack: done(false) };
+}
+
+/** For turning postage by SPX off: takes back every "To Send Postage" the system set, since the status counts as messaged while it is off. */
+export async function takeBackSystemMarks(sb: Sb): Promise<void> {
+  let batch: { takenBack: string[] };
+  do batch = await syncToSendPostage(sb, []); while (batch.takenBack.length > 0);
+}
+
+/** `syncToSendPostage` at the end of an allocation that began with the switch at `postageOn`. Reads the switch again before and after marking: turned off meanwhile, no mark stays. */
+export async function syncAfterAllocation(sb: Sb, postageOn: boolean, ready: readonly string[]): Promise<void> {
+  const marking = postageOn && await postageIsOn(sb);
+  await syncToSendPostage(sb, marking ? ready : []);
+  if (marking && !(await postageIsOn(sb))) await takeBackSystemMarks(sb);
 }

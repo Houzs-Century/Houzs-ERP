@@ -4,13 +4,14 @@ import { contactedForPendingSchedule } from '../../src/scm/lib/contacted-orders.
  *  (HC-0295: stamped by the board although the customer was never contacted)
  *  and the ones to keep: contacted, or put there by a person on the board.
  *  `lastManualByDoc` maps an SO to the `to` of its newest board-made
- *  deliveryState change (null when that change was "Back to Pending Delivery"). */
-export function pickReleasable(stamped, lastManualByDoc) {
+ *  deliveryState change (null when that change was "Back to Pending Delivery").
+ *  `postageOn`: whether postage by SPX is on (`readPostageOn`). */
+export function pickReleasable(stamped, lastManualByDoc, postageOn) {
   const release = [];
   const keepContacted = [];
   const keepManual = [];
   for (const so of stamped) {
-    if (contactedForPendingSchedule(so.delivery_message_status ?? null, so.amended_delivery_date ?? null)) keepContacted.push(so);
+    if (contactedForPendingSchedule(so.delivery_message_status ?? null, so.amended_delivery_date ?? null, postageOn)) keepContacted.push(so);
     else if (lastManualByDoc.get(so.doc_no) === 'PENDING_SCHEDULE') keepManual.push(so);
     else release.push(so);
   }

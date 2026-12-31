@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { computeMrp, counter, sbFrom, counterQueries } = vi.hoisted(() => ({
+const { computeMrp, counter, postage, sbFrom, counterQueries } = vi.hoisted(() => ({
+  postage: { on: false as boolean | null },
   computeMrp: vi.fn(),
   counter: { value: '100' as string | null },
   sbFrom: vi.fn(),
@@ -10,6 +11,7 @@ vi.mock('../src/scm/routes/mrp', () => ({ computeMrp }));
 vi.mock('../src/services/agents/procurement-learning', () => ({
   loadLeadBuffers: async () => ({ supplierBufferDays: {}, seasonBufferDays: {} }),
 }));
+vi.mock('../src/scm/lib/postage-switch', async (orig) => ({ ...(await orig<object>()), postageIsOn: async () => { if (postage.on === null) throw new Error('unreadable'); return postage.on; } }));
 vi.mock('../src/db/supabase', () => ({ getSupabaseService: () => ({ from: sbFrom }) }));
 vi.mock('../src/db/client', () => ({ getDb: () => ({ get: async (q: unknown) => { counterQueries.push(q); return { changes: counter.value }; } }) }));
 
@@ -130,6 +132,7 @@ describe('refreshUnlessUnchanged', () => {
 
 describe('refreshAllMrpSnapshots skips MRP reads when nothing changed', () => {
   beforeEach(() => {
+    postage.on = false;
     computeMrp.mockReset().mockResolvedValue({ skus: [], sofaSets: [] });
     counter.value = '100';
   });
@@ -159,6 +162,18 @@ describe('refreshAllMrpSnapshots skips MRP reads when nothing changed', () => {
     computeMrp.mockClear(); mrpSb();
     await refreshAllMrpSnapshots(env, '2026-12-03T00:00:00Z', '2026-12-03');
     expect(computeMrp).toHaveBeenCalledTimes(4);
+  });
+
+  it('computes again after postage by SPX is turned on or off, or while that cannot be read, with no other write', async () => {
+    const { kv } = fakeKv();
+    const env = { SESSION_CACHE: kv, DB: {} } as never;
+    const runs = async (on: boolean | null, minute: number) => {
+      postage.on = on;
+      computeMrp.mockClear(); mrpSb();
+      await refreshAllMrpSnapshots(env, new Date(Date.UTC(2026, 11, 2, 0, minute)).toISOString(), '2026-12-02');
+      return computeMrp.mock.calls.length;
+    };
+    expect([await runs(false, 0), await runs(true, 15), await runs(true, 30), await runs(false, 45), await runs(null, 50), await runs(null, 55)]).toEqual([4, 4, 0, 4, 4, 4]);
   });
 
   it('writes the list body to R2 and, when unchanged, moves its tag with the row; a row changed in between gets a full run', async () => {

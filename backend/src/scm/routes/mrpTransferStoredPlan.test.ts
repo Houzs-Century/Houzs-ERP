@@ -11,10 +11,12 @@ vi.mock('./stock-transfers', () => ({ createStockTransfer }));
 vi.mock('../../db/client', () => ({ getDb: () => ({ get: async () => { if (changes.now === null) throw new Error('counter down'); return { changes: changes.now }; } }) }));
 
 import { mrpTransfers } from './mrp-transfers';
+import { fakeSb, POSTAGE_ON, type Row } from '../lib/fake-postgrest';
 import { transferPlanR2Key } from '../lib/mrp-transfer-store';
 import { LIST_MRP_MAX_AGE_MS } from '../lib/list-mrp-source';
 
 const T0 = Date.parse('2026-12-29T06:00:00.000Z');
+const tables: { app_config: Row[] | null } = { app_config: [] };
 const iso = (ms: number) => new Date(ms).toISOString();
 
 const context = () => ({
@@ -35,7 +37,7 @@ function fakeR2() {
 
 function world(bucket: unknown, environment: string) {
   const app = new Hono();
-  const sb = { rpc: async () => ({ data: true, error: null }) };
+  const sb = { ...fakeSb({ get app_config() { if (tables.app_config === null) throw new Error('unreadable'); return tables.app_config; } }), rpc: async () => ({ data: true, error: null }) };
   app.use('*', async (c, next) => { (c as unknown as { set: (k: string, v: unknown) => void }).set('supabase', sb); await next(); });
   app.route('/', mrpTransfers as unknown as Hono);
   const env = { DB: {}, POD_BUCKET: bucket, SENTRY_ENVIRONMENT: environment };
@@ -47,6 +49,7 @@ function world(bucket: unknown, environment: string) {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: T0 });
   changes.now = '100';
+  tables.app_config = [];
   loadTransferContext.mockReset().mockImplementation(async () => context());
 });
 
@@ -66,6 +69,19 @@ describe('GET /mrp/transfer-suggestions, reused while nothing it is built from c
     changes.now = '101';
     vi.setSystemTime(T0 + 1_000);
     expect((await w.get('/', 1)).computedAt).toBe(iso(T0 + 1_000));
+  });
+
+  it('turning postage by SPX on makes the next open live, and an unreadable switch answers live', async () => {
+    const r2 = fakeR2();
+    const w = world(r2.bucket, 'production');
+    await w.get('/', 1);
+    tables.app_config = [POSTAGE_ON];
+    await w.get('/', 1);
+    expect(loadTransferContext).toHaveBeenCalledTimes(2);
+    tables.app_config = null;
+    await w.get('/', 1);
+    await w.get('/', 1);
+    expect(loadTransferContext).toHaveBeenCalledTimes(4);
   });
 
   it('a write that lands while the answer is worked out is not hidden by the stored answer', async () => {

@@ -89,6 +89,7 @@ describe('the planning crons count only the tables their report is built from', 
     const { kv } = fakeKv();
     const env = { SESSION_CACHE: kv, DB: {} } as never;
     sbFrom.mockReset().mockImplementation(() => ({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
       upsert: async () => ({ error: null }),
       update: () => ({ eq: () => { const q = { eq: () => q, select: async () => ({ data: [{ company_id: 1 }], error: null }) }; return q; } }),
     }));

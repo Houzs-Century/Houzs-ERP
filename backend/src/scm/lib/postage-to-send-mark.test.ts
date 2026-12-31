@@ -51,6 +51,20 @@ it('while postage by SPX is off the system marks nothing, takes its own marks ba
   expect(['SO-1', 'SO-2', 'SO-3'].map(statusOf)).toEqual([null, 'To Send Postage', null]);
 });
 
+it.each([['before', 2], ['while', 3]])('postage by SPX turned off %s an allocation sets its marks: none stays', async (_when, at) => {
+  so('SO-1');
+  item('a', 'SO-1');
+  const sb = fakeSb(tables);
+  const from = sb.from;
+  let reads = 0;
+  sb.from = (t: string) => {
+    if (t === 'app_config' && ++reads === at) tables.app_config!.length = 0;
+    return from(t);
+  };
+  expect(await recomputeSoStockAllocation(sb)).toMatchObject({ ok: true });
+  expect([reads, statusOf('SO-1'), tables.mfg_so_audit_log!.filter((a) => a.field_changes[0].field === 'deliveryMessageStatus').length]).toEqual([at, null, at === 2 ? 0 : 2]);
+});
+
 it.each<[string, string, string]>([['on', 'PENDING', 'READY'], ['off', 'READY', 'PENDING']])('while postage by SPX is %s, an SO staff set to "To Send Postage" is %s against one due 3 days earlier', async (sw, marked, earlier) => {
   tables.app_config = sw === 'on' ? [POSTAGE_ON] : [];
   tables.inventory_balances = [];

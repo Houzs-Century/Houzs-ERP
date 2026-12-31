@@ -13,10 +13,15 @@ describe('HC-0295 release of Pending Schedule stamps on SO nobody contacted', ()
       so('DONE', 'Done Scheduling', null),
       so('DATE', null, '2027-01-16'),
       so('TO-SEND-DATE', 'To Send Delivery Date', '2026-12-23'),
-    ], new Map());
+    ], new Map(), false);
     expect(docs(out.release)).toEqual(['BLANK', 'TO-SEND', 'INVALID']);
     expect(docs(out.keepContacted)).toEqual(['DONE', 'DATE', 'TO-SEND-DATE']);
     expect(out.keepManual).toEqual([]);
+  });
+
+  it('releases "To Send Postage" only while postage by SPX is on: the system sets it then, before anything is sent', () => {
+    const released = (postageOn) => docs(pickReleasable([so('MARKED', 'To Send Postage', null)], new Map(), postageOn).release);
+    expect([true, false].map(released)).toEqual([['MARKED'], []]);
   });
 
   it('keeps an SO a person moved into Pending Schedule, unless the newest move took it back out', () => {
@@ -29,7 +34,7 @@ describe('HC-0295 release of Pending Schedule stamps on SO nobody contacted', ()
     expect(manual.get('MOVED')).toBe('PENDING_SCHEDULE');
     expect(manual.get('BACK')).toBeNull();
     expect(manual.has('DATE-ONLY')).toBe(false);
-    const out = pickReleasable([so('MOVED', null, null), so('BACK', null, null), so('AUTO', null, null)], manual);
+    const out = pickReleasable([so('MOVED', null, null), so('BACK', null, null), so('AUTO', null, null)], manual, false);
     expect(docs(out.keepManual)).toEqual(['MOVED']);
     expect(docs(out.release)).toEqual(['BACK', 'AUTO']);
   });

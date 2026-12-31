@@ -17,6 +17,7 @@
 
    RE-RUN: inert. A released SO has delivery_state NULL and is not selected again. */
 import postgres from 'postgres';
+import { readPostageOn } from './lib/mrp-claim-key.mjs';
 import { pickReleasable, lastManualMoves } from './lib/release-uncontacted-pending-schedule.mjs';
 
 const DSN = process.env.DATABASE_URL;
@@ -45,7 +46,7 @@ async function classify(client) {
        AND source = 'delivery-planning'
        AND field_changes @> '[{"field":"deliveryState"}]'::jsonb
      ORDER BY created_at DESC`;
-  return { stamped, ...pickReleasable(stamped, lastManualMoves(audit)) };
+  return { stamped, ...pickReleasable(stamped, lastManualMoves(audit), await readPostageOn(client)) };
 }
 
 async function main() {
