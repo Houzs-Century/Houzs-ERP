@@ -1,4 +1,5 @@
-/** What one GRN line still counts as received against its PO line: accepted,
+/** What one GRN line (or PC Receive line) still counts as received against its
+ *  PO line (or PC Order line): accepted,
  *  less units sent back on a return the supplier will REPLACE. Units returned
  *  with no replacement (returned_closed_qty, HC-0221) stay counted, so the PO
  *  line does not re-open for goods nobody is sending. Clamped at 0. */

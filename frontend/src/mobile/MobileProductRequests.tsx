@@ -27,9 +27,9 @@ import { useUnsavedWork } from "../lib/unsavedWork";
 import { activeOptions, maintPickerValues } from "@2990s/shared";
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, REQUEST_TYPE_LABEL, amendLinesText, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
+  mayClose, mayRaisePco, mayReopen, needsModel, productText, reopenText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
-  useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
+  useProductRequest, useProductRequestFiles, useProductRequests, useProductRequestSupplierOptions, useRejectProductRequest, useReopenProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
 } from "../vendor/scm/lib/product-request-queries";
 import { useMfgProducts, useMaintenanceConfig, mfgCategoryLabel } from "../vendor/scm/lib/mfg-products-queries";
@@ -159,6 +159,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
   const build = useCreateModelFromRequest();
   const link = useLinkSkuToRequestLine();
   const close = useCloseProductRequest();
+  const reopen = useReopenProductRequest();
   const files = useProductRequestFiles(id);
   const amendments = useProductRequestAmendments(id);
   const decide = useDecideProductRequestAmendment();
@@ -244,6 +245,9 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     if (!(await askConfirm({ title: `Close ${r.request_no}?`, body: "Nothing more will be done on it.", confirmLabel: "Close request" }))) return;
     close.mutate({ id: r.id });
   };
+  const onReopen = async () => {
+    if (await askConfirm({ title: `Reopen ${r.request_no}?`, body: reopenText(r), confirmLabel: "Reopen request" })) reopen.mutate({ id: r.id });
+  };
 
   const row = (k: string, v: React.ReactNode) => (
     <div className="so-kv" style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5 }}>
@@ -256,6 +260,7 @@ function RequestDetailScreen({ id, onBack, onEdit }: { id: string; onBack: () =>
     approver && awaitsPurchaser(r) && <button key="approve" className="btn" style={{ flex: 1 }} onClick={() => void onApprove()} disabled={approve.isPending}>Approve</button>,
     approver && awaitsPurchaser(r) && <button key="reject" className="btn-danger" style={{ flex: 1 }} onClick={() => void onReject()} disabled={reject.isPending}>Reject…</button>,
     approver && mayClose(r) && <button key="close" className="btn" style={{ flex: 1, background: "var(--bg)", color: "var(--ink)" }} onClick={() => void onClose()} disabled={close.isPending}>Close</button>,
+    approver && mayReopen(r) && <button key="reopen" className="btn" style={{ flex: 1 }} onClick={() => void onReopen()} disabled={reopen.isPending}>Reopen request</button>,
   ].filter(Boolean);
 
   return (

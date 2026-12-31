@@ -40,6 +40,7 @@ const { default: users } = await import("../src/routes/users");
 const { default: fieldPin } = await import("../src/routes/fieldPinAdmin");
 const { default: pos } = await import("../src/routes/pos");
 const { audit } = await import("../src/services/audit");
+const { passIsRevoked } = await import("../src/services/session-revocation");
 
 const DB = {
   prepare: (sql: string) => {
@@ -57,13 +58,13 @@ const DB = {
 };
 
 /* Mounted as src/index.ts mounts them: /api/pos comes before the app-wide auth and company context. */
-const send = (method: string, path: string, body?: object) => {
+const send = (method: string, path: string, body?: object, env: object = {}) => {
   const app = new Hono();
   app.route("/api/pos", pos as unknown as Hono);
   app.use("/api/*", auth as never, companyContext as never);
   app.route("/api/users", users as unknown as Hono);
   app.route("/api/field-pin", fieldPin as unknown as Hono);
-  return app.request(path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }, { DB });
+  return app.request(path, { method, headers: { "content-type": "application/json" }, body: body && JSON.stringify(body) }, { DB, ...env });
 };
 
 const holds = (...ids: number[]) => {
@@ -150,6 +151,18 @@ it("a form that sends the same email back still saves the rest, for a person who
   run("INSERT INTO user_companies VALUES (5, 2)");
   expect((await send("PATCH", `/api/users/${MEMBER}`, { email: " ZZ-Member@a.test ", name: "ZZ Renamed" })).status).toBe(200);
   expect(run("SELECT email, name FROM users WHERE id = 5")).toEqual([{ email: "zz-member@a.test", name: "ZZ Renamed" }]);
+});
+
+it.each([
+  ["a new sign-in email ends the passes issued on the old one", "zz-new@a.test", true],
+  ["the same email sent back leaves them alone", " ZZ-Member@a.test ", false],
+])("%s", async (_what, email, ended) => {
+  holds(1, 2);
+  const kv = new Map<string, string>();
+  const env = { SESSION_CACHE: { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => void kv.set(k, v), delete: async (k: string) => void kv.delete(k) } };
+  const issued = Date.now() - 60_000;
+  expect((await send("PATCH", `/api/users/${MEMBER}`, { email }, env)).status).toBe(200);
+  expect(await passIsRevoked(env as never, MEMBER, null, issued)).toBe(ended);
 });
 
 describe.each([

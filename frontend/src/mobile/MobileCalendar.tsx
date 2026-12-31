@@ -16,40 +16,9 @@ import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { SearchProgress } from "../components/SearchProgress";
 import { isSavedCopy } from "../lib/query-persist";
+import { calendarMonthQuery, type CalProject } from "./calendarMonth";
 import "./mobile.css";
 
-
-type CalProject = {
-  id: number;
-  code: string | null;
-  name: string;
-  stage: string | null;
-  status: string | null;
-  brand: string | null;
-  organizer: string | null;
-  start_date: string;
-  end_date: string | null;
-  venue: string | null;
-  state: string | null;
-  active_section_name: string | null;
-  sections_total: number | null;
-  event_type_name: string | null;
-};
-
-type CalTask = {
-  id: number;
-  project_id: number;
-  project_code: string | null;
-  project_name: string | null;
-  brand: string | null;
-  organizer: string | null;
-  title: string;
-  due_date: string;
-  status: string | null;
-  project_status: string | null;
-  owner_name: string | null;
-  is_overdue: number | null;
-};
 
 type CalEvent = {
   key: string;
@@ -220,17 +189,7 @@ export function MobileCalendar({
     if (initialYear != null || initialMonth != null) setMode("month");
   }, [initialYear, initialMonth]);
 
-  const from = iso(year, month, 1);
-  const to = iso(year, month, new Date(year, month + 1, 0).getDate());
-  const eventsQ = useQuery({
-    queryKey: ["mobile-calendar", from, to],
-    queryFn: () =>
-      api.get<{ projects: CalProject[]; tasks: CalTask[] }>(
-        `/api/projects/calendar/events?from=${from}&to=${to}`
-      ),
-    staleTime: 30_000,
-    enabled: canViewCalendar,
-  });
+  const eventsQ = useQuery({ ...calendarMonthQuery(year, month), enabled: canViewCalendar });
   const { data } = eventsQ;
   const eventsRead = readStateOf(eventsQ);
   const projects = data?.projects ?? [];

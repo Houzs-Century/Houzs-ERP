@@ -70,6 +70,26 @@ test("leaving a page that is still loading counts only when the wait was real", 
   expect(r.rows().map((x) => [x.page, x.total_ms, x.slow_n])).toEqual([["/b", 4000, 1], ["/c", 20, 0]]);
 });
 
+test("the first screen waits for a request that left before the screen had a name", () => {
+  const r = rig();
+  r.speed.openPage(null, 0);
+  const events = r.speed.requestStarted(), over = r.speed.requestStarted();
+  r.pass(500); over();
+  r.pass(500); r.speed.openPage("phone:tab/calendar", 0);
+  const other = r.speed.requestStarted(); r.pass(1000); other();
+  r.pass(6000); events(); r.pass(600);
+  expect(r.rows().map((x) => [x.page, x.n, x.total_ms, x.slow_n])).toEqual([["phone:tab/calendar", 1, 8020, 1]]);
+});
+
+test("a screen that does not count from the page load leaves earlier requests out", () => {
+  const r = rig();
+  r.speed.openPage(null, 0);
+  r.speed.requestStarted(); r.pass(1000);
+  r.speed.openPage("phone:tab/calendar"); r.pass(600);
+  r.speed.openPage("phone:search", 0); r.pass(600);
+  expect(r.rows().map((x) => [x.page, x.n])).toEqual([["phone:tab/calendar", 1], ["phone:search", 1]]);
+});
+
 test("a request of the page before does not hold up the next page", () => {
   const r = rig();
   r.speed.openPage("/a"); const old = r.speed.requestStarted(); r.pass(200);

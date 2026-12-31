@@ -23,7 +23,7 @@ vi.mock("../src/services/auth", async (original) => ({
 }));
 
 const { app } = await import("../src/index");
-const { auth } = await import("../src/middleware/auth");
+const { auth, PUBLIC_API_PREFIXES } = await import("../src/middleware/auth");
 const { default: itSupport } = await import("../src/routes/itSupport");
 const gate = await import("../src/services/storeReviewGate");
 const { demoCompanyCheck, resetDemoCompanyCache } = await import("../src/services/demoCompany");
@@ -193,9 +193,11 @@ describe("every mount in index.ts", () => {
   it("lets another person through, and a request with no session", async () => {
     const small = new Hono<{ Bindings: Env }>();
     small.use("*", gate.storeReviewGate);
-    small.post("/api/users", (c) => c.json({ reached: true }));
-    expect((await call(small, locked(), "POST", "/api/users", { authorization: "Bearer staff-token" })).status).toBe(200);
-    expect((await call(small, locked(), "POST", "/api/users", { authorization: "" })).status).toBe(200);
+    small.post("*", (c) => c.json({ reached: true }));
+    for (const path of ["/api/users", "/api/pos/pin-login"]) {
+      expect((await call(small, locked(), "POST", path, { authorization: "Bearer staff-token" })).status).toBe(200);
+      expect((await call(small, locked(), "POST", path, { authorization: "" })).status).toBe(200);
+    }
   });
 
   it("holds the role with a misspelt setting, on the routes before the sign-in check too", async () => {
@@ -233,12 +235,37 @@ describe("every mount in index.ts", () => {
     }
   });
 
-  it("counts every change route mounted before the sign-in middleware as before it", () => {
+  it("looks the account up only where the sign-in check will not see it", async () => {
+    const small = new Hono<{ Bindings: Env }>();
+    small.use("*", gate.storeReviewGate);
+    small.all("*", (c) => c.json({ reached: true }));
+    const lookups = async (method: string, path: string) => {
+      const { db, seen } = fakeDb(sessions);
+      const env = { DB: db, STORE_REVIEW_EMAIL: REVIEWER } as unknown as Env;
+      await call(small, env, method, path, { authorization: `Bearer ${method}-${path}` });
+      return seen.length;
+    };
+    for (const [method, path] of [["GET", "/api/users"], ["POST", "/api/scm/grns"], ["GET", "/api/scm/product-models/x"]]) {
+      expect(await lookups(method, path), `${method} ${path}`).toBe(0);
+    }
+    for (const [method, path] of [["PATCH", "/api/auth/me"], ["POST", "/api/mcp"], ["GET", "/api/pos/sales-staff"]]) {
+      expect(await lookups(method, path), `${method} ${path}`).toBe(1);
+    }
+  });
+
+  it("counts every path the sign-in middleware waves through as before it", () => {
+    for (const p of PUBLIC_API_PREFIXES) {
+      expect(gate.isPreAuthPath(p), p).toBe(true);
+      expect(gate.isPreAuthPath(`${p}/x`), p).toBe(true);
+    }
+  });
+
+  it("counts every route mounted before the sign-in middleware as before it", () => {
     const signIn = app.routes.findIndex((r) => r.handler === auth);
     expect(signIn).toBeGreaterThan(-1);
     const missed = app.routes
       .slice(0, signIn)
-      .filter((r) => !["ALL", "GET", "HEAD", "OPTIONS"].includes(r.method) && !gate.isPreAuthPath(concrete(r.path)))
+      .filter((r) => r.method !== "ALL" && !gate.isPreAuthPath(concrete(r.path)))
       .map((r) => `${r.method} ${r.path}`);
     expect(missed).toEqual([]);
   });

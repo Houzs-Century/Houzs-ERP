@@ -92,8 +92,8 @@ const ALLOWED = STORE_REVIEW_ALLOWED.map((entry) => {
 /** The signed-in user, as the session has it. */
 export type ReviewPrincipal = { email: string | null; role_name: string | null };
 
-/** Route groups mounted ahead of the sign-in middleware in index.ts (`:x` as
- *  above). Behind it the refusal is applied again, so only these cannot wait for it. */
+/** Route groups mounted ahead of the sign-in middleware in index.ts. Every other
+ *  path is refused by that middleware, on the user it has verified. */
 export const PRE_AUTH_PREFIXES = [
   "/api/auth",
   "/api/mcp",
@@ -112,8 +112,18 @@ export const PRE_AUTH_PREFIXES = [
   "/api/public",
 ];
 
+const PRE_AUTH_PICTURES = [
+  /^\/api\/scm\/product-models\/[^/]+\/photo\/[^/]+$/,
+  /^\/api\/scm\/categories\/[^/]+\/hero-blob$/,
+  /^\/api\/scm\/maintenance-config\/sofa-compartments\/[^/]+\/photo\/[^/]+$/,
+];
+
 export function isPreAuthPath(path: string): boolean {
-  return !path.startsWith("/api/") || PRE_AUTH_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
+  return (
+    !path.startsWith("/api/") ||
+    PRE_AUTH_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`)) ||
+    PRE_AUTH_PICTURES.some((re) => re.test(path))
+  );
 }
 
 export const STORE_REVIEW_MESSAGE = "The demo account cannot open or change this.";
@@ -180,14 +190,15 @@ async function userBehindToken(env: Env, token: string): Promise<ReviewPrincipal
 
 /**
  * Registered ahead of every mount in index.ts, so the route groups that sit
- * before the sign-in middleware are held too. `middleware/auth.ts` applies the
- * same refusal again to the user it has verified.
+ * before the sign-in middleware are held too. It looks up the account only for
+ * those: `middleware/auth.ts` applies the same refusal to the user it has
+ * verified, usually without a database read.
  *
  * Without the setting it reads nothing; the role is then held by
  * `middleware/auth.ts` and `requireAuthed` (routes/auth.ts).
  */
 export const storeReviewGate: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-  if (storeReviewEmail(c.env) === null || storeReviewAllows(c.req.method, c.req.path)) return next();
+  if (storeReviewEmail(c.env) === null || !isPreAuthPath(c.req.path) || storeReviewAllows(c.req.method, c.req.path)) return next();
   const token = /^Bearer\s+(.+)$/i.exec(c.req.header("Authorization") ?? "")?.[1]?.trim();
   if (!token) return next();
   let who: ReviewPrincipal | null;
@@ -195,7 +206,7 @@ export const storeReviewGate: MiddlewareHandler<{ Bindings: Env }> = async (c, n
     who = await userBehindToken(c.env, token);
   } catch (e) {
     console.error("[store-review] account lookup failed:", (e as Error).message);
-    if (c.req.method === "GET" || c.req.method === "HEAD" || !isPreAuthPath(c.req.path)) return next();
+    if (c.req.method === "GET" || c.req.method === "HEAD") return next();
     return c.json({ error: "Could not check this request just now. Try again." }, 503);
   }
   const refused = storeReviewRefusal(c.env, who, c.req.method, c.req.path);

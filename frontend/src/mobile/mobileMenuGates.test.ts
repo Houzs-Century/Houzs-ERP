@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { MOBILE_MENU_GROUPS, PROFILE_ORG_ITEMS, type MobileMenuItem } from "./MobileApp";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { CAPABILITY_KEYS } from "../auth/capabilities";
+import { phoneAllows } from "./firstTab";
 import { mobileDestinationMatches } from "./mobileRoute";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -72,12 +73,9 @@ const allRows: MobileMenuItem[] = [
 
 describe("mobile menu permission gates", () => {
   it("the runtime default fails CLOSED — an unlisted path is hidden, not shown to all", () => {
-    const appSrc = readFileSync(resolve(HERE, "MobileApp.tsx"), "utf8");
-    const at = appSrc.indexOf("const allowed = (to: string)");
-    expect(at, "allowed() not found in MobileApp.tsx — did it get renamed?").toBeGreaterThan(-1);
-    const decl = appSrc.slice(at, at + 640);
-    expect(decl).toContain("matches.length === 0 ? false");
-    expect(decl).not.toContain("matches.length === 0 ? true");
+    const allowed = phoneAllows({ user: null, can: () => true, pageAccess: () => "full" });
+    expect(allowed("/scm/sales-orders")).toBe(true);
+    expect(allowed("/a-path-no-menu-lists")).toBe(false);
   });
 
   it("gives every menu and Profile row an explicit gate", () => {

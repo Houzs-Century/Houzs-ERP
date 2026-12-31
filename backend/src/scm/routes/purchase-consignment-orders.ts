@@ -62,6 +62,7 @@ import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPco
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
 import { chunkIn } from '../lib/paginate-all';
+import { grnLineNetReceived } from '../lib/po-net-received';
 import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
 import { resolvePoRecipients } from '../shared/supplier-emails';
 import { sendEmail, isChannelEnabled } from '../../services/email';
@@ -144,9 +145,9 @@ async function pcoLineReceipts(
   if (pcoItemIds.length === 0) return out;
   const { data: recvLines } = await sb
     .from('purchase_consignment_receive_items')
-    .select('pc_order_item_id, qty_accepted, returned_qty, pc_receive_id')
+    .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
     .in('pc_order_item_id', pcoItemIds);
-  const rows = (recvLines ?? []) as Array<{ pc_order_item_id: string | null; qty_accepted: number; returned_qty: number; pc_receive_id: string }>;
+  const rows = (recvLines ?? []) as Array<{ pc_order_item_id: string | null; qty_accepted: number; returned_qty: number; returned_closed_qty: number; pc_receive_id: string }>;
   const recvIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
   if (recvIds.length === 0) return out;
   const { data: receives } = await sb.from('purchase_consignment_receives').select('id, receive_number, status').in('id', recvIds);
@@ -159,7 +160,7 @@ async function pcoLineReceipts(
     if (!r.pc_order_item_id) continue;
     const meta = recvMeta.get(r.pc_receive_id);
     if (!meta) continue;
-    const net = Number(r.qty_accepted ?? 0) - Number(r.returned_qty ?? 0);
+    const net = grnLineNetReceived(r);
     if (net <= 0) continue;
     const arr = out.get(r.pc_order_item_id) ?? [];
     arr.push({ receiveNumber: meta.receiveNumber, qty: net, status: meta.status });
