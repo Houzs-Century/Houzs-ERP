@@ -60,6 +60,8 @@ DO_SHIP_MODE = "atomic"
 #   "sql"    = serve from two SQL statements (falls back to PostgREST if SQL fails)
 # "sql" since 2026-12-02 (Supabase egress over quota): the rest path read ~14M rows/day. Roll back with "rest" or "shadow".
 DP_BOARD_SOURCE = "sql"
+# Large reads compressed by Postgres and unpacked in the Worker (src/db/packed.ts). "off" = plain reads. Turning it on in production adds Worker time, so it is an owner decision.
+DB_PACKED = "off"
 # Receipt bank move (acc/rebank-transaction.ts):
 #   "atomic"   = each receipt's contra and new entry in ONE database transaction (the default; any other value means this too)
 #   "two-step" = the old path: the contra commits before the new entry is written. Rollback switch for one release only.
@@ -411,6 +413,8 @@ GRN_POST_MODE = "atomic"
 DO_SHIP_MODE = "atomic"
 # Delivery Planning board reads; see the prod [vars] block. Rehearse "shadow" / "sql" here first.
 DP_BOARD_SOURCE = "sql"
+# Compressed reads; see the prod [vars] block.
+DB_PACKED = "on"
 # Receipt bank move; see the prod [vars] block.
 RECEIPT_REBANK_MODE = "atomic"
 # Returns in one transaction; see the prod [vars] block.
