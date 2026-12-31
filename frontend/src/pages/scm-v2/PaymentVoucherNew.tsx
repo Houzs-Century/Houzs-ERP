@@ -7,7 +7,8 @@ import { AddLineButton } from '../../vendor/scm/components/AddLineButton';
 import { useCreatePaymentVoucher, useSubmitPaymentVoucher, usePaymentVoucherDetail, useSupplierAdvances, usePvReservations, NO_RESERVATIONS, useExtractBills, useUploadPvFile, useRefundSource, useExtractRequestBill, fileToBase64, type BillExtraction, type ExtractedBill, type VendorMemory, type PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 import { aiReadStageNote } from '../../vendor/scm/lib/ai-read-job';
 import { docFileMime } from '../../vendor/scm/lib/doc-file-mime';
-import { takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
+import { useUnsavedWork } from '../../lib/unsavedWork';
+import { pvFilesTakenOver, takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
 import { useIdempotencyKey } from '../../lib/idempotency';
 import { useAccounts, useAccountRoles, postableAccounts, type Account } from '../../vendor/scm/lib/accounting-queries';
 import { useSaveHotkey, SAVE_HOTKEY_HINT } from '../../vendor/scm/lib/use-save-hotkey';
@@ -178,6 +179,8 @@ export const PaymentVoucherNew = () => {
      screen's hand-off or by this page's own Scan bill; uploaded after a
      successful save, in scan order. */
   const [pendingFiles, setPendingFiles] = useState<PvFilePayload[]>([]);
+  useUnsavedWork(pendingFiles.length > 0);
+  useEffect(() => { if (pendingFiles.length > 0) pvFilesTakenOver(); }, [pendingFiles]);
   const uploadPvFile = useUploadPvFile();
   const [printedName, setPrintedName] = useState<string | null>(null);
   const applyExtraction = (ex: BillExtraction, extras?: { lines?: Array<{ description: string | null; amountSen: number | null }>; memory?: VendorMemory | null }) => {

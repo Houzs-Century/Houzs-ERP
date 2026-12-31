@@ -16,6 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { useSyncExternalStore } from 'react';
+import { holdUnsavedWork } from '../../../lib/unsavedWork';
 import type { ExtractedBill, PvFilePayload } from './payment-voucher-queries';
 import type { AiReadStage } from './ai-read-job';
 
@@ -41,7 +42,14 @@ export const EMPTY_PILE: PileState = {
 
 const piles = new Map<string, PileState>();
 const listeners = new Set<() => void>();
-const emit = () => { for (const l of listeners) l(); };
+const wouldBeLost = (p: PileState): boolean => p.progress !== null || p.rereading.length > 0
+  || (p.results === null ? p.picked.length > 0 : billsLeft(p) > 0 || p.results.some((b) => !b.ok));
+let release: (() => void) | null = null;
+const emit = () => {
+  if ([...piles.values()].some(wouldBeLost)) release ??= holdUnsavedWork();
+  else { release?.(); release = null; }
+  for (const l of listeners) l();
+};
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 
 /** One pile per company and per kind — a 2990 pile never shows in Houzs. */

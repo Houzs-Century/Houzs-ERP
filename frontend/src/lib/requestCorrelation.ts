@@ -51,7 +51,7 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 }
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
-const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat)$/;
+const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
 const MAX_EARLY = 200;
 type End = (timing: string | null) => void;
 type Listener = (kind: WaitKind, startedAt: number) => End;
@@ -110,6 +110,16 @@ const ASKED_BY_THE_NEXT_PAGE_MS = 1_000;
 const AFTER_A_SAVE_MS = 10_000;
 const onTheWay = new Set<{ since: number; isSave: boolean }>();
 let lastSaveEndedAt = -Infinity;
+
+/** When the last save answered, in performance.now() time. */
+export function lastSaveAt(): number {
+  return lastSaveEndedAt;
+}
+
+/** True while a save has not answered yet. */
+export function saveOnTheWay(): boolean {
+  return [...onTheWay].some(({ isSave }) => isSave);
+}
 
 /** True while a save is on its way or just answered, or an answer is still awaited that the page just left asked for. */
 export function stillTalkingToServer(now: number): boolean {

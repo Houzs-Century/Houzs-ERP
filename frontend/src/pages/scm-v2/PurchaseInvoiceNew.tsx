@@ -45,7 +45,8 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { afterCreatePath, sourceDocPath } from '../../lib/returnToSource';
 import { FormTouchScope } from '../../components/FormTouchScope';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
-import { attachTakenFiles, takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
+import { useUnsavedWork } from '../../lib/unsavedWork';
+import { attachTakenFiles, pvFilesTakenOver, takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
 import { uploadFlowDocFile } from '../../vendor/scm/lib/flow-doc-files';
 import type { PvFilePayload } from '../../vendor/scm/lib/payment-voucher-queries';
 
@@ -234,6 +235,8 @@ export const PurchaseInvoiceNew = () => {
   const location = useLocation();
   const scanApplied = useRef(false);
   const [scanFiles, setScanFiles] = useState<PvFilePayload[]>([]);
+  useUnsavedWork(scanFiles.length > 0);
+  useEffect(() => { if (scanFiles.length > 0) pvFilesTakenOver(); }, [scanFiles]);
   useEffect(() => {
     const scan = (location.state as {
       scanBill?: {

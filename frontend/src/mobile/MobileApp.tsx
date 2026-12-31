@@ -1,4 +1,7 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { onBeforeManualReload } from "../lib/beforeManualReload";
+import { clearTouched } from "../lib/appBusy";
+import { clearPhonePlace, readPhonePlace, savePhonePlace, useInMemoryOnly, type PhonePlace } from "../lib/phonePlace";
 import { lazyPage } from "../lib/lazyPage";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
@@ -170,6 +173,60 @@ type Screen =
   | { t: "stub"; title: string };
 
 type DestinationTarget = Screen | { t: "orders-tab" };
+
+const SCREEN_IS_A_JOB: Record<Screen["t"], boolean> = {
+  "new-so": true, scan: true, "scan-pi": true, "grn-scan": true, "module-form": true, "do-edit": true,
+  convert: true, "purchase-doc-new": true, "stock-transfer-new": true, pod: true, "mileage-capture": true,
+  tab: false, search: false, "so-detail": false, amendments: false, "po-amendments": false,
+  "po-amendment-detail": false, "so-maintenance": false, "fair-report": false, "autocount-sync": false,
+  "venture-portal-feed": false, "change-log": false, "staff-reports": false, "driver-problems": false,
+  module: false, "module-detail": false, punch: false, racks: false, "dead-stock": false, "ds-detail": false,
+  "payment-requests": false, "product-requests": false, service: false, "delivery-planning": false,
+  "delivery-planning-driver": false, overview: false, "last-mile-board": false, pms: false,
+  "pms-defects": false, mail: false, roles: false, titles: false, announcements: false, announcement: false,
+  inbox: false, "it-support": false, meetings: false, "ai-approvals": false, locked: false,
+  "staff-page": false, "not-found": false, stub: false,
+};
+
+const DETAIL_READ_BY_ID = new Set([
+  "delivery-orders-mfg", "sales-invoices", "grns", "mfg-purchase-orders", "purchase-invoices", "purchase-returns",
+  "stock-transfers", "stock-adjustments", "delivery-returns", "consignment-orders", "consignment-notes",
+  "consignment-returns", "purchase-consignment-orders", "purchase-consignment-receives", "purchase-consignment-returns",
+  "inventory",
+]);
+const ROW_IDS = ["id", "doc_no", "do_number", "item_code", "product_name"];
+
+/** What of a screen is kept across a version reload: ids, never the records on it. */
+export function keptScreen(screen: Screen): Screen {
+  const ids = (row: Record<string, unknown>) =>
+    Object.fromEntries(ROW_IDS.filter((name) => row[name] != null).map((name) => [name, row[name]]));
+  switch (screen.t) {
+    case "module-detail":
+      return DETAIL_READ_BY_ID.has(screen.key)
+        ? { ...screen, row: ids(screen.row) }
+        : { t: "module", key: screen.key, title: screen.title };
+    case "do-edit":
+    case "stock-transfer-new":
+      return { t: "module-detail", key: screen.key, row: ids(screen.row), title: screen.title };
+    case "module-form":
+      return { t: "module", key: screen.key, title: screen.key };
+    case "new-so":
+      return { t: "new-so", mode: screen.mode, docNo: screen.docNo };
+    case "service":
+      return screen.opened ? { ...screen, opened: { ...screen.opened, returnTo: keptScreen(screen.opened.returnTo) } } : screen;
+    default:
+      return screen;
+  }
+}
+
+/** The screen to put back after a version reload; home when it can no longer open. */
+export function restoredScreen(place: PhonePlace | null): Screen | null {
+  if (!place) return null;
+  const screen = place.screen as Screen;
+  const known = Object.prototype.hasOwnProperty.call(SCREEN_IS_A_JOB, screen.t);
+  const moduleGone = "key" in screen && screen.t !== "grn-scan" && !Object.prototype.hasOwnProperty.call(MODULE_CONFIGS, screen.key);
+  return known && !moduleGone ? screen : { t: "tab" };
+}
 
 export function destinationScreen(to: string, label: string): DestinationTarget {
   const path = (to || "").split("?")[0];
@@ -555,17 +612,38 @@ function MobileAppInner() {
   const here = `${address.pathname}${address.search}${address.hash}`;
   const routeHere = resolveMobileRoute(here, visibleDestinations, allKnownDestinations);
 
-  const [tab, setTab] = useState<Tab>(routeHere.t === "tab" ? routeHere.tab : firstTab);
+  const placeOwner = `${user?.id}:${getActiveCompanyId()}`;
+  const [saved] = useState(() => readPhonePlace(here, placeOwner));
+  const open: Record<Tab, boolean> = { orders: canOrders, service: canService, calendar: canCalendar, profile: true };
+  const savedTab = saved && Object.prototype.hasOwnProperty.call(open, saved.tab) && open[saved.tab as Tab] ? (saved.tab as Tab) : null;
+  const [tab, setTab] = useState<Tab>(savedTab ?? (routeHere.t === "tab" ? routeHere.tab : firstTab));
   const [menuOpen, setMenuOpen] = useState(false);
   const { screen, setScreen, leave, leaveStaffPage, openFullPage } = useAddressScreens<Screen>({
     screenHere: () => initialScreenFor(routeHere),
     home: { t: "tab" },
+    restored: restoredScreen(saved),
     onArrive: () => {
       if (routeHere.t === "tab") setTab(routeHere.tab);
       else if (routeHere.t === "menu" && routeHere.to === "/scm/sales-orders") setTab("orders");
     },
   });
+  const at = useRef({ tab, screen, here, placeOwner });
+  useEffect(() => {
+    at.current = { tab, screen, here, placeOwner };
+  });
+  useEffect(() => {
+    clearPhonePlace();
+    return onBeforeManualReload(() => {
+      const now = at.current;
+      savePhonePlace({ tab: now.tab, screen: keptScreen(now.screen) }, now.here, now.placeOwner);
+    });
+  }, []);
+  useInMemoryOnly(SCREEN_IS_A_JOB[screen.t], "job");
+  useInMemoryOnly(screen.t === "module-detail" && !DETAIL_READ_BY_ID.has(screen.key), "view");
   const screenKey = JSON.stringify(screen);
+  useEffect(() => {
+    clearTouched();
+  }, [screenKey, tab]);
   const speedName = phoneScreenName(screen, tab, address.pathname);
   useLayoutEffect(() => openPhoneScreen(speedName), [screenKey, speedName]);
   const back = () => ("fromInbox" in screen && screen.fromInbox ? setScreen({ t: "inbox" }) : leave({ t: "tab" }));
