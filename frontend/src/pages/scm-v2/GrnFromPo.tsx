@@ -6,6 +6,7 @@ import { readScmHandoff, writeScmHandoff } from '../../lib/scmHandoffStorage';
 import { readConvertScope, UnrecognisedScopeNotice } from '../../lib/convertScope';
 import { outstandingEmptyReason } from '../../lib/outstandingEmptyReason';
 import { receiveQtyProblem } from '../../lib/typedQty';
+import { poDiscountForQty } from '../../lib/poDiscountForQty';
 import { Save, X, CheckSquare, Square, Filter } from 'lucide-react';
 import { Button } from '@2990s/design-system';
 import { NumberInput } from '../../vendor/scm/components/NumberInput';
@@ -403,6 +404,7 @@ export const GrnFromPo = () => {
             variants:            (r.variants as Record<string, unknown> | null) ?? undefined,
             qty:                 r._pickQty,
             unitPriceSen:      r.unitPriceSen,
+            discountSen:         poDiscountForQty(r, r._pickQty),
             deliveryDate:        r.deliveryDate ?? undefined,
           });
           landed.push(r.poItemId);

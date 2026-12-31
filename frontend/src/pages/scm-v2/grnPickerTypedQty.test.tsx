@@ -8,7 +8,7 @@ import { convertToLink } from '../../lib/convertScope';
 const h = vi.hoisted(() => {
   const poLine = {
     poItemId: 'poi-1', poId: 'po-1', poDocNo: 'TC-PO-2612-001', itemCode: 'RN-TILE', supplierSku: null, description: 'Floor tile',
-    itemGroup: 'others', qty: 12, receivedQty: 0, remainingQty: 12, unitPriceSen: 1000, warehouseId: 'wh-1', variants: null, deliveryDate: null,
+    itemGroup: 'others', qty: 12, receivedQty: 0, remainingQty: 12, unitPriceSen: 1000, discountSen: 2400, warehouseId: 'wh-1', variants: null, deliveryDate: null,
     supplierId: 'sup-1', supplierCode: 'S-1', supplierName: 'Tile Supplier', poDate: '2026-12-01', expectedAt: null,
     warehouseLocationId: 'wh-1', warehouseLocationCode: 'KL', warehouseLocationName: 'KL',
   };
@@ -23,7 +23,7 @@ const h = vi.hoisted(() => {
     outstandingGrn: { data: { items: [grnLine], truncated: false }, isLoading: false, isError: false, isFetching: false },
     pagedGrn: { isLoading: false, isError: false, isFetching: false, data: { pages: [{ items: [grnLine], nextCursor: null, pageSize: 100 }] }, fetchNextPage: () => undefined, hasNextPage: false, isFetchingNextPage: false, isFetchNextPageError: false },
     idle: { data: undefined, isLoading: false, isError: false },
-    add: { mutateAsync: () => Promise.resolve(), isPending: false },
+    add: { mutateAsync: vi.fn(() => Promise.resolve()), isPending: false },
   };
 });
 
@@ -66,6 +66,19 @@ describe('Pick PO lines for this GRN', () => {
     fireEvent.blur(box);
     expect(box.value).toBe('5.5');
     expect(screen.getByRole('alert').textContent).toContain('Whole numbers only: a goods receipt counts pieces.');
+  });
+});
+
+describe('Add PO lines to an existing GRN', () => {
+  it('HC-0311: the PO discount comes along with the price, by the quantity picked', async () => {
+    open(`${convertToLink('poToGrn', 'po-1')}&appendToGrn=grn-9`, <GrnFromPo />);
+    const box = screen.getByLabelText('Pick qty for RN-TILE') as HTMLInputElement;
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '6' } });
+    fireEvent.blur(box);
+    fireEvent.click(screen.getByRole('button', { name: /Add 1 line/ }));
+    await vi.waitFor(() => { expect(h.add.mutateAsync).toHaveBeenCalledTimes(1); });
+    expect(h.add.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ grnId: 'grn-9', qty: 6, unitPriceSen: 1000, discountSen: 1200 }));
   });
 });
 

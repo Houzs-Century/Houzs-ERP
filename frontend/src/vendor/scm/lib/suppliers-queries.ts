@@ -777,6 +777,7 @@ export type OutstandingPoItem = {
   receivedQty:    number;
   remainingQty:   number;
   unitPriceSen: number;
+  discountSen: number;
   warehouseId:    string | null;
   variants:       unknown;
   deliveryDate:   string | null;
