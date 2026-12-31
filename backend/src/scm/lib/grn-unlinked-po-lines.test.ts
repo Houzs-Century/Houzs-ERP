@@ -20,10 +20,10 @@ const line = (lineRef: string, itemCode: string, qty: number, soItemId: string |
   soItemId,
 });
 
-const sbWith = (materials: string[], poNumber: string | null = 'HC-PO-2608-001') =>
+const sbWith = (materials: string[], poNumber: string | null = 'HC-PO-2608-001', received = 0) =>
   fakeSb({
     purchase_orders: [{ id: PO_ID, po_number: poNumber }],
-    purchase_order_items: materials.map((m, i) => ({ id: `poi-${i}`, purchase_order_id: PO_ID, item_code: m })),
+    purchase_order_items: materials.map((m, i) => ({ id: `poi-${i}`, purchase_order_id: PO_ID, item_code: m, qty: 12, received_qty: received })),
   });
 
 describe('poMaterialCodesOf', () => {
@@ -58,7 +58,7 @@ describe('findUnlinkedPoLines', () => {
   it('REFUSES an unlinked line receiving a material the named PO already orders', async () => {
     const out = await offenders(sbWith(['FOAM-40D']), PO_ID, 'HC-PO-2608-001', [line('0', 'FOAM-40D', 12)]);
     expect(out).toEqual([
-      { lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: 'HC-PO-2608-001' },
+      { lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: 'HC-PO-2608-001', fullyReceived: false },
     ]);
   });
 
@@ -98,21 +98,21 @@ describe('findUnlinkedPoLines', () => {
 
   it('still REFUSES when the PO row carries no po_number — the id is the last resort', async () => {
     const noNumber = await offenders(sbWith(['FOAM-40D'], null), PO_ID, null, [line('0', 'FOAM-40D', 12)]);
-    expect(noNumber).toEqual([{ lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: PO_ID }]);
+    expect(noNumber).toEqual([{ lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: PO_ID, fullyReceived: false }]);
 
     const noHeaderRow = fakeSb({
       purchase_orders: [],
-      purchase_order_items: [{ id: 'poi-0', purchase_order_id: PO_ID, item_code: 'FOAM-40D' }],
+      purchase_order_items: [{ id: 'poi-0', purchase_order_id: PO_ID, item_code: 'FOAM-40D', qty: 12, received_qty: 0 }],
     });
     expect(await offenders(noHeaderRow, PO_ID, null, [line('0', 'FOAM-40D', 12)])).toEqual([
-      { lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: PO_ID },
+      { lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: PO_ID, fullyReceived: false },
     ]);
   });
 
   it('uses the caller-supplied PO number without re-reading the header', async () => {
     const sb = fakeSb({
       purchase_orders: [],
-      purchase_order_items: [{ id: 'poi-0', purchase_order_id: PO_ID, item_code: 'FOAM-40D' }],
+      purchase_order_items: [{ id: 'poi-0', purchase_order_id: PO_ID, item_code: 'FOAM-40D', qty: 12, received_qty: 0 }],
     });
     const out = await offenders(sb, PO_ID, 'HC-PO-2608-009', [line('0', 'foam-40d', 12)]);
     expect(out[0]?.poNumber).toBe('HC-PO-2608-009');
@@ -130,16 +130,41 @@ describe('findUnlinkedPoLines', () => {
 });
 
 describe('unlinkedPoLinesResponse', () => {
-  it('names the PO and lists each offending material once', () => {
-    const body = unlinkedPoLinesResponse([
-      { lineRef: '0', itemCode: 'FOAM-40D', qty: 12, poNumber: 'HC-PO-2608-001' },
-      { lineRef: '1', itemCode: 'FOAM-40D', qty: 6, poNumber: 'HC-PO-2608-001' },
-      { lineRef: '2', itemCode: 'FABRIC-A', qty: 30, poNumber: 'HC-PO-2608-001' },
-    ]);
+  const PO = 'HC-PO-2612-347';
+  const LONG = 'DUNLOPILLO COOLSILK 2.0 PURE BREEZE MATT (K)';
+  const off = (itemCode: string, fullyReceived: boolean) => ({ lineRef: '0', itemCode, qty: 1, poNumber: PO, fullyReceived });
+
+  it('HC-0311: names the item, the PO and the button to use', () => {
+    const body = unlinkedPoLinesResponse([off('DL-MP(K)', false)]);
     expect(body.error).toBe('unlinked_po_lines');
-    expect(body.poNumber).toBe('HC-PO-2608-001');
-    expect(body.message).toContain('FOAM-40D, FABRIC-A');
-    expect(body.message).toContain('3 line(s)');
-    expect(body.offenders).toHaveLength(3);
+    expect(body.poNumber).toBe(PO);
+    expect(body.message).toBe('DL-MP(K) is on HC-PO-2612-347. Use "From Purchase Order" to add it.');
+  });
+
+  it('does not send the operator to a picker that has nothing left to offer', () => {
+    expect(unlinkedPoLinesResponse([off('DL-MP(K)', true)]).message).toBe(
+      'DL-MP(K) on HC-PO-2612-347 is already fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.',
+    );
+  });
+
+  it('counts each item once and keeps every offender', () => {
+    const body = unlinkedPoLinesResponse([off('A', false), off('A', false), off('B', false), off('C', true)]);
+    expect(body.message).toBe('A and 1 more are on HC-PO-2612-347. Use "From Purchase Order" to add them.');
+    expect(body.offenders).toHaveLength(4);
+  });
+
+  it('stays under the 200 characters the screen will show', () => {
+    for (const full of [true, false]) {
+      expect(unlinkedPoLinesResponse([off(LONG, full), off('B', full)]).message.length).toBeLessThan(200);
+    }
+  });
+});
+
+describe('fullyReceived', () => {
+  it('is true only when the PO has nothing left of that item', async () => {
+    const at = async (received: number) =>
+      (await offenders(sbWith(['FOAM-40D'], 'HC-PO-2608-001', received), PO_ID, null, [line('0', 'foam-40d', 1)]))[0]?.fullyReceived;
+    expect(await at(11)).toBe(false);
+    expect(await at(12)).toBe(true);
   });
 });

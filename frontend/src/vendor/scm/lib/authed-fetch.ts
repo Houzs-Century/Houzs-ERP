@@ -568,6 +568,8 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
     'This delivery or receipt was carried over from AutoCount, so its invoice has to mirror the AutoCount one exactly — run the migrated-invoice converter instead of building it by hand.',
   qty_exceeds_remaining:
     'This line is already fully received on its purchase order, so no more can be received against it — refreshing will not change that. Receive the purchase-order line that still has an outstanding balance instead.',
+  unlinked_po_lines:
+    'This item is on the purchase order this receipt is for. Use "From Purchase Order" to add it instead of adding it by hand.',
   duplicate_code:   'That code is already in use. Please choose a different one.',
   phone_required:   'A phone number is required.',
   not_found:        'That item could no longer be found. Please refresh.',
@@ -624,7 +626,7 @@ const ERROR_CODE_MESSAGES: Record<string, string> = {
     'This journal entry was reversed and cannot be posted. Create a new one.',
 };
 
-const SERVER_SENTENCE_WINS: ReadonlySet<string> = new Set(['so_migrated_readonly', 'payment_edit_locked', 'already_on_report', 'qty_exceeds_remaining']);
+const SERVER_SENTENCE_WINS: ReadonlySet<string> = new Set(['so_migrated_readonly', 'payment_edit_locked', 'already_on_report', 'qty_exceeds_remaining', 'unlinked_po_lines']);
 
 const isErrorCode = (s: string) => /^[a-z][a-z0-9_]*$/.test(s.trim());
 
