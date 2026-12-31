@@ -18,6 +18,7 @@ import { UntickAfterMenu } from '../../vendor/scm/components/UntickAfterMenu';
 import { useUntickAfter } from '../../vendor/scm/lib/useUntickAfter';
 import { SendDeliveryMessageModal, SKIP_LABEL, docsOnTwoDates, doIdsOfRows, failedNote, sendInChunks, statusNotMovedNote, type SendMessageKind } from '../../vendor/scm/components/SendDeliveryMessageModal';
 import { phoneKey } from '../../vendor/scm/lib/driver-info-send';
+import { oneTimeMessages } from '../../vendor/scm/lib/one-time-messages';
 import { isDpDelivery } from '../../vendor/scm/lib/dp-message';
 import { isDpSendKind } from '../../../../shared/src/lib/dp-message-kinds';
 import { planBulkMessageStatus, TO_SEND_DRIVER_INFO } from '../../vendor/scm/lib/bulk-message-status';
@@ -433,7 +434,7 @@ export const DeliveryPlanning = () => {
     const without = (p: ReadonlySet<string>, keys: string[]) => new Set([...p].filter((k) => !keys.includes(k)));
     setSel((p) => without(p, sentRows.map(rowIdOf)));
     setPostageSel((p) => without(p, sentRows.map((o) => o.so_doc_no)));
-    if (sendKind === 'postage') void postage.refetch();
+    if (sendKind === 'postage' && postageOn) void postage.refetch();
   };
   const sendPostponeDirect = async () => {
     const ticked = allOrders.filter((o) => o.row_type === 'so' && sel.has(rowIdOf(o)));
@@ -614,19 +615,7 @@ export const DeliveryPlanning = () => {
                           </span>
                           <span style={{ display: 'block', marginLeft: 22, fontSize: 'var(--fs-12, 11px)', color: 'var(--c-muted, var(--hz-c-ink-muted))' }}>Pick one: postpone, driver info, balance, reminders, thanks, East Malaysia</span>
                         </button>
-                        {oneTimeOpen && ([
-                          ['postpone', 'Postpone', 'Move the date - reads the order reason and new date'],
-                          ['overdue_order', 'Overdue Order', 'Production delay - one-way heads-up, no new date'],
-                          ['driver_info', 'Driver Info', 'Day-before: date, time, driver, lorry plate'],
-                          ['balance_reminder', 'Balance Reminder', 'Outstanding balance + bank details (owing orders only)'],
-                          ['reminder_1', 'Reminder 1', 'No reply yet - first nudge'],
-                          ['reminder_2', 'Reminder 2', 'No reply yet - second nudge'],
-                          ['reminder_3', 'Reminder 3', 'No reply yet - final nudge'],
-                          ['delivery_completed', 'Delivery Completed', 'Thank-you after delivery'],
-                          ['eastmy_prep', 'EM Prep Notice', 'East Malaysia - prep notice + confirm delivery details'],
-                          ['eastmy_shipped', 'EM Shipped', 'East Malaysia - shipped; reads Consignment + ETA from the row'],
-                          ['eastmy_arrived', 'EM Arrived', 'East Malaysia - arrived at EM port; reads warehouse arrival from the row'],
-                        ] as const).map((it) => renderKind(it, true))}
+                        {oneTimeOpen && oneTimeMessages(postageOn).map((it) => renderKind(it, true))}
                       </>
                     );
                   })()}
