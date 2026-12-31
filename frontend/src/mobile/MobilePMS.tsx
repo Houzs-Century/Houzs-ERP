@@ -1438,6 +1438,7 @@ function ProjectDetailView({
               <SalesPanel
                 projectId={id}
                 incomeLines={data.finance_lines}
+                listHidden={!accessUnresolved && !access.canFinancial}
                 finalTotalRm={data.finance?.total_sales ?? null}
                 bills={billsQ}
                 canLogSale={canLogSale}
@@ -1764,10 +1765,11 @@ function SalesAttending({
 }
 
 function SalesPanel({
-  projectId, incomeLines, finalTotalRm, bills, canLogSale, busy, setBusy, prompt, notify, reload,
+  projectId, incomeLines, listHidden, finalTotalRm, bills, canLogSale, busy, setBusy, prompt, notify, reload,
 }: {
   projectId: number;
   incomeLines?: FinanceLine[];
+  listHidden: boolean;
   finalTotalRm: number | null;
   bills: MobileProjectSalesBillsQuery;
   canLogSale: boolean;
@@ -1790,14 +1792,16 @@ function SalesPanel({
     const today = todayInAppTz();
     setBusy(true);
     try {
+      const amount = saleAmountRm(amtStr);
       await api.post(`/api/sales/entries`, {
         project_id: projectId,
         quick_log: true,
-        amount: saleAmountRm(amtStr),
+        amount,
         ref_no: ref.trim() || null,
         occurred_at: today,
       });
       reload();
+      if (listHidden) await notify({ title: "Sale saved", body: `${formatCurrency(amount)} is recorded. You don't have access to see the list.` });
     } catch (e) {
       await notify({ title: "Failed", body: e instanceof Error ? e.message : "Please try again.", tone: "error" });
     } finally {
@@ -1822,7 +1826,7 @@ function SalesPanel({
           {canLogSale && <button className="tinybtn" style={{ marginLeft: "auto", color: "var(--hz-c-primary)", borderColor: "var(--hz-dk-primary-line, #bcdcd7)" }} disabled={busy} onClick={logSale}>+ Log sale</button>}
         </div>
         {income.length === 0 ? (
-          <div style={{ fontSize: 12, color: "var(--hz-c-ink-soft)" }}>No sales recorded.</div>
+          <div style={{ fontSize: 12, color: "var(--hz-c-ink-soft)" }}>{listHidden ? "You don't have access to see the recorded sales." : "No sales recorded."}</div>
         ) : (
           <div style={{ border: "1px solid var(--hz-dk-border-subtle, #eceee9)", borderRadius: 10, overflow: "hidden" }}>
             {income.map((line, i) => (
