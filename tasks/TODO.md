@@ -3,6 +3,7 @@
 One line per open item: what — waiting on — since. Delete the line when it is done. Older items were dropped on 2026-09-15; they are in tag `archive/docs-2026-09-15`.
 
 ## Waiting on owner
+- Packed database reads (`DB_PACKED`, `REST_PACKED`) are built and off in production: switching on adds Worker CPU cost — owner — 2026-12-29
 - Event checklist due dates stayed on the old date whenever a start date moved (the save failed; fixed forward). Open tasks whose due date differs from start date + offset: 479 rows in 32 live projects, some of which may be hand edits. Recalculate them or leave them — owner — 2026-12-27
 - ON LOAN A3: the 4 Houzs Consignment Notes shipped before ON LOAN existed still have no loan leg. `rebook-cn-into-loan-warehouse.mjs` plans the re-booking; apply only after the owner OKs the plan run (MODE=apply, CONFIRM `REBOOK CONSIGNMENT NOTES INTO ON LOAN`) — owner — 2026-12-08
 - ON LOAN exit A: a Sales Order line linked to an on-loan CN still shows PENDING, and MRP may plan to buy for it, although its DO will ship from ON LOAN. Owner decides whether such a line counts as READY — owner — 2026-12-08

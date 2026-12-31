@@ -52,8 +52,7 @@ function openMessage(message: Buffer): Buffer {
   return literal.subarray(6 + literal[1]!);
 }
 
-/** Text from one or many frames: [4-byte length][message]. Length 0 means the rest is plain text. */
-export function unseal(input: Uint8Array): string {
+function openFrames(input: Uint8Array): Buffer[] {
   const buf = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   const out: Buffer[] = [];
   for (let i = 0; i < buf.length; ) {
@@ -65,7 +64,19 @@ export function unseal(input: Uint8Array): string {
     out.push(openMessage(buf.subarray(i, i + len)));
     i += len;
   }
-  return Buffer.concat(out).toString("utf8");
+  if (out.length === 0) throw new Error("packed: empty");
+  return out;
+}
+
+/** Text from one or many frames: [4-byte length][message]. Length 0 means the rest is plain text. No answer is ever empty. */
+export const unseal = (input: Uint8Array): string => Buffer.concat(openFrames(input)).toString("utf8");
+
+/** The rows scm.packed_rows sent, as the bytes of one JSON array. Each row arrives with a comma in front. */
+export function unsealRows(input: Uint8Array): Buffer {
+  const answer = Buffer.concat([...openFrames(input), Uint8Array.of(0x5d)]);
+  if (answer.length === 1) return Buffer.concat([Uint8Array.of(0x5b), answer]);
+  answer[0] = 0x5b;
+  return answer;
 }
 
 /** A SELECT whose whole result Postgres compresses into one text value. */
@@ -78,7 +89,7 @@ function openRows<T>(rows: { packed: string }[]): T[] {
   return JSON.parse(unseal(Buffer.from(rows[0].packed, "base64"))) as T[];
 }
 
-const isMissingPacker = (e: unknown) => ["42883", "3F000", "42501"].includes(String((e as { code?: unknown }).code));
+export const isMissingPacker = (e: unknown) => ["42883", "3F000", "42501"].includes(String((e as { code?: unknown } | null)?.code));
 
 /** Runs a list SELECT packed. Without the packer, or with an answer that cannot be opened, the same JSON is read
     uncompressed. Any other database error is thrown: a second run would only repeat it.

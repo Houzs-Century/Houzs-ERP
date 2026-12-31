@@ -56,6 +56,7 @@ Admin-only diagnostic and manual-refresh surface for integrations that normally 
 - `backend/src/services/jobRuns.ts` (`track()` wraps every job in `scheduled()`, 14-day retention, `markStaleJobRuns`) and `jobHealth.ts` (job catalogue and verdict rules). A new cron job needs a `track("name", ...)` and a catalogue entry, or its test fails.
 - `backend/src/scm/lib/paginate-all.ts` — the `paginateAll` pagination helper `/rest-page-ceiling` measures.
 - `backend/src/db/supabase.ts` — PostgREST client used by the ceiling probe.
+- Packed reads (`backend/src/db/packed.ts`): Postgres compresses a list answer and the Worker opens it. `DB_PACKED` covers named SQL reads, `REST_PACKED` covers PostgREST list reads (`scm.packed_rows`); both live in `backend/wrangler.toml`. A `[packed] served plain` warning means the read fell back: check that the Worker's database login may use schema `extensions`.
 - `backend/src/acc/stock-close.ts` — month-end stock close sweep + valuation replay.
 - `backend/src/build-info.ts` — bundled `GIT_SHA` for `/health`.
 - `backend/src/index.ts` — route mounts and the `scheduled()` cron slots.
