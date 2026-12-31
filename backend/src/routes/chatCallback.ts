@@ -75,6 +75,7 @@ import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-messag
 import { postageTapRecorder } from "../scm/lib/postage-address-reply";
 import { parsePostageReply } from "../scm/lib/postage-customer-reply";
 import { POSTAGE_COMPANY_CODE } from "../scm/lib/postage-planning";
+import { postageIsOn } from "../scm/lib/postage-switch";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -256,7 +257,9 @@ app.post("/", async (c) => {
   if (!primaryDoc) {
     return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
-  const recordSoTap = postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds) : recordChatTap;
+  const postageOn = postageReply ? await postageIsOn(sb).catch((e: Error) => e) : false;
+  if (postageOn instanceof Error) return c.json({ error: "load_failed", reason: postageOn.message }, 500);
+  const recordSoTap = postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds, postageOn) : recordChatTap;
   const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {

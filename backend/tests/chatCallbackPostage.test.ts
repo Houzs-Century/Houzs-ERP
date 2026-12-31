@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
+import { fakeSb, POSTAGE_ON, type Row } from '../src/scm/lib/fake-postgrest';
 
 let tables: Record<string, Row[]>;
 vi.mock('../src/db/supabase', async (orig) => ({ ...(await orig<Record<string, unknown>>()), isSupabaseConfigured: () => true, getSupabaseService: () => { const sb = fakeSb(tables); sb.rpcHandlers.upsert_customer_by_name_phone = () => 'cust-1'; return sb; } }));
@@ -26,6 +26,7 @@ const SHOWN = JSON.stringify({ automation: 'Postage Confirm', attributes: { deli
 beforeEach(() => {
   unreadable = null;
   tables = {
+    app_config: [POSTAGE_ON],
     mfg_sales_orders: [so('SO-1'), so('SO-2'), so('SO-3', { company_id: 2 }), so('SO-4', { company_id: 3 })], wa_message_log: ['SO-1', 'SO-2'].map((doc_no) => ({ id: `sent-${doc_no}`, doc_no, company_id: 1, success: true, source: 'delivery-planning', payload: SHOWN })), mfg_so_audit_log: [], mfg_sales_order_items: [], delivery_orders: [], delivery_order_items: [],
     sales_invoices: [], purchase_order_items: [], purchase_orders: [], so_amendments: [], pwp_codes: [], staff: [], dp_orders: [], my_localities: [{ postcode: '40150', city: 'Shah Alam', state: 'Selangor' }],
   };
@@ -49,6 +50,18 @@ describe('POST /api/chat-callback, the two postage events', () => {
     unreadable = null;
     expect((await tap({ event: 'postage_amend', address: 'send to my shop' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
     expect(row('SO-1').postage_address_status).toBe('TO_UPDATE');
+  });
+
+  test('while postage by SPX is off no SO is converted and no address changes, and a new address waits on the SO for staff', async () => {
+    tables.app_config = [];
+    const before = structuredClone(row('SO-1'));
+    expect((await tap({ event: 'postage_confirm' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
+    expect(row('SO-1')).toEqual(before);
+    expect((await tap({ event: 'postage_amend', callback_id: 'run-2', address: '88 Jalan Baru' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
+    const after = row('SO-1');
+    for (const k of ['address1', 'postcode', 'status', 'postage_converted_at', 'postage_address', 'version']) expect(after[k], k).toEqual(before[k]);
+    expect(after).toMatchObject({ postage_address_status: 'TO_UPDATE', postage_customer_reply: { words: '88 Jalan Baru' } });
+    expect(JSON.parse(tables.wa_message_log!.at(-1)!.payload).note).toContain('88 Jalan Baru');
   });
 
   test('six fields correct the SO; the one free text Connect sends today goes to staff, whole', async () => {

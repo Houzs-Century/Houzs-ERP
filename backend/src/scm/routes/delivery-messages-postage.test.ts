@@ -62,15 +62,19 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-it.each<[string, () => void, string | undefined, number, string]>([
-  ['off', () => { tables.app_config = []; }, undefined, 409, 'postage_off'],
-  ['not readable', () => {}, 'app_config', 500, 'load_failed'],
-])('nothing is sent while the switch for postage by SPX is %s', async (_name, change, broken, status, error) => {
+it('nothing is sent when it cannot be read whether postage by SPX is on', async () => {
   so('SO-1');
   item('a', 'SO-1', 1, 'READY', 1);
-  change();
-  expect(await send(['SO-1'], broken)).toMatchObject({ status, body: { error } });
+  expect(await send(['SO-1'], 'app_config')).toMatchObject({ status: 500, body: { error: 'load_failed' } });
   expect(posted).toEqual([]);
+});
+
+it('while postage by SPX is off every ticked SO is sent, without the checks of Postage Planning, as before Phase 1', async () => {
+  tables.app_config = [];
+  so('SO-1', { processing_date: null, delivery_message_status: null });
+  item('a', 'SO-1', 2, 'PENDING', 0, { item_group: 'mattress' });
+  const { status, body } = await send(['SO-1']);
+  expect({ status, skipped: body.skipped, posted: posted.length, now: statusOf('SO-1') }).toEqual({ status: 200, skipped: [], posted: 1, now: 'Done Postage' });
 });
 
 it('an SO with its accessories in stock is sent and lands on Done Postage, which holds the stock', async () => {
