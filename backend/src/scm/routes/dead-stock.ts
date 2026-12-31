@@ -34,6 +34,7 @@ import type { Env, Variables } from '../env';
 import { requireActiveCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { scmDb, companyIdScope, type ScopedDb } from '../lib/scopedDb';
 import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { eager } from '../lib/concurrency';
 import { rackLabelsById, moveRackUnits } from '../lib/doc-rack-sync';
 import { recordEntityAudit, compactChanges, fieldChange, assertAuditWritable, auditUnavailableBody } from '../lib/entity-audit';
 import { dsBulkStatusOf, dsStatusOf, revaluationSen, type DsStatus } from '../lib/dead-stock-status';
@@ -111,7 +112,7 @@ function returnOf(t: TagRow, status: DsStatus, soDocNo: string | null, poByNo: R
   return { returnPo, returnBlock: null };
 }
 
-async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promise<{ views: DsTagView[]; moves: MoveRow[] } | Error> {
+async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[], everyTag: boolean): Promise<{ views: DsTagView[]; moves: MoveRow[] } | Error> {
   const scope = companyIdScope(companyId);
   const dsNos = [...new Set(tags.map((t) => t.ds_no))];
   if (dsNos.length === 0) return { views: [], moves: [] };
@@ -125,11 +126,13 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
   const bound = await chunkIn<SoLineRow>(dsNos, (b, f, t) => db.from('mfg_sales_order_items', scope)
     .select('id, doc_no, item_code, stock_status, allocated_batch_no, cancelled, stock_qty_ready').in('allocated_batch_no', b).order('id').range(f, t));
   if (bound.error) return new Error(`order lines on the DS numbers: ${bound.error.message}`);
-  const handIds = [...new Set(tags.map((t) => t.so_item_id).filter((x): x is string => !!x))];
+  const boundIds = new Set(bound.data.map((l) => l.id));
+  const handIds = [...new Set(tags.map((t) => t.so_item_id).filter((x): x is string => !!x && !boundIds.has(x)))];
   const hand = await chunkIn<SoLineRow>(handIds, (b, f, t) => db.from('mfg_sales_order_items', scope)
     .select('id, doc_no, item_code, stock_status, allocated_batch_no, cancelled, stock_qty_ready').in('id', b).order('id').range(f, t));
   if (hand.error) return new Error(`order lines holding the DS numbers: ${hand.error.message}`);
-  const docs = [...new Set([...bound.data, ...hand.data].map((r) => r.doc_no))];
+  const heldLines = [...bound.data, ...hand.data];
+  const docs = [...new Set(heldLines.map((r) => r.doc_no))];
   const heads = await chunkIn<{ doc_no: string; status: string | null }>(docs, (b, f, t) => db.from('mfg_sales_orders', scope)
     .select('doc_no, status').in('doc_no', b).order('doc_no').range(f, t));
   if (heads.error) return new Error(`orders on the DS numbers: ${heads.error.message}`);
@@ -143,15 +146,10 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
   const prods = await chunkIn<{ code: string; category: string | null }>(codes, (b, f, t) => db.from('mfg_products', scope)
     .select('code, category').in('code', b).order('code').range(f, t));
   const catOf = new Map((prods.error ? [] : prods.data).map((p) => [p.code, p.category]));
-  const labels = await rackLabelsById(db.unscoped('library hand-off: the rack read filters by the companyId passed beside it'), companyId, tags.map((t) => t.rack_id));
-  const rackLabel = labels instanceof Error ? new Map<string, string>() : labels;
-  const rackWh = new Map<string, string>();
   const rackIds = [...new Set(tags.map((t) => t.rack_id).filter((x): x is string => !!x))];
-  if (rackIds.length) {
-    const r = await chunkIn<{ id: string; warehouse_id: string }>(rackIds, (b, f, t) => db.from('warehouse_racks', scope)
-      .select('id, warehouse_id').in('id', b).order('id').range(f, t));
-    if (!r.error) for (const x of r.data) rackWh.set(x.id, x.warehouse_id);
-  }
+  const rackRows = await chunkIn<{ id: string; rack: string | null; warehouse_id: string }>(rackIds, (b, f, t) => db.from('warehouse_racks', scope)
+    .select('id, rack, warehouse_id').in('id', b).order('id').range(f, t));
+  const rackById = new Map((rackRows.error ? [] : rackRows.data).map((r) => [r.id, r]));
 
   const srcBatches = [...new Set(tags.map((t) => t.source_batch_no).filter((b): b is string => !!b))];
   const pos = await chunkIn<{ id: string; po_number: string }>(srcBatches, (b, f, t) => db.from('purchase_orders', scope)
@@ -163,7 +161,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
   catch (e) { return e instanceof Error ? e : new Error(String(e)); }
 
   const setNos = [...new Set(tags.filter((t) => Number(t.set_size) > 1).map((t) => t.ds_no))];
-  const mates = await chunkIn<{ ds_no: string; item_code: string; set_seq: number }>(setNos, (b, f, t) => db.from('dead_stock_tags', scope)
+  const mates = everyTag ? { data: tags.filter((t) => t.status !== 'VOID'), error: null } : await chunkIn<{ ds_no: string; item_code: string; set_seq: number }>(setNos, (b, f, t) => db.from('dead_stock_tags', scope)
     .select('ds_no, item_code, set_seq').in('ds_no', b).neq('status', 'VOID').order('ds_no').range(f, t));
   if (mates.error) return new Error(`sofa sets of the DS numbers: ${mates.error.message}`);
   const setOf = (dsNo: string): string[] => mates.data.filter((m) => m.ds_no === dsNo).sort((a, b) => a.set_seq - b.set_seq).map((m) => m.item_code);
@@ -176,7 +174,7 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     const own = moves.data.filter(mine);
     const lastOut = [...own].reverse().find((m) => m.movement_type === 'OUT' || (m.movement_type === 'ADJUSTMENT' && Number(m.qty) < 0));
     const allocLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code && !l.cancelled && liveDoc.has(l.doc_no) && ['READY', 'PARTIAL'].includes(String(l.stock_status ?? '')));
-    const handLine = t.so_item_id ? hand.data.find((l) => l.id === t.so_item_id && !l.cancelled && liveDoc.has(l.doc_no)) ?? null : null;
+    const handLine = t.so_item_id ? heldLines.find((l) => l.id === t.so_item_id && !l.cancelled && liveDoc.has(l.doc_no)) ?? null : null;
     const shippedLine = bound.data.find((l) => l.allocated_batch_no === t.ds_no && l.item_code === t.item_code);
     const bulk = isBulkDsCategory(catOf.get(t.item_code)) || Number(t.qty) > 1;
     const standing = pieces.byDs.get(dsItemKey(t.ds_no, t.item_code)) ?? [];
@@ -186,12 +184,12 @@ async function loadViews(db: ScopedDb, companyId: number, tags: TagRow[]): Promi
     const st = bulk ? { status: bs.status } : dsStatusOf({ voided: t.status === 'VOID', onHand, matched: !!(allocLine || handLine || heldLine), lastOutDocType: lastOut?.source_doc_type ?? null });
     const line = handLine ?? allocLine ?? heldLine ?? (st.status === 'SHIPPED' ? shippedLine ?? null : null);
     const wh = whId ? whById.get(whId) : null;
-    const rackHere = t.rack_id && whId && rackWh.get(t.rack_id) === whId ? t.rack_id : null;
+    const rackHere = t.rack_id && whId && rackById.get(t.rack_id)?.warehouse_id === whId ? t.rack_id : null;
     return {
       id: t.id, dsNo: t.ds_no, itemCode: t.item_code, variantKey: t.variant_key, productName: t.product_name, category: catOf.get(t.item_code) ?? null,
       status: st.status, statusNote: st.status === 'VOID' && t.status !== 'VOID' && lastOut ? `Taken out by ${lastOut.source_doc_no ?? lastOut.source_doc_type ?? 'a stock move'}` : null,
       warehouseId: whId, warehouseCode: wh?.code ?? null, warehouseName: wh?.name ?? null,
-      rackId: rackHere, rackLabel: rackHere ? rackLabel.get(rackHere) ?? null : null,
+      rackId: rackHere, rackLabel: rackHere ? rackById.get(rackHere)?.rack || null : null,
       onHand, unitCostSen: open[0]?.unit_cost_sen ?? own.find((m) => m.movement_type === 'IN' || (m.movement_type === 'ADJUSTMENT' && Number(m.qty) > 0))?.unit_cost_sen ?? null,
       sourceBatchNo: t.source_batch_no, sourceDocType: t.source_doc_type, sourceDocId: t.source_doc_id, sourceDocNo: t.source_doc_no,
       soDocNo: line?.doc_no ?? null, soItemId: line?.id ?? null, matchedBy: handLine ? 'hand' : allocLine || heldLine ? 'allocator' : null,
@@ -220,7 +218,7 @@ deadStock.get('/tags', async (c) => {
     return q.order('created_at', { ascending: false }).order('ds_no', { ascending: false }).range(f, t) as unknown as PromiseLike<{ data: TagRow[] | null; error: { message: string } | null }>;
   });
   if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
-  const out = await loadViews(db, co.companyId, (res.data ?? []) as TagRow[]);
+  const out = await loadViews(db, co.companyId, (res.data ?? []) as TagRow[], !doc);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   return c.json({ tags: out.views });
 });
@@ -234,6 +232,25 @@ export type DeadPieceView = {
   why: DeadWhy[]; firstSeen: string | null; wanted: WantedLine[];
 };
 
+async function rackLabelsOf(db: ScopedDb, companyId: number, codes: string[]): Promise<(p: { warehouseId: string; itemCode: string; variantKey: string }) => string[]> {
+  const scope = companyIdScope(companyId);
+  const items = await chunkIn<{ rack_id: string; item_code: string; variant_key: string | null; qty: number }>(
+    codes, (b, f, t) => db.from('warehouse_rack_items', scope).select('rack_id, item_code, variant_key, qty').in('item_code', b).gt('qty', 0).order('rack_id').range(f, t));
+  const on = items.error ? [] : items.data;
+  const rows = await chunkIn<{ id: string; rack: string | null; warehouse_id: string }>(
+    [...new Set(on.map((r) => r.rack_id))], (b, f, t) => db.from('warehouse_racks', scope).select('id, rack, warehouse_id').in('id', b).order('id').range(f, t));
+  const rackById = new Map((rows.error ? [] : rows.data).map((r) => [r.id, r]));
+  const keyOf = (warehouseId: string, itemCode: string, variantKey: string): string => `${warehouseId}|${itemCode}|${canonicalVariantKey(variantKey)}`;
+  const labels = new Map<string, Set<string>>();
+  for (const r of on) {
+    const rack = rackById.get(r.rack_id);
+    if (!rack?.rack) continue;
+    const k = keyOf(rack.warehouse_id, r.item_code, r.variant_key ?? '');
+    (labels.get(k) ?? labels.set(k, new Set()).get(k)!).add(rack.rack);
+  }
+  return (p) => [...(labels.get(keyOf(p.warehouseId, p.itemCode, p.variantKey)) ?? [])].sort();
+}
+
 deadStock.get('/pieces', async (c) => {
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
@@ -241,15 +258,17 @@ deadStock.get('/pieces', async (c) => {
   const scope = companyIdScope(co.companyId);
   const dead = await cachedDeadStockRows(c);
   if (dead instanceof Error) return c.json({ error: 'load_failed', reason: dead.message }, 500);
-  const whs = await paginateAll<{ id: string; code: string | null; type: string | null }>((f, t) => db.from('warehouses', scope).select('id, code, type').order('id').range(f, t) as unknown as PromiseLike<{ data: Array<{ id: string; code: string | null; type: string | null }> | null; error: { message: string } | null }>);
-  if (whs.error) return c.json({ error: 'load_failed', reason: whs.error.message }, 500);
-  const whByCode = new Map((whs.data ?? []).map((w) => [String(w.code ?? ''), w.id]));
   const codes = [...new Set(dead.map((d) => String(d.itemCode)))];
   if (!codes.length) return c.json({ pieces: [] });
-  const lots = await chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null; received_at: string | null; source_doc_type: string | null; source_doc_no: string | null; source_doc_id: string | null }>(
+  const whsRead = paginateAll<{ id: string; code: string | null; type: string | null }>((f, t) => db.from('warehouses', scope).select('id, code, type').order('id').range(f, t) as unknown as PromiseLike<{ data: Array<{ id: string; code: string | null; type: string | null }> | null; error: { message: string } | null }>);
+  const tagsRead = paginateAll<TagRow>((f, t) => db.from('dead_stock_tags', scope).select(TAG_COLS).eq('status', 'ACTIVE').order('ds_no').range(f, t) as unknown as PromiseLike<{ data: TagRow[] | null; error: { message: string } | null }>);
+  const lotsRead = chunkIn<{ warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number; unit_cost_sen: number | null; received_at: string | null; source_doc_type: string | null; source_doc_no: string | null; source_doc_id: string | null }>(
     codes, (b, f, t) => db.from('inventory_lots', scope)
       .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining, unit_cost_sen, received_at, source_doc_type, source_doc_no, source_doc_id')
       .in('item_code', b).gt('qty_remaining', 0).order('item_code').order('received_at').range(f, t));
+  const [whs, tagsRes, lots] = await Promise.all([whsRead, tagsRead, lotsRead]);
+  if (whs.error) return c.json({ error: 'load_failed', reason: whs.error.message }, 500);
+  const whByCode = new Map((whs.data ?? []).map((w) => [String(w.code ?? ''), w.id]));
   if (lots.error) return c.json({ error: 'load_failed', reason: lots.error.message }, 500);
   let held: HeldGoods;
   try {
@@ -258,12 +277,6 @@ deadStock.get('/pieces', async (c) => {
     return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
   const heldLeft = new Map([...held].map(([k, v]) => [k, v.qty]));
-  const rackItems = await chunkIn<{ rack_id: string; item_code: string; variant_key: string | null; qty: number }>(
-    codes, (b, f, t) => db.from('warehouse_rack_items', scope).select('rack_id, item_code, variant_key, qty').in('item_code', b).gt('qty', 0).order('rack_id').range(f, t));
-  const racks = rackItems.error ? [] : rackItems.data;
-  const rackRows = await chunkIn<{ id: string; rack: string | null; warehouse_id: string }>(
-    [...new Set(racks.map((r) => r.rack_id))], (b, f, t) => db.from('warehouse_racks', scope).select('id, rack, warehouse_id').in('id', b).order('id').range(f, t));
-  const rackById = new Map((rackRows.error ? [] : rackRows.data).map((r) => [r.id, r]));
   const today = Date.parse(`${todayMyt()}T00:00:00Z`);
   const pieces: DeadPieceView[] = [];
   const sources: PieceSource[] = [];
@@ -275,9 +288,6 @@ deadStock.get('/pieces', async (c) => {
     const numbered = bucket.filter((l) => isDsBatch(l.batch_no)).reduce((n, l) => n + Number(l.qty_remaining), 0);
     let left = typeof d.plainDead === 'number' ? d.plainDead : Math.max(0, Number(d.qty ?? 0) - numbered);
     const mine = bucket.filter((l) => !isDsBatch(l.batch_no));
-    const rackLabels = [...new Set(racks
-      .filter((r) => r.item_code === d.itemCode && canonicalVariantKey(r.variant_key ?? '') === vk && rackById.get(r.rack_id)?.warehouse_id === whId)
-      .map((r) => rackById.get(r.rack_id)?.rack).filter((x): x is string => !!x))].sort();
     for (const l of mine) {
       if (left <= 0) break;
       const hk = l.batch_no ? heldKey(l.batch_no, l.item_code) : null;
@@ -298,7 +308,7 @@ deadStock.get('/pieces', async (c) => {
         productName: (d.name as string | null) ?? null, category: (d.category as string | null) ?? null,
         batchNo: l.batch_no, qty, unitCostSen: l.unit_cost_sen, receivedAt: rec,
         idleDays: rec ? Math.round((today - Date.parse(`${rec}T00:00:00Z`)) / 86400000) : null,
-        racks: rackLabels, consignment: isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no),
+        racks: [], consignment: isConsignmentLotSource(l.source_doc_type, l.source_doc_no, l.batch_no),
         acOpening: (l.source_doc_type ?? '').toUpperCase() === 'AC_CUTOVER', noVariant: d.noVariant === true,
         dsFirst: freeStockNeedsDs(co.companyId),
       });
@@ -306,23 +316,29 @@ deadStock.get('/pieces', async (c) => {
   }
   const raw = db.unscoped('library hand-off: the dead-stock helpers filter every read and write by the companyId passed beside them');
   const display = new Set((whs.data ?? []).filter((w) => locationKindOf(w.type) === 'display').map((w) => w.id));
-  const tagsRes = await paginateAll<TagRow>((f, t) => db.from('dead_stock_tags', scope).select(TAG_COLS).eq('status', 'ACTIVE').order('ds_no').range(f, t) as unknown as PromiseLike<{ data: TagRow[] | null; error: { message: string } | null }>);
   const tags = tagsRes.error ? [] : (tagsRes.data ?? []);
   const tagSources: PieceSource[] = tags.map((t) => ({
     key: `ds:${t.ds_no}`, warehouseId: t.warehouse_id, itemCode: t.item_code, variantKey: t.variant_key, batchNo: t.source_batch_no,
     sourceDocType: t.source_doc_type === 'ADJUSTMENT' ? 'ADJUSTMENT' : null, sourceDocNo: t.source_doc_type === 'ADJUSTMENT' ? t.source_doc_no : null,
     sourceDocId: t.source_doc_type === 'ADJUSTMENT' ? t.source_doc_id : null, lacksVariant: false,
   }));
-  const [why, seen, wanted] = await Promise.all([
-    loadDeadWhy(raw, co.companyId, [...sources, ...tagSources], display),
-    firstSeenDead(raw, co.companyId, pieces.map((p) => deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey))),
-    wantedLines(raw, co.companyId, [...codes, ...tags.map((t) => t.item_code)]),
+  const seenRead = async () => ({
+    seen: await firstSeenDead(raw, co.companyId, pieces.map((p) => deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey))),
+    baseline: await eager(seenBaselineDay(raw, co.companyId)),
+  });
+  const wantedThenRacks = async () => ({
+    wanted: await wantedLines(raw, co.companyId, [...codes, ...tags.map((t) => t.item_code)]),
+    racksOf: await rackLabelsOf(db, co.companyId, codes),
+  });
+  const [why, { seen, baseline: baselineRead }, { wanted, racksOf }] = await Promise.all([
+    loadDeadWhy(raw, co.companyId, [...sources, ...tagSources], display), seenRead(), wantedThenRacks(),
   ]);
   let baseline: string | null = null;
-  try { baseline = await seenBaselineDay(raw, co.companyId); } catch (e) { return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500); }
+  try { baseline = baselineRead(); } catch (e) { return c.json({ error: 'load_failed', reason: e instanceof Error ? e.message : String(e) }, 500); }
   pieces.forEach((p, i) => {
     const src = sources[i]!;
     p.why = why.get(src.key) ?? [];
+    p.racks = racksOf(p);
     p.firstSeen = newSinceDay(seen.get(deadSeenKey(p.warehouseCode, p.itemCode, p.variantKey)) ?? null, baseline);
     p.wanted = wanted.get(`${p.itemCode}|${canonicalVariantKey(p.variantKey)}`) ?? [];
   });
@@ -339,7 +355,7 @@ deadStock.get('/lookup', async (c) => {
   if (!nos.length) return c.json({ tags: {} });
   const res = await chunkIn<TagRow>(nos, (b, f, t) => db.from('dead_stock_tags', companyIdScope(co.companyId)).select(TAG_COLS).in('ds_no', b).order('ds_no').range(f, t) as unknown as PromiseLike<{ data: TagRow[] | null; error: { message: string } | null }>);
   if (res.error) return c.json({ error: 'load_failed', reason: res.error.message }, 500);
-  const out = await loadViews(db, co.companyId, res.data);
+  const out = await loadViews(db, co.companyId, res.data, false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   return c.json({ tags: Object.fromEntries(out.views.map((v) => [v.dsNo, { rackLabel: v.rackLabel, warehouseCode: v.warehouseCode, status: v.status }])) });
 });
@@ -366,7 +382,7 @@ deadStock.get('/tags/:dsNo', async (c) => {
     : { data: [tag], error: null };
   if (all.error) return c.json({ error: 'load_failed', reason: all.error.message }, 500);
   const setTags = all.data as unknown as TagRow[];
-  const out = await loadViews(db, co.companyId, setTags);
+  const out = await loadViews(db, co.companyId, setTags, false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const whIds = [...new Set(out.moves.map((m) => m.warehouse_id))];
   const whs = await chunkIn<{ id: string; code: string | null }>(whIds, (b, f, t) => db.from('warehouses', companyIdScope(co.companyId)).select('id, code').in('id', b).order('id').range(f, t));
@@ -394,7 +410,7 @@ deadStock.post('/tags/:dsNo/rack', async (c) => {
   if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
   if (!tag) return c.json(NOT_THIS_COMPANY, 404);
   const db = scmDb(c);
-  const out = await loadViews(db, co.companyId, [tag]);
+  const out = await loadViews(db, co.companyId, [tag], false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
   if (view.onHand <= 0 || !view.warehouseId) return c.json({ error: 'not_in_stock', message: `${tag.ds_no} is not in stock (${view.status}), so it has no rack to change.` }, 409);
@@ -440,7 +456,7 @@ deadStock.post('/tags/:dsNo/value', async (c) => {
   if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
   if (!tag) return c.json(NOT_THIS_COMPANY, 404);
   const db = scmDb(c);
-  const out = await loadViews(db, co.companyId, [tag]);
+  const out = await loadViews(db, co.companyId, [tag], false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
   if (view.status === 'SHIPPED') return c.json({ error: 'shipped', message: `${tag.ds_no} has shipped, so its cost is already in COGS and cannot change.` }, 409);
@@ -580,7 +596,7 @@ deadStock.post('/tags/:dsNo/allocate', async (c) => {
   if (line.item_code !== tag.item_code || canonicalVariantKey(lineVk) !== canonicalVariantKey(tag.variant_key)) {
     return c.json({ error: 'not_same_goods', message: `${tag.ds_no} is ${tag.item_code}${tag.variant_key ? ` (${tag.variant_key})` : ''}; the order line wants ${line.item_code}${lineVk ? ` (${lineVk})` : ''}.` }, 409);
   }
-  const out = await loadViews(db, co.companyId, [tag]);
+  const out = await loadViews(db, co.companyId, [tag], false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
   if (view.condition === 'DAMAGED') return c.json({ error: 'damaged', message: `${tag.ds_no} is marked DAMAGED. Change its condition first if it can still be sold.` }, 409);
@@ -692,7 +708,7 @@ deadStock.post('/tags/:dsNo/condition', async (c) => {
   if (tag.condition === next) return c.json({ ok: true, unchanged: true });
   const db = scmDb(c);
   if (next === 'DAMAGED') {
-    const out = await loadViews(db, co.companyId, [tag]);
+    const out = await loadViews(db, co.companyId, [tag], false);
     if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
     if (out.views[0]!.matchedBy === 'hand') return c.json({ error: 'allocated', message: `${tag.ds_no} is allocated to ${out.views[0]!.soDocNo ?? 'an order'} by hand. Release it first.` }, 409);
   }
@@ -715,7 +731,7 @@ deadStock.post('/tags/:dsNo/return-to-supplier', async (c) => {
   if (tag instanceof Error) return c.json({ error: 'load_failed', reason: tag.message }, 500);
   if (!tag) return c.json(NOT_THIS_COMPANY, 404);
   const db = scmDb(c);
-  const out = await loadViews(db, co.companyId, [tag]);
+  const out = await loadViews(db, co.companyId, [tag], false);
   if (out instanceof Error) return c.json({ error: 'load_failed', reason: out.message }, 500);
   const view = out.views[0]!;
   if (view.returnBlock || !view.returnPo || !view.warehouseId) return c.json({ error: 'cannot_return', message: `${tag.ds_no}: ${view.returnBlock ?? 'not in stock.'}` }, 409);

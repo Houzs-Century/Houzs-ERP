@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { afterTheScreen } from "../lib/sideRequests";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { getHolidaysOn } from "../lib/holidays";
@@ -13,6 +14,8 @@ import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "../pages/projects/calendarSearch";
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
+import { SearchProgress } from "../components/SearchProgress";
+import { isSavedCopy } from "../lib/query-persist";
 import "./mobile.css";
 
 
@@ -235,19 +238,19 @@ export function MobileCalendar({
 
   const { data: brandsData } = useQuery({
     queryKey: ["mobile-calendar-brands"],
-    queryFn: () => api.get<{ data: string[] }>("/api/projects/brands"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: string[] }>("/api/projects/brands")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });
   const { data: sectionsData } = useQuery({
     queryKey: ["mobile-calendar-sections"],
-    queryFn: () => api.get<{ data: string[] }>("/api/projects/sections-distinct"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: string[] }>("/api/projects/sections-distinct")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });
   const { data: organizersData } = useQuery({
     queryKey: ["mobile-calendar-organizers"],
-    queryFn: () => api.get<{ data: { id: number; name: string }[] }>("/api/projects/organizers"),
+    queryFn: () => afterTheScreen(() => api.get<{ data: { id: number; name: string }[] }>("/api/projects/organizers")),
     staleTime: 300_000,
     enabled: canViewCalendar,
   });
@@ -475,7 +478,10 @@ export function MobileCalendar({
           <button onClick={() => nav(-1)} aria-label="Previous month" className="cal-navbtn">‹</button>
           <button onClick={goToday} className="cal-today">Today</button>
           <button onClick={() => nav(1)} aria-label="Next month" className="cal-navbtn">›</button>
-          <div style={{ flex: 1, fontSize: 17, fontWeight: 800, color: "var(--hz-c-ink)", textAlign: "right" }}>{MONTHS[month]} {year}</div>
+          <div style={{ flex: 1, fontSize: 17, fontWeight: 800, color: "var(--hz-c-ink)", textAlign: "right" }}>
+            <SearchProgress active={isSavedCopy(eventsQ.dataUpdatedAt) && eventsQ.isFetching} label="Updating…" className="mr-2" />
+            {MONTHS[month]} {year}
+          </div>
         </div>
 
         <div style={{ display: "flex", background: "var(--bg)", border: "1px solid var(--line-card)", borderRadius: 10, padding: 3, marginBottom: 10 }}>

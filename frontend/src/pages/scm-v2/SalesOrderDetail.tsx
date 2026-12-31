@@ -2011,6 +2011,7 @@ export const SalesOrderDetail = () => {
         defaultCollectedBy={selfStaffMatch?.id ?? ''}
         initialDrafts={paymentRetryDrafts}
         onDraftCommitted={paymentRetryCommitted}
+        onDraftDiscarded={paymentRetryCommitted}
         onUnsavedChange={setUnsavedPayments}
         onRegisterCommitAll={(fn) => { commitPaymentsRef.current = fn; }}
         receiptFor={{ source: 'SOPAY' }}

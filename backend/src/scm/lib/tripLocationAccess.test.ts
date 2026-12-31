@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { Hono } from 'hono';
 import { scmAreaGuard } from '../middleware/area-guard';
 import { isTripLocationPing, pingCallerAllowed } from './tripLocation';
-import type { DeliveryScope } from './deliveryScope';
+import { ownFleetScope, type OwnFleetScope } from './deliveryScope';
 import type { Env, Variables } from '../env';
 
 
@@ -46,32 +46,42 @@ describe('trip location ping — area guard', () => {
 
 describe('trip location ping — pingCallerAllowed', () => {
   const crew = { driverIds: ['d1'], helperIds: ['h1', null] };
-  const self = (d: string[], h: string[], plates: string[] = []): DeliveryScope =>
+  const own = (d: string[], h: string[], plates: string[] = []): OwnFleetScope =>
     ({ mode: 'self', driverIds: new Set(d), helperIds: new Set(h), lorryPlates: new Set(plates) });
 
-  it('a bypassed driver or helper crewed on the trip is accepted', () => {
-    expect(pingCallerAllowed(self(['d1'], []), crew, true)).toBe(true);
-    expect(pingCallerAllowed(self([], ['h1']), crew, true)).toBe(true);
+  it('the trip driver or helper is accepted', () => {
+    expect(pingCallerAllowed(own(['d1'], []), crew)).toBe(true);
+    expect(pingCallerAllowed(own([], ['h1']), crew)).toBe(true);
   });
 
-  it('a bypassed LORRY account on its plate pings its trip (driver is someone else)', () => {
-    // Owner 2026-11-28, one phone per lorry: Driver = a person, so the lorry login
-    // is never the driver id — only the plate arm lets it ping its own trip's GPS.
+  it('a lorry account pings the trip of its own plate, never another one', () => {
     const lorryStop = { driverIds: ['someone-else'], helperIds: [], lorryPlate: 'MCF 3084' };
-    expect(pingCallerAllowed(self([], [], ['MCF3084']), lorryStop, true)).toBe(true);
-    expect(pingCallerAllowed(self([], [], ['W1591T']), lorryStop, true)).toBe(false);
+    expect(pingCallerAllowed(own([], [], ['MCF3084']), lorryStop)).toBe(true);
+    expect(pingCallerAllowed(own([], [], ['W1591T']), lorryStop)).toBe(false);
   });
 
-  it('a bypassed caller on someone else\'s trip is refused', () => {
-    expect(pingCallerAllowed(self(['d2'], []), crew, true)).toBe(false);
+  it('a driver of another trip is refused', () => {
+    expect(pingCallerAllowed(own(['d2'], []), crew)).toBe(false);
   });
 
-  it('a bypassed caller on the whole-board scope is refused (no area level, not crew)', () => {
-    expect(pingCallerAllowed({ mode: 'all' }, crew, true)).toBe(false);
+  it('an office user, who is on no crew, is refused', () => {
+    expect(pingCallerAllowed(own([], []), crew)).toBe(false);
+  });
+});
+
+describe('ownFleetScope', () => {
+  const sbOf = (drivers: unknown[], helpers: unknown[], error: unknown = null) => ({
+    from: (t: string) => ({ select: () => ({ eq: async () => ({ data: t === 'drivers' ? drivers : helpers, error }) }) }),
   });
 
-  it('a caller who passed the guard on edit keeps today\'s behaviour', () => {
-    expect(pingCallerAllowed({ mode: 'all' }, crew, false)).toBe(true);
-    expect(pingCallerAllowed(self(['d2'], []), crew, false)).toBe(false);
+  it('is empty for an office user and names the rows of a linked one', async () => {
+    const office = await ownFleetScope(sbOf([], []), 5);
+    expect(office && [office.driverIds.size, office.helperIds.size, office.lorryPlates.size]).toEqual([0, 0, 0]);
+    const linked = await ownFleetScope(sbOf([{ id: 'd1', name: 'MCF 3084' }], [{ id: 'h1' }]), 6);
+    expect(linked && [[...linked.driverIds], [...linked.helperIds], [...linked.lorryPlates]]).toEqual([['d1'], ['h1'], ['MCF3084']]);
+  });
+
+  it('is null when the lookup failed', async () => {
+    expect(await ownFleetScope(sbOf([], [], { message: 'busy' }), 5)).toBeNull();
   });
 });

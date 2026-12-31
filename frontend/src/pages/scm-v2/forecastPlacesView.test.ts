@@ -117,8 +117,8 @@ describe('any other figure', () => {
 test('what the department bar says of the choice, to someone who may type and to someone who may not', () => {
   const [all, place, others, ga, showrooms] = [ALL_DEPARTMENTS, '11', 'others', 'ga', 'showroom'].map((on) => [placeHint(on, PLACES, true), placeHint(on, PLACES, false)]);
   expect(showrooms).toEqual([
-    'The showrooms ticked, added up. Type each one’s figures on its own row, under the line; tick one alone for its page. A showroom’s % is of its own sales.',
-    'The showrooms ticked, added up. A showroom’s % is of its own sales.',
+    'The showrooms ticked, side by side in every month, then their Total. Type each one’s figures in its own column; tick one alone for its page. A showroom’s % is of its own sales.',
+    'The showrooms ticked, side by side in every month, then their Total. A showroom’s % is of its own sales.',
   ]);
   expect(all).toEqual([
     "All departments is the places and departments added up. Type each place's sales under the product's line; any other figure typed here is the company's, given out to them.",

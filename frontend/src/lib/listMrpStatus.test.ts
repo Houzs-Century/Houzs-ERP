@@ -39,7 +39,7 @@ describe("listMrpLabel", () => {
 
   it("a live fallback says why, as a warning", () => {
     expect(listMrpLabel({ asOf: "2026-11-10T06:05:00.000Z", source: "live", fallback: "stale", failed: false }))
-      .toEqual({ text: `MRP live at ${at("2026-11-10T06:05:00.000Z")} (stored plan over 30 min old)`, warn: true });
+      .toEqual({ text: `MRP live at ${at("2026-11-10T06:05:00.000Z")} (stored plan too old)`, warn: true });
     expect(listMrpLabel({ asOf: "2026-11-10T06:05:00.000Z", source: "live", fallback: "missing", failed: false }))
       .toEqual({ text: `MRP live at ${at("2026-11-10T06:05:00.000Z")} (no stored plan)`, warn: true });
   });

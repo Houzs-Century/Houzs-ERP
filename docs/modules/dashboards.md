@@ -204,3 +204,15 @@
 - 手机上所有 Finance 报表：左边那排图标变成一个 Report 下拉；工具列只留日期，其他收在 Options；报表的账户名称会换行，数字不用左右拖就看得到（`reports/ReportRail.tsx`、`reports/reportParts.tsx` 的 `ReportToolbar`、`reports/Statement.module.css`）。
 
 代码：`frontend/src/pages/scm-v2/FinanceDashboard.tsx`、`DashboardChart.tsx`、`backend/src/scm/routes/accounting-dashboard.ts`
+
+## 7. Board report（`/scm/board-report`）
+
+- 一个已经结束的月份，八张 A4：封面、P&L、12 个月趋势、Balance sheet、Cash flow、接到的订单、谁欠谁、采购 / 送货 / 售后。参考 Hookka 的 board report。
+- 没有自己的算法：每个数字读现成的报表，一个读完才读下一个（数据库连接有限），全部 16 次。
+- 回答的期间跟要的月份不一样就不显示；读不到的地方写明读不到和原因，不会写 0，也不会留着别的月份的数字。
+- 账本开始之前的月份写 "not in the books"，不是 0。
+- 售后要指定公司才读（售后预设是跨公司的），不会把两家公司混在一起。
+- Download PDF 用浏览器的打印，一页一张；手机上是一张窄的长页，打印时还是 A4。
+- 每张 A4 装不下的行合成 "Other"，合计仍然对得上。
+
+代码：`frontend/src/pages/scm-v2/BoardReport.tsx`、`frontend/src/pages/scm-v2/board-report/`

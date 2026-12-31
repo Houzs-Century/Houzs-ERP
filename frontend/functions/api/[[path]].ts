@@ -24,29 +24,38 @@
 // The workers.dev URL keeps serving as before — older cached bundles that
 // still call it directly continue to work.
 
+import { reviewAddress, serveWithReview, type ReviewBinding } from "../_lib/review-route";
+
 interface PagesContext {
   request: Request;
-  env: { API_ORIGIN?: string };
+  env: { API_ORIGIN?: string; STORE_REVIEW_COPY_EMAIL?: string; REVIEW_APP?: ReviewBinding };
 }
 
 const DEFAULT_API_ORIGIN = "https://autocount-sync-api.houzs-erp.workers.dev";
 
 export const onRequest = async ({ request, env }: PagesContext): Promise<Response> => {
   const url = new URL(request.url);
-  // API_ORIGIN Pages env var overrides the target (e.g. point a preview
-  // project at the staging Worker) — unset means production.
-  const origin = env.API_ORIGIN || DEFAULT_API_ORIGIN;
-  const upstream = `${origin}${url.pathname}${url.search}`;
-  // Forward the request verbatim (method, headers, streamed body). fetch()
-  // sets the Host header from the upstream URL. Responses stream back.
   // X-Forwarded-Host: the address the person used (erp.houzscentury.com /
   // erp.2990shome.com). The AI Connector's OAuth issuer and links must name it,
   // and the Worker only ever sees its own workers.dev host. The Worker believes
   // it for company hosts only (backend routes/mcp.ts publicOrigin).
-  const fwd = new Request(upstream, request);
-  fwd.headers.set("X-Forwarded-Host", url.host);
-  const visitor = request.headers.get("CF-Connecting-IP");
-  if (visitor) fwd.headers.set("X-Houzs-Client-IP", visitor);
-  else fwd.headers.delete("X-Houzs-Client-IP");
-  return fetch(fwd);
+  const stamped = (fwd: Request): Request => {
+    fwd.headers.set("X-Forwarded-Host", url.host);
+    const visitor = request.headers.get("CF-Connecting-IP");
+    if (visitor) fwd.headers.set("X-Houzs-Client-IP", visitor);
+    else fwd.headers.delete("X-Houzs-Client-IP");
+    return fwd;
+  };
+  const toProduction = (): Promise<Response> => {
+    // API_ORIGIN Pages env var overrides the target (e.g. point a preview
+    // project at the staging Worker) — unset means production.
+    const origin = env.API_ORIGIN || DEFAULT_API_ORIGIN;
+    // Forward the request verbatim (method, headers, streamed body). fetch()
+    // sets the Host header from the upstream URL. Responses stream back.
+    return fetch(stamped(new Request(`${origin}${url.pathname}${url.search}`, request)));
+  };
+  const address = reviewAddress(env.STORE_REVIEW_COPY_EMAIL);
+  if (!address) return toProduction();
+  const copy = env.REVIEW_APP;
+  return serveWithReview(request, address, copy ? (r) => copy.fetch(stamped(new Request(r))) : null, toProduction);
 };

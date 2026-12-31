@@ -334,6 +334,39 @@ describe('POST /settlement/batches — the four piles', () => {
   });
 });
 
+/* Owner 2026-12-30: one MONTHLY FEE line refused GHL's whole report. The sales go up,
+   the fee is said, and nothing of it reaches the report or the books: the payout comes
+   in short by it, and Bank Recon books it there. */
+describe("the merchant's own charge among the sales", () => {
+  const LAYOUT = { ...GHL, fee_method: 'gross-minus-net', column_map: { date: 'Txn Date', gross: 'Gross', net: 'Net', charge: 'Kind', charge_values: 'MONTHLY FEE' } };
+  const HEAD = 'Txn Date,Kind,Gross,Net';
+  const FEE = '02/08/2026,MONTHLY FEE,-30.00,-32.40';
+
+  test('the report owes its sales, and the answer names the charge left out', async () => {
+    const { app, sb } = harness({ acc_acquirers: [LAYOUT], mfg_sales_order_payments: [soPayment({ merchant_provider: 'GHL' })] });
+    const res = await upload(app, { acquirerCode: 'GHL', fileName: 'ghl.csv', content: `${HEAD}\n01/08/2026,PAYMENT,1000.00,985.00\n${FEE}` });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      rows: 1, skippedLines: 0, grossSen: 100000, feeSen: 1500, netSen: 98500,
+      chargeLines: [{ lineNo: 3, name: 'MONTHLY FEE', chargeSen: 3240 }],
+      buckets: { MATCHED: 0, NEEDS_CONFIRM: 1 },
+    });
+    expect(sb.tables.acc_settlement_batches).toEqual([expect.objectContaining({
+      row_count: 1, gross_sen: 100000, net_sen: 98500, adjustment_sen: 0, period_from: '2026-08-01', period_to: '2026-08-01',
+    })]);
+    expect((sb.tables.acc_settlement_rows as Row[]).map((r) => r.gross_sen)).toEqual([100000]);
+    expect(sb.tables.journal_entries).toHaveLength(0);
+  });
+
+  test('a file of nothing but the charge is refused, and stores nothing', async () => {
+    const { app, sb } = harness({ acc_acquirers: [LAYOUT] });
+    const res = await upload(app, { acquirerCode: 'GHL', fileName: 'ghl.csv', content: `${HEAD}\n${FEE}` });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { message: string }).message).toMatch(/^Nothing to upload: this file has no sale, only GHL's own charge \(MONTHLY FEE RM 32\.40\)/);
+    expect(sb.tables.acc_settlement_batches).toHaveLength(0);
+  });
+});
+
 /* ── A transaction already on another report (docs/bugs/0823) ─────────────────
    Maybank prints an Amex card sold on an EzyPay instalment on BOTH the EP41
    and the T41AX report of the day — one swipe, two files, the bank pays

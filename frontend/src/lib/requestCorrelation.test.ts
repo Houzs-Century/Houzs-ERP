@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { correlateError, requestIdFromError } from "./requestCorrelation";
+import { correlateError, requestIdFromError, countAsRequest, onRequestStarted } from "./requestCorrelation";
+import { afterTheScreen } from "./sideRequests";
 
 const ID = "abcdef0123456789";
 
@@ -35,5 +36,17 @@ describe("correlateError", () => {
     const correlated = correlateError(abort, "not a valid id!!");
     expect(correlated).toBe(abort);
     expect(requestIdFromError(correlated)).toBeUndefined();
+  });
+});
+
+describe("what the page timer counts", () => {
+  it("counts a request of the screen, not one asked for beside it", async () => {
+    let started = 0, ended = 0;
+    onRequestStarted(() => { started += 1; return () => { ended += 1; }; });
+    const ask = async () => { const over = countAsRequest(); await Promise.resolve(); over(); return "answer"; };
+    await expect(afterTheScreen(ask)).resolves.toBe("answer");
+    expect([started, ended]).toEqual([0, 0]);
+    await ask();
+    expect([started, ended]).toEqual([1, 1]);
   });
 });

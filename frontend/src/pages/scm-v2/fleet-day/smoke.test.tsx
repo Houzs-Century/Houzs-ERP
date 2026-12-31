@@ -16,7 +16,7 @@ import { EMPTY_FILTERS } from './board-data';
 import type { DayStats } from '../../../vendor/scm/lib/fleet-day-cards';
 import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './Panels';
 import type { FleetDocRow } from './board-data';
-import type { DayLoad } from './useLastMileDay';
+import type { DayLoad, ListRead } from './useLastMileDay';
 
 vi.mock('../../../auth/AuthContext', async (orig) => ({
   ...(await orig<typeof import('../../../auth/AuthContext')>()),
@@ -36,11 +36,20 @@ function wrap(ui: ReactElement) {
 
 const ZERO_STATS: DayStats = { lorries: 0, drops: 0, delivered: 0, onTheWay: 0, late: 0, totalSen: 0, withPod: 0, podRatePct: null };
 
-const freeCrew = (load: DayLoad, leaveLoad: DayLoad, onRetry: () => void, onRetryLeave: () => void) => (
+const listsRead = (over: Partial<Record<'drivers' | 'helpers' | 'lorries', ListRead>>) => {
+  const ready: ListRead = { load: 'ready', retry: vi.fn() };
+  return { drivers: ready, helpers: ready, lorries: ready, ...over };
+};
+
+const freeCrew = (load: DayLoad, leaveLoad: DayLoad, onRetry: () => void, onRetryLeave: () => void, lists = listsRead({})) => (
   <AvailableList
     data={{ idlePlates: ['OWN 1'], freeDrivers: ['Driver Two'], onLeave: leaveLoad === 'ready' ? [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] : [] }}
-    load={load} onRetry={onRetry} leaveLoad={leaveLoad} onRetryLeave={onRetryLeave}
+    load={load} onRetry={onRetry} leaveLoad={leaveLoad} onRetryLeave={onRetryLeave} lists={lists}
   />
+);
+
+const noCrew = (lists: ReturnType<typeof listsRead>) => (
+  <AvailableList data={{ idlePlates: [], freeDrivers: [], onLeave: [] }} load="ready" onRetry={vi.fn()} leaveLoad="ready" onRetryLeave={vi.fn()} lists={lists} />
 );
 
 describe('Last Mile board — render smoke', () => {
@@ -112,7 +121,7 @@ describe('Last Mile board — render smoke', () => {
   test('free lorries and crew panel lists idle plates, free drivers and leave', () => {
     const { getByText } = wrap(
       <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
-        <AvailableList data={{ idlePlates: ['OWN 1'], freeDrivers: [], onLeave: [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] }} load="ready" onRetry={vi.fn()} leaveLoad="ready" onRetryLeave={vi.fn()} />
+        <AvailableList data={{ idlePlates: ['OWN 1'], freeDrivers: [], onLeave: [{ key: 'd:1', name: 'Driver Three', role: 'Driver', note: 'on leave — MC' }] }} load="ready" onRetry={vi.fn()} leaveLoad="ready" onRetryLeave={vi.fn()} lists={listsRead({})} />
       </BoardPanel>,
     );
     expect(getByText('OWN 1')).toBeTruthy();
@@ -157,6 +166,54 @@ describe('Last Mile board — render smoke', () => {
     expect(getByText('Loading the day…')).toBeTruthy();
     expect(queryByRole('alert')).toBeNull();
     for (const free of ['OWN 1', 'Driver Two', 'Nobody is on leave.']) expect(queryByText(free)).toBeNull();
+  });
+
+  test.each([
+    ['drivers', ['Drivers free · —', 'On leave · —'], ['Every driver is on a trip.', 'Nobody is on leave.'],
+      ["Couldn't load the driver list.Try again", "Couldn't load the driver list. Some drivers on leave may be missing.Try again"]],
+    ['helpers', ['On leave · —'], ['Nobody is on leave.'],
+      ["Couldn't load the helper list. Some helpers on leave may be missing.Try again"]],
+    ['lorries', ['Lorries with no job · —'], ['Every own lorry has a job.'],
+      ["Couldn't load the lorry list.Try again"]],
+  ] as const)('when the %s list did not load, the panel says so and never says there is nobody or nothing', (name, unknown, wrong, said) => {
+    const retry = vi.fn();
+    const { container, getAllByRole, queryByText } = wrap(noCrew(listsRead({ [name]: { load: 'failed', retry } })));
+    expect(getAllByRole('alert').map((a) => a.textContent)).toEqual(said);
+    for (const t of unknown) expect(container.textContent).toContain(t);
+    for (const t of wrong) expect(queryByText(t)).toBeNull();
+    const buttons = getAllByRole('button', { name: 'Try again' });
+    for (const b of buttons) fireEvent.click(b);
+    expect(retry).toHaveBeenCalledTimes(buttons.length);
+  });
+
+  test('when the driver and helper lists both did not load, one line covers the leave and retries both', () => {
+    const drivers = vi.fn();
+    const helpers = vi.fn();
+    const { getByText, getAllByRole } = wrap(noCrew(listsRead({ drivers: { load: 'failed', retry: drivers }, helpers: { load: 'failed', retry: helpers } })));
+    expect(getByText("Couldn't load the driver and helper lists. Some crew on leave may be missing.")).toBeTruthy();
+    fireEvent.click(getAllByRole('button', { name: 'Try again' }).at(-1)!);
+    expect(drivers).toHaveBeenCalledTimes(1);
+    expect(helpers).toHaveBeenCalledTimes(1);
+  });
+
+  test('the crew on leave that are known stay listed when the other list did not load', () => {
+    const { getByText } = wrap(freeCrew('ready', 'ready', vi.fn(), vi.fn(), listsRead({ helpers: { load: 'failed', retry: vi.fn() } })));
+    expect(getByText('on leave — MC')).toBeTruthy();
+    expect(getByText('OWN 1')).toBeTruthy();
+    expect(getByText('Driver Two')).toBeTruthy();
+  });
+
+  test('while the lists are still loading, nothing is counted and nobody is said to be busy or in', () => {
+    const waiting: ListRead = { load: 'loading', retry: vi.fn() };
+    const { container, queryByRole, getAllByText } = wrap(noCrew({ drivers: waiting, helpers: waiting, lorries: waiting }));
+    expect(getAllByText('Loading…')).toHaveLength(3);
+    expect(container.textContent).not.toMatch(/\d|Every|Nobody/);
+    expect(queryByRole('alert')).toBeNull();
+  });
+
+  test('when neither the leave nor the drivers loaded, the leave line does not point at drivers that are not shown', () => {
+    const { getByText } = wrap(freeCrew('ready', 'failed', vi.fn(), vi.fn(), listsRead({ drivers: { load: 'failed', retry: vi.fn() } })));
+    expect(getByText("Couldn't load who is on leave.")).toBeTruthy();
   });
 
   test('filter row mounts', () => {

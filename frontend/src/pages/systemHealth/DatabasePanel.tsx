@@ -22,7 +22,7 @@ export type DatabaseHealth = {
     sessions: Array<{ seconds: number; state: string | null; waitEventType: string | null; query: string | null }>;
   }>;
   lockWaits: Metric<{ longestWaitSeconds: number | null }>;
-  connections: Metric<{ maxConnections: number; poolerCap: number }>;
+  connections: Metric<{ poolerCap: number; accounts?: Array<{ account: string; used: number }> }>;
   databaseSize: Metric<{ largestTables: Array<{ name: string; bytes: number }> }>;
   tempFiles: Metric<{ tempFiles: number; statsReset: string | null }>;
 };
@@ -157,7 +157,8 @@ export function DatabasePanel() {
             detail={
               d.connections.ok && (
                 <div className="mt-1 text-[11px] text-ink-secondary">
-                  Database setting {d.connections.maxConnections}, pooler cap {d.connections.poolerCap}
+                  {d.connections.accounts?.map((a) => `${a.account} ${a.used}`).join(", ")}
+                  {" "}(cap for one account {d.connections.poolerCap})
                 </div>
               )
             }

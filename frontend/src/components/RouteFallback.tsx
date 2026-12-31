@@ -11,6 +11,7 @@ import {
 } from "../lib/staleBuild";
 import { BUILD_ID, isJustReleased } from "../lib/buildId";
 import { hasTypedWork } from "../lib/unsavedWork";
+import { dropCopyOfEarlierRelease } from "../lib/query-persist";
 
 /**
  * Suspense fallback for lazily-loaded route chunks — a brand-tinted page
@@ -208,6 +209,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
     }
     console.error("[route-crash]", error?.message ?? error, info?.componentStack ?? "");
     reportClientError(error, "route-crash");
+    if (!hasTypedWork() && dropCopyOfEarlierRelease()) defaultReload();
   }
 
   private async recoverFromStaleChunk(error: Error): Promise<void> {

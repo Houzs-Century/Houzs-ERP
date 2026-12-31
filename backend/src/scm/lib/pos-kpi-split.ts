@@ -74,6 +74,18 @@ export const posKpiSenForDocs = (
     return sum + (unitsByDoc.get(doc) ?? []).reduce((u, unit) => u + posUnitKpiExcludedSen(unit, flags), 0);
   }, 0);
 
+/** Sen to take off an order's goods, by SO number. */
+export type DeliveryFeesOwed = ReadonlyMap<string, number>;
+
+/** What the delivery fees not collected take off these orders' goods: never more
+ *  than an order's own goods, as in 2990's Commission (`deliveryFeeTaken`). The
+ *  total stays, so the amount reads as service revenue. */
+export const deliveryFeeSenForDocs = (
+  docs: ReadonlyArray<{ doc_no: string; goods_sen: number | string | null }>,
+  owed: DeliveryFeesOwed,
+): number =>
+  docs.reduce((sum, d) => sum + Math.min(owed.get(d.doc_no) ?? 0, Math.max(0, Number(d.goods_sen) || 0)), 0);
+
 export interface ScopeRevenueSen {
   totalSen: number;
   goodsSen: number;

@@ -23,12 +23,13 @@
 // sign rather than up to a minute later.
 // ─────────────────────────────────────────────────────────────────────────
 
+import { afterTheScreen } from "../lib/sideRequests";
 import { useCallback } from "react";
 import { mayReadScmArea } from "../auth/requestRights";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
-import { useItSupportConnected } from "./useItSupportConnected";
+import { useItSupportConnected, useItSupportStatus } from "./useItSupportConnected";
 import { useVisiblePoll } from "../lib/visiblePoll";
 import { canAcknowledgeTransfers } from "../auth/salesAccess";
 
@@ -157,7 +158,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const { user, can, pageAccess } = useAuth();
   const qc = useQueryClient();
   const enabled = !!user?.id;
-  const itConnected = useItSupportConnected();
+  const { connected: itConnected, known: itKnown } = useItSupportStatus();
 
   const wanted: Record<ApprovalBadgeSource, boolean> = {
     "amendment-approvals": enabled && mayReadScmArea(user, can, pageAccess, "scm.sales.orders"),
@@ -180,11 +181,15 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
   const sourcesParam = sources.join(",");
   const batchKey = [...BADGE_COUNTS_KEY, sourcesParam];
 
+  const ask = itKnown && sources.length > 0;
   const batch = useQuery({
     queryKey: batchKey,
     queryFn: async () => {
-      const startedAt = Date.now();
-      const res = await api.get<BadgeCountsResponse>(`/api/badge-counts?sources=${sourcesParam}`);
+      let startedAt = 0;
+      const res = await afterTheScreen(() => {
+        startedAt = Date.now();
+        return api.get<BadgeCountsResponse>(`/api/badge-counts?sources=${sourcesParam}`);
+      });
       for (const s of sources) {
         const n = res.counts?.[s];
         if (typeof n !== "number") continue;
@@ -194,56 +199,29 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
       }
       return res;
     },
-    enabled: sources.length > 0,
+    enabled: ask,
     staleTime: BADGE_POLL_MS,
     retry: false,
   });
-  useVisiblePoll(batchKey, BADGE_POLL_MS, sources.length > 0);
+  useVisiblePoll(batchKey, BADGE_POLL_MS, ask);
 
   const batchSettled = batch.data !== undefined || batch.isError;
   const ownPoll = batch.isError ? BADGE_POLL_MS : false;
 
+  const useCount = (s: ApprovalBadgeSource) => usePendingCount(s, wanted[s] && batchSettled, ownPoll);
   return {
-    "amendment-approvals": usePendingCount("amendment-approvals", wanted["amendment-approvals"] && batchSettled, ownPoll),
-    "po-amendment-approvals": usePendingCount(
-      "po-amendment-approvals",
-      wanted["po-amendment-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "payment-backdate-approvals": usePendingCount(
-      "payment-backdate-approvals",
-      wanted["payment-backdate-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "stock-take-approvals": usePendingCount(
-      "stock-take-approvals",
-      wanted["stock-take-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "transfer-acknowledgements": usePendingCount(
-      "transfer-acknowledgements",
-      wanted["transfer-acknowledgements"] && batchSettled,
-      ownPoll,
-    ),
-    "payment-requests-waiting": usePendingCount(
-      "payment-requests-waiting",
-      wanted["payment-requests-waiting"] && batchSettled,
-      ownPoll,
-    ),
-    "it-support-replies": usePendingCount("it-support-replies", wanted["it-support-replies"] && batchSettled, ownPoll),
-    "fair-links-to-settle": usePendingCount(
-      "fair-links-to-settle",
-      wanted["fair-links-to-settle"] && batchSettled,
-      ownPoll,
-    ),
-    "product-request-approvals": usePendingCount(
-      "product-request-approvals",
-      wanted["product-request-approvals"] && batchSettled,
-      ownPoll,
-    ),
-    "finance-todo": usePendingCount("finance-todo", wanted["finance-todo"] && batchSettled, ownPoll),
-    "mail-waiting": usePendingCount("mail-waiting", wanted["mail-waiting"] && batchSettled, ownPoll),
-    "meetings-unread": usePendingCount("meetings-unread", wanted["meetings-unread"] && batchSettled, ownPoll),
+    "amendment-approvals": useCount("amendment-approvals"),
+    "po-amendment-approvals": useCount("po-amendment-approvals"),
+    "payment-backdate-approvals": useCount("payment-backdate-approvals"),
+    "payment-requests-waiting": useCount("payment-requests-waiting"),
+    "it-support-replies": useCount("it-support-replies"),
+    "fair-links-to-settle": useCount("fair-links-to-settle"),
+    "product-request-approvals": useCount("product-request-approvals"),
+    "finance-todo": useCount("finance-todo"),
+    "mail-waiting": useCount("mail-waiting"),
+    "meetings-unread": useCount("meetings-unread"),
+    "stock-take-approvals": useCount("stock-take-approvals"),
+    "transfer-acknowledgements": useCount("transfer-acknowledgements"),
   };
 }
 

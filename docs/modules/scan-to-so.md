@@ -121,6 +121,9 @@ Lives in the `scm` Postgres schema, reached under `/api/scm/scan-so/*`.
 - The model is the `SCAN_SO_MODEL` secret (`scanSoModel` in `scan-ocr.ts`):
   `claude-sonnet-4-6` when unset, or `claude-sonnet-5-5`. Changing the secret
   switches `scan_so` and `cache_warm` without a deploy; distill stays on 4.6.
+- The catalogue prompt is cached for an hour, per company: the cache is shared only when the prompt is
+  identical. Opening a scan screen warms it for that company (`POST /scan-so/warm`). There is no scheduled
+  warm-up: one without a company caches a catalogue no scan sends, and is paid for every run.
 
 ## Where the code is
 

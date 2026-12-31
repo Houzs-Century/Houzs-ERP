@@ -221,9 +221,10 @@ async function readDeliverable(
   sb: any,
   soDocNos: string[],
   lineSelect: string,
+  doHeaders?: Parameters<typeof readUnlinkedDoLinesUnder>[2],
 ): Promise<{ lines: SoLineRow[]; counts: Map<string, DeliverableCount> }> {
   const docs = [...new Set(soDocNos)];
-  const unlinkedProm = eager(readUnlinkedDoLinesUnder(sb, soDocNos));
+  const unlinkedProm = eager(readUnlinkedDoLinesUnder(sb, soDocNos, doHeaders));
 
   const readLines = (select: string) => chunkIn<SoLineRow>(docs, (batch, from, to) => sb.from('mfg_sales_order_items')
     .select(select)
@@ -321,12 +322,14 @@ export async function soDeliverableRemaining(
 }
 
 /** Delivered / returned / remaining per open SO line: soDeliverableRemaining's
- *  numbers from a narrow line read (no prices, descriptions or debtor). */
+ *  numbers from a narrow line read (no prices, descriptions or debtor).
+ *  `doHeaders`: the orders' delivery orders, when the caller already reads them. */
 export async function soDeliveredCounts(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped SCM client every engine passes around
   sb: any,
   soDocNos: string[],
+  doHeaders?: Parameters<typeof readUnlinkedDoLinesUnder>[2],
 ): Promise<Map<string, DeliverableCount>> {
   if (soDocNos.length === 0) return new Map();
-  return (await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT)).counts;
+  return (await readDeliverable(sb, soDocNos, SO_LINE_COUNT_SELECT, doHeaders)).counts;
 }

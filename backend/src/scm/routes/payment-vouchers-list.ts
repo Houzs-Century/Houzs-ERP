@@ -16,6 +16,7 @@
 // ----------------------------------------------------------------------------
 
 import { scopeToCompany, type CompanyScopeCtx } from '../lib/companyScope';
+import { eager, mapBounded } from '../lib/concurrency';
 import { paginateAll } from '../lib/paginate-all';
 import { describeVouchers } from './payment-vouchers-describe';
 
@@ -25,6 +26,7 @@ export const SUPPLIER_EMBED = 'supplier:suppliers(id, code, name, bank_name, ban
 
 const LIST_CAP = 500;
 const SEARCH_CAP = 200;
+const BATCHES_AT_ONCE = 3;
 
 type Fail = { ok: false; reason: string };
 type Rows = Array<Record<string, unknown>>;
@@ -37,9 +39,11 @@ export const moneyQuery = (q: string): number | null => {
 };
 
 async function inBatches(values: string[], read: (batch: string[]) => PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<{ ok: true; rows: Rows } | Fail> {
+  const batches: string[][] = [];
+  for (let i = 0; i < values.length; i += 100) batches.push(values.slice(i, i + 100));
+  const answers = await mapBounded(batches, BATCHES_AT_ONCE, async (batch) => read(batch));
   const rows: Rows = [];
-  for (let i = 0; i < values.length; i += 100) {
-    const r = await read(values.slice(i, i + 100));
+  for (const r of answers) {
     if (r.error) return { ok: false, reason: r.error.message };
     rows.push(...((r.data ?? []) as Rows));
   }
@@ -143,6 +147,7 @@ export async function journalNumbers(sb: any, c: CompanyScopeCtx, pvNumbers: str
 export const listPaymentVouchersHandler = async (c: any): Promise<Response> => {
   const sb = c.get('supabase');
   const term = String(c.req.query('q') ?? '').trim();
+  const counting = c.req.query('counts') === '1' && !term ? eager(stageCounts(sb, c)) : null;
   type Row = Record<string, unknown> & { id: string; pv_number: string; voucher_date?: string | null };
   let rows: Row[];
   if (term) {
@@ -166,23 +171,26 @@ export const listPaymentVouchersHandler = async (c: any): Promise<Response> => {
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     rows = (data ?? []) as Row[];
   }
+  const advancing = rows.length === 0 ? null : eager((async () => scopeToCompany(
+    sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen').in('pv_id', rows.map((r) => r.id)), c,
+  ))());
+  const numbering = eager(journalNumbers(sb, c, rows.map((r) => r.pv_number)));
+  const describing = eager(describeVouchers(sb, c, rows));
   const remaining = new Map<string, number>();
-  if (rows.length > 0) {
-    const { data: adv, error: advErr } = await scopeToCompany(
-      sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen').in('pv_id', rows.map((r) => r.id)), c,
-    );
+  if (advancing) {
+    const { data: adv, error: advErr } = (await advancing)();
     if (advErr) return c.json({ error: 'load_failed', reason: advErr.message }, 500);
     for (const a of (adv ?? []) as Array<{ pv_id: string; amount_sen: number; applied_sen: number }>) {
       const left = Number(a.amount_sen) - Number(a.applied_sen);
       if (left > 0) remaining.set(a.pv_id, (remaining.get(a.pv_id) ?? 0) + left);
     }
   }
-  const journals = await journalNumbers(sb, c, rows.map((r) => r.pv_number));
+  const journals = (await numbering)();
   if (!journals.ok) return c.json({ error: 'load_failed', reason: journals.reason }, 500);
   /* What each is for and the bank it pays into (owner 2026-11-08). */
-  const described = await describeVouchers(sb, c, rows);
+  const described = (await describing)();
   if (!described.ok) return c.json({ error: 'load_failed', reason: described.reason }, 500);
-  const counted = c.req.query('counts') === '1' && !term ? await stageCounts(sb, c) : null;
+  const counted = counting ? (await counting)() : null;
   if (counted && !counted.ok) return c.json({ error: 'load_failed', reason: counted.reason }, 500);
   return c.json({
     paymentVouchers: rows.map((r) => ({ ...r, ...described.byId.get(r.id), advance_remaining_sen: remaining.get(r.id) ?? 0, je_no: journals.byPv.get(r.pv_number) ?? null })),

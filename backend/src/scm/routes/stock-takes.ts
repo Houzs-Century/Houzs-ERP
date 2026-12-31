@@ -72,6 +72,8 @@ import { hasHouzsPerm } from '../lib/houzs-perms';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { readStockTakeSheetHandler } from './stock-take-sheet-read';
 import { applyStockTakeRacks } from '../lib/stock-take-racks';
+import { loadMovedSinceCount, movedMessage } from '../lib/stock-take-moved';
+import { linesUnreadableBody } from '../lib/failed-read-refusal';
 
 export const stockTakes = new Hono<{ Bindings: Env; Variables: Variables }>();
 stockTakes.use('*', supabaseAuth);
@@ -1114,11 +1116,12 @@ export const reverseStockTakeHandler = async (c: any) => {
 
   const reverserStaffId = (await callerStaffIdOf(sb, c)) ?? user.id;
 
-  const { data: movs, error: mLoadErr } = await sb.from('inventory_movements')
+  const { data: movs, error: mLoadErr } = await paginateAll((pFrom, pTo) => sb.from('inventory_movements')
     .select('id, warehouse_id, item_code, product_name, variant_key, batch_no, qty, unit_cost_sen, reverses_movement_id')
     .eq('source_doc_type', 'STOCK_TAKE')
-    .eq('source_doc_id', id);
+    .eq('source_doc_id', id).order('id').range(pFrom, pTo));
   if (mLoadErr) {
+    await scopeToCompanyId(sb.from('stock_takes').update({ status: 'POSTED', cancelled_at: null }).eq('id', id), co.companyId).eq('status', 'CANCELLED');
     return c.json({ error: 'reverse_movements_load_failed', reason: mLoadErr.message }, 500);
   }
 
@@ -1250,16 +1253,20 @@ type PostingPlan = {
   costlessSkus: string[];
   thresholdLines: VarianceLine[];
 };
+type PostingRefusal = { refusal: { body: Record<string, unknown>; status: 409 | 503 } };
 
 const computeStockTakePosting = async (
-  sb: any, c: any, header: PostingHeader, performedBy: string,
-): Promise<PostingPlan> => {
-  const { data: lines } = await sb.from('stock_take_lines')
-    .select('item_code, product_name, variant_key, counted_qty, notes, entered_unit_cost_sen')
-    .eq('stock_take_id', header.id);
+  sb: any, c: any, header: PostingHeader, performedBy: string, companyId: number,
+): Promise<PostingPlan | PostingRefusal> => {
+  const unreadable = (what: string, err: { message?: string | null }): PostingRefusal =>
+    ({ refusal: { body: linesUnreadableBody(what, 'posted', err), status: 503 } });
+  const { data: lines, error: linesErr } = await paginateAll((pFrom, pTo) => sb.from('stock_take_lines')
+    .select('item_code, product_name, variant_key, counted_qty, counted_at, notes, entered_unit_cost_sen')
+    .eq('stock_take_id', header.id).order('id').range(pFrom, pTo));
+  if (linesErr) return unreadable('the counted lines', linesErr);
   const counted = ((lines as Array<{
     item_code: string; product_name: string | null;
-    variant_key: string | null; counted_qty: number | null; notes: string | null;
+    variant_key: string | null; counted_qty: number | null; counted_at: string | null; notes: string | null;
     entered_unit_cost_sen: number | null;
   }>) ?? []).filter((ln) => ln.counted_qty != null);
 
@@ -1268,16 +1275,13 @@ const computeStockTakePosting = async (
   for (let i = 0; i < codes.length; i += 200) {
     const chunk = codes.slice(i, i + 200);
     if (chunk.length === 0) break;
-    const { data: bal, error: balErr } = await scopeToCompany(
+    const { data: bal, error: balErr } = await paginateAll((pFrom, pTo) => scopeToCompany(
       pgrestIn(sb.from('inventory_balances')
         .select('item_code, variant_key, qty')
         .eq('warehouse_id', header.warehouse_id), 'item_code', chunk),
       c,
-    );
-    if (balErr) {
-      // eslint-disable-next-line no-console
-      console.error('[stock-takes] live balances read failed:', (balErr as { message?: unknown }).message ?? balErr);
-    }
+    ).order('item_code').order('variant_key').range(pFrom, pTo));
+    if (balErr) return unreadable('the stock on hand', balErr);
     for (const b of (bal as Array<{ item_code: string; variant_key: string | null; qty: number | null }>) ?? []) {
       liveByKey.set(`${b.item_code} ${b.variant_key ?? ''}`, Number(b.qty ?? 0));
     }
@@ -1291,22 +1295,26 @@ const computeStockTakePosting = async (
     })
     .filter((p) => p.adjustment !== 0);
 
+  const acceptMoved = ((await c.req.json().catch(() => ({}))) as { acceptMoved?: unknown } | null)?.acceptMoved === true;
+  if (!acceptMoved && pending.length > 0) {
+    const { moved, error: movedErr } = await loadMovedSinceCount(sb, { companyId, warehouseId: header.warehouse_id, lines: pending.map((p) => p.ln) });
+    if (movedErr) return unreadable('what moved since the count', { message: movedErr });
+    if (moved.length > 0) return { refusal: { body: { error: 'stock_moved_since_count', message: movedMessage(moved), moved, itemCodes: moved.map((m) => m.itemCode) }, status: 409 } };
+  }
+
   const lotsByKey = new Map<string, LotCostRow[]>();
   const upCodes = [...new Set(pending.map((p) => p.ln.item_code))];
   for (let i = 0; i < upCodes.length; i += 200) {
     const chunk = upCodes.slice(i, i + 200);
     if (chunk.length === 0) break;
-    const { data: lots, error: lotsErr } = await scopeToCompany(
+    const { data: lots, error: lotsErr } = await paginateAll<{ item_code: string; variant_key: string | null } & LotCostRow>((pFrom, pTo) => scopeToCompany(
       pgrestIn(sb.from('inventory_lots')
         .select('item_code, variant_key, unit_cost_sen, qty_remaining, source_doc_type, received_at')
         .eq('warehouse_id', header.warehouse_id), 'item_code', chunk),
       c,
-    );
-    if (lotsErr) {
-      // eslint-disable-next-line no-console
-      console.error('[stock-takes] lot cost read failed:', (lotsErr as { message?: unknown }).message ?? lotsErr);
-    }
-    for (const l of (lots as Array<{ item_code: string; variant_key: string | null } & LotCostRow>) ?? []) {
+    ).order('id').range(pFrom, pTo));
+    if (lotsErr) return unreadable('the cost of these items', lotsErr);
+    for (const l of lots ?? []) {
       const key = `${l.item_code} ${l.variant_key ?? ''}`;
       (lotsByKey.get(key) ?? lotsByKey.set(key, []).get(key)!).push(l);
     }
@@ -1527,7 +1535,8 @@ export const postStockTakeHandler = async (c: any) => {
   if (!head0) { const r = await notOpenOrNotOurs(sb, id, co.companyId, 'OPEN'); return c.json(r.body, r.status); }
   const header = head0 as unknown as PostingHeader;
 
-  const plan = await computeStockTakePosting(sb, c, header, performedBy);
+  const plan = await computeStockTakePosting(sb, c, header, performedBy, co.companyId);
+  if ('refusal' in plan) return c.json(plan.refusal.body, plan.refusal.status);
   if (plan.costlessSkus.length > 0) return c.json(costRequiredBody(plan.costlessSkus), 422);
 
   if (!isSupervisor) {
@@ -1596,7 +1605,8 @@ export const approveStockTakeHandler = async (c: any) => {
     return c.json({ error: 'own_submission', message: 'You submitted this count — another supervisor has to approve it.' }, 403);
   }
 
-  const plan = await computeStockTakePosting(sb, c, header, performedBy);
+  const plan = await computeStockTakePosting(sb, c, header, performedBy, co.companyId);
+  if ('refusal' in plan) return c.json(plan.refusal.body, plan.refusal.status);
   if (plan.costlessSkus.length > 0) return c.json(costRequiredBody(plan.costlessSkus), 422);
 
   const { data: posted, error: pErr } = await scopeToCompanyId(sb.from('stock_takes')

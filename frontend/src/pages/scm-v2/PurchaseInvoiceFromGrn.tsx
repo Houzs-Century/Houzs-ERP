@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { writeScmHandoff } from '../../lib/scmHandoffStorage';
+import { billQtyProblem } from '../../lib/typedQty';
 import { readConvertScope, UnrecognisedScopeNotice } from '../../lib/convertScope';
 import { ArrowRight, X } from 'lucide-react';
 import { Button } from '@2990s/design-system';
@@ -14,7 +15,7 @@ import { filterOutstandingGrnLines, notePoLabel } from '../../vendor/scm/lib/out
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
-import { BillDocPicker, type BillPickerAdapter } from '../../components/scm-v2/BillDocPicker';
+import { BillDocPicker, type BillPickerAdapter, type BillPickerColumn } from '../../components/scm-v2/BillDocPicker';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -32,6 +33,8 @@ export const GRN_BILL_ADAPTER: BillPickerAdapter<OutstandingGrnItem> = {
   currency: () => 'MYR',
   unavailable: () => null,
 };
+
+const NO_EXTRA_COLUMNS: BillPickerColumn<OutstandingGrnItem>[] = [];
 
 export const PurchaseInvoiceFromGrn = () => {
   const navigate = useNavigate();
@@ -162,11 +165,17 @@ export const PurchaseInvoiceFromGrn = () => {
 
   const picked = Object.entries(picks).filter(([, v]) => v.picked && v.qty > 0);
   const pickedCount = picked.length;
+  const qtyProblems = picked.flatMap(([grnItemId, v]) => {
+    const line = allItems.find((it) => it.grnItemId === grnItemId);
+    const problem = line ? billQtyProblem(v.qty, line.remaining) : null;
+    return line && problem ? [{ line, problem }] : [];
+  });
   const visibleIds = new Set(visibleItems.map((it) => it.grnItemId));
   const hiddenPickCount = picked.filter(([grnItemId]) => !visibleIds.has(grnItemId)).length;
 
   const onContinue = () => {
     if (pickedCount === 0 || !activeGrnId) { notify({ title: 'Tick at least one line first.', tone: 'error' }); return; }
+    if (qtyProblems.length > 0) { void notify({ title: 'Fix the red quantities', body: qtyProblems.map(({ line, problem }) => `${line.grnDocNo} · ${line.itemCode}: ${problem}`).join(' '), tone: 'error' }); return; }
     const stash = picked.map(([grnItemId, v]) => ({ grnItemId, qty: v.qty }));
     if (!writeScmHandoff('piFromGrnPicks', stash)) {
       notify({ title: 'Unable to continue', body: 'This browser could not safely store your picked lines. Your selection is still here; free some browser storage and try again.', tone: 'error' });
@@ -214,12 +223,14 @@ export const PurchaseInvoiceFromGrn = () => {
             <Button
               variant="primary" size="md"
               onClick={onContinue}
-              disabled={pickedCount === 0}
+              disabled={pickedCount === 0 || qtyProblems.length > 0}
             >
               <ArrowRight {...ICON} />
               {pickedCount === 0
                 ? 'Pick at least 1 line'
-                : `Continue with ${pickedCount} line${pickedCount === 1 ? '' : 's'}`}
+                : qtyProblems.length > 0
+                  ? 'Fix the red quantities'
+                  : `Continue with ${pickedCount} line${pickedCount === 1 ? '' : 's'}`}
             </Button>
           </div>
         }
@@ -285,7 +296,7 @@ export const PurchaseInvoiceFromGrn = () => {
         lines={visibleItems}
         adapter={GRN_BILL_ADAPTER}
         remainingHead="Remaining"
-        extraColumns={[]}
+        extraColumns={NO_EXTRA_COLUMNS}
         picks={picks}
         lockReason={(meta) => (activeSupplierId && activeSupplierId !== meta.supplierId
           ? 'Different supplier — clear your picks to bill this note instead'
@@ -295,6 +306,7 @@ export const PurchaseInvoiceFromGrn = () => {
         onToggle={togglePick}
         onToggleDoc={(lines, on) => toggleAllInGrn([...lines], on)}
         onQty={setQty}
+        qtyProblem={billQtyProblem}
         lineAriaLabels={false}
       />
     </div>

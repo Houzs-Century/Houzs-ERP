@@ -3,6 +3,7 @@ import type { BankFollows, MerchantFollows } from './bank-follows';
 import { useCallback } from 'react';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { authedFetch } from '../../vendor/scm/lib/authed-fetch';
+import { createRequestLimiter } from '../../vendor/scm/lib/delivery-board-bands';
 import { writeFailedAs } from '../../vendor/scm/lib/mutation-error';
 import { retryUnlessClientError } from '../../lib/retryPolicy';
 
@@ -316,16 +317,23 @@ export const useSettlementBatches = () => useQuery({
    What may be up to this old is another report's row on a list. */
 export const BATCH_DETAIL_STALE_MS = 5 * 60_000;
 
+const readSettlementBatch = (batchId: number | null) => authedFetch<{
+  batch: SettlementBatch;
+  acquirer: { code: string; hasUniqueRef: boolean | null; dateToleranceDays: number };
+  buckets: Record<string, number>;
+  rows: SettlementRow[];
+  /** Unconfirmed links re-read their payment as the report opens (docs/bugs/0833): what moved. */
+  refreshedLinks?: RefreshedLink[];
+}>(`/accounting/settlement/batches/${batchId}`);
+
+/** One report costs the server about twelve reads. A list used to ask for all of its reports (about 30) in the same
+    second, which made every other screen's reads wait too. */
+export const REPORTS_AT_ONCE = 4;
+const reportReads = createRequestLimiter(REPORTS_AT_ONCE);
+
 const settlementBatchQuery = (batchId: number | null) => ({
   queryKey: ['settlement-batch', batchId],
-  queryFn: () => authedFetch<{
-    batch: SettlementBatch;
-    acquirer: { code: string; hasUniqueRef: boolean | null; dateToleranceDays: number };
-    buckets: Record<string, number>;
-    rows: SettlementRow[];
-    /** Unconfirmed links re-read their payment as the report opens (docs/bugs/0833): what moved. */
-    refreshedLinks?: RefreshedLink[];
-  }>(`/accounting/settlement/batches/${batchId}`),
+  queryFn: () => reportReads.run(1, () => readSettlementBatch(batchId)),
   staleTime: BATCH_DETAIL_STALE_MS,
   retry: retryUnlessClientError,
   retryDelay: 800,
@@ -334,6 +342,7 @@ const settlementBatchQuery = (batchId: number | null) => ({
 /** The report a person has OPENED: read fresh every time it is opened. */
 export const useSettlementBatch = (batchId: number | null) => useQuery({
   ...settlementBatchQuery(batchId),
+  queryFn: () => readSettlementBatch(batchId),
   enabled: batchId != null,
   refetchOnMount: 'always' as const,
 });
@@ -367,6 +376,9 @@ export type UploadResult = {
   batchId: number;
   rows: number;
   skippedLines: number;
+  /** The merchant's own charges the file listed among its sales (GHL's MONTHLY FEE,
+      owner 2026-12-30), left out of the report: `chargeSen` comes off a payout. */
+  chargeLines: Array<{ lineNo: number; name: string; chargeSen: number }>;
   /** Lines already on another report of this acquirer — the same trading day,
       reference and gross — left out of this batch, each naming the report and
       line they are on (docs/bugs/0823). */

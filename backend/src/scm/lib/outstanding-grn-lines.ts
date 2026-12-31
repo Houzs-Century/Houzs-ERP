@@ -115,8 +115,9 @@ export async function loadOutstandingGrnLines(args: {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the untyped supabase-js client this tree passes around
   sb: any;
   scopeQuery: <Q>(q: Q) => Q;
+  enrichLines?: (lines: Array<{ variants: unknown }>) => Promise<void>;
 }): Promise<{ error: string } | { error: null; items: OutstandingGrnItem[]; truncated: boolean }> {
-  const { sb, scopeQuery } = args;
+  const { sb, scopeQuery, enrichLines } = args;
 
   const ids = await pageWithTruncation<{ id: string }>((from, to) =>
     scopeQuery(sb.from('v_grn_outstanding').select('id').eq('status', 'POSTED').eq('is_outstanding', true))
@@ -125,22 +126,26 @@ export async function loadOutstandingGrnLines(args: {
   const noteIds = (ids.data ?? []).map((r) => r.id);
   if (noteIds.length === 0) return { error: null, items: [], truncated: ids.truncated };
 
-  const notes = await chunkIn<NoteRow>(noteIds, (batch, from, to) =>
-    scopeQuery(sb.from('grns').select(NOTE_SELECT).in('id', batch))
-      .eq('status', 'POSTED').eq('on_hold', false)
-      .order('id').range(from, to));
+  const [notes, lines] = await Promise.all([
+    chunkIn<NoteRow>(noteIds, (batch, from, to) =>
+      scopeQuery(sb.from('grns').select(NOTE_SELECT).in('id', batch))
+        .eq('status', 'POSTED').eq('on_hold', false)
+        .order('id').range(from, to)),
+    chunkIn<LineRow>(noteIds, (batch, from, to) =>
+      scopeQuery(sb.from('grn_items').select(LINE_SELECT).in('grn_id', batch))
+        .order('id').range(from, to)),
+  ]);
   if (notes.error) return { error: notes.error.message };
   const noteById = new Map(notes.data.map((n) => [n.id, n]));
   if (noteById.size === 0) return { error: null, items: [], truncated: ids.truncated };
-
-  const lines = await chunkIn<LineRow>([...noteById.keys()], (batch, from, to) =>
-    scopeQuery(sb.from('grn_items').select(LINE_SELECT).in('grn_id', batch))
-      .order('id').range(from, to));
   if (lines.error) return { error: lines.error.message };
 
-  const billable = lines.data.filter((r) => noteById.has(r.grn_id) && remainingToBill(r) > 0);
+  const billable = lines.data.filter((r) => noteById.has(r.grn_id) && remainingToBill(r) > 0).map((r) => ({ ...r }));
 
-  const linePo = await loadPoByPoItem({ sb, scopeQuery, poItemIds: billable.map((r) => r.purchase_order_item_id) });
+  const [linePo] = await Promise.all([
+    loadPoByPoItem({ sb, scopeQuery, poItemIds: billable.map((r) => r.purchase_order_item_id) }),
+    enrichLines?.(billable),
+  ]);
   if (linePo.error !== null) return { error: linePo.error };
 
   const items = billable

@@ -2,7 +2,6 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from '../lib/companyScope';
 import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment } from '../lib/deliveryScope';
-import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { ASSR_LEG_BY_STOP } from '../lib/assr-board-scope';
 import { userPhasesOfProject, type ProjectCrewRow } from '../../services/projects';
 import { doProblemFlow } from '../lib/delivery-problems';
@@ -77,41 +76,14 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
 };
 
 export { ASSR_LEG_BY_STOP };
-export async function ownServiceAndProjectRowKeys(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  sb: any,
+export function ownServiceAndProjectRowKeys(
   projectCrewById: ReadonlyMap<number, ProjectCrewRow>,
-  scope: { driverIds: ReadonlySet<string>; helperIds: ReadonlySet<string>; lorryPlates?: ReadonlySet<string> },
+  mine: { assrLegs: ReadonlySet<string>; crewNames: readonly string[] },
   userId: number,
-  crewNames: readonly string[],
   rows: Array<{ row_type: string; so_doc_no: string; assr_id?: number | null; job_kind?: string | null; dp_job_type?: string | null }>,
-): Promise<Set<string>> {
+): Set<string> {
   const own = new Set<string>();
-  const assrRows = rows.filter((r) => r.row_type === 'assr' && r.assr_id != null);
-  if (assrRows.length) {
-    const ids = [...new Set(assrRows.map((r) => Number(r.assr_id)))];
-    const { data: stops, error } = await sb.from('trip_stops').select('assr_case_id, stop_type, trip_id').in('assr_case_id', ids);
-    if (error) throw new Error(error.message);
-    const tripIds = [...new Set(((stops ?? []) as Array<{ trip_id: string | null }>).map((s) => s.trip_id).filter(Boolean))];
-    const { data: trips, error: tErr } = tripIds.length
-      ? await sb.from('trips').select('id, driver_id, helper_1_id, helper_2_id, lorry_id').in('id', tripIds)
-      : { data: [], error: null };
-    if (tErr) throw new Error(tErr.message);
-    // A lorry account sees its own ASSR legs by PLATE too, trip.lorry_id → plate (owner 2026-11-28).
-    const selfScope = { mode: 'self' as const, driverIds: scope.driverIds, helperIds: scope.helperIds, lorryPlates: scope.lorryPlates ?? new Set<string>() };
-    const plateByTrip = selfScope.lorryPlates.size
-      ? await lorryPlatesByIds(sb, ((trips ?? []) as Array<{ lorry_id?: string | null }>).map((t) => t.lorry_id ?? null))
-      : new Map<string, string>();
-    const mine = new Set(((trips ?? []) as Array<Record<string, string | null>>)
-      .filter((t) => scopeMatchesAssignment(selfScope, {
-        driverIds: [t.driver_id ?? null], helperIds: [t.helper_1_id ?? null, t.helper_2_id ?? null],
-        lorryPlate: t.lorry_id ? plateByTrip.get(String(t.lorry_id)) ?? null : null,
-      })).map((t) => t.id));
-    const ownLegs = new Set(((stops ?? []) as Array<{ assr_case_id: number; stop_type: string; trip_id: string | null }>)
-      .filter((s) => s.trip_id && mine.has(s.trip_id))
-      .map((s) => `${s.assr_case_id}#${ASSR_LEG_BY_STOP[s.stop_type] ?? ''}`));
-    for (const r of assrRows) if (ownLegs.has(`${r.assr_id}#${r.job_kind}`)) own.add(r.so_doc_no);
-  }
+  for (const r of rows) if (r.row_type === 'assr' && r.assr_id != null && mine.assrLegs.has(`${r.assr_id}#${r.job_kind}`)) own.add(r.so_doc_no);
   const projectRows = rows.filter((r) => r.row_type === 'project' && r.so_doc_no.startsWith('PRJ:'));
   if (projectRows.length && Number.isFinite(userId)) {
     const ids = [...new Set(projectRows.map((r) => Number(r.so_doc_no.slice(4).split('#')[0])))].filter(Number.isFinite);
@@ -124,7 +96,7 @@ export async function ownServiceAndProjectRowKeys(
     const phasesById = new Map<number, ReadonlyArray<'setup' | 'dismantle'>>();
     for (const id of ids) {
       const crew = projectCrewById.get(id);
-      phasesById.set(id, crew ? userPhasesOfProject(crew, userId, crewNames) : []);
+      phasesById.set(id, crew ? userPhasesOfProject(crew, userId, mine.crewNames) : []);
     }
     for (const r of projectRows) {
       const [id, leg] = r.so_doc_no.slice(4).split('#');

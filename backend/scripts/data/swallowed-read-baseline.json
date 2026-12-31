@@ -162,11 +162,11 @@
       "catches": 0
     },
     "backend/src/scm/lib/so-delivery-sync.ts": {
-      "reads": 5,
+      "reads": 2,
       "catches": 0
     },
     "backend/src/scm/lib/so-list-rows.ts": {
-      "reads": 2,
+      "reads": 1,
       "catches": 0
     },
     "backend/src/scm/lib/so-location-gate.ts": {
@@ -198,7 +198,7 @@
       "catches": 0
     },
     "backend/src/scm/lib/source-po-trace.ts": {
-      "reads": 10,
+      "reads": 9,
       "catches": 0
     },
     "backend/src/scm/lib/venue-binding.ts": {
@@ -226,11 +226,11 @@
       "catches": 0
     },
     "backend/src/scm/routes/delivery-orders-mfg.ts": {
-      "reads": 30,
+      "reads": 26,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-planning.ts": {
-      "reads": 25,
+      "reads": 24,
       "catches": 0
     },
     "backend/src/scm/routes/delivery-rate-cards.ts": {
@@ -298,7 +298,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/mfg-sales-orders.ts": {
-      "reads": 65,
+      "reads": 63,
       "catches": 2
     },
     "backend/src/scm/routes/mfg-sales-orders/cross-category.ts": {
@@ -326,7 +326,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/po-so-coverage.ts": {
-      "reads": 11,
+      "reads": 9,
       "catches": 0
     },
     "backend/src/scm/routes/product-models.ts": {
@@ -390,7 +390,7 @@
       "catches": 3
     },
     "backend/src/scm/routes/stock-takes.ts": {
-      "reads": 6,
+      "reads": 5,
       "catches": 0
     },
     "backend/src/scm/routes/stock-transfers.ts": {

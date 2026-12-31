@@ -21,9 +21,8 @@
 // Auth: same as mfg-sales-orders write routes — supabaseAuth on every endpoint.
 // ANTHROPIC_API_KEY is OPTIONAL on the Houzs Env: when absent /extract returns
 // 503 anthropic_key_missing — it must not break the worker or tsc.
-// Crons (wired in backend/src/index.ts scheduled()): the keep-warm cron
-// (warmCatalogCacheForCron) fires during showroom hours so the catalog prompt
-// cache rarely goes cold, and the weekly distill cron (distillAllSalespersonRules,
+// The scan screens warm the prompt cache when they open (POST /warm). Cron (wired
+// in backend/src/index.ts scheduled()): the weekly distill (distillAllSalespersonRules,
 // Sunday-gated in the 02:00 UTC slot) re-distills every rep's rules plus the
 // cross-rep __GLOBAL__ alias dictionary AND __GLOBAL_RULES__ shared rules. The
 // per-confirm fire-and-forget distill remains the primary fast learning path.
@@ -566,12 +565,6 @@ async function warmCatalogCache(
   }
 }
 
-export async function warmCatalogCacheForCron(env: Env): Promise<WarmResult> {
-  const branding = await getBranding(env);
-  return warmCatalogCache(getSupabaseService(env), env.DB, env.ANTHROPIC_API_KEY, branding.companyName, null,
-    { env, feature: 'cache_warm', model: scanSoModel(env), companyId: null, userId: null, waitUntil: null });
-}
-
 const buildSystemPrompt = (companyName: string) => `You extract structured data from photos of HANDWRITTEN showroom sale-order slips at ${companyName}, a Malaysian furniture retailer. The slips are carbon-copy order forms (Zanotti / AKEMI style): a printed header block (customer name, contact, address, delivery date) filled in by hand, a handwritten line-item table (description, qty, price), and a footer with totals, deposit, payment method, and the salesperson's name.
 
 The handwriting is often rushed, slanted, abbreviated, and mixed-case. Phone photos may be skewed, shadowed, or low-contrast. Read carefully; prefer extracting a raw transcription over guessing.
@@ -792,7 +785,7 @@ type ExtractedSlip = {
 
 type Warning = { field: string; value: string; message: string; lineIdx?: number };
 
-function normalizeSlip(raw: unknown): ExtractedSlip {
+export function normalizeSlip(raw: unknown): ExtractedSlip {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const str = (v: unknown): string | null =>
     typeof v === 'string' && v.trim() !== '' ? v : null;

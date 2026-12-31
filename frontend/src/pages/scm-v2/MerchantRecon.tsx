@@ -512,7 +512,8 @@ const PostedNote = ({ posted }: { posted: Posted }) => {
 const UploadSummary = ({ batchIds, refusals, leftOut, onOpen, onDone }: {
   batchIds: number[];
   refusals: Array<{ name: string; text: string }>;
-  /** Files read whole but one or more lines short — already on another report (docs/bugs/0823). */
+  /** Files read whole but one or more lines short — already on another report (docs/bugs/0823),
+      or the merchant's own charge (owner 2026-12-30). */
   leftOut: Array<{ name: string; text: string }>;
   onOpen: (id: number) => void;
   onDone: () => void;

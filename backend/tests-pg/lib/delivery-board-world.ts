@@ -187,7 +187,7 @@ export const WORLD_DB_TABLES: Record<string, string> = {
 };
 
 export const WORLD_DB_DDL = `
-  DROP TABLE IF EXISTS ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE;
+  DROP TABLE IF EXISTS scm.lorries, ${Object.values(WORLD_DB_TABLES).join(', ')} CASCADE;
   CREATE TABLE public.projects (
     id bigint PRIMARY KEY, code text, name text, brand text, company_id bigint, status text, venue text, venue_address text, state text,
     setup_start_at text, dismantle_start_at text, setup_crew text, dismantle_crew text, delivery_remark text,

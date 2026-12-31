@@ -40,10 +40,12 @@ export function useActiveTripLocations(enabled = true) {
 }
 
 
+/** The trip the signed-in person is crewed on and driving now. `mine=1`: office
+ *  users see every trip on the board, and must not be tracked as its driver. */
 export function useMyActiveTrip() {
   const q = useQuery({
-    queryKey: ['scm-trips', '', '', 'IN_PROGRESS'],
-    queryFn: () => authedFetch<{ trips: TripRow[] }>(`/trips?status=IN_PROGRESS`),
+    queryKey: ['scm-trips', '', '', 'IN_PROGRESS', 'mine'],
+    queryFn: () => authedFetch<{ trips: TripRow[] }>(`/trips?status=IN_PROGRESS&mine=1`),
     staleTime: DISPATCH_POLL_MS,
     refetchInterval: DISPATCH_POLL_MS,
   });
