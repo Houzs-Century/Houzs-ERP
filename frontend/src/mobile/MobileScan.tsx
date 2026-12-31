@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { fixedOffsetTop } from "../lib/fixedOffset";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
@@ -540,7 +541,7 @@ export function MobileScan({
     const left = Math.min(Math.max(8, r.left + r.width / 2 - MENU_W / 2), window.innerWidth - MENU_W - 8);
     const below = r.top + 44;
     const top = below + MENU_H > window.innerHeight - 12 ? Math.max(8, r.top - MENU_H - 6) : below;
-    setPickMenu({ orderId, slot, replacing, left, top });
+    setPickMenu({ orderId, slot, replacing, left, top: top - fixedOffsetTop(e.currentTarget) });
   };
   const runPick = (from: PickSource) => {
     const req = pickMenu;

@@ -12,7 +12,9 @@ vi.mock("../lib/errorReporter", () => ({ reportClientError: vi.fn() }));
 
 const src = (p: string) => readFileSync(join(process.cwd(), "src", p), "utf8");
 
-async function mount({ updateReady }: { updateReady: boolean }) {
+type LoadBar = () => Promise<typeof import("./VersionBar")>;
+
+async function mount({ updateReady, loadBar }: { updateReady: boolean; loadBar?: LoadBar }) {
   vi.resetModules();
   useVersionCheck.mockReturnValue({ updateReady });
   const stale = await import("../lib/staleBuild");
@@ -20,7 +22,7 @@ async function mount({ updateReady }: { updateReady: boolean }) {
   const dispose = stale.installChunkFailureWatch();
   const tree = () => (
     <MemoryRouter>
-      <NewVersionBanner />
+      <NewVersionBanner loadBar={loadBar} />
     </MemoryRouter>
   );
   const view = render(tree());
@@ -57,12 +59,8 @@ describe("NewVersionBanner", () => {
 
   it("asks for the bar again when it did not arrive the first time", async () => {
     let missed = 0;
-    vi.doMock("./VersionBar", () => {
-      if (missed++ === 0) throw new Error("missing");
-      return vi.importActual("./VersionBar");
-    });
-    disposers.push(() => vi.doUnmock("./VersionBar"));
-    const { dispose, again } = await mount({ updateReady: false });
+    const loadBar: LoadBar = () => (missed++ === 0 ? Promise.reject(new Error("missing")) : import("./VersionBar"));
+    const { dispose, again } = await mount({ updateReady: false, loadBar });
     disposers.push(dispose);
     useVersionCheck.mockReturnValue({ updateReady: true });
     await again();
@@ -72,9 +70,13 @@ describe("NewVersionBanner", () => {
   it.each(["./VersionBar", "../lib/newVersionMoments"])(
     "says so in a plain message with Refresh when %s cannot be fetched and a newer version is known",
     async (file) => {
-      vi.doMock(file, () => { throw new Error("missing"); });
-      disposers.push(() => vi.doUnmock(file));
-      const { dispose, again } = await mount({ updateReady: false });
+      const barMissed = file === "./VersionBar";
+      if (!barMissed) {
+        vi.doMock(file, () => { throw new Error("missing"); });
+        disposers.push(() => vi.doUnmock(file));
+      }
+      const loadBar: LoadBar | undefined = barMissed ? () => Promise.reject(new Error("missing")) : undefined;
+      const { dispose, again } = await mount({ updateReady: false, loadBar });
       disposers.push(dispose);
       expect(screen.queryByRole("status")).toBeNull();
       useVersionCheck.mockReturnValue({ updateReady: true });

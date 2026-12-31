@@ -6,6 +6,8 @@ import { useDialogOptional } from "../hooks/useDialog";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
 import type { VersionBar } from "./VersionBar";
 
+const fetchBar = () => import("./VersionBar");
+
 /**
  * NewVersionBanner — a non-blocking "this tab is behind the deploy" prompt.
  *
@@ -43,8 +45,10 @@ import type { VersionBar } from "./VersionBar";
  * subscription costs one re-render of one pill. On the phone layout most screens
  * change without changing the address, so the page-change moment rarely fires
  * there; the other two moments do.
+ *
+ * `loadBar` is for tests: a fetch that fails, without a mocked module.
  */
-export function NewVersionBanner() {
+export function NewVersionBanner({ loadBar = fetchBar }: { loadBar?: typeof fetchBar }) {
   const { pathname } = useLocation();
   const { updateReady, version } = useVersionCheck({ routeKey: pathname });
   const momentsMissed = useNewVersionOnPageChange({ updateReady, version, pathname });
@@ -58,8 +62,8 @@ export function NewVersionBanner() {
   const [barMissed, setBarMissed] = useState(false);
   useEffect(() => {
     if (Bar) return;
-    void import("./VersionBar").then((m) => { setBar(() => m.VersionBar); }).catch(() => { setBarMissed(true); });
-  }, [Bar, updateReady, version, pathname, chunkFailed]);
+    void loadBar().then((m) => { setBar(() => m.VersionBar); }).catch(() => { setBarMissed(true); });
+  }, [Bar, loadBar, updateReady, version, pathname, chunkFailed]);
   if (updateReady && ((barMissed && !Bar) || (momentsMissed && !(chunkFailed && Bar)))) {
     const refresh = () => {
       void import("../lib/askBeforeReload").then((m) => m.askThenReload(dialog)).catch(async () => {
