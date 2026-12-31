@@ -154,7 +154,7 @@ export type OutstandingPoRow = {
   id: string; purchase_order_id: string; material_kind: string; item_code: string;
   material_name: string; supplier_sku: string | null; item_group: string | null;
   description: string | null;
-  qty: number; received_qty: number | null; unit_price_sen: number; discount_sen: number | null;
+  qty: number; received_qty: number | null; unit_price_sen: number;
   warehouse_id: string | null; variants: unknown; delivery_date: string | null;
   supplier_delivery_date_2: string | null;
   supplier_delivery_date_3: string | null;
@@ -171,7 +171,7 @@ export type OutstandingPoRow = {
 
 const OUTSTANDING_SELECT = `
       id, purchase_order_id, material_kind, item_code, material_name, supplier_sku, item_group,
-      description, qty, received_qty, unit_price_sen, discount_sen, warehouse_id, variants, delivery_date,
+      description, qty, received_qty, unit_price_sen, warehouse_id, variants, delivery_date,
       supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4,
       po:purchase_orders!inner ( id, po_number, supplier_id, status, on_hold, po_date, expected_at,
         supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4,
@@ -341,7 +341,6 @@ export async function toOutstandingPoItems(
       receivedQty:     r.received_qty ?? 0,
       remainingQty:    r.qty - (r.received_qty ?? 0),
       unitPriceSen:  r.unit_price_sen,
-      discountSen:   r.discount_sen ?? 0,
       warehouseId:     r.warehouse_id,
       variants:        r.variants,
       deliveryDate:    effectiveDelivery(
