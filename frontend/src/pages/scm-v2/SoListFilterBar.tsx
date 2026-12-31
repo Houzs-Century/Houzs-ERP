@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { fixedOffsetTop } from "../../lib/fixedOffset";
 import {
   soFilterField,
   soFilterIsComplete,
@@ -25,9 +26,9 @@ export function SoListFilterBar({ q }: { q: string }) {
   // Adaptive placement. The panel is position:fixed so it escapes the two
   // horizontal-overflow clips it lives inside (<main> overflow-x-hidden +
   // Scm2990Shell overflow-x:clip) — the earlier left-0/right-0 anchors were
-  // clipped there whenever the button sat mid-row. No ancestor sets
-  // transform/filter/contain, so fixed resolves against the viewport and the
-  // getBoundingClientRect coords line up. We anchor under the button and clamp
+  // clipped there whenever the button sat mid-row. The only ancestor that sets
+  // a transform is the app frame while the update bar shows (fixedOffsetTop), so
+  // the getBoundingClientRect coords line up. We anchor under the button and clamp
   // to the viewport on every axis, so it can't be cut off at any button
   // position or window width (owner: 换成自适应).
   const place = useCallback(() => {
@@ -41,7 +42,7 @@ export function SoListFilterBar({ q }: { q: string }) {
     const left = Math.max(margin, Math.min(r.left, vw - width - margin));
     const top = r.bottom + 6;
     const maxHeight = Math.max(200, vh - top - margin);
-    setPos({ top, left, width, maxHeight });
+    setPos({ top: top - fixedOffsetTop(btn), left, width, maxHeight });
   }, []);
 
   useLayoutEffect(() => {

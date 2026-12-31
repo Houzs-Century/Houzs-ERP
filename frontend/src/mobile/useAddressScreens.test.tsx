@@ -6,7 +6,7 @@ import { useAddressScreens } from "./useAddressScreens";
 
 type S = { t: string; path?: string };
 
-function setup() {
+function setup(restored: S | null = null) {
   return renderHook(() => {
     const location = useLocation();
     const navigate = useNavigate();
@@ -14,12 +14,18 @@ function setup() {
       screenHere: () => ({ t: "page", path: location.pathname }),
       home: { t: "home" },
       onArrive: vi.fn(),
+      restored,
     });
     return { ...screens, navigate, location };
   }, { wrapper: ({ children }: { children: ReactNode }) => createElement(MemoryRouter, { initialEntries: ["/a"] }, children) });
 }
 
 describe("useAddressScreens", () => {
+  it("opens on the screen written down before a version reload", () => {
+    const { result } = setup({ t: "detail" });
+    expect(result.current.screen).toEqual({ t: "detail" });
+  });
+
   it("opens the screen of a new address", () => {
     const { result } = setup();
     act(() => { void result.current.navigate("/b"); });

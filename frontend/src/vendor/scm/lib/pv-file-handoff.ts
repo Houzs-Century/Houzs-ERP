@@ -1,9 +1,19 @@
 
+import { holdUnsavedWork } from '../../../lib/unsavedWork';
 import type { PvFilePayload } from './payment-voucher-queries';
 
 let stash: PvFilePayload[] = [];
 
-export const stashPvFiles = (files: PvFilePayload[]): void => { stash = files; };
+let release: (() => void) | null = null;
+
+/** Stashed files are unsaved work until the next screen says its form holds them. */
+export const pvFilesTakenOver = (): void => { release?.(); release = null; };
+
+export const stashPvFiles = (files: PvFilePayload[]): void => {
+  pvFilesTakenOver();
+  stash = files;
+  if (files.length > 0) release = holdUnsavedWork();
+};
 
 export const takePvFiles = (): PvFilePayload[] => {
   const taken = stash;

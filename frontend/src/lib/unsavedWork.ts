@@ -40,6 +40,11 @@ export function setTypedTextCheck(check: () => boolean): void {
   hasTypedText = check;
 }
 
+/** Declared, typed or picked. The address alone says nothing was entered. */
+export function hasUnsavedInput(): boolean {
+  return holders.size > 0 || hasTypedText();
+}
+
 export function hasTypedWork(): boolean {
   return hasUnsavedWork(window.location) || hasTypedText();
 }

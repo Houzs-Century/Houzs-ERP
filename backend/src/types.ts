@@ -48,6 +48,7 @@ export type Env = {
   DO_SHIP_MODE?: string;
   DP_BOARD_SOURCE?: string;
   DB_PACKED?: string;
+  REST_PACKED?: string;
   RECEIPT_REBANK_MODE?: string;
   DELIVERY_RETURN_MODE?: string;
   PURCHASE_RETURN_MODE?: string;
