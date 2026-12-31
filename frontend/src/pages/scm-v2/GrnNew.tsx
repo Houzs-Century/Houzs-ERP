@@ -115,13 +115,10 @@ const discountFor = (d: PoDiscount, receiving: number): number =>
 const lineNetSen = (l: DraftLine): number =>
   Math.max(0, l.qtyReceived * l.unitPriceSen - (l.discountSen ?? 0));
 
-const receiveQtyPatch = (l: DraftLine, qty: number): Partial<DraftLine> => {
-  const untouched = l.poDiscount && l.discountSen === discountFor(l.poDiscount, l.qtyReceived);
-  return {
-    qtyReceived: qty, qtyAccepted: qty, qtyRejected: 0,
-    ...(l.poDiscount && untouched ? { discountSen: discountFor(l.poDiscount, qty) } : {}),
-  };
-};
+const receiveQtyPatch = (l: DraftLine, qty: number): Partial<DraftLine> => ({
+  qtyReceived: qty, qtyAccepted: qty, qtyRejected: 0,
+  ...(l.poDiscount ? { discountSen: discountFor(l.poDiscount, qty) } : {}),
+});
 
 type GrnNewDraft = {
   lines:            DraftLine[];
@@ -1109,7 +1106,7 @@ export const GrnNew = () => {
                       <span className={styles.fieldLabel}>Discount</span>
                       <DiscountInput bare selectOnFocus inputClassName={styles.fieldInput}
                         valueSen={l.discountSen ?? 0} baseSen={l.qtyReceived * l.unitPriceSen}
-                        onCommit={(sen) => setLine(l.rid, { discountSen: sen ?? 0 })}
+                        onCommit={(sen) => setLine(l.rid, { discountSen: sen ?? 0, poDiscount: undefined })}
                         currency={currency} />
                     </label>
                     <label className={styles.field}>

@@ -61,6 +61,12 @@ const rowDateFor = (r: OutstandingPoItem, field: DateField): string | null =>
 
 type Pick = { picked: boolean; qty: number };
 
+const receiveDiscountSen = (r: OutstandingPoItem, qty: number): number =>
+  lineDiscountShare(r.discountSen, r.qty, r.receivedQty, qty);
+
+const receiveValueSen = (r: OutstandingPoItem, qty: number): number =>
+  Math.max(0, qty * r.unitPriceSen - receiveDiscountSen(r, qty));
+
 export type GrnFromPoPick = OutstandingPoItem & { _pickQty: number };
 
 export const GrnFromPo = () => {
@@ -365,13 +371,13 @@ export const GrnFromPo = () => {
         const pickQty = p?.picked ? p.qty : effRemaining(r);
         return (
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-12)' }}>
-            {fmtRm(pickQty * r.unitPriceSen)}
+            {fmtRm(receiveValueSen(r, pickQty))}
           </span>
         );
       },
-      exportValue: (r) => ((Object.hasOwn(picks, r.poItemId) && picks[r.poItemId].picked ? picks[r.poItemId].qty : effRemaining(r)) * r.unitPriceSen) / 100,
+      exportValue: (r) => receiveValueSen(r, Object.hasOwn(picks, r.poItemId) && picks[r.poItemId].picked ? picks[r.poItemId].qty : effRemaining(r)) / 100,
       exportFormat: 'money',
-      sortFn: (a, b) => a.remainingQty * a.unitPriceSen - b.remainingQty * b.unitPriceSen,
+      sortFn: (a, b) => receiveValueSen(a, a.remainingQty) - receiveValueSen(b, b.remainingQty),
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- column accessors derive from the pick/qty state already in deps; listing the helpers would only rebuild the columns for no behavioural change
   ], [picks]);
@@ -404,7 +410,7 @@ export const GrnFromPo = () => {
             variants:            (r.variants as Record<string, unknown> | null) ?? undefined,
             qty:                 r._pickQty,
             unitPriceSen:      r.unitPriceSen,
-            discountSen:         lineDiscountShare(r.discountSen, r.qty, r.receivedQty, r._pickQty),
+            discountSen:         receiveDiscountSen(r, r._pickQty),
             deliveryDate:        r.deliveryDate ?? undefined,
           });
           landed.push(r.poItemId);

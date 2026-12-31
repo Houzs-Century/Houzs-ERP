@@ -126,6 +126,17 @@ describe('New Goods Receipt brings the PO discount along (HC-0311)', () => {
     expect(await savedLine()).toMatchObject({ qtyReceived: 6, discountSen: 1200 });
   });
 
+  it('a discount cleared by hand stays cleared when the quantity is retyped', async () => {
+    open();
+    const discount = screen.getByPlaceholderText(/or 25%/);
+    fireEvent.focus(discount);
+    fireEvent.change(discount, { target: { value: '' } });
+    fireEvent.blur(discount);
+    receive('');
+    receive('6');
+    expect(await savedLine()).toMatchObject({ qtyReceived: 6, discountSen: 0 });
+  });
+
   it('a discount typed by hand stays when the quantity changes', async () => {
     open();
     const discount = screen.getByPlaceholderText(/or 25%/);

@@ -76,6 +76,7 @@ describe('Add PO lines to an existing GRN', () => {
     fireEvent.focus(box);
     fireEvent.change(box, { target: { value: '6' } });
     fireEvent.blur(box);
+    expect(screen.getAllByText(/^RM\s?48\.00$/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Add 1 line/ }));
     await vi.waitFor(() => { expect(h.add.mutateAsync).toHaveBeenCalledTimes(1); });
     expect(h.add.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ grnId: 'grn-9', qty: 6, unitPriceSen: 1000, discountSen: 1200 }));
