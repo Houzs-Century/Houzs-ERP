@@ -2146,8 +2146,12 @@
     "notes",
     "reason",
     "returnDate",
-    "supplierId"
-   ]
+    "supplierId",
+    "supplierReplaces"
+   ],
+   "types": {
+    "supplierReplaces": "boolean"
+   }
   },
   "PATCH /api/scm/purchase-consignment-returns/:id/complete": {
    "body": [
@@ -4406,24 +4410,28 @@
    "body": [
     "notes",
     "pcReceiveId",
-    "reason"
+    "reason",
+    "supplierReplaces"
    ],
    "types": {
     "notes": "string|null",
     "pcReceiveId": "string",
-    "reason": "string|null"
+    "reason": "string|null",
+    "supplierReplaces": "boolean"
    }
   },
   "POST /api/scm/purchase-consignment-returns/from-pc-receives": {
    "body": [
     "notes",
     "pcReceiveIds",
-    "reason"
+    "reason",
+    "supplierReplaces"
    ],
    "types": {
     "notes": "string|null",
     "pcReceiveIds": "array",
-    "reason": "string|null"
+    "reason": "string|null",
+    "supplierReplaces": "boolean"
    },
    "inputLists": [
     "pcReceiveIds"

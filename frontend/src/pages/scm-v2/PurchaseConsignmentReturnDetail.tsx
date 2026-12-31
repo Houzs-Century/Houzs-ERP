@@ -71,6 +71,7 @@ type HeaderDraft = {
   reason: string;
   creditNoteRef: string;
   notes: string;
+  supplierReplaces: 'yes' | 'no';
 };
 type LineDraft = {
   qty: number;
@@ -101,6 +102,7 @@ const headerSnapshot = (p: any): HeaderDraft => ({
   reason:        p.reason ?? '',
   creditNoteRef: p.credit_note_ref ?? '',
   notes:         p.notes ?? '',
+  supplierReplaces: p.supplier_replaces === true ? 'yes' : 'no',
 });
 
 const lineSnapshot = (it: PrItemRow): LineDraft => ({
@@ -240,7 +242,11 @@ export const PurchaseConsignmentReturnDetail = () => {
     setSavingDraft(true);
     try {
       if (headerDraft) {
-        await updateHeader.mutateAsync({ id: pr.id, ...(headerDraft as Record<string, unknown>) });
+        const { supplierReplaces, ...fields } = headerDraft;
+        await updateHeader.mutateAsync({
+          id: pr.id, ...fields,
+          ...(supplierReplaces === headerSnapshot(pr).supplierReplaces ? {} : { supplierReplaces: supplierReplaces === 'yes' }),
+        });
       }
       for (const it of items) {
         const d = lineDrafts[it.id];
@@ -570,6 +576,10 @@ const SupplierCard = ({
             <div style={{ gridColumn: 'span 2' }}>
               <InfoCell label="Notes" value={pr.notes || null} />
             </div>
+            <div style={{ gridColumn: 'span 2' }}>
+              <InfoCell label="Supplier sends a replacement"
+                value={draft.supplierReplaces === 'yes' ? 'Yes — the PC Order re-opens for it' : 'No — the PC Order stays received'} />
+            </div>
           </div>
         ) : (
         <div className={styles.formGrid4}>
@@ -610,6 +620,14 @@ const SupplierCard = ({
             <span className={styles.fieldLabel}>Notes</span>
             <input className={styles.fieldInput} value={draft.notes} disabled={locked}
               onChange={(e) => onField('notes', e.target.value)} />
+          </label>
+          <label className={styles.field} style={{ gridColumn: 'span 2' }}>
+            <span className={styles.fieldLabel}>Supplier sends a replacement?</span>
+            <select className={styles.fieldInput} value={draft.supplierReplaces} disabled={locked}
+              onChange={(e) => onField('supplierReplaces', e.target.value)}>
+              <option value="no">No — the PC Order stays received</option>
+              <option value="yes">Yes — the PC Order re-opens for the replacement</option>
+            </select>
           </label>
         </div>
         )}

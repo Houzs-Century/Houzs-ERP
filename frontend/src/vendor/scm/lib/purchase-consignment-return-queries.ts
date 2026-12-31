@@ -92,7 +92,7 @@ export const useUpdatePurchaseConsignmentReturnHeader = () => {
   return useMutation({
     mutationFn: ({ id, ...body }: {
       id: string; supplierId?: string; returnDate?: string; reason?: string;
-      creditNoteRef?: string; notes?: string;
+      creditNoteRef?: string; notes?: string; supplierReplaces?: boolean;
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
     }) => authedFetch<{ purchaseReturn: any }>(`/purchase-consignment-returns/${id}`, {
       method: 'PATCH', body: JSON.stringify(body),

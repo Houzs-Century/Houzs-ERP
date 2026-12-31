@@ -860,6 +860,7 @@ const DOC_MODULES: Record<string, DocMap> = {
       ["Supplier", firstOf(nested(h.supplier)?.code)],
       ["PC Order", firstOf(nested(h.purchase_consignment_order)?.pc_number)],
       ["PC Receive", firstOf(nested(h.pc_receive)?.receive_number)],
+      ["Supplier sends a replacement", h.supplier_replaces === true ? "Yes" : "No"],
       ["Credit Note", firstOf(h.credit_note_ref)],
       ["Posted", dmy(h.posted_at)],
       ["Completed", dmy(h.completed_at)],

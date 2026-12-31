@@ -163,7 +163,7 @@ async function resyncPcReturnInventory(sb: any, returnId: string, performedBy: s
 const HEADER =
   'id, return_number, pc_order_id, pc_receive_id, supplier_id, return_date, ' +
   'reason, status, posted_at, completed_at, credit_note_ref, refund_sen, ' +
-  'notes, created_at, created_by, updated_at';
+  'notes, created_at, created_by, updated_at, supplier_replaces';
 const ITEM =
   'id, purchase_consignment_return_id, pc_receive_item_id, material_kind, item_code, ' +
   'material_name, qty_returned, unit_price_sen, line_refund_sen, reason, notes, ' +
@@ -195,7 +195,8 @@ async function recomputePcReturnTotals(sb: any, prId: string) {
   }
 }
 
-async function adjustPcReceiveReturnedQty(sb: any, receiveItemId: string, _delta?: number) {
+/** Recounts one PC Receive line's returned_qty / returned_closed_qty from its live returns, then its PC Order. */
+export async function adjustPcReceiveReturnedQty(sb: any, receiveItemId: string, _delta?: number) {
   if (!receiveItemId) return;
   const { data: prLines } = await sb.from('purchase_consignment_return_items')
     .select('qty_returned, purchase_consignment_return_id')
@@ -203,21 +204,33 @@ async function adjustPcReceiveReturnedQty(sb: any, receiveItemId: string, _delta
   const rows = (prLines ?? []) as Array<{ qty_returned: number; purchase_consignment_return_id: string }>;
   const prIds = [...new Set(rows.map((r) => r.purchase_consignment_return_id).filter(Boolean))];
   const cancelled = new Set<string>();
+  const noReplacement = new Set<string>();
   if (prIds.length > 0) {
-    const { data: prs } = await sb.from('purchase_consignment_returns').select('id, status').in('id', prIds);
-    for (const p of (prs ?? []) as Array<{ id: string; status: string }>) {
+    const { data: prs, error: prsErr } = await sb.from('purchase_consignment_returns').select('id, status, supplier_replaces').in('id', prIds);
+    if (prsErr) {
+      console.error('[pcret-recount] return status read failed — returned_qty left unchanged:', receiveItemId, prsErr.message);
+      return;
+    }
+    for (const p of (prs ?? []) as Array<{ id: string; status: string | null; supplier_replaces: boolean | null }>) {
       if ((p.status ?? '').toUpperCase() === 'CANCELLED') cancelled.add(p.id);
+      else if (p.supplier_replaces !== true) noReplacement.add(p.id);
     }
   }
   let returned = 0;
-  for (const r of rows) if (!cancelled.has(r.purchase_consignment_return_id)) returned += Number(r.qty_returned ?? 0);
+  let closed = 0;
+  for (const r of rows) {
+    if (cancelled.has(r.purchase_consignment_return_id)) continue;
+    returned += Number(r.qty_returned ?? 0);
+    if (noReplacement.has(r.purchase_consignment_return_id)) closed += Number(r.qty_returned ?? 0);
+  }
 
   const { data: gi } = await sb.from('purchase_consignment_receive_items')
     .select('qty_accepted, pc_order_item_id').eq('id', receiveItemId).maybeSingle();
   if (!gi) return;
   const accepted = (gi as { qty_accepted: number }).qty_accepted ?? 0;
   const next = Math.min(accepted, Math.max(0, returned));
-  await sb.from('purchase_consignment_receive_items').update({ returned_qty: next }).eq('id', receiveItemId);
+  const nextClosed = Math.min(next, Math.max(0, closed));
+  await sb.from('purchase_consignment_receive_items').update({ returned_qty: next, returned_closed_qty: nextClosed }).eq('id', receiveItemId);
   const pcoItemId = (gi as { pc_order_item_id: string | null }).pc_order_item_id;
   if (pcoItemId) await recomputePcoReceived(sb, [pcoItemId]);
 }
@@ -428,6 +441,7 @@ purchaseConsignmentReturns.post('/', async (c) => {
     reason: (body.reason as string | undefined) ?? null,
     refund_sen: totalRefund,
     notes: (body.notes as string | undefined) ?? null,
+    supplier_replaces: body.supplierReplaces === true,
     status: 'POSTED',
     posted_at: new Date().toISOString(),
     created_by: user.id,
@@ -457,7 +471,7 @@ export const createPcReturnFromPcReceivesHandler = async (c: Context<{ Bindings:
      Receive is not visible here at all; the by-id write is this handler's own
      rollback. */
   const sb = c.get('supabase'); const user = c.get('user');
-  let body: { pcReceiveIds?: string[]; reason?: string; notes?: string };
+  let body: { pcReceiveIds?: string[]; reason?: string; notes?: string; supplierReplaces?: boolean };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const receiveIds = body.pcReceiveIds ?? [];
   if (receiveIds.length === 0) return c.json({ error: 'pc_receive_ids_required' }, 400);
@@ -513,6 +527,7 @@ export const createPcReturnFromPcReceivesHandler = async (c: Context<{ Bindings:
     reason: body.reason ?? `Batch from ${recvList.length} receives: ${recvNumbersJoined}`,
     refund_sen: totalRefund,
     notes: body.notes ?? null,
+    supplier_replaces: body.supplierReplaces === true,
     status: 'POSTED',
     posted_at: new Date().toISOString(),
     created_by: user.id,
@@ -555,7 +570,7 @@ export const createPcReturnFromPcReceiveHandler = async (c: Context<{ Bindings: 
      Receive is not visible here at all; the remaining by-id statements read that
      receive's own lines and roll back this handler's own header. */
   const sb = c.get('supabase'); const user = c.get('user');
-  let body: { pcReceiveId?: string; reason?: string; notes?: string };
+  let body: { pcReceiveId?: string; reason?: string; notes?: string; supplierReplaces?: boolean };
   try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
   const receiveId = body.pcReceiveId;
   if (!receiveId) return c.json({ error: 'pc_receive_id_required' }, 400);
@@ -596,6 +611,7 @@ export const createPcReturnFromPcReceiveHandler = async (c: Context<{ Bindings: 
     reason: body.reason ?? `From ${g.receive_number}`,
     refund_sen: totalRefund,
     notes: body.notes ?? null,
+    supplier_replaces: body.supplierReplaces === true,
     status: 'POSTED',
     posted_at: new Date().toISOString(),
     created_by: user.id,
@@ -733,9 +749,21 @@ purchaseConsignmentReturns.patch('/:id', async (c) => {
     if (body[from] !== undefined) updates[to] = body[from];
   }
   coerceEmptyDates(updates);
+  if (body.supplierReplaces !== undefined && typeof body.supplierReplaces !== 'boolean') {
+    return c.json({ error: 'supplier_replaces_invalid', message: 'Supplier sends a replacement is Yes or No.' }, 400);
+  }
+  if (typeof body.supplierReplaces === 'boolean') updates.supplier_replaces = body.supplierReplaces;
   const { data, error } = await scopeToCompanyId(sb.from('purchase_consignment_returns').update(updates).eq('id', id), co.companyId).select(HEADER).maybeSingle();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   if (!data) return c.json(NOT_THIS_COMPANY, 404);
+  if (typeof body.supplierReplaces === 'boolean') {
+    const { data: lines, error: linesErr } = await scopeToCompanyId(sb.from('purchase_consignment_return_items')
+      .select('pc_receive_item_id').eq('purchase_consignment_return_id', id), co.companyId);
+    if (linesErr) return c.json({ error: 'recount_failed', reason: linesErr.message, purchaseConsignmentReturn: data }, 500);
+    for (const l of (lines ?? []) as Array<{ pc_receive_item_id: string | null }>) {
+      if (l.pc_receive_item_id) await adjustPcReceiveReturnedQty(sb, l.pc_receive_item_id);
+    }
+  }
   return c.json({ purchaseConsignmentReturn: data });
 });
 
