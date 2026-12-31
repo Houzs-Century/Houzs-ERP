@@ -1,0 +1,103 @@
+/* The Board report's sheets: A4 on a computer and on paper, one narrow page on a phone (max-width 639px, screen only). */
+
+.button {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--fin-line); border-radius: 7px;
+  background: var(--fin-surface); color: var(--fin-text); font: 600 12.5px 'IBM Plex Sans', system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+}
+.button:disabled { opacity: 0.55; cursor: default; }
+.month {
+  height: 32px; padding: 0 8px; border: 1px solid var(--fin-input); border-radius: 7px; background: var(--fin-surface); color: var(--fin-ink);
+  font: 600 12.5px 'IBM Plex Sans', system-ui, sans-serif;
+}
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+.progress { align-self: center; font-size: 12.5px; color: var(--fin-muted); }
+
+.report { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 14px 0 28px; }
+.sheet {
+  display: flex; flex-direction: column; box-sizing: border-box; width: 210mm; min-height: 297mm; padding: 12mm 13mm 9mm;
+  background: var(--fin-surface); color: var(--fin-ink); border: 1px solid var(--fin-line); box-shadow: var(--fin-card-shadow);
+  font: 8.5pt/1.35 'IBM Plex Sans', system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.sheetHead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 2.5mm; border-bottom: 2px solid var(--fin-petrol); }
+.sheetTitle { font-size: 15pt; font-weight: 700; }
+.sheetMonth { font-size: 11pt; font-weight: 600; color: var(--fin-petrol-ink); white-space: nowrap; }
+.sentence { margin: 3.5mm 0 1mm; font-size: 10.5pt; line-height: 1.45; }
+.sheetBody { flex: 1; min-width: 0; }
+.sheetFoot > :last-child { white-space: nowrap; }
+.sheetFoot { display: flex; justify-content: space-between; gap: 12px; margin-top: 4mm; padding-top: 2mm; border-top: 1px solid var(--fin-line); font-size: 7.5pt; color: var(--fin-muted); }
+.heading { margin: 4mm 0 1.5mm; font-size: 10pt; font-weight: 700; color: var(--fin-petrol-ink); }
+.note { margin: 2mm 0 0; font-size: 7.5pt; color: var(--fin-detail); }
+.unread { margin: 3mm 0; padding: 2.5mm 3mm; border: 1px solid var(--fin-late-fg); border-radius: 6px; background: var(--fin-late-bg); color: var(--fin-late-fg); }
+.waiting { margin: 3mm 0; color: var(--fin-muted); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.5mm; margin: 3mm 0; }
+.tile { min-width: 0; padding: 2.2mm 2.6mm; border: 1px solid var(--fin-line); border-radius: 6px; }
+.tile dt { font-size: 7.5pt; color: var(--fin-detail); }
+.tile dd { margin: 0.6mm 0 0; font-size: 11pt; font-weight: 700; white-space: nowrap; }
+.tile dd small { font-size: 7.5pt; font-weight: 600; }
+.tile dd.tileWord { font-size: 9pt; font-weight: 500; color: var(--fin-muted); }
+.tile dd.tileSub { font-size: 7.5pt; font-weight: 400; color: var(--fin-detail); white-space: normal; }
+.negative { color: var(--fin-late-fg); }
+
+.figures { width: 100%; border-collapse: collapse; font-size: 8pt; }
+.figures th, .figures td { padding: 0.85mm 1.4mm; text-align: right; border-bottom: 1px solid var(--fin-rule); vertical-align: top; }
+.figures td, .figures thead th { white-space: nowrap; }
+.figures thead th { min-width: 19mm; }
+.figures thead th.narrow { min-width: 12mm; }
+.company { margin: 3.5mm 0 0; font-size: 12pt; font-weight: 700; }
+.figures th:first-child { width: 99%; max-width: 0; text-align: left; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.figures thead th { font-size: 7.5pt; font-weight: 600; color: var(--fin-detail); border-bottom: 1px solid var(--fin-input); }
+.figures thead th:first-child { font-weight: 600; }
+.strong th, .strong td, .figures .strong th:first-child { font-weight: 700; }
+.figures tfoot th, .figures tfoot td { border-top: 1px solid var(--fin-input); border-bottom: 0; }
+
+.chart { margin: 3mm 0 2mm; }
+.chart svg { width: 100%; height: auto; }
+.chartTitle { display: flex; align-items: center; gap: 10px; font-size: 9pt; font-weight: 600; }
+.legend { display: inline-flex; align-items: center; gap: 5px; font-size: 8pt; font-weight: 400; color: var(--fin-detail); }
+.swatch { width: 9px; height: 9px; border-radius: 2px; }
+.chartWide { display: block; }
+.chartNarrow { display: none; }
+.chartText { fill: var(--fin-detail); font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+.chartGrid { stroke: var(--fin-line); stroke-width: 0.7; }
+.chartZero { stroke: var(--fin-input); stroke-width: 1; }
+
+@media screen and (max-width: 1100px) and (min-width: 640px) {
+  .sheet { width: 100%; max-width: 210mm; min-height: 0; padding: 8mm; }
+}
+
+@media screen and (max-width: 639px) {
+  .button { height: 44px; }
+  .month { height: 44px; font-size: 16px; }
+  .report { gap: 0; padding: 0 0 24px; align-items: stretch; }
+  .sheet { width: 100%; min-height: 0; padding: 18px 14px 6px; border-width: 0 0 1px; box-shadow: none; font-size: 13px; }
+  .sheetTitle { font-size: 18px; }
+  .sheetMonth { font-size: 14px; }
+  .sentence { font-size: 15px; }
+  .heading { margin: 16px 0 6px; font-size: 15px; }
+  .note { font-size: 12.5px; }
+  .sheetFoot { font-size: 11.5px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tile { padding: 8px 10px; }
+  .tile dt, .tile dd.tileSub { font-size: 12px; }
+  .tile dd { font-size: 14px; }
+  .tile dd small { font-size: 11px; }
+  .tile dd.tileWord { font-size: 13px; }
+  .figures { font-size: 12.5px; }
+  .figures thead th { min-width: 0; font-size: 12px; white-space: normal; }
+  .figures thead th.narrow { min-width: 0; }
+  .company { font-size: 16px; }
+  .figures th, .figures td { padding: 6px 4px; }
+  .figures th:first-child { white-space: normal; overflow-wrap: anywhere; }
+  .sheetOnly { display: none; }
+  .chartTitle { font-size: 14px; }
+  .legend { font-size: 12.5px; }
+  .chartWide { display: none; }
+  .chartNarrow { display: block; }
+}
+
+@media print {
+  .report { display: block; padding: 0; }
+  .sheet { width: 210mm; height: 297mm; min-height: 0; border: 0; box-shadow: none; overflow: hidden; break-after: page; break-inside: avoid; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet:last-child { break-after: auto; }
+}

@@ -1,5 +1,6 @@
 import {
   Fragment,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -19,6 +20,7 @@ import {
   Table as TableIcon, Pin, PinOff, EyeOff, Eye, MoveHorizontal, Filter, Rows3, WrapText,
 } from "lucide-react";
 import { cn } from "../lib/utils";
+import { returnBox } from "../lib/returnState";
 import { headerLabel } from "../lib/columnHeaderLabel";
 import { columnDescription } from "../lib/columnDescriptions";
 import { rowsToTsv } from "./dataTableClipboard";
@@ -91,6 +93,7 @@ import { DataTableGroupBanner } from "./DataTableGroupBanner";
 import { gridLayoutToTableLayout, readLegacyGridLayout } from "./dataTableLegacyGridLayout";
 import { buildSearchBlob, looksLikeDateColumn } from "./dataTableConditionFilters";
 import { reorderKeys } from "../lib/reorder";
+import { heightBetween, rememberHeights, rowWindow } from "../lib/rowWindow";
 import { useDragAutoScroll } from "./useDragAutoScroll";
 import type { Column, DataTableProps, DataTableViewHandle, SortDir, SortState } from "./dataTableTypes";
 import type { LayoutOption, ViewState } from "../lib/savedViews";
@@ -104,6 +107,7 @@ import {
   ROW_HEIGHT_ESTIMATE,
   VIRTUAL_OVERSCAN,
   VIRTUAL_ROW_THRESHOLD,
+  rowsToFillScreen,
   parsePxWidth,
   sanitizeColumnWidths,
   sanitizeMobileView,
@@ -1709,10 +1713,13 @@ function DataTableInner<T, L>({
     renderList.length > VIRTUAL_ROW_THRESHOLD;
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
   const rowHeightRef = useRef(ROW_HEIGHT_ESTIMATE);
-  const [winRange, setWinRange] = useState<{ start: number; end: number }>({
-    start: 0,
-    end: VIRTUAL_ROW_THRESHOLD * 2,
-  });
+  const rowHeights = useRef(new Map<string, number>());
+  const heightAt = (i: number): number => {
+    const it = renderList[i];
+    return rowHeights.current.get(it.kind === "row" ? `r:${getRowKey(it.row)}` : `g:${it.path}`) ?? rowHeightRef.current;
+  };
+  const firstDrawDone = useRef(false);
+  const [winRange, setWinRange] = useState(() => ({ start: 0, end: rowsToFillScreen(0) }));
 
   const [highlightKey, setHighlightKey] = useState<string | null>(null);
   useEffect(() => {
@@ -1723,10 +1730,10 @@ function DataTableInner<T, L>({
     if (idx < 0) return;
     const find = () => tbodyRef.current?.querySelector<HTMLElement>(`tr[data-rowkey="${CSS.escape(key)}"]`);
     const settle = () => { find()?.scrollIntoView({ block: "center" }); };
-    if (find()) { settle(); return; }
-    const offset = idx * (rowHeightRef.current || ROW_HEIGHT_ESTIMATE);
+    const offset = heightBetween(0, idx, heightAt);
     const wrap = scrollWrapRef.current;
-    if (wrap && wrap.scrollHeight > wrap.clientHeight) {
+    if (find()) settle();
+    else if (wrap && wrap.scrollHeight > wrap.clientHeight) {
       wrap.scrollTop = offset;
       wrap.dispatchEvent(new Event("scroll"));
     } else if (tbodyRef.current) {
@@ -1737,6 +1744,12 @@ function DataTableInner<T, L>({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fires per nonce, not per render
   }, [scrollToRow?.nonce]);
   useEffect(() => {
+    const body = tbodyRef.current;
+    if (effectiveLoading && !firstDrawDone.current && !fit.fitWidth && body) {
+      setWinRange({ start: 0, end: rowsToFillScreen(body.getBoundingClientRect().top) });
+    }
+  }, [effectiveLoading, fit.fitWidth]);
+  useEffect(() => {
     if (!canVirtualize) return;
     let raf = 0;
     const measure = () => {
@@ -1744,19 +1757,18 @@ function DataTableInner<T, L>({
       const el = tbodyRef.current;
       if (!el) return;
       const drawn = el.querySelectorAll<HTMLElement>("tr[data-vrow], tr[data-vgrp]");
-      let sum = 0;
-      drawn.forEach((tr) => { sum += tr.offsetHeight; });
-      if (drawn.length > 0 && sum > 0) rowHeightRef.current = sum / drawn.length;
-      const rh = rowHeightRef.current || ROW_HEIGHT_ESTIMATE;
+      rowHeightRef.current = rememberHeights(rowHeights.current, Array.from(drawn, (tr) => [
+        tr.dataset.vgrp === undefined ? `r:${tr.dataset.rowkey}` : `g:${tr.dataset.vgrp}`, tr.offsetHeight,
+      ] as const), rowHeightRef.current);
       const top = el.getBoundingClientRect().top / fit.scaleRef.current;
       const vh = window.innerHeight / fit.scaleRef.current;
-      const first = Math.max(0, Math.floor(-top / rh) - VIRTUAL_OVERSCAN);
-      const count = Math.ceil(vh / rh) + VIRTUAL_OVERSCAN * 2;
-      const last = Math.min(renderList.length, first + count);
-      setWinRange((prev) => (prev.start === first && prev.end === last ? prev : { start: first, end: last }));
+      const next = rowWindow(renderList.length, heightAt, -top, vh, VIRTUAL_OVERSCAN);
+      setWinRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
     };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(measure); };
-    measure();
+    if (firstDrawDone.current) measure();
+    else startTransition(measure);
+    requestAnimationFrame(() => { firstDrawDone.current = true; });
     window.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
@@ -1764,9 +1776,9 @@ function DataTableInner<T, L>({
       window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fit.scaleRef is a ref
-  }, [canVirtualize, renderList.length, fit.fitScale]);
-  const vStart = canVirtualize ? winRange.start : 0;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fit.scaleRef is a ref; getRowKey is a caller prop read fresh with each list
+  }, [canVirtualize, renderList, fit.fitScale]);
+  const vStart = canVirtualize ? Math.min(renderList.length, winRange.start) : 0;
   const vEnd = canVirtualize ? Math.min(renderList.length, winRange.end) : renderList.length;
 
   /* Frozen table header — owner 2026-07-24, "每个table的header都要freeze".
@@ -1985,6 +1997,7 @@ function DataTableInner<T, L>({
         >
           <div
             ref={scrollWrapRef}
+            {...returnBox(tableId ?? "table")}
             onKeyDown={handleCopyKey}
             {...cellRange.wrapProps}
             className="thin-scroll overflow-x-auto overflow-y-auto"
@@ -2254,7 +2267,7 @@ function DataTableInner<T, L>({
               )}
               {canVirtualize && vStart > 0 && (
                 <tr aria-hidden>
-                  <td colSpan={totalColSpan} style={{ height: vStart * rowHeightRef.current, padding: 0, border: 0 }} />
+                  <td colSpan={totalColSpan} style={{ height: heightBetween(0, vStart, heightAt), padding: 0, border: 0 }} />
                 </tr>
               )}
               {!effectiveLoading &&
@@ -2265,7 +2278,7 @@ function DataTableInner<T, L>({
                     return (
                       <tr
                         key={`grp:${item.path}`}
-                        data-vgrp=""
+                        data-vgrp={item.path}
                         onClick={() => toggleGroup(item.path)}
                         className="cursor-pointer select-none bg-surface-dim/70 transition-colors hover:bg-surface-dim"
                       >
@@ -2447,7 +2460,7 @@ function DataTableInner<T, L>({
                 })}
               {canVirtualize && vEnd < renderList.length && (
                 <tr aria-hidden>
-                  <td colSpan={totalColSpan} style={{ height: (renderList.length - vEnd) * rowHeightRef.current, padding: 0, border: 0 }} />
+                  <td colSpan={totalColSpan} style={{ height: heightBetween(vEnd, renderList.length, heightAt), padding: 0, border: 0 }} />
                 </tr>
               )}
               {hiddenByLimit > 0 && (

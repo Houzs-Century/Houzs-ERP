@@ -1,17 +1,17 @@
 
-import { scopeMatchesAssignment, type CrewAssignment, type DeliveryScope } from './deliveryScope';
+import { scopeMatchesAssignment, type CrewAssignment, type OwnFleetScope } from './deliveryScope';
 
 export function isTripLocationPing(method: string, path: string): boolean {
   return method === 'POST' && /\/trips\/[^/]+\/location$/.test(path);
 }
 
-export function pingCallerAllowed(
-  scope: DeliveryScope,
-  assignment: CrewAssignment,
-  bypassed: boolean,
-): boolean {
-  if (bypassed) return scope.mode === 'self' && scopeMatchesAssignment(scope, assignment);
-  return scopeMatchesAssignment(scope, assignment);
+/**
+ * May this person's phone report the trip's position? Only the trip's own crew
+ * (or its lorry's account): the position is saved as the DRIVER's, so an office
+ * user looking at the board would put the lorry at the office.
+ */
+export function pingCallerAllowed(own: OwnFleetScope, assignment: CrewAssignment): boolean {
+  return scopeMatchesAssignment(own, assignment);
 }
 
 export type ValidPing = {

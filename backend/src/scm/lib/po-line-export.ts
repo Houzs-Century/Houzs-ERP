@@ -97,7 +97,7 @@ export async function attachPoLines<H extends PoLineHeader>(
   if (lineRead.error) return { error: `lines: ${lineRead.error.message}`, rows: [], lineCount: 0 };
   const all = lineRead.data;
 
-  const so = await lookupByIds<{ id: string; doc_no: string | null }>(
+  const soRead = lookupByIds<{ id: string; doc_no: string | null }>(
     all.map((l) => l.so_item_id),
     (batch, from, to) =>
       scopeToCompany(sb.from('mfg_sales_order_items').select('id, doc_no'), c)
@@ -105,14 +105,13 @@ export async function attachPoLines<H extends PoLineHeader>(
         .order('id', { ascending: true })
         .range(from, to) as Page<{ id: string; doc_no: string | null }>,
   );
-  if (so.error) return { error: `sales order numbers: ${so.error}`, rows: [], lineCount: 0 };
 
   /* The line's warehouse, else the PO header's — the line OVERRIDES the header
      (lib/outstanding-po-lines.ts toOutstandingPoItems) — as AutoCount's SHORT
      code (`KL`, not `KL WAREHOUSE`; owner 2026-09-15), through the write-back's
      own code-or-name + LOCATION_MAP rule (lib/autocount-convert-lines.ts
      readConvertHeaderFacts). Read by the ids of rows already company-scoped. */
-  const wh = await lookupByIds<{ id: string; code: string | null; name: string | null }>(
+  const whRead = lookupByIds<{ id: string; code: string | null; name: string | null }>(
     [...all.map((l) => l.warehouse_id), ...headers.map((h) => h.purchase_location_id ?? null)],
     (batch, from, to) =>
       sb.from('warehouses').select('id, code, name')
@@ -120,6 +119,8 @@ export async function attachPoLines<H extends PoLineHeader>(
         .order('id', { ascending: true })
         .range(from, to) as Page<{ id: string; code: string | null; name: string | null }>,
   );
+  const [so, wh] = await Promise.all([soRead, whRead]);
+  if (so.error) return { error: `sales order numbers: ${so.error}`, rows: [], lineCount: 0 };
   if (wh.error) return { error: `warehouses: ${wh.error}`, rows: [], lineCount: 0 };
 
   const master = acBookItemIndex();

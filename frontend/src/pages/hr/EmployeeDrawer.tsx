@@ -25,14 +25,20 @@ import {
 import { Field, Toggle, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { HR, fmtRm, rmFromSen, senFromRm, useEmployeeOptions, useSalaryHistory, type Employee } from "./hrApi";
 
-type Draft = Omit<EmployeeInput, "basicSalarySen" | "dailyRateSen" | "workingHoursPerDay" | "workingDaysPerMonth" | "otMultiplier" | "taxChildReliefSen"> & {
+type Draft = Omit<EmployeeInput, "basicSalarySen" | "dailyRateSen" | "workingHoursPerDay" | "workingDaysPerMonth" | "otMultiplier" | "taxChildReliefSen" | "taxYtdWagesSen" | "taxYtdEpfSen" | "taxYtdPcbSen" | "taxYtdReliefSen"> & {
   basicSalary: string;
   dailyRate: string;
   workingHoursPerDay: string;
   workingDaysPerMonth: string;
   otMultiplier: string;
   taxChildRelief: string;
+  taxYtdWages: string;
+  taxYtdEpf: string;
+  taxYtdPcb: string;
+  taxYtdRelief: string;
 };
+
+const rmOrBlank = (sen: number | null): string => (sen == null ? "" : rmFromSen(sen));
 
 const toDraft = (e: EmployeeInput): Draft => ({
   ...e,
@@ -41,11 +47,17 @@ const toDraft = (e: EmployeeInput): Draft => ({
   workingHoursPerDay: String(e.workingHoursPerDay),
   workingDaysPerMonth: String(e.workingDaysPerMonth),
   otMultiplier: String(e.otMultiplier),
-  taxChildRelief: e.taxChildReliefSen == null ? "" : rmFromSen(e.taxChildReliefSen),
+  taxChildRelief: rmOrBlank(e.taxChildReliefSen),
+  taxYtdWages: rmOrBlank(e.taxYtdWagesSen),
+  taxYtdEpf: rmOrBlank(e.taxYtdEpfSen),
+  taxYtdPcb: rmOrBlank(e.taxYtdPcbSen),
+  taxYtdRelief: rmOrBlank(e.taxYtdReliefSen),
 });
 
 const fromDraft = (d: Draft): EmployeeInput => {
-  const { basicSalary, dailyRate, taxChildRelief, ...rest } = d;
+  const { basicSalary, dailyRate, taxChildRelief, taxYtdWages, taxYtdEpf, taxYtdPcb, taxYtdRelief, ...rest } = d;
+  const ytdThrough = d.pcbEnabled ? d.taxYtdThrough : null;
+  const ytdSen = (v: string): number | null => (ytdThrough && v.trim() ? senFromRm(v) : null);
   return {
     ...rest,
     empNo: d.empNo.trim().toUpperCase(),
@@ -61,6 +73,11 @@ const fromDraft = (d: Draft): EmployeeInput => {
     taxResidency: d.pcbEnabled ? d.taxResidency : null,
     taxCategory: d.pcbEnabled ? d.taxCategory : null,
     taxChildReliefSen: d.pcbEnabled && taxChildRelief.trim() ? senFromRm(taxChildRelief) : null,
+    taxYtdThrough: ytdThrough,
+    taxYtdWagesSen: ytdSen(taxYtdWages),
+    taxYtdEpfSen: ytdSen(taxYtdEpf),
+    taxYtdPcbSen: ytdSen(taxYtdPcb),
+    taxYtdReliefSen: ytdSen(taxYtdRelief),
   };
 };
 
@@ -256,7 +273,7 @@ export function EmployeeDrawer({ employee, canManage, onClose, onSaved }: { empl
           <Field label="Nationality">
             <input className={inputCls} value={d.nationality} onChange={(e) => set("nationality", e.target.value)} />
           </Field>
-          <Field label="IC number">
+          <Field label="IC number" hint="Its first six digits are the birth date. EPF, SOCSO and EIS change the month after they turn 60.">
             <input className={inputCls} value={d.icNumber} onChange={(e) => set("icNumber", e.target.value)} />
           </Field>
           <Field label="Passport number">
@@ -407,6 +424,26 @@ export function EmployeeDrawer({ employee, canManage, onClose, onSaved }: { empl
             <Field label="Annual child relief (RM)" className="col-span-2 max-sm:col-span-1">
               <input className={inputCls} value={d.taxChildRelief} onChange={(e) => set("taxChildRelief", e.target.value)} inputMode="decimal" />
             </Field>
+            <Field
+              label="Paid outside the ERP up to"
+              hint="PCB settles against the whole year. Copy the totals from 1 January to this month from the other payroll. Leave blank if the ERP paid the whole year."
+              className="col-span-2 max-sm:col-span-1"
+            >
+              <input type="month" className={inputCls} value={d.taxYtdThrough ?? ""} max={today.slice(0, 7)} onChange={(e) => set("taxYtdThrough", e.target.value || null)} />
+            </Field>
+            {d.taxYtdThrough &&
+              (
+                [
+                  ["taxYtdWages", "Gross pay so far (RM)", "Without reimbursed claims."],
+                  ["taxYtdEpf", "Employee EPF so far (RM)", undefined],
+                  ["taxYtdPcb", "PCB so far (RM)", "0.00 when none was deducted."],
+                  ["taxYtdRelief", "Other reliefs declared (RM)", "Form TP1. Leave blank when none."],
+                ] as const
+              ).map(([k, label, hint]) => (
+                <Field key={k} label={label} hint={hint}>
+                  <input className={inputCls} value={d[k]} onChange={(e) => set(k, e.target.value)} inputMode="decimal" />
+                </Field>
+              ))}
           </Section>
         )}
       </fieldset>

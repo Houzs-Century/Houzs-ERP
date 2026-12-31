@@ -48,12 +48,14 @@ describe('Bill a Consignment Receive', () => {
     expect(createMutate.mock.calls[0]?.[0]).toEqual({ picks: [{ receiveItemId: 'ri-1', qty: 1 }, { receiveItemId: 'ri-2', qty: 1 }], supplierInvoiceRef: null });
   });
 
-  test('the bill quantity cannot go above the line\'s To Bill', () => {
+  test('a bill quantity above the line\'s To Bill stays as typed and Create waits', () => {
     items.list = [line()];
     render(<MemoryRouter initialEntries={[convertToLink('pcrToPi', ['r-1'])]}><PurchaseInvoiceFromPcReceive /></MemoryRouter>);
     const qty = screen.getByLabelText('Bill quantity KABBIN-L(RHF)') as HTMLInputElement;
     fireEvent.change(qty, { target: { value: '9' } });
-    expect(qty.value).toBe('1');
+    expect(qty.value).toBe('9');
+    expect(qty.title).toBe('Only 1 left to bill on this line.');
+    expect((screen.getByTestId('pcr-create-pi') as HTMLButtonElement).disabled).toBe(true);
   });
 
   test('a line of another supplier is locked once one supplier is picked', () => {

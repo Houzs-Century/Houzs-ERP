@@ -9,7 +9,9 @@ import {
   isStaleChunkError,
   probeChunk,
 } from "../lib/staleBuild";
-import { BUILD_ID } from "../lib/buildId";
+import { BUILD_ID, isJustReleased } from "../lib/buildId";
+import { hasTypedWork } from "../lib/unsavedWork";
+import { dropCopyOfEarlierRelease } from "../lib/query-persist";
 
 /**
  * Suspense fallback for lazily-loaded route chunks — a brand-tinted page
@@ -41,6 +43,8 @@ export function PageSkeleton() {
 const RECOVER_AT_KEY = "chunk-recovered-at";
 const RECOVER_COOLDOWN_MS = 60_000;
 const CLEANUP_TIMEOUT_MS = 8_000;
+const RELEASE_WAIT_MS = 5_000;
+const MAX_RELEASE_WAITS = 6;
 const RECOVER_TIMEOUT_MS = CHUNK_PROBE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS + 1_000;
 
 /** The build this tab booted from — the same id errorReporter stamps onto every
@@ -49,12 +53,12 @@ const RECOVER_TIMEOUT_MS = CHUNK_PROBE_TIMEOUT_MS + CLEANUP_TIMEOUT_MS + 1_000;
 export const CURRENT_BUILD_ID = BUILD_ID;
 
 type RecoverKind = "soft" | "hard";
-type RecoverMark = { at: number; buildId: string; kind: RecoverKind };
+type RecoverMark = { at: number; buildId: string; kind: RecoverKind; waits: number };
 
 function readRecoverMark(): RecoverMark | null {
   const raw = sessionStorage.getItem(RECOVER_AT_KEY);
   if (!raw) return null;
-  if (/^\d+$/.test(raw)) return { at: Number(raw), buildId: CURRENT_BUILD_ID, kind: "hard" };
+  if (/^\d+$/.test(raw)) return { at: Number(raw), buildId: CURRENT_BUILD_ID, kind: "hard", waits: 0 };
   try {
     const parsed = JSON.parse(raw) as Partial<RecoverMark> | null;
     const at = Number(parsed?.at ?? 0);
@@ -63,29 +67,31 @@ function readRecoverMark(): RecoverMark | null {
       at,
       buildId: String(parsed?.buildId ?? CURRENT_BUILD_ID),
       kind: parsed?.kind === "soft" ? "soft" : "hard",
+      waits: Number(parsed?.waits ?? 0),
     };
   } catch {
     return null;
   }
 }
 
-function recoverStep(): "probe" | "escalate" | "panel" {
+function recoverStep(): "probe" | "escalate" | "wait" | "panel" {
   try {
     const mark = readRecoverMark();
     if (!mark) return "probe";
     if (mark.buildId !== CURRENT_BUILD_ID) return "probe";
     if (Date.now() - mark.at > RECOVER_COOLDOWN_MS) return "probe";
-    return mark.kind === "soft" ? "escalate" : "panel";
+    if (mark.kind === "soft" && mark.waits === 0) return "escalate";
+    return mark.waits < MAX_RELEASE_WAITS && isJustReleased(Date.now()) ? "wait" : "panel";
   } catch {
     return "panel";
   }
 }
 
-function markHardRecover(kind: RecoverKind): boolean {
+function markHardRecover(kind: RecoverKind, waits?: number): boolean {
   try {
     sessionStorage.setItem(
       RECOVER_AT_KEY,
-      JSON.stringify({ at: Date.now(), buildId: CURRENT_BUILD_ID, kind } satisfies RecoverMark),
+      JSON.stringify({ at: Date.now(), buildId: CURRENT_BUILD_ID, kind, waits } satisfies Partial<RecoverMark>),
     );
     return true;
   } catch {
@@ -173,6 +179,7 @@ interface BoundaryProps {
 export class ChunkReloadBoundary extends React.Component<BoundaryProps, BoundaryState> {
   state: BoundaryState = { error: null, recovering: false, staleChunk: false };
   private recoverTimer: number | null = null;
+  private releaseTimer: number | null = null;
 
   static getDerivedStateFromError(error: Error): BoundaryState {
     return {
@@ -193,11 +200,16 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
         if (this.mark("hard", error)) void hardRecover();
         return;
       }
+      if (step === "wait") {
+        this.waitForRelease(error);
+        return;
+      }
       this.giveUp(error);
       return;
     }
     console.error("[route-crash]", error?.message ?? error, info?.componentStack ?? "");
     reportClientError(error, "route-crash");
+    if (!hasTypedWork() && dropCopyOfEarlierRelease()) defaultReload();
   }
 
   private async recoverFromStaleChunk(error: Error): Promise<void> {
@@ -211,6 +223,15 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
       return;
     }
     if (this.mark("soft", error)) defaultReload();
+  }
+
+  private waitForRelease(error: Error): void {
+    // eslint-disable-next-line houzs/no-imperative-timers -- a file of a new release arrives without an event to wait for; cleared by clearReleaseTimer
+    this.releaseTimer = window.setTimeout(() => {
+      this.releaseTimer = null;
+      if (!hasTypedWork() && markHardRecover("soft", (readRecoverMark()?.waits ?? 0) + 1)) defaultReload();
+      else this.giveUp(error);
+    }, RELEASE_WAIT_MS);
   }
 
   private mark(kind: RecoverKind, error: Error): boolean {
@@ -239,18 +260,27 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
     // full reload (owner 2026-07-13: "整个 system 都崩溃掉了").
     if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
       this.clearRecoverTimer();
+      this.clearReleaseTimer();
       this.setState({ error: null, recovering: false, staleChunk: false });
     }
   }
 
   componentWillUnmount(): void {
     this.clearRecoverTimer();
+    this.clearReleaseTimer();
   }
 
   private clearRecoverTimer(): void {
     if (this.recoverTimer !== null) {
       window.clearTimeout(this.recoverTimer);
       this.recoverTimer = null;
+    }
+  }
+
+  private clearReleaseTimer(): void {
+    if (this.releaseTimer !== null) {
+      window.clearTimeout(this.releaseTimer);
+      this.releaseTimer = null;
     }
   }
 

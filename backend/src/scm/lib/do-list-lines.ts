@@ -9,13 +9,14 @@
 // list's filter matches. Both go through attachDoLines.
 // ----------------------------------------------------------------------------
 
+import { eager } from './concurrency';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { activeCompanyId, scopeToCompany, type CompanyScopeCtx } from './companyScope';
 import { lookupByIds, type ExportWindow } from './document-line-export';
 import { chunkIn } from './paginate-all';
 import { filterDoList, fromDoList, orderDoList, type DoListParams } from './do-list-read';
-import { buildDoListRows, type DoListRowDeps } from './do-list-rows';
+import { buildDoListRows, soProcessingDates, type DoListRowDeps, type FollowedByCompany } from './do-list-rows';
 import { canViewScmFinance } from './houzs-perms';
 import { doLineRemaining, type DoRemainingHeader } from './do-line-remaining';
 import { toFollowInvoicesOf } from './gifts-to-follow';
@@ -112,6 +113,60 @@ type HeaderFields = { id: string } & Record<string, unknown> & {
   so_doc_no?: string | null;
 };
 
+async function doBookHeaders(sb: Sb, c: CompanyScopeCtx, rows: readonly HeaderFields[], ids: string[]) {
+  const acNoRead = lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
+    scopeToCompany(sb.from('delivery_orders').select('id, linked_ac_docno, do_number, status, debtor_code, debtor_name'), c)
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const staffRead = lookupByIds<{ id: string; name: string | null }>(
+    rows.map((r) => r.salesperson_id ?? null),
+    (batch, from, to) => sb.from('staff').select('id, name')
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const [acNo, staff] = await Promise.all([acNoRead, staffRead]);
+  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}` };
+  if (staff.error) return { error: `staff: ${staff.error}` };
+  const bookOf = (r: HeaderFields): { inBook: boolean; book: DoBookHeader } => {
+    const acDocNo = text(acNo.byId.get(r.id)?.linked_ac_docno);
+    const inBook = acDocNo != null;
+    const staffName = r.salesperson_id ? text(staff.byId.get(r.salesperson_id)?.name) : null;
+    return {
+      inBook,
+      book: {
+        ac_doc_no: acDocNo ?? text(r.do_number),
+        ac_debtor_code: inBook ? (text(r.debtor_code) ?? AC_DEBTOR_CODE) : text(r.debtor_code),
+        ac_agent: inBook ? resolveAcAgent(r.agent, staffName) : (text(r.agent) ?? staffName),
+      },
+    };
+  };
+  return { error: null, headers: [...acNo.byId.values()], bookOf };
+}
+
+export async function buildDoListHeads(
+  sbIn: Variables['supabase'],
+  c: Context<{ Bindings: Env; Variables: Variables }>,
+  raw: Array<{ id: string } & Record<string, unknown>>,
+  deps: DoListRowDeps,
+): Promise<{ error: string | null; rows: Array<{ id: string } & Record<string, unknown>> }> {
+  if (raw.length === 0) return { error: null, rows: [] };
+  const [books, processing] = await Promise.all([
+    doBookHeaders(sbIn as unknown as Sb, c, raw, [...new Set(raw.map((r) => r.id))]),
+    soProcessingDates(sbIn, raw),
+  ]);
+  if (books.error !== null) return { error: books.error, rows: [] };
+  const hidden = canViewScmFinance(c) ? [] : deps.financeKeys;
+  return {
+    error: null,
+    rows: raw.map((r) => {
+      const row: { id: string } & Record<string, unknown> = {
+        ...r,
+        so_processing_date: processing.get((r.so_doc_no as string | null) ?? '') ?? null,
+        ...books.bookOf(r).book,
+      };
+      for (const k of hidden) delete row[k];
+      return row;
+    }),
+  };
+}
+
 /** Attach `lines` (DoListLine[], printed order) and the AutoCount header
  *  spellings (DoBookHeader) to each delivery order row. `charges` (a finance
  *  viewer) adds each line's transport_sen / storage_sen. */
@@ -119,12 +174,21 @@ export async function attachDoLines(
   sbIn: unknown,
   c: CompanyScopeCtx,
   rows: HeaderFields[],
-  opts: { charges: boolean },
+  opts: { charges: boolean; followed?: FollowedByCompany | Promise<FollowedByCompany> },
 ): Promise<{ error: string | null; lineCount: number }> {
   const sb = sbIn as Sb;
   const ids = [...new Set(rows.map((r) => r.id))];
   if (ids.length === 0) return { error: null, lineCount: 0 };
 
+  const booksRead = eager(doBookHeaders(sb, c, rows, ids));
+  const pendingRead = eager(booksRead.then((read) => {
+    const books = read();
+    return books.error === null ? doLineRemaining(sb, ids, 'invoiceable', books.headers) : null;
+  }));
+  const whRead = eager(lookupByIds<{ id: string; code: string | null; name: string | null }>(
+    rows.map((r) => r.warehouse_id ?? null),
+    (batch, from, to) => sb.from('warehouses').select('id, code, name')
+      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>));
   const lineRead = await chunkIn<LineRow>(ids, (batch, from, to) =>
     scopeToCompany(sb.from('delivery_order_items').select(opts.charges ? `${DO_LINE_READ_COLS}, line_total_sen` : DO_LINE_READ_COLS), c)
       .in('delivery_order_id', batch).order('delivery_order_id', { ascending: true }).order('id', { ascending: true })
@@ -132,23 +196,37 @@ export async function attachDoLines(
   if (lineRead.error) return { error: `lines: ${lineRead.error.message}`, lineCount: 0 };
   const all = lineRead.data;
 
-  const acNo = await lookupByIds<DoRemainingHeader & { linked_ac_docno: string | null }>(ids, (batch, from, to) =>
-    scopeToCompany(sb.from('delivery_orders').select('id, linked_ac_docno, do_number, status, debtor_code, debtor_name'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (acNo.error) return { error: `delivery order numbers: ${acNo.error}`, lineCount: 0 };
-
-  const pending = await doLineRemaining(sb, ids, 'invoiceable', [...acNo.byId.values()]);
-  if (!pending.ok) return { error: `invoiced quantities: ${pending.reason}`, lineCount: 0 };
-
   type SiLine = { id: string; do_item_id: string | null; sales_invoice_id: string | null };
-  const siLines = await chunkIn<SiLine>(all.map((l) => l.id), (batch, from, to) =>
+  const invoicedRead = eager(chunkIn<SiLine>(all.map((l) => l.id), (batch, from, to) =>
     scopeToCompany(sb.from('sales_invoice_items').select('id, do_item_id, sales_invoice_id'), c)
-      .in('do_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+      .in('do_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>)
+    .then(async (siLines) => ({
+      siLines,
+      sis: await lookupByIds<{ id: string; invoice_number: string | null; status: string | null }>(
+        siLines.data.map((l) => l.sales_invoice_id),
+        (batch, from, to) => scopeToCompany(sb.from('sales_invoices').select('id, invoice_number, status'), c)
+          .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>),
+    })));
+  type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null };
+  const orderedRead = eager(chunkIn<PoLine>([...new Set(all.map((l) => l.so_item_id).filter((x): x is string => !!x))], (batch, from, to) =>
+    scopeToCompany(sb.from('purchase_order_items').select('id, so_item_id, purchase_order_id'), c)
+      .in('so_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>)
+    .then(async (poLines) => ({
+      poLines,
+      pos: await lookupByIds<{ id: string; po_number: string | null; status: string | null }>(
+        poLines.data.map((l) => l.purchase_order_id),
+        (batch, from, to) => scopeToCompany(sb.from('purchase_orders').select('id, po_number, status'), c)
+          .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>),
+    })));
+  const bindingsRead = eager(bindingsFor(sb as never, (c.get('companyId') as number | undefined) ?? null, all.map((l) => l.item_code ?? '')));
+
+  const books = (await booksRead)();
+  if (books.error !== null) return { error: books.error, lineCount: 0 };
+  const pending = (await pendingRead)();
+  if (!pending) return { error: 'invoiced quantities: not read', lineCount: 0 };
+  if (!pending.ok) return { error: `invoiced quantities: ${pending.reason}`, lineCount: 0 };
+  const { siLines, sis } = (await invoicedRead)();
   if (siLines.error) return { error: `sales invoice lines: ${siLines.error.message}`, lineCount: 0 };
-  const sis = await lookupByIds<{ id: string; invoice_number: string | null; status: string | null }>(
-    siLines.data.map((l) => l.sales_invoice_id),
-    (batch, from, to) => scopeToCompany(sb.from('sales_invoices').select('id, invoice_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (sis.error) return { error: `sales invoices: ${sis.error}`, lineCount: 0 };
   const invoiceNos = new Map<string, Set<string>>();
   for (const l of siLines.data) {
@@ -156,28 +234,27 @@ export async function attachDoLines(
     if (!l.do_item_id || !si?.invoice_number || String(si.status ?? '').toUpperCase() === 'CANCELLED') continue;
     invoiceNos.set(l.do_item_id, (invoiceNos.get(l.do_item_id) ?? new Set()).add(si.invoice_number));
   }
+  const active = activeCompanyId(c) ?? null;
+  const alreadyFollowed = await opts.followed;
   for (const co of new Set(all.map((l) => Number(l.si?.company_id)).filter((n) => Number.isFinite(n) && n > 0))) {
-    // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
-    const followed = await toFollowInvoicesOf(sb, co, all.filter((l) => Number(l.si?.company_id) === co).map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
-    if (!followed.ok) return { error: `gifts to follow: ${followed.reason}`, lineCount: 0 };
-    for (const [doItemId, on] of followed.byDoItem) {
-      for (const s of on) invoiceNos.set(doItemId, (invoiceNos.get(doItemId) ?? new Set()).add(s.invoiceNumber));
+    const own = all.filter((l) => Number(l.si?.company_id) === co);
+    let byDoItem = active === co ? alreadyFollowed?.get(co) : undefined;
+    if (!byDoItem) {
+      // eslint-disable-next-line no-await-in-loop -- one company at a time; a page is almost always one company's
+      const followed = await toFollowInvoicesOf(sb, co, own.map((l) => ({ id: l.id, so_item_id: l.so_item_id })));
+      if (!followed.ok) return { error: `gifts to follow: ${followed.reason}`, lineCount: 0 };
+      byDoItem = followed.byDoItem;
+    }
+    for (const { id: doItemId } of own) {
+      for (const s of byDoItem.get(doItemId) ?? []) invoiceNos.set(doItemId, (invoiceNos.get(doItemId) ?? new Set()).add(s.invoiceNumber));
     }
   }
 
   const companyId = activeCompanyId(c) ?? null;
   const soDocOf = (l: LineRow): string | null =>
     l.si && (companyId == null || Number(l.si.company_id) === Number(companyId)) ? text(l.si.doc_no) : null;
-  type PoLine = { id: string; so_item_id: string | null; purchase_order_id: string | null };
-  const soItemIds = [...new Set(all.map((l) => l.so_item_id).filter((x): x is string => !!x))];
-  const poLines = await chunkIn<PoLine>(soItemIds, (batch, from, to) =>
-    scopeToCompany(sb.from('purchase_order_items').select('id, so_item_id, purchase_order_id'), c)
-      .in('so_item_id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const { poLines, pos } = (await orderedRead)();
   if (poLines.error) return { error: `purchase order lines: ${poLines.error.message}`, lineCount: 0 };
-  const pos = await lookupByIds<{ id: string; po_number: string | null; status: string | null }>(
-    poLines.data.map((l) => l.purchase_order_id),
-    (batch, from, to) => scopeToCompany(sb.from('purchase_orders').select('id, po_number, status'), c)
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
   if (pos.error) return { error: `purchase orders: ${pos.error}`, lineCount: 0 };
   const poNosBySoItem = new Map<string, Set<string>>();
   for (const l of poLines.data) {
@@ -186,20 +263,12 @@ export async function attachDoLines(
     poNosBySoItem.set(l.so_item_id, (poNosBySoItem.get(l.so_item_id) ?? new Set()).add(p.po_number));
   }
 
-  const wh = await lookupByIds<{ id: string; code: string | null; name: string | null }>(
-    rows.map((r) => r.warehouse_id ?? null),
-    (batch, from, to) => sb.from('warehouses').select('id, code, name')
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
+  const wh = (await whRead)();
   if (wh.error) return { error: `warehouses: ${wh.error}`, lineCount: 0 };
-  const staff = await lookupByIds<{ id: string; name: string | null }>(
-    rows.map((r) => r.salesperson_id ?? null),
-    (batch, from, to) => sb.from('staff').select('id, name')
-      .in('id', batch).order('id', { ascending: true }).range(from, to) as Res<never>);
-  if (staff.error) return { error: `staff: ${staff.error}`, lineCount: 0 };
 
   let bindings: Map<string, string>;
   try {
-    bindings = await bindingsFor(sb as never, (c.get('companyId') as number | undefined) ?? null, all.map((l) => l.item_code ?? ''));
+    bindings = (await bindingsRead)();
   } catch (e) {
     return { error: `item bindings: ${(e as Error).message}`, lineCount: 0 };
   }
@@ -208,14 +277,7 @@ export async function attachDoLines(
   for (const l of all) byDo.set(l.delivery_order_id, [...(byDo.get(l.delivery_order_id) ?? []), l]);
 
   for (const r of rows) {
-    const acDocNo = text(acNo.byId.get(r.id)?.linked_ac_docno);
-    const inBook = acDocNo != null;
-    const staffName = r.salesperson_id ? text(staff.byId.get(r.salesperson_id)?.name) : null;
-    const book: DoBookHeader = {
-      ac_doc_no: acDocNo ?? text(r.do_number),
-      ac_debtor_code: inBook ? (text(r.debtor_code) ?? AC_DEBTOR_CODE) : text(r.debtor_code),
-      ac_agent: inBook ? resolveAcAgent(r.agent, staffName) : (text(r.agent) ?? staffName),
-    };
+    const { inBook, book } = books.bookOf(r);
     const location = bookSpellingOrOwn(
       warehouseLabel(r.warehouse_id ? wh.byId.get(r.warehouse_id) : null) ?? text(r.sales_location), LOCATION_MAP);
     const lines: DoListLine[] = [...(byDo.get(r.id) ?? [])].sort(byLinePosition).map((l) => {
@@ -283,8 +345,8 @@ export async function buildDoExportRows(
   const out: Array<{ id: string } & Record<string, unknown>> = [];
   let lineCount = 0;
   for (let i = 0; i < raw.length; i += ROW_PAGE) {
-    const { rows: page } = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps, false);
-    const attached = await attachDoLines(sb, c, page, { charges: canViewScmFinance(c) });
+    const { rows: page, followed } = await buildDoListRows(sb, c, raw.slice(i, i + ROW_PAGE), deps, false);
+    const attached = await attachDoLines(sb, c, page, { charges: canViewScmFinance(c), followed });
     if (attached.error) return { error: attached.error };
     lineCount += attached.lineCount;
     out.push(...page);

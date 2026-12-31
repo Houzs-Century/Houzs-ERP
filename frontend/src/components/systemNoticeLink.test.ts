@@ -51,7 +51,7 @@ describe("a leave, make-up punch or overtime notice", () => {
   it("opens the request itself for who decides it", () => {
     expect(systemNoticeLink("hr_request:1:leave:do:41:2027-01")).toEqual({ to: "/hr/employees?tab=leave&request=41", companyId: 1 });
     expect(systemNoticeLink("hr_request:1:punch:do:7:2027-01")).toEqual({ to: "/hr/employees?tab=punch-fix&request=7", companyId: 1 });
-    expect(systemNoticeLink("hr_request:2:ot:do:9:2027-02")).toEqual({ to: "/hr/employees?tab=ot-requests&period=2027-02&request=9", companyId: 2 });
+    expect(systemNoticeLink("hr_request:2:ot:do:9:2027-02")).toEqual({ to: "/hr/employees?tab=ot-requests&request=9", companyId: 2 });
   });
 
   it("opens the filer's own list for the answer, which needs no HR right", () => {

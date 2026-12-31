@@ -21,6 +21,11 @@
        (a card's bank, its plan in the name), the detail to the payments; Deposit
        and Balance side by side, the money first; a salesman's money leaves out
        what is in no total; its totals are the Deposit and Balance views';
+     • By salesman's collection rates (owner 2026-12-30: 根据 collection 的月份,
+       根据订单的 amount, 要显示 sales amount): each side's money over the value of the
+       orders it came in on, each order once whatever month it was taken in; a refund
+       brings no order in; one payment for two orders counts both, a payment moved on
+       whole only the order it went to, whenever it was moved;
      • another company's rows are never read; a bad range is refused; the
        permission gate answers at this end.
    Real handler, fake PostgREST (fakeSb). */
@@ -29,7 +34,7 @@ import { Hono } from 'hono';
 import { describe, expect, test } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { collectionReport } from '../src/scm/routes/accounting-collection';
-import { bankKeyOf, methodNames } from '../src/scm/lib/collection-money';
+import { bankKeyOf, methodNames, paymentOrders, type OrderMoneyRow } from '../src/scm/lib/collection-money';
 
 const CO = 2;
 const OTHER = 1;
@@ -56,6 +61,27 @@ const option = (co: number, category: string, value: string, sortOrder: number, 
   id: `${co}-${category}-${value}`, company_id: co, category, value, label, sort_order: sortOrder, active,
 });
 
+const BANK = { online_type: 'Bank Transfer' };
+const SEPTEMBER_ORDERS: Row[] = [
+  so('SO-21', A, 400_000), so('SO-22', A, 300_000), so('SO-23', A, 250_000, { status: 'CANCELLED' }), so('SO-24', A, 320_000),
+  so('SO-25', B, 410_000), so('SO-26', B, 500_000), so('SO-27', B, 620_000), so('SO-28', B, 100_000), so('SO-29', B, 180_000),
+  so('SO-30', B, 90_000), so('SO-31', null, 0, { agent: 'Walk-in Agent' }), so('SO-32', B, 100_000),
+  { ...so('SO-25', B, 999_900), company_id: OTHER },
+];
+const SEPTEMBER_PAYMENTS: Row[] = [
+  pay('q1', 'SO-21', 200_000, '2026-08-10', 'cash'), pay('q2', 'SO-21', 200_000, '2026-09-05', 'transfer', BANK),
+  pay('q3', 'SO-22', 60_000, '2026-09-02', 'cash'), pay('q4', 'SO-22', 90_000, '2026-09-03', 'transfer', BANK),
+  pay('q5', 'SO-23', 100_000, '2026-08-01', 'cash'), pay('q6', 'SO-23', -100_000, '2026-09-10', 'converted', { refund_pv_id: 'pv-1' }),
+  pay('q8', 'SO-24', 160_000, '2026-08-20', 'cash'), pay('q7', 'SO-24', 370_000, '2026-09-12', 'transfer', BANK),
+  pay('q9', 'SO-24', -210_000, '2026-09-12', 'converted', { converted_to_so_doc_no: 'SO-25', created_at: '2026-09-12T18:00:00+08:00' }),
+  pay('q10', 'SO-25', 210_000, '2026-08-20', 'converted', { converted_from_so_doc_no: 'SO-24' }),
+  pay('q11', 'SO-26', 310_000, '2026-09-15', 'cash'), pay('q12', 'SO-26', 250_000, '2026-09-15', 'cash', { created_at: '2026-09-15T11:00:00+08:00' }),
+  pay('q13', 'SO-26', -310_000, '2026-09-20', 'converted', { converted_to_so_doc_no: 'SO-27' }),
+  pay('q14', 'SO-28', 180_000, '2026-09-28', 'transfer', BANK), pay('q15', 'SO-28', -90_000, '2026-10-02', 'converted', { converted_to_so_doc_no: 'SO-29' }),
+  pay('q16', 'SO-30', 45_000, '2026-09-01', 'imported'), pay('q17', 'SO-30', 10_000, '2026-09-09', 'voucher'),
+  pay('q18', 'SO-31', 5_000, '2026-09-09', 'cash'), pay('q19', 'SO-32', 120_000, '2026-09-09', 'cash'),
+];
+
 const world = () => fakeSb({
   mfg_sales_orders: [
     so('SO-1', A, 500_000),
@@ -69,6 +95,7 @@ const world = () => fakeSb({
     so('SO-9', B, 100_000, { status: 'CANCELLED' }),
     so('SO-10', A, 100_000),
     { ...so('SO-1', A, 999_900), company_id: OTHER },
+    ...SEPTEMBER_ORDERS,
   ],
   mfg_sales_order_payments: [
     pay('p1', 'SO-1', 150_000, '2026-07-02', 'merchant', { merchant_provider: 'MBB' }),
@@ -87,6 +114,7 @@ const world = () => fakeSb({
     pay('p13', 'SO-9', 20_000, '2026-07-05', 'voucher'),
     pay('p14', 'SO-10', 10_000, '2026-07-06', 'transfer', { online_type: 'Voucher' }),
     { ...pay('x1', 'SO-1', 777_700, '2026-07-10', 'cash'), company_id: OTHER },
+    ...SEPTEMBER_PAYMENTS,
   ],
   payment_vouchers: [
     { id: 'pv-1', company_id: CO, pv_number: 'HRF-2607-001' },
@@ -283,6 +311,63 @@ describe('the Collection & merchant report', () => {
     expect((await read('from=2026-07-31&to=2026-07-01')).status).toBe(400);
     expect((await read('from=July&to=2026-07-31')).status).toBe(400);
     expect((await read(JULY, ['scm.access'])).status).toBe(403);
+  });
+});
+
+describe('By salesman\'s collection rates', () => {
+  const SEPTEMBER = 'from=2026-09-01&to=2026-09-30';
+  const rates = (n: any) => [n.label, n.depositSalesSen, n.depositSen, n.depositPct, n.balanceSalesSen, n.balanceSen, n.balancePct];
+  const linesOf = (n: any): any[] => [...n.lines, ...n.children.flatMap(linesOf)];
+  const september = async () => (await read(SEPTEMBER)).body.bySalesman;
+
+  test('each side\'s money over the value of the orders it came in on, whatever month they were taken in', async () => {
+    const v = await september();
+    expect(v.groups.map(rates)).toEqual([
+      ['Seller Two', 1_500_000, 860_000, 57.3, 0, 0, null],
+      ['Seller One', 300_000, 50_000, 16.7, 1_130_000, 570_000, 50.4],
+      ['Walk-in Agent', 0, 5_000, null, 0, 0, null],
+    ]);
+    expect(rates(v.total)).toEqual(['Total', 1_800_000, 915_000, 50.8, 1_130_000, 570_000, 50.4]);
+    const { body } = await read(JULY);
+    expect(rates(body.bySalesman.groups[1])).toEqual(['Seller One', 500_000, 150_000, 30, 300_000, 150_000, 50]);
+  });
+
+  test('an order paid twice in the period counts once for the salesman, and in full under each method; a refund lowers the deposit and brings no order in', async () => {
+    const one = (await september()).groups[1];
+    expect(one.children.filter((n: any) => !n.outside).map(rates)).toEqual([
+      ['Bank transfer / DuitNow', 300_000, 90_000, 30, 1_130_000, 570_000, 50.4],
+      ['Cash', 300_000, 60_000, 20, 0, 0, null],
+      ['Refunds', 0, -100_000, null, 0, 0, null],
+    ]);
+    expect(linesOf(one).find((l) => l.id === 'q6')).toMatchObject({ salesSen: null, salesPct: null, note: 'Refunded by HRF-2607-001 · order cancelled' });
+  });
+
+  test('one payment for two orders counts both and names the other; one moved on whole counts only the order it went to; a later move counts too', async () => {
+    const v = await september();
+    const line = (id: string) => v.groups.flatMap(linesOf).find((l: any) => l.id === id);
+    expect(line('q2')).toMatchObject({ kind: 'balance', salesSen: 400_000, salesPct: 50, note: '' });
+    expect(line('q7')).toMatchObject({ kind: 'balance', salesSen: 730_000, salesPct: 50.7, note: 'part moved to SO-25' });
+    expect(line('q11')).toMatchObject({ kind: 'deposit', salesSen: 620_000, salesPct: 50, note: 'all moved to SO-27' });
+    expect(line('q12')).toMatchObject({ kind: 'deposit', salesSen: 500_000, salesPct: 50, note: '' });
+    expect(line('q14')).toMatchObject({ kind: 'deposit', salesSen: 280_000, salesPct: 64.3, note: 'part moved to SO-29' });
+    expect(line('q19')).toMatchObject({ salesSen: 100_000, salesPct: 120 });
+    for (const id of ['q9', 'q16', 'q17']) expect(line(id)).toMatchObject({ salesSen: null, salesPct: null });
+  });
+
+  test('a move comes out of the payment of exactly that much, else the latest with enough left, never one paid after it', () => {
+    const row = (id: string, day: string, amountSen: number, movedTo: string | null = null): OrderMoneyRow =>
+      ({ id, docNo: 'SO-A', day, createdAt: `${day}T10:00:00`, amountSen, movedTo });
+    const orders = (rows: OrderMoneyRow[]) => Object.fromEntries(paymentOrders(rows));
+    expect(orders([row('a', '2026-09-01', 300), row('b', '2026-09-02', 900), row('m', '2026-09-03', -300, 'SO-B')]))
+      .toEqual({ a: ['SO-B'], b: ['SO-A'] });
+    expect(orders([row('a', '2026-09-01', 800), row('b', '2026-09-02', 900), row('c', '2026-09-02', 100), row('m', '2026-09-03', -300, 'SO-B')]))
+      .toEqual({ a: ['SO-A'], b: ['SO-A', 'SO-B'], c: ['SO-A'] });
+    expect(orders([row('a', '2026-09-01', 800), row('m', '2026-09-03', -300, 'SO-B'), row('b', '2026-09-10', 300)]))
+      .toEqual({ a: ['SO-A', 'SO-B'], b: ['SO-A'] });
+    expect(orders([row('a', '2026-09-01', 600), row('m1', '2026-09-03', -300, 'SO-B'), row('m2', '2026-09-03', -300, 'SO-C')]))
+      .toEqual({ a: ['SO-B', 'SO-C'] });
+    expect(orders([row('a', '2026-09-01', 200), row('m', '2026-09-03', -300, 'SO-B'), row('r', '2026-09-04', -200)]))
+      .toEqual({ a: ['SO-A'] });
   });
 });
 

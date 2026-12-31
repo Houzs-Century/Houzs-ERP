@@ -34,13 +34,14 @@ Lives in the `scm` Postgres schema, reached under `/api/scm/scan-so/*`.
   uploads and background OCR producing the caller's OWN draft, never mutate
   an existing SO, so a view-level rep (Sales Executive) can use the phone
   scan flow.
-- Read scope is thin above the area guard: `GET /jobs` is company-scoped
-  only (`?salesperson=` is a client filter, not a gate); `GET /jobs/:id` has
-  **no** company or owner filter (any admitted caller, cross-company);
-  `/slip-image` only checks the R2 key prefix; `/rules/:salesperson` (read or
-  distill) has no owner/admin check; `/samples/:id/confirm` has no ownership
-  check. None of this leaks order content (payload is status/doc-no/image
-  keys) but do not assume per-rep or cross-company isolation here.
+- `GET /jobs` and `GET /jobs/:id` are company-scoped; a salesperson reads only
+  the scans they or their downline made (`salesRepScanJobFilter`), and
+  `?salesperson=` narrows inside that. `/slip-image` checks the R2 key prefix
+  only; `/rules/:salesperson` (read or distill) and `/samples/:id/confirm`
+  have no owner check.
+- `/scan-files/so/*` and `/scan-files/payment/*` (the kept originals): a
+  salesperson opens only those of an order their order list shows, else 404
+  (`salesRepScanBlocked`).
 - `clear-failed`: a rep clears only their own failed rows; `*` clears the
   whole active company's.
 
@@ -120,6 +121,9 @@ Lives in the `scm` Postgres schema, reached under `/api/scm/scan-so/*`.
 - The model is the `SCAN_SO_MODEL` secret (`scanSoModel` in `scan-ocr.ts`):
   `claude-sonnet-4-6` when unset, or `claude-sonnet-5-5`. Changing the secret
   switches `scan_so` and `cache_warm` without a deploy; distill stays on 4.6.
+- The catalogue prompt is cached for an hour, per company: the cache is shared only when the prompt is
+  identical. Opening a scan screen warms it for that company (`POST /scan-so/warm`). There is no scheduled
+  warm-up: one without a company caches a catalogue no scan sends, and is paid for every run.
 
 ## Where the code is
 

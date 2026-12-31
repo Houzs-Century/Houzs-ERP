@@ -29,7 +29,7 @@ vi.mock('../../vendor/scm/lib/ledger-queries', async (orig) => ({
     return {
       isLoading: false, isError: false,
       data: { blocks: [{ code: '900-A001', name: 'ADVERT', type: 'EXPENSE', openingSen: 50_000, debitSen: 200_000, creditSen: 0, closingSen: 250_000, lines: [
-        { lineId: 'l1', date: '2026-10-05', jeNo: 'HC-JE-2610-0001', journal: 'GENERAL', counter: { code: '310-0010', name: 'CASH AT BANK', more: 0 }, doc: 'PV-1', doc2: null, description: 'Fair ads', who: null, debitSen: 200_000, creditSen: 0, balanceSen: 250_000, reversal: '' },
+        { lineId: 'l1', date: '2026-10-05', jeNo: 'HC-JE-2610-0001', journal: 'GENERAL', counter: { code: '310-0010', name: 'CASH AT BANK', more: 0 }, doc: 'API-1', doc2: 'THEIR-1', document: { kind: 'API', id: 'api-id-1', number: 'API-1' }, description: 'Fair ads', who: null, debitSen: 200_000, creditSen: 0, balanceSen: 250_000, reversal: '' },
       ] }] },
     };
   },
@@ -53,6 +53,7 @@ beforeEach(() => {
   state.fail = false;
   state.ledger = [];
   xlsx.mockClear();
+  window.sessionStorage.clear();
   window.localStorage.removeItem('fin-reports-colw-v2');
 });
 
@@ -99,6 +100,25 @@ describe('the Trial balance page', () => {
     expect(within(drawer).getByText('Fair ads')).toBeTruthy();
     expect(within(drawer).getByRole('link', { name: /Open in General ledger/ }).getAttribute('href'))
       .toBe('/scm/accounting?tab=gl&accounts=900-A001&from=2026-10-01&to=2026-10-31&in=reports');
+  });
+
+  test('a line in the drawer opens its document, and Back finds the drawer open (owner 2026-12-29: 退回也是退回从哪里打开)', () => {
+    const page = at(TB);
+    fireEvent.click(screen.getByRole('switch', { name: 'Accounts with nothing posted' }));
+    fireEvent.doubleClick(screen.getByText('ADVERT').closest('tr')!);
+    const heads = within(screen.getByRole('dialog', { name: 'Lines of 900-A001 ADVERT' })).getAllByRole('columnheader').map((h) => h.textContent!.trim());
+    expect(heads.slice(0, 3)).toEqual(['Date', 'Ref. 1', 'Ref. 2']);
+    const link = within(screen.getByRole('dialog', { name: 'Lines of 900-A001 ADVERT' })).getByRole('link', { name: 'API-1' });
+    expect(link.getAttribute('href')).toBe('/scm/ap-invoices/api-id-1');
+    fireEvent.click(link);
+    page.unmount();
+    const back = at(TB);
+    expect(screen.getByRole('dialog', { name: 'Lines of 900-A001 ADVERT' })).toBeTruthy();
+    expect(screen.getByText('STOCK')).toBeTruthy();
+    back.unmount();
+    at(TB);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('STOCK')).toBeNull();
   });
 
   test('As at writes the day into the address; Excel carries the table as shown', async () => {

@@ -516,7 +516,7 @@ export const ApInvoices = ({ docKind }: { docKind?: 'DN' } = {}) => {
           bill={{ kind: planning.kind, id: planning.id, number: planning.number, supplierName: planning.supplierName, outstandingSen: planning.outstandingSen, due: planning.due, planned: planning.planned }} />
       )}
       {noteForm && (
-        <NoteForm mode={noteForm.mode} id={noteForm.id} kinds={['SCN']} initial={noteForm.values} scan={noteForm.scan} scanFiles={noteForm.files}
+        <NoteForm mode={noteForm.mode} id={noteForm.id} posted={null} kinds={['SCN']} initial={noteForm.values} scan={noteForm.scan} scanFiles={noteForm.files}
           onClose={() => setNoteForm(null)} onSaved={(id) => { setNoteForm(null); openInTab(`/scm/supplier-notes/${id}`); }} />
       )}
 

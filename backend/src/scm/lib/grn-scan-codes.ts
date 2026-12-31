@@ -20,12 +20,30 @@ export async function loadScanCodes(svc: SupabaseClient, companyId: number | nul
     .map((r) => ({ supplierSku: r.printed_code, acItemCode: null, itemCode: r.item_code }));
 }
 
+type TaughtPair = { printedCode: string; itemCode: string };
+
+/** One pair per printed code: the table keeps one item for a code, and a save that names a code twice is
+ *  refused whole. A code tied to two different items on one document is left out, so a person picks again. */
+export function onePerCode(pairs: TaughtPair[]): TaughtPair[] {
+  const byKey = new Map<string, TaughtPair | null>();
+  for (const p of pairs) {
+    const key = normalizeCode(p.printedCode);
+    if (!key) continue;
+    const kept = byKey.get(key);
+    if (kept === undefined) byKey.set(key, p);
+    else if (kept && kept.itemCode !== p.itemCode) byKey.set(key, null);
+  }
+  return [...byKey.values()].filter((p): p is TaughtPair => p !== null);
+}
+
 export async function saveScanCodes(
   svc: SupabaseClient,
-  args: { companyId: number; supplierId: string; userId: number | null; pairs: Array<{ printedCode: string; itemCode: string }> },
+  args: { companyId: number; supplierId: string; userId: number | null; pairs: TaughtPair[] },
 ): Promise<{ ok: true } | { ok: false; reason: string }> {
   const now = new Date().toISOString();
-  const rows = args.pairs.map((p) => ({
+  const taught = onePerCode(args.pairs);
+  if (taught.length === 0) return { ok: false, reason: 'No code names one item only.' };
+  const rows = taught.map((p) => ({
     company_id: args.companyId,
     supplier_id: args.supplierId,
     printed_code: p.printedCode.trim(),

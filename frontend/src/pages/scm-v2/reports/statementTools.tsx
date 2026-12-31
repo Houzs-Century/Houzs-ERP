@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
+import { noteReturn } from '../../../lib/returnState';
 import { ledgerHref, nameWithoutCode } from '../../../vendor/scm/lib/report-layout';
 import type { FlatLine } from '../../../vendor/scm/lib/report-monthly';
 import { statementColumnsTable, statementTable, type SheetTable } from '../../../vendor/scm/lib/report-sheet';
@@ -64,6 +65,7 @@ export function useOpenLedger(backLabel: string) {
   const location = useLocation();
   return (codes: string[], col: StatementColumn) => {
     if (codes.length === 0) return;
+    noteReturn();
     navigate(`${ledgerHref(codes, col.from, col.to)}&in=reports`, {
       state: { back: { to: `${location.pathname}${location.search}`, label: backLabel } },
     });

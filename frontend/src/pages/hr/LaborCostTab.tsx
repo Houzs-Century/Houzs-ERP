@@ -44,7 +44,7 @@ export function LaborCostTab() {
   async function settle() {
     const ok = await dialog.confirm({
       title: `Settle ${period}?`,
-      message: "Every working day so far in the month with logged hours is re-checked: the larger of the punch's short hours and the hours under the standard day is docked. HR's own docks stay; absences (no hours) are not docked, payroll charges the day.",
+      message: "Every working day so far in the month with logged hours is re-checked: the larger of the punch's short hours and the hours under the standard day is docked. HR's own docks stay and the ones HR cancelled stay cancelled; absences (no hours) are not docked, payroll charges the day.",
       confirmLabel: "Settle month",
     });
     if (!ok) return;
@@ -61,20 +61,33 @@ export function LaborCostTab() {
   }
 
   async function undo(d: HourDeduction) {
-    const ok = await dialog.confirm({ title: `Undo ${d.empNo}'s ${d.hours}h dock on ${formatDate(d.workDate)}?`, message: "It is not docked. Settle month or a punch change may set an AUTO dock again.", confirmLabel: "Undo", tone: "danger" });
+    const ok = await dialog.confirm({ title: `Undo ${d.empNo}'s ${d.hours}h dock on ${formatDate(d.workDate)}?`, message: "It is not docked, and stays that way: Settle month and later punch changes leave it cancelled. Use Put back to dock it again.", confirmLabel: "Undo", tone: "danger" });
     if (!ok) return;
     try {
       await api.del(`${HR}/hour-deductions/${d.id}`);
-      toast.success("Dock removed");
+      toast.success("Dock cancelled");
       docks.reload();
     } catch (e) {
-      toast.error(errText(e, "Could not remove the dock."));
+      toast.error(errText(e, "Could not cancel the dock."));
+    }
+  }
+
+  async function putBack(d: HourDeduction) {
+    const ok = await dialog.confirm({ title: `Put back ${d.empNo}'s ${d.hours}h dock on ${formatDate(d.workDate)}?`, message: "The hours are docked from pay again.", confirmLabel: "Put back" });
+    if (!ok) return;
+    try {
+      await api.post(`${HR}/hour-deductions/${d.id}/restore`, {});
+      toast.success("Dock put back");
+      docks.reload();
+    } catch (e) {
+      toast.error(errText(e, "Could not put the dock back."));
     }
   }
 
   const deptRows = cost.data?.byDepartment ?? [];
   const empRows = cost.data?.byEmployee ?? [];
   const dockList = docks.data?.deductions ?? [];
+  const cancelled = dockList.filter((d) => d.cancelledAt).length;
 
   const deptColumns: Column<Dept>[] = [
     { key: "name", label: "Department", getValue: (d) => d.name, render: (d) => <span className="font-semibold text-ink">{d.name}</span> },
@@ -100,10 +113,11 @@ export function LaborCostTab() {
     { key: "workDate", label: "Date", filterType: "date", newestFirst: true, getValue: (d) => d.workDate, dateValue: (d) => d.workDate, render: (d) => <span className="font-mono">{formatDate(d.workDate)}</span> },
     { key: "empNo", label: "Emp No", getValue: (d) => d.empNo, render: (d) => <span className="font-mono text-[11px] text-accent">{d.empNo}</span> },
     { key: "name", label: "Name", getValue: (d) => d.name, render: (d) => d.name },
-    { key: "hours", label: "Hours", align: "right", filterType: "number", getValue: (d) => d.hours, numberValue: (d) => d.hours, render: (d) => <span className="font-mono font-semibold text-err">-{d.hours}h</span>, total: (rows) => <span className="font-mono font-semibold text-err">-{h2(sum(rows, (d) => d.hours))}h</span> },
+    { key: "hours", label: "Hours", align: "right", filterType: "number", getValue: (d) => d.hours, numberValue: (d) => d.hours, render: (d) => <span className={cx("font-mono font-semibold", d.cancelledAt ? "text-ink-muted line-through" : "text-err")}>-{d.hours}h</span>, total: (rows) => <span className="font-mono font-semibold text-err">-{h2(sum(rows.filter((d) => !d.cancelledAt), (d) => d.hours))}h</span> },
+    { key: "status", label: "Status", getValue: (d) => (d.cancelledAt ? "Cancelled" : "Docked"), render: (d) => (d.cancelledAt ? <Tag tone="muted">Cancelled</Tag> : <Tag tone="warn">Docked</Tag>) },
     { key: "source", label: "Source", getValue: (d) => (d.source === "AUTO" ? "Auto" : "HR"), render: (d) => (d.source === "AUTO" ? <Tag tone="muted">Auto</Tag> : <Tag tone="info">HR</Tag>) },
     { key: "note", label: "Note", getValue: (d) => d.note ?? "", render: (d) => <span className="text-[11px] text-ink-muted">{d.note}</span> },
-    { key: "undo", label: "", align: "right", width: "80px", disableSort: true, render: (d) => (canManage ? <button type="button" className={hrSecondaryBtn} onClick={() => void undo(d)}>Undo</button> : null) },
+    { key: "undo", label: "", align: "right", width: "124px", disableSort: true, render: (d) => (canManage ? <button type="button" className={hrSecondaryBtn} onClick={() => void (d.cancelledAt ? putBack(d) : undo(d))}>{d.cancelledAt ? "Put back" : "Undo"}</button> : null) },
   ];
 
   return (
@@ -165,7 +179,7 @@ export function LaborCostTab() {
           <div className="flex flex-wrap items-center gap-2">
             <div>
               <div className="text-[13px] font-bold text-ink">Short-hour docks · {period}</div>
-              <div className="text-[11px] text-ink-muted">Late and left early, after same-day OT offsets them. Set from each punch; Settle month re-checks the whole month.{docks.data ? ` ${h2(docks.data.totalHours)} hours docked.` : ""}</div>
+              <div className="text-[11px] text-ink-muted">Late and left early, after same-day OT offsets them. Set from each punch; Settle month re-checks the whole month.{docks.data ? ` ${h2(docks.data.totalHours)} hours docked${cancelled ? `, ${cancelled} cancelled by HR` : ""}.` : ""}</div>
             </div>
             {canManage && <button type="button" className={cx(hrPrimaryBtn, "ml-auto")} disabled={settling} onClick={() => void settle()}>{settling ? "Settling…" : "Settle month"}</button>}
           </div>

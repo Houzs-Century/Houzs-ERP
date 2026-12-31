@@ -32,7 +32,10 @@ const PAYLOAD: DatabaseHealth = {
     sessions: [{ seconds: 420, state: "idle in transaction", waitEventType: null, query: "UPDATE orders SET x = 1" }],
   },
   lockWaits: { ok: false, error: "canceling statement due to statement timeout" },
-  connections: { ok: true, value: 45, limit: 60, threshold: "70%", verdict: "warning", maxConnections: 60, poolerCap: 60 },
+  connections: {
+    ok: true, value: 70, limit: 90, threshold: "70%", verdict: "warning", poolerCap: 60,
+    accounts: [{ account: "houzs_connect", used: 41 }, { account: "postgres", used: 29 }],
+  },
   databaseSize: {
     ok: true,
     value: 2 * 1024 ** 3,
@@ -51,7 +54,8 @@ describe("DatabasePanel", () => {
 
     expect(await screen.findByText("Critical")).toBeTruthy();
     expect(screen.getByText("Warning")).toBeTruthy();
-    expect(screen.getByText("/ 60")).toBeTruthy();
+    expect(screen.getByText("/ 90")).toBeTruthy();
+    expect(screen.getByText(/houzs_connect 41, postgres 29/)).toBeTruthy();
     expect(screen.getByText(/statement timeout/)).toBeTruthy();
     expect(screen.getByText(/3 other session/)).toBeTruthy();
     expect(screen.getByText("UPDATE orders SET x = 1")).toBeTruthy();

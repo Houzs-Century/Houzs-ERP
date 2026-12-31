@@ -21,9 +21,9 @@
 //     department the others pay reads income first — the charges between departments
 //     at the top, then its other income, then its expenses — the selling department
 //     keeps them under its expenses, as charges it pays. A company selling in its
-//     showrooms has them told apart in Performance (owner 2026-12-16: 「showroom PNL 我要
-//     可以单看一个showroom，或多个showroom」): tick boxes pick the showrooms, a column each
-//     beside their Total, its fairs a department of their own (departmentPnlPage.ts).
+//     showrooms has them told apart (owner 2026-12-16: 「showroom PNL 我要可以单看一个
+//     showroom，或多个showroom」; Actual too, 2026-12-29): tick boxes pick the showrooms, a
+//     column each beside their Total, its fairs a department of their own (departmentPnlPage.ts).
 // A line or a group is dragged by its name to where it should stand (owner 2026-12-28:
 // 「我希望houzs的报表特别是cash flow， pnl都要能拖」), on the P&L's one layout, whichever
 // department shows it (reports/useLayoutMoves).
@@ -34,46 +34,51 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { Settings } from 'lucide-react';
 import { monthEnd, monthStart } from '../../lib/dateRangePresets';
+import { useReturnState } from '../../lib/returnState';
 import { fmtDateOrDash } from '../../../../shared/src/vendor/shared/format';
 import { isRebateKey } from '../../vendor/shared/forecast-rebates';
 import { monthlyDepth } from '../../vendor/scm/lib/report-monthly';
 import {
   useDepartmentPlan, useDepartmentView, useDepartmentsAll, useDepartmentsAllFor, useDepartmentsOperation, useSaveDepartmentRate,
-  type DepartmentPlan, type DepartmentView, type DepartmentsAll, type DepartmentsOperation, type DeptBasis, type DeptBlock, type DeptColumnKey, type DeptMonth, type DeptNode,
+  type DepartmentPlan, type DepartmentView, type DepartmentsAll, type DepartmentsOperation, type DeptBasis, type DeptColumnKey, type DeptMonth, type DeptNode,
   type DeptViewKind, type GaTeams, type OpLine, type OpRegion, type RateKey, type ShowroomUnit,
 } from '../../vendor/scm/lib/department-queries';
 import { useReportTree, type Level } from './ReportLayoutTree';
 import { AllView, type AllMonth } from './DepartmentPnlAll';
 import { PnLTab } from './Reports';
-import { DeptLinesPanel, DrillPanel } from './DepartmentPnlLines';
-import { RatePanel, opDrillRow, opLedger, regionNameOf } from './DepartmentPnlUnits';
+import { DeptLinesPanel } from './DepartmentPnlLines';
+import { OpLinesPanel, RatePanel, regionNameOf } from './DepartmentPnlUnits';
+import { OperatingRateBox } from './DepartmentOpex';
 import { SupplierRebatesBox } from './DepartmentRebates';
 import { ShowroomAccountsBox } from './DepartmentShowroomAccounts';
 import { DragRows, NOT_LAID } from './reports/DragRows';
 import { FinanceGrid, fmtMoney, gridNameAt, type GridColumn, type GridRow } from './reports/FinanceGrid';
 import { FinanceDateRange } from './reports/FinanceDateRange';
 import {
-  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportTool, ReportToolbar, Segmented, TickBoxes, useReportSubtitle,
+  ReportExports, ReportHeaderActions, ReportMessage, ReportSwitch, ReportTiles, ReportToolbar, Segmented, TickBoxes, useReportSubtitle,
   type ReportTile,
 } from './reports/reportParts';
 import { monthColumns as statementMonths, monthName, monthsSpanned } from './reports/statementColumns';
 import { ESTIMATE_NOTE, boothCells, deptEstimateText, estimateCells, standInCells } from './reports/pnlEstimates';
 import { CodesSwitch, LevelTool, levelWord, useShowCodes } from './reports/statementTools';
+import { AboutFigures, DisplayTools } from './reports/ToolbarPop';
 import { allDepartmentsOn, departmentOn } from './reports/laidAgain';
 import { laidRows } from './reports/layoutDrop';
-import { gridRows, withGrips } from './reports/tableRows';
-import { IN_ITS_BLOCK, dragHint, useReportDrag, type TableDrag } from './reports/useLayoutMoves';
-import { folderOpen, laidDepth, nameWithoutCode } from '../../vendor/scm/lib/report-layout';
-import { placedBy } from '../../vendor/shared/report-laying';
+import { gridRows, withGrips, type RowPlace } from './reports/tableRows';
+import { ACROSS_BLOCKS, dragHint, useReportDrag, type TableDrag } from './reports/useLayoutMoves';
+import { blockShows, folderOpen, laidDepth, nameWithoutCode } from '../../vendor/scm/lib/report-layout';
+import { ownLines, placedBy, type PnlBlock } from '../../vendor/shared/report-laying';
 import { useReportRange } from './reports/useReportRange';
 import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
-import { monthsIn, namesOf, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, type PageFigures } from './departmentPnlPage';
+import { monthsIn, othersHold, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, withNames, type PageFigures } from './departmentPnlPage';
 import {
-  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole,
+  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, ordersFromWords, pctText, rateText, short, spanText, whole,
   withEstimateMeta, type Mode,
 } from './departmentPnlParts';
+import shell from './reports/ReportShell.module.css';
 import s from './Logistics.module.css';
 
 type DeptChoice = { value: string; label: string; kind: 'all' | DeptViewKind };
@@ -96,7 +101,7 @@ const RATE_LABEL: Record<RateKey, string> = { ga: 'G&A share percent', operation
 const UPDATING = 'The report is being updated — reload the page in a minute.';
 const DRAG = {
   parties: false, paused: false, shownBy: 'the Forecast P&L',
-  hint: dragHint(IN_ITS_BLOCK, 'every department, every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on All departments in Actual.'),
+  hint: dragHint(ACROSS_BLOCKS, 'every department, every company and the Forecast P&L', 'New groups, names and what each company shows are under Layout, on All departments in Actual.'),
 };
 
 function useParam(): [URLSearchParams, (k: string, v: string | null) => void] {
@@ -118,9 +123,7 @@ export const DepartmentPnlTab = () => {
   const wanted = params.get('dv');
   const known = plan.data != null && !plan.isPlaceholderData;
   const current = views.find((v) => v.value === wanted) ?? (known || !wanted ? views[0]! : null);
-  const picker = (
-    <ReportTool label="Department"><Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" /></ReportTool>
-  );
+  const picker = <Segmented options={views} value={current?.value ?? 'all'} onChange={(v) => setParam('dv', v === 'all' ? null : v)} label="Department" />;
   if (basis === 'actual' && current?.kind === 'all') return <PnLTab departmentPicker={picker} />;
   return <DepartmentPages plan={plan} current={current} basis={basis} picker={picker} />;
 };
@@ -135,7 +138,8 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const split = params.get('dsplit') === '1';
   const showPct = params.get('dpct') !== '0';
   const [showCodes, setShowCodes] = useShowCodes();
-  const [level, setLevel] = useState<Level>('all');
+  const [level, setLevel] = useReturnState<Level>('level', 'all');
+  const [setting, setSetting] = useState(false);
   const sheetView = kind === 'operation' && params.get('dop') === 'sheet';
   const onPage = kind != null && kind !== 'all' && !sheetView;
   const page = onPage && !plan.isPlaceholderData;
@@ -165,35 +169,44 @@ function DepartmentPages({ plan, current, basis, picker }: {
   const { later, ordered } = drag;
   const laid = useMemo(() => {
     if (!all.data || !isAllLaidOut(all.data)) return null;
-    const on = (p: DepartmentsAll) => allDepartmentsOn(p, later(p.layoutAsOf));
-    if (!months) return allLines(on(all.data));
-    const byMonth = allLinesBy([{ key: ALL_TOTAL, p: on(all.data) }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]);
-    return { ...byMonth, lines: ordered(byMonth.lines) };
+    const on = (read: DepartmentsAll) => allDepartmentsOn(read, later(read.layoutAsOf));
+    const p = on(all.data);
+    if (!months) return { p, ...allLines(p) };
+    const byMonth = allLinesBy([{ key: ALL_TOTAL, p }, ...months.map((m) => ({ key: m.column.key, p: on(m.p) }))]);
+    return { p, ...byMonth, lines: ordered(byMonth.lines) };
   }, [all.data, months, later, ordered]);
   const monthsPending = allMonths.length > 1 && !eachMonth.complete && eachMonth.error == null;
   const deptReady = dept.data != null && Array.isArray(dept.data.between) && (!units || dept.data.showrooms != null);
   const deptOn = useMemo(() => (dept.data && deptReady ? departmentOn(dept.data, later(dept.data.layoutAsOf)) : null), [dept.data, deptReady, later]);
   const deptDepth = page && deptOn ? Math.max(...Object.values(deptOn.tree).map(laidDepth)) : 0;
+  const sets = page && deptOn ? settingsOf(deptOn, ticked ? deptOn.showrooms : null) : [];
 
   return (
     <>
       <ReportToolbar>
         <FinanceDateRange label="Months" />
         {picker}
-        {units && ticked && (
-          <ReportTool label="Showrooms">
-            <TickBoxes options={units} ticked={ticked.map((u) => u.key)} onChange={(keys) => setParam('dsr', tickedParam(keys, units))} label="Showrooms" />
-          </ReportTool>
+        {units && ticked && <TickBoxes options={units} ticked={ticked.map((u) => u.key)} onChange={(keys) => setParam('dsr', tickedParam(keys, units))} label="Showrooms" />}
+        {kind === 'operation' && <Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" />}
+        {kind != null && <Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" />}
+        {kind != null && (
+          <DisplayTools>
+            {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
+            {page && <LevelTool depth={deptDepth} level={level} onLevel={setLevel} />}
+            <ReportSwitch on={showPct} onChange={(v) => setParam('dpct', v ? null : '0')}>{sheetView ? '% of DO' : kind === 'all' ? '% beside' : '% of sales'}</ReportSwitch>
+            {sheetView && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by region</ReportSwitch>}
+            {ticked && ticked.length > 1 && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by showroom</ReportSwitch>}
+            {(kind === 'all' || page) && <CodesSwitch on={showCodes} onChange={setShowCodes} />}
+          </DisplayTools>
         )}
-        {kind === 'operation' && <ReportTool label="View"><Segmented options={OP_VIEWS} value={sheetView ? 'sheet' : 'pnl'} onChange={(v) => setParam('dop', v === 'pnl' ? null : v)} label="Operation P&L or its sheet" /></ReportTool>}
-        {kind === 'all' && laid && <LevelTool depth={monthlyDepth(laid.lines)} level={level} onLevel={setLevel} />}
-        {page && <LevelTool depth={deptDepth} level={level} onLevel={setLevel} />}
-        {kind != null && <ReportTool label="Show"><Segmented options={MODES} value={mode} onChange={(v) => setParam('dm', v === 'single' ? null : v)} label="Whole range or by month" /></ReportTool>}
-        {kind != null && <ReportSwitch on={showPct} onChange={(v) => setParam('dpct', v ? null : '0')}>{sheetView ? '% of DO' : kind === 'all' ? '% beside' : '% of sales'}</ReportSwitch>}
-        {sheetView && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by region</ReportSwitch>}
-        {ticked && ticked.length > 1 && mode === 'months' && <ReportSwitch on={split} onChange={(v) => setParam('dsplit', v ? '1' : null)}>Split each month by showroom</ReportSwitch>}
-        {(kind === 'all' || page) && <CodesSwitch on={showCodes} onChange={setShowCodes} />}
+        {sets.length > 0 && (
+          <button type="button" className={`${shell.btn} ${setting ? shell.btnOn : ''}`} aria-expanded={setting} onClick={() => setSetting((x) => !x)}>
+            <Settings size={14} strokeWidth={1.75} aria-hidden />Settings
+          </button>
+        )}
+        <AboutFigures says={page && deptOn ? ratesSay(deptOn) : []} />
       </ReportToolbar>
+      {setting && sets.length > 0 && <section className={shell.toolbar} aria-label="Settings">{sets.map((x) => <div key={x.key} style={{ flexBasis: '100%' }}>{x.box}</div>)}</section>}
       {!r.usable && <ReportMessage>Pick dates.</ReportMessage>}
       {plan.isError && <ReportMessage tone="error">The departments could not be read — {plan.error instanceof Error ? plan.error.message : String(plan.error)}</ReportMessage>}
       {q.isError && <ReportMessage tone="error">The report could not be read — {q.error instanceof Error ? q.error.message : String(q.error)}</ReportMessage>}
@@ -201,7 +214,7 @@ function DepartmentPages({ plan, current, basis, picker }: {
       {((kind === 'all' && all.data && !laid) || (page && dept.data && !deptReady)) && <ReportMessage>{UPDATING}</ReportMessage>}
       {kind === 'all' && laid && monthsPending && <ReportMessage>Reading the months one by one — their columns come in once every month is read.</ReportMessage>}
       {kind === 'all' && eachMonth.error != null && <ReportMessage tone="error">A month could not be read — {eachMonth.error instanceof Error ? eachMonth.error.message : String(eachMonth.error)}</ReportMessage>}
-      {kind === 'all' && all.data && laid && <AllView p={all.data} months={months} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />}
+      {kind === 'all' && laid && <AllView p={laid.p} months={months} laid={laid} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />}
       {ticked?.length === 0 && <ReportMessage>Tick at least one.</ReportMessage>}
       {page && deptOn && ticked?.length !== 0 && (
         <DeptView p={deptOn} ticked={ticked} apart={apart != null} mode={mode} split={split} level={level} showPct={showPct} showCodes={showCodes} period={period} drag={drag.table} />
@@ -211,64 +224,77 @@ function DepartmentPages({ plan, current, basis, picker }: {
   );
 }
 
-const othersHold = (left: { expensesSen: number; otherIncomeSen: number }): string => {
-  const parts = [left.expensesSen !== 0 ? `${fmtMoney(left.expensesSen)} of expenses` : null, left.otherIncomeSen !== 0 ? `${fmtMoney(left.otherIncomeSen)} of other income` : null].filter((w) => w !== null);
-  return `RM ${parts.join(' and RM ')} with no showroom written on them`;
-};
-const withNames = (label: string, ticked: readonly ShowroomUnit[] | null): string => (ticked && ticked.length > 0 ? `${label}: ${namesOf(ticked, ', ')}` : label);
-
 type DetailOf = (keys: string[], title: string) => GridRow['detail'];
 type EstimateOf = (key: string) => GridRow['estimate'];
-function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf | null, showCodes: boolean, estimateOf: EstimateOf): GridRow[] {
+function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode) => Record<string, number>, detailOf: DetailOf, showCodes: boolean, estimateOf: EstimateOf): GridRow[] {
   return nodes.map((n) => (n.children.length > 0
-    ? { id: `${at}:${n.id}`, label: n.label, kids: nodeRows(at, n.children, cellsOf, detailOf, showCodes, estimateOf), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label) }
+    ? { id: `${at}:${n.id}`, label: n.label, kids: nodeRows(at, n.children, cellsOf, detailOf, showCodes, estimateOf), totalLabel: `Total ${n.label}`, cells: cellsOf(n), detail: detailOf(leafKeys(n), n.label) }
     : {
-      id: `${at}:${n.id}`, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf?.(leafKeys(n), n.label),
+      id: `${at}:${n.id}`, label: showCodes ? n.label : nameWithoutCode(n.label, n.code), cells: cellsOf(n), detail: detailOf(leafKeys(n), n.label),
       estimate: n.kind === 'account' ? estimateOf(n.key ?? n.code ?? n.id) : undefined,
     }));
 }
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
-const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, string | null]> =>
-  nodes.flatMap((n) => (n.kind === 'account' ? [[`${at}:${n.id}`, placedBy(n)] as [string, string | null]] : placesOf(at, n.children)));
+const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, RowPlace]> => nodes.flatMap((n) => {
+  if (n.kind !== 'account') return placesOf(at, n.children);
+  const code = placedBy(n);
+  return code === null ? [] : [[`${at}:${n.id}`, { code, home: n.home ?? null }] as [string, RowPlace]];
+});
 const withPct = (rows: GridRow[], base: Record<string, number>): GridRow[] =>
   rows.map((r) => ({ ...r, pct: pctOf(r.cells, base), ...(r.kids ? { kids: withPct(r.kids, base) } : {}) }));
 
-function PageRates({ p }: { p: DepartmentView }) {
+function settingsOf(p: DepartmentView, rooms: DepartmentView['showrooms']): Array<{ key: string; box: ReactNode }> {
   const r = p.rates;
-  const selling = p.dept === p.selling;
-  const merchandise = selling && p.basis === 'performance' && p.merchandiseAccounts.length > 0;
-  const parts: ReactNode[] = [];
-  if (p.dept === 'ga') parts.push(<RateBox key="ga" dept="ga" bp={r.gaBp} what="G&A share = sales excluding service ×" />);
-  if (p.dept === 'operation') {
-    parts.push(<RateBox key="op" dept="operation" bp={r.operationBp} what="Operation = sales excluding service ×" />);
-    parts.push(<span key="lg" className={s.rate}>Operation passes {rateText(r.logisticsBp)}% of the sales excluding service on to Logistics — the Logistics cost report&rsquo;s rate, set there.</span>);
+  const out: Array<{ key: string; box: ReactNode }> = [];
+  if (p.dept === 'ga') out.push({ key: 'ga', box: <RateBox dept="ga" bp={r.gaBp} what="G&A share = sales excluding service ×" /> });
+  if (p.dept === 'operation') out.push({ key: 'operation', box: <RateBox dept="operation" bp={r.operationBp} what="Operation = sales excluding service ×" /> });
+  if (p.dept === p.selling && p.basis === 'performance' && p.merchandiseAccounts.length > 0) {
+    out.push({ key: 'merchandise', box: <RateBox dept="merchandise" bp={r.merchandiseBp} what={`Merchandise (in place of ${p.merchandiseAccounts.join(', ')}) = sales excluding service ×`} /> });
   }
-  if (p.dept === 'logistics') parts.push(<span key="lg" className={s.rate}>Logistics is paid {rateText(r.logisticsBp)}% of the sales excluding service by Operation — the Logistics cost report&rsquo;s rate, set there.</span>);
-  if (p.dept === 'setupDismantle') parts.push(<span key="sd" className={s.rate}>Setup &amp; dismantle is paid {rateText(r.setupDismantleBp)}% of the sales excluding service — the Logistics cost report&rsquo;s fair rate, set there.</span>);
-  if (selling && p.between.length > 0) parts.push(<span key="pays" className={s.rate}>Pays the other departments a rate of its sales excluding service — set under G&amp;A, Operation and the Logistics cost report.</span>);
-  if (merchandise) parts.push(<RateBox key="m" dept="merchandise" bp={r.merchandiseBp} what={`Merchandise (in place of ${p.merchandiseAccounts.join(', ')}) = sales excluding service ×`} />);
-  return parts.length > 0 ? <div className={s.rates}>{parts}</div> : null;
+  if (p.operating) out.push({ key: 'operating', box: <OperatingRateBox rates={p.operating} /> });
+  if (rooms) out.push({ key: 'accounts', box: <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} /> });
+  if (p.basis === 'performance' && p.rebateRules != null) out.push({ key: 'rebates', box: <SupplierRebatesBox rules={p.rebateRules} /> });
+  return out;
 }
 
-const APART_WORDS: Partial<Record<DeptColumnKey, string>> = {
-  showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
-  exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
-  ga: "A line that names a showroom or a fair is on that one's page, not here.",
+function ratesSay(p: DepartmentView): string[] {
+  const r = p.rates;
+  if (p.dept === 'operation') return [`Operation passes ${rateText(r.logisticsBp)}% of the sales excluding service on to Logistics: the Logistics cost report’s rate, set there.`];
+  if (p.dept === 'logistics') return [`Logistics is paid ${rateText(r.logisticsBp)}% of the sales excluding service by Operation: the Logistics cost report’s rate, set there.`];
+  if (p.dept === 'setupDismantle') return [`Setup & dismantle is paid ${rateText(r.setupDismantleBp)}% of the sales excluding service: the Logistics cost report’s fair rate, set there.`];
+  return p.dept === p.selling && p.between.length > 0
+    ? ['Pays the other departments a rate of its sales excluding service, set on G&A and Operation under Settings, and in the Logistics cost report.']
+    : [];
+}
+
+const NAMED_ELSEWHERE = "A line that names a showroom or a fair is on that one's page, not here.";
+const APART_WORDS: Record<DeptBasis, Partial<Record<DeptColumnKey, string>>> = {
+  performance: {
+    showroom: "A showroom has the orders linked to it or sold at its venue, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have the orders linked to them or sold at their venue on their days, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
+  actual: {
+    showroom: "A showroom has what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, the lines that name it, the accounts kept to it and its orders' card fees, and pays the charges on its own sales. A line with none of these, such as display goods, stays in Others, spread to no showroom.",
+    exhibition: 'The fairs have what is invoiced on the orders sold there, the goods bought for those orders and their stock until delivered, and the lines that name them, whichever department booked them.',
+    ga: NAMED_ELSEWHERE,
+  },
 };
 
 function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales: boolean; apart: boolean }): string {
   const words: string[] = [];
   if (at.orders) {
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost — ${at.orders.counted.toLocaleString('en-US')} orders, ${at.orders.notDelivered.toLocaleString('en-US')} not yet delivered.`);
+    if (p.ordersFrom) words.push(ordersFromWords(p.ordersFrom));
     const other = notAsBooked(p);
     words.push(`Expenses: what the ${p.label} department booked, by journal date${other ? `, ${other}` : ''}.`);
-    if (p.tree.otherIncome.flatMap(leafKeys).some(isRebateKey)) {
+    if (Object.values(p.tree).flat().flatMap(leafKeys).some(isRebateKey)) {
       words.push("Other income adds each supplier rebate estimated from the month's bills from that supplier, and the display discount on the month's POs from it; the supplier's own credit notes are booked in Actual, not here.");
     }
   } else {
     words.push(`The books by journal date, month by month: the ${p.label} department's part of each account — the Chart of Accounts' Department column, a payroll line by the team it names, a recharge by its words.`);
   }
-  const apart = at.apart ? APART_WORDS[p.dept] : undefined;
+  const apart = at.apart ? APART_WORDS[p.basis][p.dept] : undefined;
   if (apart) words.push(apart);
   if (p.dept === 'ga') words.push("The HQ teams' pay is on rows of its own under the payroll account.");
   if (p.dept === 'setupDismantle') words.push("Its expenses are the fair transport accounts, whichever department booked them; the booth setup stays the selling department's. Its other income is what is billed for setup and dismantle: a bill line naming both.");
@@ -287,7 +313,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   const words = BASIS_WORDS[p.basis];
   const rooms = ticked ? p.showrooms : null;
   const f = useMemo(() => pageFigures(p, rooms, ticked ?? []), [p, rooms, ticked]);
-  const hasSales = rooms != null || f.tree.tradingIncome.length > 0 || f.tree.costOfSales.length > 0;
+  const hasSales = rooms != null || ownLines(f.tree, 'tradingIncome').length > 0 || ownLines(f.tree, 'costOfSales').length > 0;
   const paidByOthers = p.dept !== p.selling;
   const { columns, scopes } = useMemo(() => pageColumns({ months: p.months, mode, split, showPct, ticked: rooms ? ticked : null }), [p.months, mode, split, showPct, rooms, ticked]);
   const rows = useMemo<GridRow[]>(() => {
@@ -296,34 +322,32 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
     const totals = (cells: Readonly<Record<string, number>>): Record<string, number> => Object.fromEntries(keys.map((k) => [k, sumIn(cells, scope(k))]));
     const by = (figure: (m: DeptMonth) => number): Record<string, number> => totals(f.of(figure));
     const cellsOf = (n: DeptNode): Record<string, number> => totals(n.cells ?? {});
-    const sales = by((m) => m.salesSen);
-    const base = hasSales ? sales : by((m) => m.baseSen ?? 0);
+    const base = hasSales ? totals(f.sales) : by((m) => m.baseSen ?? 0);
     const nameOf = (key: string) => ticked?.find((u) => u.key === key)?.label ?? key;
     const sub = (colKey: string) => {
       const { months, units } = scope(colKey);
       const whose = units ? units.map(nameOf).join(' + ') : colKey === 'T' ? 'Total' : null;
       return whose ? `${whose} · ${spanText(months)}` : spanText(months);
     };
-    const detailIn = (b: DeptBlock): DetailOf => (accounts, title) => (colKey, close) => (
+    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 ? undefined : (colKey, close) => (
       <DeptLinesPanel title={title} sub={sub(colKey)} onClose={close}
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey).months), keys: accounts, showrooms: scope(colKey).units }} />
-    );
-    const opens = (b: DeptBlock) => !(fromOrders && (b === 'tradingIncome' || b === 'costOfSales'));
+    ));
     const standInOf = (key: string): string[] | null => (p.releaseEstimate && p.releaseEstimate.code === key ? p.releaseEstimate.standIn : null);
     const estimateOf: EstimateOf = (key) => {
       const partOf = (colKey: string) => monthsIn(f.estimated[key] ?? {}, scope(colKey));
       if (p.boothSetup?.code === key) return boothCells(keys, partOf);
       return p.commissionStandIn?.code === key ? standInCells(keys, partOf) : estimateCells(keys, partOf, standInOf(key));
     };
-    const group = (b: DeptBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow => ({
-      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(b, f.tree[b], cellsOf, opens(b) ? detailIn(b) : null, showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
-      ...(opens(b) ? { detail: detailIn(b)(f.tree[b].flatMap(leafKeys), totalLabel) } : {}),
-    });
+    const group = (b: PnlBlock, label: string, totalLabel: string, cells: Record<string, number>): GridRow | null => (blockShows(f.tree, b) ? {
+      id: b, label, totalLabel, kind: 'block', kids: withPct(nodeRows(b, f.tree[b], cellsOf, detailIn(b), showCodes, estimateOf), base), cells, pct: pctOf(cells, base),
+      detail: detailIn(b)(f.tree[b].flatMap(leafKeys), totalLabel),
+    } : null);
     const baseCells = f.of((m) => m.baseSen ?? 0);
     const between = by((m) => m.betweenSen);
     const gross = by((m) => m.grossSen);
     const net = by((m) => m.netSen);
-    const charges: GridRow = {
+    const charges: GridRow | null = f.between.length === 0 ? null : {
       id: 'between', ...CHARGES_WORDS, kind: 'block', cells: between, pct: pctOf(between, base),
       kids: f.between.map((n): GridRow => {
         const cells = cellsOf(n);
@@ -338,9 +362,10 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
     };
     const block = departmentBlockWords(f.name);
     return departmentRows({
-      tradingIncome: group('tradingIncome', fromOrders ? 'SALES (SALES ORDERS BY SO DATE)' : block.tradingIncome.label, block.tradingIncome.totalLabel, sales),
+      tradingIncome: group('tradingIncome', fromOrders ? 'SALES (SALES ORDERS BY SO DATE)' : block.tradingIncome.label, block.tradingIncome.totalLabel, by((m) => m.salesSen)),
       costOfSales: group('costOfSales', fromOrders ? "COST OF SALES (THE ORDERS' OWN)" : block.costOfSales.label, block.costOfSales.totalLabel, by((m) => m.costOfSalesSen)),
-      gross: hasSales ? { id: 'gross', label: 'GROSS PROFIT', kind: 'strong', cells: gross, pct: pctOf(gross, base) } : null,
+      gross: hasSales || blockShows(f.tree, 'tradingIncome') || blockShows(f.tree, 'costOfSales')
+        ? { id: 'gross', label: 'GROSS PROFIT', kind: 'strong', cells: gross, pct: pctOf(gross, base) } : null,
       between: charges,
       otherIncome: group('otherIncome', block.otherIncome.label, block.otherIncome.totalLabel, by((m) => m.otherIncomeSen)),
       expenses: group('expenses', block.expenses.label, block.expenses.totalLabel, by((m) => m.expensesSen)),
@@ -351,7 +376,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   }, [p, f, ticked, columns, scopes, fromOrders, showCodes, hasSales, paidByOthers]);
   const laid = useMemo(() => {
     if (!drag) return NOT_LAID;
-    const placed = new Map(Object.entries<DeptNode[]>(f.tree).flatMap(([b, nodes]) => placesOf(b, nodes)));
+    const placed = new Map(Object.entries(f.tree).flatMap(([b, nodes]) => placesOf(b, nodes)));
     return laidRows(drag.report, gridRows(rows, (id) => placed.get(id) ?? null), drag.moves.layout, drag.chart);
   }, [drag, f, rows]);
   const tot = (figure: (m: DeptMonth) => number) => sumIn(f.of(figure), scopes.get('T')!);
@@ -359,7 +384,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
   const tiles = departmentTiles({
     name: f.name, hasSales, paidByOthers, baseSub: `${words.sales}, the charges' base`,
     salesSub: fromOrders ? `${counted.toLocaleString('en-US')} order${counted === 1 ? '' : 's'} by SO date` : words.sales,
-    salesSen: tot((m) => m.salesSen), grossSen: tot((m) => m.grossSen), baseSen: tot((m) => m.baseSen ?? 0),
+    salesSen: sumIn(f.sales, scopes.get('T')!), grossSen: tot((m) => m.grossSen), baseSen: tot((m) => m.baseSen ?? 0),
     expensesSen: tot((m) => m.expensesSen), betweenSen: tot((m) => m.betweenSen), netSen: tot((m) => m.netSen),
   });
   const title = `Department P&L · ${withNames(p.label, ticked)} · ${words.name}`;
@@ -374,9 +399,6 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
       <ReportHeaderActions><ReportExports sheet={sheet} fileBase={`department-pnl-${p.dept}-${p.basis}-${p.from.slice(0, 7)}-${p.to.slice(0, 7)}`} /></ReportHeaderActions>
       <ReportTiles tiles={tiles} label={`${f.name} totals`} />
       {left && <ReportMessage>Others is not ticked: {othersHold(left)} are not in these figures.</ReportMessage>}
-      <PageRates p={p} />
-      {rooms && <ShowroomAccountsBox accounts={rooms.accounts} units={rooms.units} />}
-      {p.basis === 'performance' && p.rebateRules != null && <SupplierRebatesBox rules={p.rebateRules} />}
       {p.logisticsProblem && (p.dept === 'logistics' || p.dept === 'setupDismantle') && (
         <ReportMessage>The fairs could not be read — {p.logisticsProblem}. The in-house setup and dismantle trips count none.</ReportMessage>
       )}
@@ -456,8 +478,8 @@ function OperationView({ p, mode, split, showPct, period }: { p: DepartmentsOper
         .map((l) => ({ l, sen: sc.regions.reduce((x, r) => x + l.cells[r], 0) })).filter((x) => x.sen !== 0);
       if (picked.length === 0) return null;
       return (
-        <DrillPanel title={title} sub={scopeText(p, sc)} onClose={close} ledger={opLedger(picked.map((x) => x.l), sc.months)}
-          rows={picked.map(({ l, sen }) => opDrillRow(p, l, sen, sc.regions, rowKeys.length > 1 ? label(l.row) : null))} />
+        <OpLinesPanel p={p} title={title} sub={scopeText(p, sc)} lines={picked} regions={sc.regions} months={sc.months} onClose={close}
+          rowOf={(l) => (rowKeys.length > 1 ? label(l.row) : null)} />
       );
     };
     const money = (k: string): Record<string, number> => {

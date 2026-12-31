@@ -10,7 +10,7 @@
 // snapshot too, and runs live only when this order was saved after it.
 // Undo: SO_COVERAGE_FROM_SNAPSHOT = false (owner 2026-11-10 kept it LIVE).
 //
-//   snapshot fresh (<= LIST_MRP_MAX_AGE_MS) -> serve it, no computation
+//   snapshot fresh (<= listMrpMaxAgeMs) -> serve it, no computation
 //   snapshot missing / older         -> live run, said so on screen
 //   ?refresh=1, snapshot >= 60 s old -> one live run, stored as the new snapshot
 //   ?refresh=1, snapshot <  60 s old -> the snapshot (someone just refreshed)
@@ -24,11 +24,14 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the untyped supabase-js client and Hono context this SCM tree passes around (see companyScope.ts header). */
 import type { MrpResult } from '../routes/mrp';
 import { activeCompanyId } from './companyScope';
-import { OFFICE_HOURS_REFRESH_MIN } from './cron-cadence';
+import { OFFICE_HOURS_REFRESH_MIN, planningRefreshStepMin } from './cron-cadence';
 import { liveMrpStartedAfter, sharedLiveMrp } from './live-mrp-memo';
 import { MRP_REFRESH_COMPANY_IDS, readListMrpComputedAt, readListMrpSnapshot, storeListMrpSnapshot } from './mrp-snapshot';
 
-export const LIST_MRP_MAX_AGE_MS = (OFFICE_HOURS_REFRESH_MIN + 15) * 60_000;
+const REFRESH_GRACE_MIN = 15;
+export const LIST_MRP_MAX_AGE_MS = (OFFICE_HOURS_REFRESH_MIN + REFRESH_GRACE_MIN) * 60_000;
+/** How old a snapshot may get: until its next scheduled refresh plus the grace, so 45 min in office hours and 75 at night and on Sunday. */
+export const listMrpMaxAgeMs = (computedAtMs: number): number => (planningRefreshStepMin(computedAtMs) + REFRESH_GRACE_MIN) * 60_000;
 export const SO_COVERAGE_FROM_SNAPSHOT: boolean = true;
 export const LIST_MRP_REFRESH_MIN_MS = 60_000;
 
@@ -79,7 +82,7 @@ export function decideListMrp(computedAt: string | null, refresh: boolean, nowMs
   const t = computedAt ? Date.parse(computedAt) : NaN;
   if (!Number.isFinite(t)) return { use: 'live', reason: 'missing' };
   const age = nowMs - t;
-  if (age > LIST_MRP_MAX_AGE_MS) return { use: 'live', reason: 'stale' };
+  if (age > listMrpMaxAgeMs(t)) return { use: 'live', reason: 'stale' };
   if (refresh && age >= LIST_MRP_REFRESH_MIN_MS) return { use: 'live', reason: 'refresh' };
   return { use: 'snapshot' };
 }
@@ -133,7 +136,7 @@ export async function resolveListMrp(
   return { result, meta: { asOf, source: 'live', fallback: reason, failed: false } };
 }
 
-/** The MRP run the SO detail coverage uses: the fresh list snapshot unless this order was saved after it. */
+/** The MRP run one document's coverage uses (SO detail; PO, GRN and PI detail): the fresh list snapshot unless this document was saved after it. */
 export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: () => number): Promise<MrpResult> {
   const companyId: number | null = activeCompanyId(c) ?? null;
   if (SO_COVERAGE_FROM_SNAPSHOT) {
@@ -146,7 +149,7 @@ export async function coverageMrp(sb: any, c: any, savedAt: string | null, now: 
 }
 
 /** The run as the promise shape the resolvers already await (rejects when it failed). */
-export function listMrpResult(p: Promise<ListMrp>): Promise<MrpResult> {
+export function listMrpResult(p: Promise<Pick<ListMrp, 'result'>>): Promise<MrpResult> {
   return p.then((m) => {
     if (!m.result) throw new Error('mrp_unavailable');
     return m.result;

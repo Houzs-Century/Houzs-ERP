@@ -21,9 +21,8 @@
 // Auth: same as mfg-sales-orders write routes — supabaseAuth on every endpoint.
 // ANTHROPIC_API_KEY is OPTIONAL on the Houzs Env: when absent /extract returns
 // 503 anthropic_key_missing — it must not break the worker or tsc.
-// Crons (wired in backend/src/index.ts scheduled()): the keep-warm cron
-// (warmCatalogCacheForCron) fires during showroom hours so the catalog prompt
-// cache rarely goes cold, and the weekly distill cron (distillAllSalespersonRules,
+// The scan screens warm the prompt cache when they open (POST /warm). Cron (wired
+// in backend/src/index.ts scheduled()): the weekly distill (distillAllSalespersonRules,
 // Sunday-gated in the 02:00 UTC slot) re-distills every rep's rules plus the
 // cross-rep __GLOBAL__ alias dictionary AND __GLOBAL_RULES__ shared rules. The
 // per-confirm fire-and-forget distill remains the primary fast learning path.
@@ -63,6 +62,7 @@ import { snapshotDraftBaseline, LEARNING_POOL_BASELINE_FILTER } from '../lib/sca
 import { isDroppedBlankLine } from '../lib/scan-slip-fields';
 import { ttlCached } from '../lib/ttl-cache';
 import { keepScanFile, linkScanFiles } from '../lib/scan-files';
+import { salesRepScanJobFilter } from '../lib/so-self-scope';
 import { variantNotAllowedSentence } from '../lib/allowed-options-check';
 import {
   CLAUDE_MODEL,
@@ -565,12 +565,6 @@ async function warmCatalogCache(
   }
 }
 
-export async function warmCatalogCacheForCron(env: Env): Promise<WarmResult> {
-  const branding = await getBranding(env);
-  return warmCatalogCache(getSupabaseService(env), env.DB, env.ANTHROPIC_API_KEY, branding.companyName, null,
-    { env, feature: 'cache_warm', model: scanSoModel(env), companyId: null, userId: null, waitUntil: null });
-}
-
 const buildSystemPrompt = (companyName: string) => `You extract structured data from photos of HANDWRITTEN showroom sale-order slips at ${companyName}, a Malaysian furniture retailer. The slips are carbon-copy order forms (Zanotti / AKEMI style): a printed header block (customer name, contact, address, delivery date) filled in by hand, a handwritten line-item table (description, qty, price), and a footer with totals, deposit, payment method, and the salesperson's name.
 
 The handwriting is often rushed, slanted, abbreviated, and mixed-case. Phone photos may be skewed, shadowed, or low-contrast. Read carefully; prefer extracting a raw transcription over guessing.
@@ -791,7 +785,7 @@ type ExtractedSlip = {
 
 type Warning = { field: string; value: string; message: string; lineIdx?: number };
 
-function normalizeSlip(raw: unknown): ExtractedSlip {
+export function normalizeSlip(raw: unknown): ExtractedSlip {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
   const str = (v: unknown): string | null =>
     typeof v === 'string' && v.trim() !== '' ? v : null;
@@ -3454,6 +3448,8 @@ scanSo.get('/jobs', async (c) => {
     .order('created_at', { ascending: false })
     .limit(20);
   if (rep) q = q.ilike('salesperson', ilikeExact(rep));
+  const mine = await salesRepScanJobFilter(c);
+  if (mine) q = q.or(mine);
   const { data, error } = await q;
   if (error) {
     if (isMissingTable(error)) return c.json({ error: 'table_missing', reason: SCAN_JOBS_MISSING_MSG }, 503);
@@ -3473,12 +3469,12 @@ scanSo.get('/jobs/:id', async (c) => {
     } catch {
     }
   });
-  const { data, error } = await scopeToCompany(svc
+  const mine = await salesRepScanJobFilter(c);
+  const byId = scopeToCompany(svc
     .from('scan_jobs')
     .select('id, status, salesperson, so_doc_no, linked_doc_no, document_type, error, sample_id, duplicate_of, image_keys, created_at, updated_at')
-    .eq('id', id), c)
-    .limit(1)
-    .maybeSingle();
+    .eq('id', id), c);
+  const { data, error } = await (mine ? byId.or(mine) : byId).limit(1).maybeSingle();
   if (error) {
     if (isMissingTable(error)) return c.json({ error: 'table_missing', reason: SCAN_JOBS_MISSING_MSG }, 503);
     return c.json({ error: 'query_failed', reason: 'Could not load the scan job. Please try again.' }, 500);

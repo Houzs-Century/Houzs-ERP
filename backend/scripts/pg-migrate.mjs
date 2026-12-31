@@ -24,7 +24,7 @@ import {
   isGenesisTracker,
   planMigrationChecksums,
 } from "./lib/migration-checksum.mjs";
-import { loadAppliedMigrationRows } from "./lib/migration-tracker.mjs";
+import { loadAppliedMigrationRows, signalSchemaReload } from "./lib/migration-tracker.mjs";
 import { RETIRED_MIGRATIONS } from "./lib/migration-retirements.mjs";
 
 const DRY = process.argv.includes("--dry-run");
@@ -363,6 +363,7 @@ for (const { file, storedChecksum } of runs) {
       await tx.unsafe("RESET search_path");
       for (const s of stmts) await tx.unsafe(s);
       await recordApplied(tx, file, storedChecksum);
+      await signalSchemaReload(tx);
     });
     console.log(
       `  APPLIED ${file.filename} (${stmts.length} statements, ${file.checksum})`,
@@ -375,22 +376,7 @@ for (const { file, storedChecksum } of runs) {
     process.exit(1);
   }
 }
-// A DROP/CREATE VIEW in a migration (money 0305, item-code 0307) leaves the
-// hosted PostgREST schema cache STALE — it keeps serving the old view shape, so
-// endpoints reading the recreated view return empty / HTTP 416 until someone
-// reloads it by hand. Signal a reload on EVERY successful deploy so the COMMON
-// case — a NEW column/view that PostgREST has simply not noticed — self-heals.
-// Best-effort and last: the migrations are already committed, and a failed
-// NOTIFY (or a PostgREST that ignores it) must never fail the deploy.
-try {
-  await pg.unsafe("NOTIFY pgrst, 'reload schema'");
-  await pg.unsafe("NOTIFY pgrst, 'reload config'");
-  console.log("PostgREST schema-cache reload signalled");
-} catch (err) {
-  console.warn(`PostgREST reload NOTIFY failed (non-fatal): ${err?.message ?? err}`);
-}
-
-// BUT `NOTIFY reload schema` reloads PostgREST's schema MODEL, and that is NOT
+// `NOTIFY reload schema` reloads PostgREST's schema MODEL, and that is NOT
 // the whole failure. In the 2026-08-18 "Sales Orders list shows ZERO" incident
 // (#2450, docs/so-list-postgrest-stale-coe.md) 0305 DROP+CREATE'd 11 views; the
 // pgrst_ddl_watch trigger DID fire and the model DID reload, yet PostgREST kept
@@ -399,7 +385,7 @@ try {
 // pool — only a connection RECYCLE (reload-postgrest-schema.yml with
 // recycle=true) or a Supabase project restart did, and it was invisible for a
 // day because it deployed off-hours. So when THIS deploy's applied batch
-// DROP/CREATE'd a view, do not let the NOTIFY above pose as the all-clear:
+// DROP/CREATE'd a view, do not let the NOTIFY pose as the all-clear:
 // name the views and the escalation, loudly, so the operator verifies the live
 // list rather than assuming it healed. This is a WARNING only — no recycle is
 // forced into the deploy, because a blanket pg_terminate_backend of PostgREST's

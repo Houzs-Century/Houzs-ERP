@@ -63,6 +63,7 @@ describe('the Trade finance table', () => {
     render(<TradeFinanceDialog onClose={() => {}} canWrite />);
     expect(screen.getByText('460-0009 · TRADE FINANCE - SAMPLE BANK')).toBeTruthy();
     expect(screen.getByText('Owed today RM 900.00')).toBeTruthy();
+    expect(screen.getByText(/are drawn in the month its payment term gives, not on the due date of the bill/)).toBeTruthy();
     expect((screen.getByLabelText('460-0009 tenor in days') as HTMLInputElement).placeholder).toBe('60');
     expect((screen.getByLabelText('460-0009 interest per draw') as HTMLInputElement).placeholder).toBe('1.00');
     expect((screen.getByLabelText('Alpha Trading 2026-12 drawn') as HTMLInputElement).checked).toBe(true);

@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { isTodo } from "../components/noticeTodo";
 import { announcementFeedKey, useAnnouncementBanner, type BannerResponse } from "../components/useAnnouncementBanner";
+import { afterTheScreen } from "../lib/sideRequests";
 import { useVisiblePoll } from "../lib/visiblePoll";
 
 const POLL_MS = 180_000;
@@ -12,7 +13,7 @@ export function useSystemNotices() {
   const { user } = useAuth();
   const query = useQuery({
     queryKey: SYSTEM_NOTICES_KEY,
-    queryFn: () => api.get<BannerResponse>("/api/announcements/banner?scope=system"),
+    queryFn: () => afterTheScreen(() => api.get<BannerResponse>("/api/announcements/banner?scope=system")),
     staleTime: POLL_MS,
     enabled: !!user?.id,
   });

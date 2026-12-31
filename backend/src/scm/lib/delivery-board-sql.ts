@@ -81,10 +81,9 @@ dos AS (SELECT ${DO_COLS} FROM scm.delivery_orders WHERE so_doc_no IN (SELECT do
 live_dos AS (SELECT id FROM dos WHERE $2::boolean AND upper(coalesce(status::text, '')) <> 'CANCELLED' AND coalesce(so_doc_no, '') <> ''),
 -- netDeliveredBySoItem: DO lines linked by so_item_id, with the parent DO status.
 linked AS (
-  SELECT l.id, CASE WHEN $2::boolean THEN l.so_item_id::text ELSE (SELECT i.id FROM items i WHERE i.line_id = l.so_item_id) END AS so_item_id,
-         l.qty, d.status AS parent_status, (d.id IS NOT NULL) AS has_parent
-    FROM scm.delivery_order_items l LEFT JOIN scm.delivery_orders d ON d.id = l.delivery_order_id
-   WHERE l.so_item_id IN (SELECT line_id FROM items)
+  SELECT l.id, i.id AS so_item_id, l.qty, d.status AS parent_status, (d.id IS NOT NULL) AS has_parent
+    FROM items i JOIN scm.delivery_order_items l ON l.so_item_id = i.line_id
+    LEFT JOIN scm.delivery_orders d ON d.id = l.delivery_order_id
 ),
 -- loadUnlinkedDoCoverage: DO lines with no so_item_id under the orders' DOs.
 unlinked AS (

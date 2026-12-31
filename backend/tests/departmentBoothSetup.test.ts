@@ -12,6 +12,7 @@ import { Hono } from 'hono';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import type { BoothSetup } from '../src/services/fairForecastMonths';
+import { openAll } from './lib/departmentFigures';
 
 const { fairsRead } = vi.hoisted(() => ({ fairsRead: vi.fn() }));
 vi.mock('../src/services/fairForecastMonths', async (importOriginal) => ({ ...(await importOriginal() as object), boothSetups: fairsRead }));
@@ -148,6 +149,7 @@ describe("the booth set up on orders: Project Overview's Setup, each fair in the
     expect(leaf(all.blocks.expenses, '900-B003').cells).toEqual({ exhibition: 512_100, total: 512_100 });
     expect(all.boothSetup).toEqual({ code: '900-B003' });
     expect(all.estimated.total['900-B003']).toEqual({ '2026-12': 55_000 });
+    expect((await openAll(get, '/lines', all, RANGE)).wrong).toEqual([]);
     for (const d of ['exhibition', 'ga']) {
       const own = (await get(`/dept?d=${d}&dbasis=performance${RANGE}`)).body;
       expect(all.totals[d].netProfitSen, d).toBe(own.perMonth.reduce((x: number, m: any) => x + m.netSen, 0));

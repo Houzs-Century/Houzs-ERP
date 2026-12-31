@@ -16,6 +16,7 @@ import type { Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import type { ScanFileKind } from '../lib/scan-files';
+import { salesRepScanBlocked } from '../lib/so-self-scope';
 
 const COLS = 'id, kind, mime, size_bytes, uploaded_by, created_at';
 
@@ -35,6 +36,7 @@ export const listScanFilesHandler = async (kind: ScanFileKind, c: Ctx): Promise<
   if (!documentId) return notFound(c);
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  if (await salesRepScanBlocked(c, kind, documentId)) return notFound(c);
   const { data, error } = await c.get('supabase').from('scan_files').select(COLS)
     .eq('company_id', co.companyId).eq('kind', kind).eq('document_id', documentId)
     .order('created_at', { ascending: true });
@@ -48,10 +50,11 @@ export const scanFileContentHandler = async (kind: ScanFileKind, c: Ctx): Promis
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
-  const { data: row, error } = await sb.from('scan_files').select('id, storage_key, mime')
+  const { data: row, error } = await sb.from('scan_files').select('id, storage_key, mime, document_id')
     .eq('company_id', co.companyId).eq('kind', kind).eq('id', id).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (!row) return notFound(c);
+  if (await salesRepScanBlocked(c, kind, (row as { document_id: string | null }).document_id)) return notFound(c);
   const bucket = c.env.SO_ITEM_PHOTOS;
   if (!bucket) return c.json({ error: 'r2_not_configured' }, 500);
   const obj = await bucket.get(String((row as Row).storage_key));

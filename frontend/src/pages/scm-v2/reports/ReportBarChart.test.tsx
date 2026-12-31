@@ -19,7 +19,7 @@ vi.mock('../../../vendor/scm/lib/dashboard-queries', async (orig) => ({
 }));
 
 import { nextChartWindow, windowMonths } from './chartWindow';
-import { ReportBarChart, chartMonths, thousands, useChartMonths, useChartPeriods } from './ReportBarChart';
+import { ReportBarChart, chartMonths, pnlBars, thousands, useChartMonths, useChartPeriods } from './ReportBarChart';
 import { pnlChartMonth } from '../Reports';
 
 describe('which months a chart shows', () => {
@@ -40,6 +40,11 @@ describe('which months a chart shows', () => {
     expect(thousands(-1_250_000)).toBe('(13)');
     expect(thousands(40_000)).toBe('0.4');
   });
+});
+
+test("the net margin is of the sales every % is of, whatever the layout has among the income (owner 2026-12-29)", () => {
+  const month = { salesSen: 10_400_000, costOfSalesSen: 5_800_000, expensesSen: 2_500_000, netProfitSen: 1_900_000 };
+  expect([10_000_000, 0].map((baseSen) => pnlBars(month, baseSen).bottom[1])).toEqual([{ label: 'Net margin', value: '19.0%', loss: false }, { label: 'Net margin', value: '—', loss: false }]);
 });
 
 const Where = () => {

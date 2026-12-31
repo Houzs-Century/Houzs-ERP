@@ -264,7 +264,10 @@ describe('attachSoLines — one line shape for the screen and the file', () => {
 
 describe('the list page reads lines through the same attach', () => {
   it('GET / attaches lines with attachSoLines, reusing the builder\'s delivered reading', () => {
-    expect(routeSource).toContain('const prior = await buildSoListRows(sb, c, rows);');
+    expect(routeSource).toContain('const prior = await buildSoListRows(sb, c, rows, { lines: wantLines });');
     expect(routeSource).toContain('const withLines = await attachSoLines(sb, c, rows, prior);');
+  });
+  it('GET / leaves the lines out only when the caller asks for none', () => {
+    expect(routeSource).toContain("const wantLines = paginate && c.req.query('lines') !== '0';");
   });
 });

@@ -1,0 +1,17 @@
+/* What a toolbar's button opens under itself (ToolbarPop.tsx), at the spot lib/popoverPlacement measures. On <body>, so the
+   colours' root is on it too (finance/finance-ui.module.css). */
+.pop {
+  position: fixed; z-index: 1000; box-sizing: border-box; max-width: min(420px, calc(100vw - 16px)); padding: 14px 16px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 14px;
+  background: var(--fin-surface); border: 1px solid var(--fin-line); border-radius: 10px; box-shadow: var(--fin-pop-shadow);
+}
+.pop:focus { outline: none; }
+
+.about {
+  width: 32px; height: 32px; display: inline-grid; place-items: center; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none;
+  color: var(--fin-muted); cursor: pointer;
+}
+.about:hover { color: var(--fin-petrol); background: var(--fin-paper); }
+
+.says { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.5; color: var(--fin-text); }
+@media (max-width: 639px) { .says { flex-basis: 100%; font-size: 13px; } }

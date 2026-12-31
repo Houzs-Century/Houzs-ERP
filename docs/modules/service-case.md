@@ -75,6 +75,20 @@ follows the new SLA at once.
   unresolved-SO case is visible to anyone the **company** predicate admits
   (no agent test). `assr_case_access` is a 6th arm granting named staff
   (+upline) visibility without taking an assignee/salesperson slot.
+- **Order search at intake** (`GET /api/assr/search-so`, desktop and phone):
+  service staff search every order of their companies. A salesperson (not
+  `manage`, a director, `scm.so.view_all` or ticked to see every salesperson's
+  orders) gets ERP orders by the Sales Order list's rule (own, downline,
+  shared, open to all) and AutoCount orders carrying their own or downline's
+  name; any other AutoCount order appears only for its whole order or reference
+  number, without the phone (`services/assrOrderReach.ts`). `POST
+  /resync-so/:docNo` answers them with the number only; it works while
+  `AUTOCOUNT_SYNC_DISABLED` is on (that stops only the scheduled pull).
+- `GET /api/assr/lookup-items/:docNo` answers 404 for an order of a company the
+  caller is not granted.
+- A case id in the path is digits only; anything else that starts like a number
+  is 404. Archiving a file or note, and changing a file's customer visibility,
+  need the caller to see that case.
 - `/my-cases` answers "did I raise or am I named on this" — `created_by` in
   subtree OR legacy `sales_agent` text match — a different, narrower question
   than the main list.
@@ -98,7 +112,7 @@ follows the new SLA at once.
   deliberately absent from `PATCH_FIELDS`.
 - `items[]` is NOT required at create — a case need not be about a defective
   product. Create refuses a duplicate open case for the same
-  `item_code`+`doc_no` (409 `duplicate_open_case`).
+  `item_code`+`doc_no` (409 `duplicate_open_case`). The warning (here and on `GET /api/assr/so-cases/:docNo`) reaches every asker; complaint text, customer name, item and raiser go only to someone whose order list shows the order or who may open that case (`openCasesForAsker`).
 - Completing a case opened from a driver's Problem (delivery-to-invoice switch on) counts that delivery as delivered and runs the order's invoice (`onServiceCaseCompleted`; it never blocks the completion); see `docs/modules/delivery-invoice-flow.md`.
 - A crew report (Problem, or "Delivered with issue" at POD / job stop) opens no case by itself. The office button on Delivery Problems, the DO and the SO (desktop and phone) and in the Last Mile drawer opens the New Service Case form filled from it: `GET /api/assr/delivery-issue/:id` reads only, and Cancel leaves nothing. Create Case posts that form to `POST /api/assr` with `delivery_issue_id`; `createCaseForDeliveryIssue` (`scm/lib/delivery-issue.ts`) keeps the report's own order, DO and company, links the case and files the photos as `complaint`. A `delivery_issue_id` without the form answers 400 `case_form_required`. The category is the active Service Maintenance entry that matches the report by name, then by slug (`deliveryIssueCategory`: damaged -> Handling damage, wrong item -> Incorrect Item Delivered, missing part -> Missing / Short Items, else Others).
 - Back on a case returns to the page it was opened from, named on the button ("Delivery Problems", "Delivery Order", "Sales Order"); opened any other way it goes to the case list. "Opened from <DO>" in its header is `opened_from` on the detail read.
@@ -123,7 +137,7 @@ follows the new SLA at once.
   unmuted assignee. Grouped one notice per (recipient set, event), so one scan
   is one banner item however many cases fired. A breach is category `WARNING`;
   the half-time and approaching-breach timers are `GENERAL`.
-- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+- The daily digest runs at 10:03 and 10:33 MYT, in the `3,33` cron slot; the
   second run posts only if that day has no digest notice yet.
 - **Escalation is an in-app notice** (`assrEscalation.ts`, more than 24 h past
   the deadline): the assignee AND the assignee's direct manager; no active,

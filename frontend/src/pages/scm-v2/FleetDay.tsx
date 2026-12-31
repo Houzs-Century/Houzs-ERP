@@ -75,7 +75,7 @@ import { useRemarkFlags } from '../../vendor/scm/lib/delivery-remarks-queries';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './fleet-day/Panels';
 import { attentionRowsOf, availabilityOf, boardMapHeight, fleetSplitOf, progressRowsOf } from './fleet-day/control-room';
-import { loadOf, useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
+import { listReadOf, loadOf, useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
 const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
@@ -131,7 +131,8 @@ export function FleetDay() {
   const day = useLastMileDay(date, warehouseId);
   const { query, load, ordersLoad, reload, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps } = day;
   const boardRefresh = useBoardRefresh({ changeFeed: false, countsState: null });
-  const { data: helpers = [] } = useHelpers();
+  const helpersQuery = useHelpers();
+  const { data: helpers = [] } = helpersQuery;
   const leave = useDriverLeave();
   const staff = useStaffLookup();
   const remarkFlags = useRemarkFlags();
@@ -575,7 +576,10 @@ export function FleetDay() {
               />
             </BoardPanel>
             <BoardPanel title="Lorries and crew free" count={null} tone="default" right={null}>
-              <AvailableList data={availability} load={load} onRetry={reload} leaveLoad={loadOf(leave)} onRetryLeave={() => void leave.refetch()} />
+              <AvailableList
+                data={availability} load={load} onRetry={reload} leaveLoad={loadOf(leave)} onRetryLeave={() => void leave.refetch()}
+                lists={{ drivers: day.driversRead, helpers: listReadOf(helpersQuery), lorries: day.lorriesRead }}
+              />
             </BoardPanel>
           </div>
 

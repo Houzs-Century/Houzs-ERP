@@ -6,6 +6,7 @@ import {
   type DeliveredDo,
 } from '../routes/po-so-coverage';
 import type { ListMrp } from './list-mrp-source';
+import { startPoPageReads } from './po-page-reads';
 
 /* Collapsed "Assigned SO" column (owner 2026-07-31): a PI inherits its parent
    PO's Assigned SO(s). Resolve the parent PO through the SAME chain the per-line
@@ -60,9 +61,10 @@ export async function attachPiAssignedSos(
     }
     /* "Delivered" column (owner 2026-07-31): the DO(s) that shipped the goods,
        per CODE via the SAME pi → grn → PO chain, filtered to the PI's codes. */
+    const reads = startPoPageReads(sb, c, poIds);
     const [originsByPo, deliveredByPoCode] = await Promise.all([
-      resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp),
-      resolveDeliveredByCodeForPos(sb, c, poIds),
+      resolvePoSoCoveragePerSkuForPos(sb, c, poIds, listMrp, reads),
+      resolveDeliveredByCodeForPos(sb, c, poIds, reads),
     ]);
     return rows.map((r) => {
       const poId = r.grn_id ? poByGrn.get(r.grn_id) : undefined;

@@ -8,8 +8,9 @@
      • notes that take a deposit back in parts release exactly its cost
        between them;
      • an invoice posted before its company booked a cost is posted again with
-       it — the old entry reversed on its own day — and one a note already
-       stands against is left alone.
+       it — the old entry reversed on its own day — and so is every note posted
+       against it, each releasing its share in the order they were posted
+       (owner 2026-12-29: 2990 at 55%).
    Same fake-PostgREST harness as tests/depositInvoiceCloseout.test.ts. */
 
 import { describe, expect, test } from 'vitest';
@@ -17,6 +18,7 @@ import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { bookSoPaymentBestEffort } from '../src/scm/lib/so-payment-row';
 import { postSiRevenue } from '../src/scm/lib/post-si-revenue';
 import { repostDepositInvoiceCost } from '../src/acc/deposit-invoices';
+import { takeFromDepositInvoices } from '../src/acc/deposit-refunds';
 import { depositCostReleaseSen, depositCostSen } from '../src/acc/deposit-cost';
 
 const CO = 2;
@@ -55,6 +57,8 @@ const payment = (id: string, amountSen: number, paidAt: string): Row => ({
   id, so_doc_no: SO, paid_at: paidAt, method: 'cash', merchant_provider: null, amount_sen: amountSen, created_by: 'u-1', company_id: CO,
 });
 const dis = (sb: Sb) => sb.tables.acc_deposit_invoices as Row[];
+const cns = (sb: Sb) => sb.tables.acc_credit_notes as Row[];
+const booksCost = (sb: Sb, pct: number) => { (sb.tables.acc_company_settings as Row[])[0]!.deposit_cost_pct = pct; };
 const jes = (sb: Sb) => sb.tables.journal_entries as Row[];
 const linesOf = (sb: Sb, jeNo: string) => {
   const je = jes(sb).find((j) => j.je_no === jeNo)!;
@@ -152,9 +156,9 @@ describe('posting an older invoice again with its cost', () => {
     const sb = harness(null);
     await twoDeposits(sb);
     const oldJe = String(dis(sb)[0]!.je_no);
-    (sb.tables.acc_company_settings as Row[])[0]!.deposit_cost_pct = 34;
+    booksCost(sb, 34);
     const r = await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' });
-    expect(r).toMatchObject({ ok: true, status: 'reposted', oldJeNo: oldJe, costSen: 34_000 });
+    expect(r).toMatchObject({ ok: true, status: 'reposted', oldJeNo: oldJe, costSen: 34_000, notes: [] });
     const di = dis(sb)[0]!;
     expect(di.cost_sen).toBe(34_000);
     expect(di.je_no).not.toBe(oldJe);
@@ -172,13 +176,73 @@ describe('posting an older invoice again with its cost', () => {
     expect(await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' })).toEqual({ ok: true, status: 'not_needed', why: 'its cost is already recorded' });
   });
 
-  test('an invoice a note already stands against is left alone; a company booking no cost is refused', async () => {
+  test('an invoice its final invoice already closed is posted again with its note, which releases the cost on its own day; nothing else moves', async () => {
     const sb = harness(null);
     await twoDeposits(sb);
     finalInvoice(sb);
     await postSiRevenue(sb, SI);
-    (sb.tables.acc_company_settings as Row[])[0]!.deposit_cost_pct = 34;
-    expect(await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' })).toEqual({ ok: true, status: 'noted', why: 'a note stands against it (2990-CN-2610-001)' });
+    const sales = () => ['300-0000', '500-0003', '509-0000'].map((code) => standing(sb, code));
+    const before = sales();
+    const cn = cns(sb).find((n) => n.source_doc_no === '2990-DI-2609-001')!;
+    const oldCnJe = String(cn.je_no);
+    const untouched = jes(sb).filter((j) => /-002$/.test(String(j.source_doc_no))).map((j) => ({ ...j }));
+    booksCost(sb, 55);
+
+    const r = await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' });
+    expect(r).toMatchObject({ ok: true, status: 'reposted', costSen: 55_000, notes: [{ noteNumber: '2990-CN-2610-001', oldJeNo: oldCnJe, jeNo: cn.je_no }] });
+    expect(cn.je_no).not.toBe(oldCnJe);
+    expect(linesOf(sb, String(dis(sb)[0]!.je_no)).map((l) => [l.code, l.dr, l.cr])).toEqual([
+      ['300-0000', 100_000, 0], ['509-0000', 0, 100_000], ['619-0000', 55_000, 0], ['410-0080', 0, 55_000],
+    ]);
+    expect(linesOf(sb, String(cn.je_no))).toEqual([
+      { code: '509-0000', dr: 100_000, cr: 0, party: null },
+      { code: '300-0000', dr: 0, cr: 100_000, party: 'cust-larding' },
+      { code: '410-0080', dr: 55_000, cr: 0, party: null },
+      { code: '619-0000', dr: 0, cr: 55_000, party: null },
+    ]);
+    const contra = jes(sb).find((j) => j.source_type === 'CN_REVERSAL')!;
+    expect(contra).toMatchObject({ entry_date: '2026-10-10', narration: `Reversal of ${oldCnJe} — credit note 2990-CN-2610-001 posted again with the cost it releases` });
+    const fresh = jes(sb).find((j) => j.je_no === cn.je_no)!;
+    expect(fresh.entry_date).toBe('2026-10-10');
+    expect(String(fresh.narration)).toMatch(/ — posted again with the cost it releases$/);
+    expect(sales()).toEqual(before);
+    expect([standing(sb, '619-0000'), standing(sb, '410-0080')]).toEqual([0, 0]);
+    expect(jes(sb).filter((j) => /-002$/.test(String(j.source_doc_no)))).toEqual(untouched);
+  });
+
+  test('two notes against one invoice release exactly its cost between them, in the order they were posted, not by number', async () => {
+    const sb = harness(null);
+    await twoDeposits(sb);
+    const take = (amountSen: number, noteDate: string, paymentId: string) => takeFromDepositInvoices(sb, {
+      companyId: CO, noteDate, soDocNo: SO, amountSen, actor: null, taker: { kind: 'convert', paymentId, toDocNo: '2990-SO-2610-009' },
+    });
+    expect(await take(10, '2026-10-03', 'c-1')).toMatchObject({ ok: true, uncoveredSen: 0 });
+    expect(await take(99_990, '2026-10-05', 'c-2')).toMatchObject({ ok: true, uncoveredSen: 0 });
+    const [small, big] = cns(sb) as [Row, Row];
+    expect([small.note_number, small.total_sen, big.note_number, big.total_sen]).toEqual(['2990-CN-2610-001', 10, '2990-CN-2610-002', 99_990]);
+    small.posted_at = '2026-10-06T02:00:00.000Z';
+    big.posted_at = '2026-10-05T02:00:00.000Z';
+    booksCost(sb, 55);
+
+    const r = await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' });
+    expect(r).toMatchObject({ ok: true, status: 'reposted', notes: [{ noteNumber: '2990-CN-2610-002' }, { noteNumber: '2990-CN-2610-001' }] });
+    const released = (n: Row) => linesOf(sb, String(n.je_no)).filter((l) => l.code === '619-0000').reduce((t, l) => t + l.cr, 0);
+    expect([released(big), released(small)]).toEqual([54_995, 5]);
+    expect([standing(sb, '619-0000'), standing(sb, '410-0080')]).toEqual([0, 0]);
+  });
+
+  test('a note that cannot be posted again refuses the whole invoice; a cancelled note takes nothing; a company booking no cost is refused', async () => {
+    const sb = harness(null);
+    await twoDeposits(sb);
+    finalInvoice(sb);
+    await postSiRevenue(sb, SI);
+    booksCost(sb, 55);
+    const [first, second] = cns(sb) as [Row, Row];
+    sb.tables.acc_credit_note_lines = (sb.tables.acc_credit_note_lines as Row[]).filter((l) => l.note_id !== first.id);
+    expect(await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-001' }))
+      .toEqual({ ok: false, reason: '2990-DI-2609-001: its note 2990-CN-2610-001 was not posted again: lines_required: This note has no lines to post.' });
+    second.status = 'CANCELLED';
+    expect(await repostDepositInvoiceCost(sb, { companyId: CO, diNumber: '2990-DI-2609-002' })).toMatchObject({ ok: true, status: 'reposted', costSen: 27_500, notes: [] });
     const none = harness(null);
     await twoDeposits(none);
     expect(await repostDepositInvoiceCost(none, { companyId: CO, diNumber: '2990-DI-2609-001' })).toEqual({ ok: false, reason: 'company 2 books no deposit cost' });

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { AgingRow } from './aging';
 import type { CashLeg } from './cashflow-pnl-forecast';
-import { billMonth, buildDocsLegs, owedBills, type DueBill, type OpenOrder } from './cashflow-docs-forecast';
+import { billMonth, buildDocsLegs, onSupplierTerm, owedBills, type DueBill, type OpenOrder } from './cashflow-docs-forecast';
 
 const row = (code: string, unappliedSen: number, items: Array<[string, string, number]>): AgingRow => ({
   key: code, code, name: `Supplier ${code}`, balanceSen: items.reduce((s, [, , v]) => s + v, 0) + unappliedSen, cells: [0, 0, 0, 0, 0], unappliedSen,
@@ -28,6 +28,18 @@ describe('the bills the books still owe', () => {
     expect(billMonth({ date: '2026-10-05', dueDate: null, plannedOn: null, term })).toMatchObject({ ym: '2026-12', how: '2 months after the bill', byTerm: true });
     expect(billMonth({ date: '2026-10-05', dueDate: null, plannedOn: null, term: { months: 1, flagged: true } }).how).toBe('a month after the bill (no payment term set)');
     expect(billMonth({ date: '2026-10-05', dueDate: null, plannedOn: null, term: { months: 0, flagged: false } }).ym).toBe('2026-10');
+  });
+
+  /* Owner 2026-12-29 「根据我supplier 的term 来算trade finance， 而不是pi due date」. */
+  test("a bill trade finance pays: by the supplier's term whatever its due date; a planned day still first; its due date only where the supplier has no term", () => {
+    const paid = (over: Partial<Pick<DueBill, 'dueDate' | 'plannedOn' | 'term'>>) =>
+      billMonth(onSupplierTerm({ date: '2026-10-05', dueDate: '2026-11-04', plannedOn: null, term: { months: 2, flagged: false }, ...over }));
+    expect(paid({})).toEqual({ ym: '2026-12', how: '2 months after the bill', byTerm: true });
+    expect(paid({ dueDate: '2027-03-01' }).ym).toBe('2026-12');
+    expect(paid({ dueDate: null }).ym).toBe('2026-12');
+    expect(paid({ term: { months: 0, flagged: false } }).ym).toBe('2026-10');
+    expect(paid({ plannedOn: '2027-01-15' }).ym).toBe('2027-01');
+    expect(paid({ dueDate: '2027-01-20', term: { months: 1, flagged: true } })).toEqual({ ym: '2027-01', how: 'due 2027-01-20', byTerm: false });
   });
 });
 

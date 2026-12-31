@@ -5,7 +5,7 @@ import { LoadFailed } from '../../../components/LoadFailed';
 import type { AttentionRow, Availability, FleetSplit, ProgressRow } from './control-room';
 import { RunStatusPill } from './LorryCard';
 import type { FleetDocRow } from './board-data';
-import type { DayLoad } from './useLastMileDay';
+import type { DayLoad, ListRead } from './useLastMileDay';
 
 /** The one line a panel shows in place of its rows: still loading, could not load, or nothing there. */
 export function DayListMessage({ load, empty, failed, onRetry }: { load: DayLoad; empty: string; failed: string; onRetry: () => void }) {
@@ -137,38 +137,72 @@ function Chips({ items, empty }: { items: string[]; empty: string }) {
 
 const Waiting = ({ text }: { text: string }) => <p className="text-[12px] text-ink-muted">{text}</p>;
 
+type FreeLists = Record<'drivers' | 'helpers' | 'lorries', ListRead>;
+
+const CREW_MISSING = {
+  drivers: "Couldn't load the driver list. Some drivers on leave may be missing.",
+  helpers: "Couldn't load the helper list. Some helpers on leave may be missing.",
+  both: "Couldn't load the driver and helper lists. Some crew on leave may be missing.",
+};
+
+function OnLeave({ rows, drivers, helpers }: { rows: Availability['onLeave']; drivers: ListRead; helpers: ListRead }) {
+  const missing = drivers.load === 'failed' ? (helpers.load === 'failed' ? 'both' : 'drivers') : helpers.load === 'failed' ? 'helpers' : null;
+  const loading = drivers.load === 'loading' || helpers.load === 'loading';
+  return (
+    <div className="space-y-1.5">
+      {rows.length > 0 && (
+        <ul className="space-y-1">
+          {rows.map((c) => (
+            <li key={c.key} className="flex items-center justify-between gap-2 text-[12px]">
+              <span className="text-ink">{c.name} <span className="text-ink-muted">· {c.role}</span></span>
+              <span className="text-warning-text">{c.note}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {missing ? (
+        <LoadFailed text={CREW_MISSING[missing]} onRetry={() => { for (const r of [drivers, helpers]) if (r.load === 'failed') r.retry(); }} />
+      ) : loading ? (
+        <Waiting text="Loading…" />
+      ) : rows.length === 0 ? (
+        <Waiting text="Nobody is on leave." />
+      ) : null}
+    </div>
+  );
+}
+
 /** What is still free for the day: own lorries with no job, drivers on no trip, and the crew on leave.
- *  Nobody is listed as free, and nobody as not on leave, until that list has loaded. */
-export function AvailableList({ data, load, onRetry, leaveLoad, onRetryLeave }: {
-  data: Availability; load: DayLoad; onRetry: () => void; leaveLoad: DayLoad; onRetryLeave: () => void;
+ *  Nobody is listed as free, and nobody as not on leave, until the day and the lists it is read from have loaded. */
+export function AvailableList({ data, load, onRetry, leaveLoad, onRetryLeave, lists }: {
+  data: Availability; load: DayLoad; onRetry: () => void; leaveLoad: DayLoad; onRetryLeave: () => void; lists: FreeLists;
 }) {
+  const { drivers, helpers, lorries } = lists;
   const known = load === 'ready';
+  const lorriesKnown = known && lorries.load === 'ready';
+  const driversKnown = known && drivers.load === 'ready';
+  const leaveKnown = leaveLoad === 'ready' && drivers.load === 'ready' && helpers.load === 'ready';
   return (
     <div className="space-y-3.5 p-1">
-      <FreeGroup label="Lorries with no job" count={known ? data.idlePlates.length : '—'}>
+      <FreeGroup label="Lorries with no job" count={lorriesKnown ? data.idlePlates.length : '—'}>
         {load === 'failed' ? <LoadFailed text="Couldn't load this day's jobs. Some lorries may be busy." onRetry={onRetry} />
-          : known ? <Chips items={data.idlePlates} empty="Every own lorry has a job." />
-            : <Waiting text="Loading the day…" />}
+          : !known ? <Waiting text="Loading the day…" />
+            : lorries.load === 'failed' ? <LoadFailed text="Couldn't load the lorry list." onRetry={lorries.retry} />
+              : lorriesKnown ? <Chips items={data.idlePlates} empty="Every own lorry has a job." />
+                : <Waiting text="Loading…" />}
       </FreeGroup>
-      <FreeGroup label="Drivers free" count={known ? data.freeDrivers.length : '—'}>
-        {known ? <Chips items={data.freeDrivers} empty="Every driver is on a trip." /> : <Waiting text="Not known until the jobs load." />}
+      <FreeGroup label="Drivers free" count={driversKnown ? data.freeDrivers.length : '—'}>
+        {!known ? <Waiting text="Not known until the jobs load." />
+          : drivers.load === 'failed' ? <LoadFailed text="Couldn't load the driver list." onRetry={drivers.retry} />
+            : driversKnown ? <Chips items={data.freeDrivers} empty="Every driver is on a trip." />
+              : <Waiting text="Loading…" />}
       </FreeGroup>
-      <FreeGroup label="On leave" count={leaveLoad === 'ready' ? data.onLeave.length : '—'}>
+      <FreeGroup label="On leave" count={leaveKnown ? data.onLeave.length : '—'}>
         {leaveLoad === 'failed' ? (
-          <LoadFailed text={known ? "Couldn't load who is on leave. Some drivers above may be on leave." : "Couldn't load who is on leave."} onRetry={onRetryLeave} />
+          <LoadFailed text={driversKnown ? "Couldn't load who is on leave. Some drivers above may be on leave." : "Couldn't load who is on leave."} onRetry={onRetryLeave} />
         ) : leaveLoad === 'loading' ? (
           <Waiting text="Loading…" />
-        ) : data.onLeave.length === 0 ? (
-          <Waiting text="Nobody is on leave." />
         ) : (
-          <ul className="space-y-1">
-            {data.onLeave.map((c) => (
-              <li key={c.key} className="flex items-center justify-between gap-2 text-[12px]">
-                <span className="text-ink">{c.name} <span className="text-ink-muted">· {c.role}</span></span>
-                <span className="text-warning-text">{c.note}</span>
-              </li>
-            ))}
-          </ul>
+          <OnLeave rows={data.onLeave} drivers={drivers} helpers={helpers} />
         )}
       </FreeGroup>
     </div>

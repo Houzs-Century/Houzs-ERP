@@ -15,3 +15,11 @@ describe('over-receipt refusal reaches the operator', () => {
     expect(shown).toMatch(/refresh/i);
   });
 });
+
+describe('over-order refusal on a purchase order', () => {
+  test('the server sentence about ordering is shown, not the receiving one', () => {
+    const message = 'Only 2 of this sales-order line is still to be ordered, but 5 was entered. Lower the quantity to 2 or less.';
+    const shown = humanApiError(409, body({ error: 'qty_exceeds_remaining', soItemId: 'soi-1', requested: 5, remaining: 2, message }));
+    expect(shown).toBe(message);
+  });
+});

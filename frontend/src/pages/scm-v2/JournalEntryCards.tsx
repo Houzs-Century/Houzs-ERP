@@ -30,13 +30,13 @@ import {
   useCreateJournalEntry, usePostJournalEntry, useAccounts, leafAccounts,
   type JournalEntry, type JournalEntryLine, type JeLineIn,
 } from '../../vendor/scm/lib/accounting-queries';
-import { useEditJournalEntry, useJournalEntryCard, useReverseJournalEntry, type JournalDocument } from './accounting-phase1-queries';
+import { useEditJournalEntry, useJournalEntryCard, useReverseJournalEntry } from './accounting-phase1-queries';
 import { fmtDate, fmtDateTime } from '../../../../shared/src/vendor/shared/format';
 import { fmtLedger, fmtSide } from '../../vendor/scm/lib/ledger-queries';
 import { byText } from '../../vendor/scm/lib/sort-options';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { SearchCombo } from '../../vendor/scm/components/SearchCombo';
-import { financeDocHref } from './finance/FinanceDocLink';
+import { journalDocumentHref } from './finance/JournalDocLink';
 import { isManualSource, sourceLabel } from './books/journal-sources';
 import s from './books/Books.module.css';
 
@@ -104,17 +104,6 @@ export const AccountCell = ({ code, name }: { code: string; name: string | null 
     {name && <><br /><span style={{ fontSize: 'var(--fs-12)', color: 'var(--c-ink-soft, #555)' }}>{name}</span></>}
   </span>
 );
-
-/** Where an entry's document opens — the money-out three through their one home. */
-export function journalDocumentHref(d: JournalDocument): string {
-  switch (d.kind) {
-    case 'SI': return `/scm/sales-invoices/${encodeURIComponent(d.id)}`;
-    case 'SO': return `/scm/sales-orders/${encodeURIComponent(d.id)}`;
-    case 'NOTE': return `/scm/credit-notes/${encodeURIComponent(d.id)}`;
-    case 'SUPPLIER_NOTE': return `/scm/supplier-notes/${encodeURIComponent(d.id)}`;
-    default: return financeDocHref(d.kind, d.id);
-  }
-}
 
 /** What the drawer's head carries for an entry the list already read. */
 export type EntryRefs = { journal?: string | null; doc?: string | null; doc2?: string | null; who?: string | null };

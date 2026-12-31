@@ -117,7 +117,7 @@ function AuthShell({
           style={{ animationDelay: "360ms" }}
         >
           <div
-            className="relative overflow-hidden rounded-[28px] border border-white/45 bg-white/[0.62] dark:border-white/10 dark:bg-surface/[0.78] px-7 py-8 backdrop-blur-2xl backdrop-saturate-150"
+            className="relative overflow-hidden rounded-[28px] border border-white/45 bg-white/[0.85] dark:border-white/10 dark:bg-surface/[0.78] px-7 py-8 backdrop-blur-2xl backdrop-saturate-150"
             style={{
               boxShadow:
                 "0 28px 70px -30px rgba(0,0,0,0.85), inset 0 1px 1px rgba(255,255,255,0.85), inset 0 -14px 30px rgba(255,255,255,0.10)",
@@ -152,7 +152,7 @@ function AuthShell({
 
 function FieldLabel({ children }: { children: ReactNode }) {
   return (
-    <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+    <label className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wider text-ink-secondary">
       {children}
     </label>
   );
@@ -269,7 +269,7 @@ export function LoginScreen({ cover }: { cover?: EndedSession }) {
                 setCode("");
                 startOver();
               }}
-              className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
+              className="text-[11px] text-ink-secondary underline-offset-2 hover:text-accent hover:underline"
             >
               Back to sign in
             </button>
@@ -331,7 +331,7 @@ export function LoginScreen({ cover }: { cover?: EndedSession }) {
             autoFocus={!!email}
           />
           <div className="mt-2 flex items-center justify-between">
-            <label className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-ink-muted">
+            <label className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-ink-secondary">
               <input
                 type="checkbox"
                 checked={remember}
@@ -347,7 +347,7 @@ export function LoginScreen({ cover }: { cover?: EndedSession }) {
                 e.preventDefault();
                 cover.onForgot();
               }}
-              className="text-[11px] text-ink-muted underline-offset-2 transition-colors hover:text-accent hover:underline"
+              className="text-[11px] text-ink-secondary underline-offset-2 transition-colors hover:text-accent hover:underline"
             >
               Forgot password?
             </a>
@@ -368,13 +368,13 @@ export function LoginScreen({ cover }: { cover?: EndedSession }) {
               startOver();
               setCrew(true);
             }}
-            className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
+            className="text-[11px] text-ink-secondary underline-offset-2 hover:text-accent hover:underline"
           >
             {cover?.typed ? "Not you? Sign in with another account" : "Driver or helper? Sign in with staff code and PIN"}
           </button>
         </div>
         <div className="text-center">
-          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-muted underline underline-offset-2 hover:text-accent">
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-[11px] text-ink-secondary underline underline-offset-2 hover:text-accent">
             Privacy policy
           </a>
         </div>
@@ -486,7 +486,7 @@ export function ForgotPasswordScreen({ onBack }: { onBack?: () => void }) {
           <a
             href="#"
             onClick={goBack}
-            className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
+            className="text-[11px] text-ink-secondary underline-offset-2 hover:text-accent hover:underline"
           >
             Back to sign in
           </a>
@@ -576,7 +576,7 @@ export function ForcedPasswordChangeScreen() {
           <button
             type="button"
             onClick={() => void logout()}
-            className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
+            className="text-[11px] text-ink-secondary underline-offset-2 hover:text-accent hover:underline"
           >
             Sign out
           </button>
@@ -756,7 +756,7 @@ export function AcceptInviteScreen() {
       <form onSubmit={submit} className="space-y-4">
         {meta ? (
           <div className="rounded-md border border-border bg-bg/60 px-3 py-2.5">
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-ink-secondary">
               Email
             </div>
             <div className="text-[13px] font-semibold text-ink">

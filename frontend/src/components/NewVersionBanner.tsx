@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { GripVertical, RefreshCw } from "lucide-react";
 import { useVersionCheck } from "../hooks/useVersionCheck";
+import { useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
 import { runBeforeManualReload } from "../lib/beforeManualReload";
 
@@ -28,11 +29,13 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
  * site. It stays OUTSIDE the public surfaces (survey, portal, reset) on purpose:
  * those are single-screen flows, and there is no reason to poll on them.
  *
- * This banner never reloads from under the operator — they click when they're
- * ready, so a deploy mid-data-entry can't wipe their work. (The one automatic
- * reload in this area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved
- * work on screen; when it declines, this banner is what the operator gets, and
- * its button reopens that print after the reload.) Clicking enters a brief loading
+ * This banner never reloads a page someone is on — they click when they're
+ * ready, so a deploy mid-data-entry can't wipe their work. A tab two hours old
+ * takes the new version by itself as another page opens, when nothing would be
+ * lost (hooks/useNewVersionOnPageChange.ts). (The other automatic reload in this
+ * area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved work on
+ * screen; when it declines, this banner is what the operator gets, and its
+ * button reopens that print after the reload.) Clicking enters a brief loading
  * state (spinning icon) so a double-click can't fire two reloads.
  *
  * The pill can be dragged anywhere on screen (mouse or touch) so it never sits
@@ -49,6 +52,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 export function NewVersionBanner() {
   const { pathname } = useLocation();
   const { updateReady } = useVersionCheck({ routeKey: pathname });
+  useNewVersionOnPageChange({ updateReady, pathname });
   const chunkFailed = useSyncExternalStore(
     subscribeChunkFailure,
     chunkFailureSnapshot,
