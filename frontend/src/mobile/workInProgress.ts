@@ -1,4 +1,4 @@
-import { hasUnsavedWork, onUnsavedWorkReleased } from "../lib/unsavedWork";
+import { hasUnsavedInput, hasUnsavedWork, onUnsavedWorkReleased } from "../lib/unsavedWork";
 
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const NOT_WORK = /^(hidden|submit|button|reset|image|search|file)$/;
@@ -94,6 +94,11 @@ function hasTypedText(counts: (el: HTMLElement) => boolean = () => true): boolea
     else if (valueOf(el) !== before || (edited && el === document.activeElement)) typed = true;
   });
   return typed;
+}
+
+/** Declared, picked or typed: something the person put in. */
+export function hasEnteredWork(): boolean {
+  return hasUnsavedInput() || hasPickedFiles() || hasTypedText();
 }
 
 /** True while replacing the page's tree would lose something: declared unsaved

@@ -19,7 +19,7 @@ const nothingUnsaved = () => !hasTypedWork() && !leaveGuardActive() && !stillTal
  * while away, or once they leave the page alone. `look` asks again for a return
  * that is still untouched.
  */
-export function watchNewVersionMoments(newer: () => Newer) {
+export function watchNewVersionMoments(newer: () => Newer, earlier: Event[]) {
   const take = (free: () => boolean) => {
     const now = newer();
     if (!now.updateReady || now.version === null || !mayLoadByItself(now.version)) return;
@@ -33,7 +33,7 @@ export function watchNewVersionMoments(newer: () => Newer) {
     now.reload();
   };
   const free = () => !isPersonBusy();
-  const stopTouches = watchTouches();
+  const stopTouches = watchTouches(earlier);
   let hiddenAt: number | null = document.hidden ? Date.now() : null;
   let activeAt = Date.now();
   let came = false;

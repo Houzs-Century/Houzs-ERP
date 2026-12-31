@@ -371,6 +371,20 @@ describe("ChunkReloadBoundary", () => {
     window.history.replaceState(null, "", "/");
   });
 
+  it("recovers by itself just after a save has answered", async () => {
+    const { correlatedFetch } = await import("../lib/requestCorrelation");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}")));
+    await correlatedFetch("/api/x", { method: "POST", body: "{}" });
+    render(
+      <ChunkReloadBoundary resetKey="/orders">
+        <ThrowError message="Failed to fetch dynamically imported module" />
+      </ChunkReloadBoundary>,
+    );
+    await act(async () => {});
+    expect(sessionStorage.getItem(RECOVER_AT_KEY)).not.toBeNull();
+    expect(reportClientError).not.toHaveBeenCalled();
+  });
+
   it("honours a legacy bare-timestamp mark as a same-build attempt", () => {
     sessionStorage.setItem(RECOVER_AT_KEY, String(Date.now() - 1_000));
 

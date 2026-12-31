@@ -13,7 +13,7 @@ import {
 import { BUILD_ID, isJustReleased } from "../lib/buildId";
 import { hasTypedWork, hasUnsavedInput } from "../lib/unsavedWork";
 import { leaveGuardActive } from "../lib/leaveGuard";
-import { savingOrJustSaved } from "../lib/requestCorrelation";
+import { saveOnTheWay } from "../lib/requestCorrelation";
 import { dropCopyOfEarlierRelease } from "../lib/query-persist";
 
 /**
@@ -228,7 +228,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
   }
 
   private holdForWork(error: Error): boolean {
-    if (!hasUnsavedInput() && !leaveGuardActive() && !savingOrJustSaved(performance.now())) return false;
+    if (!hasUnsavedInput() && !leaveGuardActive() && !saveOnTheWay()) return false;
     noteChunkFailure(error);
     this.giveUp(error);
     return true;

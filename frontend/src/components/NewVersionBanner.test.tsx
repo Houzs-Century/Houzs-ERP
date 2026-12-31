@@ -18,13 +18,18 @@ async function mount({ updateReady }: { updateReady: boolean }) {
   const stale = await import("../lib/staleBuild");
   const { NewVersionBanner } = await import("./NewVersionBanner");
   const dispose = stale.installChunkFailureWatch();
-  render(
+  const tree = () => (
     <MemoryRouter>
       <NewVersionBanner />
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  const view = render(tree());
   await act(async () => { await vi.dynamicImportSettled(); });
-  return { dispose };
+  const again = async () => {
+    view.rerender(tree());
+    await act(async () => { await vi.dynamicImportSettled(); });
+  };
+  return { dispose, again };
 }
 
 function dispatchPreloadError(message: string) {
@@ -48,6 +53,20 @@ describe("NewVersionBanner", () => {
   it("shows nothing when the build is current and nothing has failed", async () => {
     disposers.push((await mount({ updateReady: false })).dispose);
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("asks for the bar again when it did not arrive the first time", async () => {
+    let missed = 0;
+    vi.doMock("./VersionBar", () => {
+      if (missed++ === 0) throw new Error("missing");
+      return vi.importActual("./VersionBar");
+    });
+    disposers.push(() => vi.doUnmock("./VersionBar"));
+    const { dispose, again } = await mount({ updateReady: false });
+    disposers.push(dispose);
+    useVersionCheck.mockReturnValue({ updateReady: true });
+    await again();
+    expect(await screen.findByText(/A newer version is ready/)).toBeTruthy();
   });
 
   it("offers the upgrade when a poll finds a newer build", async () => {

@@ -106,9 +106,9 @@ export function lastSaveAt(): number {
   return lastSaveEndedAt;
 }
 
-/** True while a save is on its way or just answered. */
-export function savingOrJustSaved(now: number): boolean {
-  return now - lastSaveEndedAt < AFTER_A_SAVE_MS || [...onTheWay].some(({ isSave }) => isSave);
+/** True while a save has not answered yet. */
+export function saveOnTheWay(): boolean {
+  return [...onTheWay].some(({ isSave }) => isSave);
 }
 
 /** True while a save is on its way or just answered, or an answer is still awaited that the page just left asked for. */

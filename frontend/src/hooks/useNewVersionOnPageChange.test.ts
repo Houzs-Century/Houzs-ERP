@@ -293,4 +293,55 @@ describe("a tab the person stays on takes the new version when they are free", (
     away(3 * 60_000);
     expect(tab.reload).not.toHaveBeenCalled();
   });
+
+  it("takes a second release on an untouched page after a click made before this load", async () => {
+    Object.defineProperty(navigator, "userActivation", { configurable: true, value: { hasBeenActive: true } });
+    try {
+      const first = await stay();
+      wait(11 * 60_000);
+      expect(first.reload).toHaveBeenCalledTimes(1);
+      cleanup();
+      const second = await stay("new2");
+      wait(11 * 60_000);
+      expect(second.reload).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(navigator, "userActivation");
+    }
+  });
+
+  it("counts a tap made before the moments arrived", async () => {
+    vi.resetModules();
+    const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
+    const reload = vi.fn();
+    document.body.innerHTML = "<button>Today</button>";
+    renderHook(() => { useNewVersionOnPageChange({ updateReady: true, version: "new1", pathname: "/", reload }); });
+    act(() => { document.querySelector("button")!.click(); });
+    await act(async () => { await vi.dynamicImportSettled(); });
+    wait(11 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("asks for the moments again when they did not arrive the first time", async () => {
+    vi.resetModules();
+    const actual = await vi.importActual<object>("../lib/newVersionMoments");
+    let missed = 0;
+    vi.doMock("../lib/newVersionMoments", () => {
+      if (missed++ === 0) throw new Error("missing");
+      return actual;
+    });
+    try {
+      const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
+      const reload = vi.fn();
+      const view = renderHook((p: { version: string | null }) => {
+        useNewVersionOnPageChange({ updateReady: p.version !== null, version: p.version, pathname: "/", reload });
+      }, { initialProps: { version: null as string | null } });
+      await act(async () => { await vi.dynamicImportSettled(); });
+      view.rerender({ version: "new1" });
+      await act(async () => { await vi.dynamicImportSettled(); });
+      wait(11 * 60_000);
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("../lib/newVersionMoments");
+    }
+  });
 });

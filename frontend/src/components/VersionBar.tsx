@@ -68,6 +68,7 @@ export function VersionBar(
     <div
       className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+90px)] left-1/2 z-[100] w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 text-[12.5px] text-white sm:w-auto lg:bottom-6"
       role="status"
+      data-update-bar
       aria-live="polite"
     >
       <div

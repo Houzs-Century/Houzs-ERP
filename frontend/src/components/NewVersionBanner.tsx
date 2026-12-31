@@ -54,7 +54,8 @@ export function NewVersionBanner() {
   );
   const [Bar, setBar] = useState<typeof VersionBar | null>(null);
   useEffect(() => {
+    if (Bar) return;
     void import("./VersionBar").then((m) => { setBar(() => m.VersionBar); }).catch(headStartFailed);
-  }, []);
+  }, [Bar, updateReady, version, pathname, chunkFailed]);
   return Bar && <Bar updateReady={updateReady} version={version} chunkFailed={chunkFailed} />;
 }

@@ -15,7 +15,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { ExtractedBill } from '../../vendor/scm/lib/payment-voucher-queries';
 import type { BillMatch } from '../../vendor/scm/lib/payment-request-queries';
-import { takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
+import { pvFilesTakenOver, takePvFiles } from '../../vendor/scm/lib/pv-file-handoff';
 import { clearAllPiles, pileKey, updatePile } from '../../vendor/scm/lib/bill-pile-store';
 import { setActiveCompanyId } from '../../lib/activeCompany';
 import { hasUnsavedWork } from '../../lib/unsavedWork';
@@ -57,6 +57,7 @@ const readDone = (n: number) => waitFor(() => expect(screen.getByText(`Read ${n}
 
 beforeEach(() => {
   clearAllPiles();
+  pvFilesTakenOver();
   extractAsync.mockReset();
   extractAsync.mockImplementation(async () => ({ bills: [] as ExtractedBill[] }));
   sameBills = {};

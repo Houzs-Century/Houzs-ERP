@@ -91,6 +91,7 @@ export function ModalOverlay({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        aria-hidden={!open}
         className={cn(
           "fixed left-1/2 top-[8vh] z-[101] flex max-h-[84vh] w-[calc(100%-32px)] -translate-x-1/2 flex-col overflow-hidden rounded-2xl bg-surface shadow-slab transition-all duration-200",
           size === "lg" ? "max-w-[760px]" : "max-w-[480px]",
