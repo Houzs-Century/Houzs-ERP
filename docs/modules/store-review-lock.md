@@ -30,19 +30,20 @@ read-only demo records below. Everything else answers 403 with code
 
 It is checked in these places:
 
-- `storeReviewGate`, registered in `index.ts` ahead of every mount, which also
-  holds the route groups mounted before the sign-in middleware (`/api/auth`
-  account changes, `/api/mcp`, `/api/pos`, `/api/totp` and the rest).
-- `middleware/auth.ts`, on the user it has verified (session pass, session and
-  AI Connector token).
+- `storeReviewGate`, registered in `index.ts` ahead of every mount, which holds
+  the routes mounted before the sign-in middleware (`isPreAuthPath`: `/api/auth`
+  account changes, `/api/mcp`, `/api/pos` and the rest). It reads the database
+  for those only. A route mounted there must be added to `PRE_AUTH_PREFIXES`;
+  the lock test fails until it is.
+- `middleware/auth.ts`, for every other route, on the user it has verified
+  (session pass, session and AI Connector token).
 - `requireAuthed` in `routes/auth.ts` (own name, password, sign out everywhere),
   which holds the role even with the setting removed. With it removed the gate
   reads nothing, so `/api/mcp` and `/api/pos` sign-in are then held only where
   they pass through the two checks above.
 
-If the gate cannot look the account up, it answers 503 to a change on a route
-mounted before the sign-in middleware (`PRE_AUTH_PREFIXES`) and lets every other
-request on to `middleware/auth.ts`.
+If the gate cannot look the account up, it answers 503 to a change and lets a
+read through.
 
 ### Read-only demo records
 

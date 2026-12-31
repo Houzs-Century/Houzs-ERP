@@ -1425,7 +1425,7 @@ app.patch("/:id", requirePermissionOrSalesDirector("users.manage"), async (c) =>
     await bustUserSessions(c.env, id);
     await db.delete(sessions).where(eq(sessions.user_id, id));
     await closePersonalMailOnDisable(c.env.DB, id);
-  } else if (set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
+  } else if (movedFrom !== null || set.role_id != null || "can_create_projects" in set || "can_view_other_sales" in set || "position_id" in set || "department_id" in set) {
     await bustUserSessions(c.env, id);
   }
   if (reEnabled) {
