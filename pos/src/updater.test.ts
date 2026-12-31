@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiWorking, deviceApi } from "./api";
-import { createUpdater, screenInUse, SIGN_OUT_LINE_AFTER_MS, type Screen, type Store, type UpdaterDeps } from "./updater";
+import { countsAsTouch, createUpdater, screenInUse, SIGN_OUT_LINE_AFTER_MS, type Screen, type Store, type UpdaterDeps } from "./updater";
 
 const MIN = 60_000;
 
@@ -179,7 +179,7 @@ describe("what the person sees", () => {
 describe("what counts as something on the screen", () => {
   type El = { tagName: string; type?: string; value?: string; isConnected?: boolean };
   const doc = (inputs: El[] = [], open: unknown = null, focused: El | null = null) =>
-    ({ querySelector: () => open, querySelectorAll: () => inputs, activeElement: focused });
+    ({ querySelector: () => open, querySelectorAll: (s: string) => (s.includes("input") ? inputs : []), activeElement: focused });
 
   it("nothing on a login screen as it opens, the email from last time included", () => {
     expect(screenInUse(doc([{ tagName: "INPUT", type: "email", value: "till@example.test" }, { tagName: "INPUT", type: "checkbox", value: "on" }]), [])).toBe(false);
@@ -209,5 +209,77 @@ describe("a request on its way", () => {
     expect(apiWorking(10_000)).toBe(true);
     vi.advanceTimersByTime(10_001);
     expect(apiWorking(10_000)).toBe(false);
+  });
+});
+
+describe("after a takeover that was held back", () => {
+  it("a cashier signs in while the new version takes over: it is taken after the sign-out", async () => {
+    const t = await till().at("login");
+    await t.leftAlone(10 * MIN);
+    await t.u.onScreen("sell");
+    t.u.onControllerChange();
+    await t.u.onScreen("login");
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a name tapped while it takes over, then a sale: the window does not stay old for good", async () => {
+    const t = await till().at("login");
+    await t.leftAlone(10 * MIN);
+    t.world.inUse = true;
+    t.u.onControllerChange();
+    expect(t.reload).not.toHaveBeenCalled();
+    t.world.inUse = false;
+    await t.u.onScreen("sell");
+    await t.u.onScreen("login");
+    expect(t.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("a takeover that never happened does not hold back a newer one", async () => {
+    const t = await till().at("login");
+    await t.leftAlone(10 * MIN);
+    const newerWorker = { postMessage: vi.fn() };
+    t.world.version = "build-3";
+    await t.u.onWaiting(newerWorker);
+    await t.leftAlone(10 * MIN);
+    expect(newerWorker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+  });
+});
+
+describe("a screen that has been touched", () => {
+  it("is left alone on coming back and when idle, until the screen changes", async () => {
+    const t = await till().at("login");
+    t.u.onTouch();
+    await t.away(3 * MIN);
+    await t.leftAlone(10 * MIN);
+    expect(t.switched()).toBe(false);
+    expect(await t.u.unfinished()).toBe(false);
+    await t.u.onScreen("sell");
+    await t.u.onScreen("login");
+    expect(t.switched()).toBe(true);
+  });
+
+  it("a click, a paste or a key in a field touches it; the bar, a link and a key outside do not", () => {
+    const at = (inside: string[] = [], field = false) => ({
+      closest: (s: string) => (inside.includes(s) ? {} : null),
+      matches: () => field,
+    });
+    expect(countsAsTouch("click", at())).toBe(true);
+    expect(countsAsTouch("paste", at())).toBe(true);
+    expect(countsAsTouch("keydown", at([], true))).toBe(true);
+    expect(countsAsTouch("keydown", at())).toBe(false);
+    expect(countsAsTouch("click", at(["a[href]"]))).toBe(false);
+    expect(countsAsTouch("click", at(["[data-update-bar]"]))).toBe(false);
+  });
+});
+
+describe("a dialog", () => {
+  const withDialog = (shown: boolean) => ({
+    querySelector: () => null,
+    querySelectorAll: (s: string) => (s === '[role="dialog"]' ? [{ checkVisibility: () => shown }] : []),
+    activeElement: null,
+  });
+  it("counts only when it is displayed", () => {
+    expect(screenInUse(withDialog(true), [])).toBe(true);
+    expect(screenInUse(withDialog(false), [])).toBe(false);
   });
 });

@@ -73,7 +73,9 @@ page, and the POS Admin menu. This guide carries only what is built.
   Save as PDF, generated on the device (no server, so it works offline).
 - New versions (`pos/src/updater.ts`): the till takes one by itself only on the
   login screen with nothing typed or open and no unsent sale (back after 2 min,
-  10 min idle, after sign-out; 2 h apart, once per version). Another window never
+  10 min idle, after sign-out; 2 h apart, once per version). Back and idle also
+  wait once anything on that screen was clicked or typed (the bar excepted), until
+  the screen changes. Another window never
   reloads a selling one. A day old while selling: one "Sign out when free" line.
 - Sync (`pos/src/sync.ts`, layout P14): pending receipts (`synced_at` null,
   never test sales) are pushed FIFO in batches of 50 to

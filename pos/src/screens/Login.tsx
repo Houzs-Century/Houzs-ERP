@@ -154,7 +154,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
       </header>
       {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, are never sent to the ERP and never take stock. Turn it off in Settings before real sales.</div>}
       {updateWaiting && now - updateLaterAt >= LATER_MS && (
-        <div className="banner update"><span className="grow">A newer version is ready. It will load by itself when you are free.</span><button type="button" className="btn primary" onClick={() => void refreshNow()}>Refresh now</button><button type="button" className="btn" onClick={() => { setUpdateLaterAt(Date.now()); setNow(Date.now()); }}>Later</button></div>
+        <div className="banner update" data-update-bar><span className="grow">A newer version is ready. It will load by itself when you are free.</span><button type="button" className="btn primary" onClick={() => void refreshNow()}>Refresh now</button><button type="button" className="btn" onClick={() => { setUpdateLaterAt(Date.now()); setNow(Date.now()); }}>Later</button></div>
       )}
       {canInstall && !installLater && !isStandalone() && (
         <div className="banner update"><span className="grow">Install Houzs POS on this device: it opens in its own window from the Start menu and works offline.</span><button type="button" className="btn primary" onClick={() => void promptInstall()}>Install</button><button type="button" className="btn" onClick={() => setInstallLater(true)}>Later</button></div>

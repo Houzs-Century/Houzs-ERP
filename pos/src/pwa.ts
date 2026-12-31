@@ -2,7 +2,7 @@
  * new build installs in the background and WAITS; updater.ts says when the
  * page may take it. Selling is never interrupted and pending sales live in
  * IndexedDB, untouched by a reload. Dev never registers a worker. */
-import { createUpdater, screenInUse, type Screen, type Worker } from "./updater";
+import { countsAsTouch, createUpdater, screenInUse, type Screen, type Worker } from "./updater";
 
 declare const __POS_VERSION__: string;
 export const APP_VERSION: string = typeof __POS_VERSION__ === "string" ? __POS_VERSION__ : "dev";
@@ -62,6 +62,8 @@ export function registerPwa(app: PwaProbe): void {
   const hand = () => updater.onHand();
   for (const ev of ["pointerdown", "keydown", "touchstart", "wheel", "scroll"]) window.addEventListener(ev, hand, { capture: true, passive: true });
   window.addEventListener("input", (e) => { updater.onHand(); if (e.target instanceof HTMLElement) typed.add(e.target); }, true);
+  const touch = (e: Event) => { if (e.target instanceof Element && countsAsTouch(e.type, e.target)) updater.onTouch(); };
+  for (const ev of ["click", "input", "change", "paste", "drop", "keydown"]) window.addEventListener(ev, touch, true);
   document.addEventListener("visibilitychange", () => void updater.onVisibility());
   setInterval(() => { for (const el of typed) if (!el.isConnected) typed.delete(el); void updater.tick(); }, 30_000);
   window.addEventListener("load", () => {

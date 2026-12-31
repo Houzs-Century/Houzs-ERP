@@ -1,8 +1,9 @@
 /**
  * When the till takes a newer version. A reload signs the cashier out and drops
  * the cart (both live in memory only), so it happens by itself only on the login
- * screen with nothing typed, nothing open, nothing on its way and no sale still
- * to be sent. Another window's update never reloads this one: it waits here.
+ * screen with nothing typed, nothing open, nothing touched since that screen came
+ * up, nothing on its way and no sale still to be sent. Another window's update
+ * never reloads this one: it waits here.
  */
 export const CHECK_EVERY_MS = 2 * 60_000;
 export const AWAY_MS = 2 * 60_000;
@@ -50,11 +51,12 @@ export function createUpdater(d: UpdaterDeps) {
   let lastCheck = d.now();
   let hiddenAt: number | null = null;
   let cameBack = false;
+  let touched = false;
   const listeners = new Set<() => void>();
 
   const newer = () => waiting !== null || stale;
   const tell = () => listeners.forEach((fn) => fn());
-  const quiet = () => screen === "login" && d.visible() && !d.inUse() && !d.working();
+  const quiet = () => screen === "login" && d.visible() && !touched && !d.inUse() && !d.working();
 
   const known = () => {
     if (since !== null) return;
@@ -115,11 +117,13 @@ export function createUpdater(d: UpdaterDeps) {
       const from = screen;
       screen = next;
       if (from === next) return Promise.resolve();
+      touched = false;
       check();
       return next === "login" && from !== "boot" ? auto() : Promise.resolve();
     },
     /** The registration's waiting worker, as it is found. */
     onWaiting(w: Worker | null): Promise<void> {
+      if (w && w !== waiting && asked === "auto") asked = null;
       waiting = w;
       if (w) known();
       else if (!stale) {
@@ -133,11 +137,17 @@ export function createUpdater(d: UpdaterDeps) {
     onControllerChange(): void {
       const mine = asked;
       asked = null;
-      if (mine !== null && screen === "login" && (mine === "press" || !d.inUse())) { d.reload(); return; }
+      if (mine !== null && screen === "login" && (mine === "press" || (!touched && !d.inUse()))) { d.reload(); return; }
+      if (mine === "auto") {
+        try { d.session().removeItem(TRIED_KEY); } catch { /* storage off */ }
+      }
       waiting = null;
       stale = true;
       known();
       tell();
+    },
+    onTouch(): void {
+      touched = true;
     },
     onHand(): void {
       lastHand = d.now();
@@ -165,12 +175,25 @@ export function createUpdater(d: UpdaterDeps) {
   };
 }
 
+type Target = { closest: (s: string) => unknown; matches: (s: string) => boolean };
+
+/** Something done on the screen, other than scrolling, moving or following a link. The
+ *  new-version bar does not count. */
+export function countsAsTouch(type: string, at: Target): boolean {
+  if (at.closest("[data-update-bar]")) return false;
+  if (type === "click" && at.closest("a[href]")) return false;
+  return type !== "keydown" || at.matches("input, textarea, select, [contenteditable]");
+}
+
 type Probe = { querySelector: (s: string) => unknown; querySelectorAll: (s: string) => Iterable<unknown>; activeElement: unknown };
 type Field = { tagName?: string; type?: string; value?: string; isConnected?: boolean };
 
 /** Whether the screen holds anything a reload would throw away. Any doubt is a yes. */
 export function screenInUse(doc: Probe, typed: Iterable<Field>): boolean {
-  if (doc.querySelector('[role="dialog"], .pincard .dots i.on, .tile.selected')) return true;
+  if (doc.querySelector(".pincard .dots i.on, .tile.selected")) return true;
+  for (const el of doc.querySelectorAll('[role="dialog"]') as Iterable<{ checkVisibility?: () => boolean }>) {
+    if (el.checkVisibility?.() !== false) return true;
+  }
   const at = doc.activeElement as Field | null;
   if (at?.tagName === "INPUT" || at?.tagName === "TEXTAREA" || at?.tagName === "SELECT") return true;
   for (const el of typed) if (el.isConnected) return true;
