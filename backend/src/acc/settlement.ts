@@ -41,6 +41,7 @@ import { checkReceiptCharge, postReceiptCharge, undoReceiptCharge, type ReceiptC
 import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
 import { keyedAs, merchantNamesOf } from './merchant-names';
 import { loadPreviousKeys, notPrevious } from './previous-payments';
+import { PAYMENT_COLUMNS_SI, PAYMENT_COLUMNS_SO, daysWithin, loadPaymentWindow, paidWithin, type PaymentWindow } from './payment-window';
 import { loadSettledKeys } from './settled-keys';
 import { loadBankCardKeys } from './bank-card-settled';
 
@@ -119,9 +120,6 @@ const dedupeById = (rows: Array<Record<string, any>>): Array<Record<string, any>
   }
   return out;
 };
-
-const shiftDays = (date: string, days: number): string =>
-  new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Whether a recorded payment may belong to THIS acquirer's statement.
@@ -216,9 +214,6 @@ export async function bankHeldPayments(
   return { ok: true, keys };
 }
 
-const PAYMENT_COLUMNS_SO = 'id, so_doc_no, paid_at, amount_sen, approval_code, method, merchant_provider, collected_by, created_by, account_sheet';
-const PAYMENT_COLUMNS_SI = 'id, sales_invoice_id, paid_at, amount_sen, approval_code, method, merchant_provider, collected_by, created_by, account_sheet';
-
 /**
  * Every card payment this company recorded that could belong to this acquirer
  * in the window — from BOTH sales panels, because the money is one stream even
@@ -265,11 +260,12 @@ export async function loadPaymentCandidates(
       which a bank credit may take in (owner 2026-11-30: recon 时也要包括cash);
       never a report line's automatic pool. `linked`: payments the report's own
       lines hold ("SOPAY:<id>"), kept in the Online pool though the bank holds
-      them too, so a finished QR line still says whose sale it was. */
-  opts: { online?: boolean; cash?: boolean; linked?: ReadonlySet<string> | null } = {},
+      them too, so a finished QR line still says whose sale it was. `window`: the
+      payments already read, at least as wide as this merchant's own days; left
+      out, they are read here. */
+  opts: { online?: boolean; cash?: boolean; linked?: ReadonlySet<string> | null; window?: PaymentWindow } = {},
 ): Promise<{ ok: true; payments: PaymentCandidate[]; otherBank: PaymentCandidate[] } | { ok: false; reason: string }> {
-  const lo = shiftDays(from, -Math.max(0, acquirer.date_tolerance_days));
-  const hi = `${shiftDays(to, Math.max(0, acquirer.date_tolerance_days))}T23:59:59.999`;
+  const inWindow = paidWithin(daysWithin(from, to, acquirer.date_tolerance_days));
   const names = merchantNamesOf(acquirer);
   const belongs = (r: Record<string, any>): boolean => (opts.cash
     ? String(r.method) === 'cash'
@@ -290,34 +286,27 @@ export async function loadPaymentCandidates(
      three months, so a single read stopped in late September and every October
      card payment was simply absent (owner 2026-10-21: 为什么看没有10月的
      payment). Every read below pages (paginateAll) or chunks (chunkIn). */
-  const [soAll, soByRef, siAll, siByRef, previous] = await Promise.all([
-    paginateAll<Record<string, any>>((f, t) => sb
-      .from('mfg_sales_order_payments').select(PAYMENT_COLUMNS_SO)
-      .eq('company_id', companyId).gte('paid_at', lo).lte('paid_at', hi)
-      .order('id').range(f, t)),
+  const [read, soByRef, siByRef] = await Promise.all([
+    opts.window
+      ? Promise.resolve({ ok: true as const, window: opts.window })
+      : loadPaymentWindow(sb, companyId, from, to, acquirer.date_tolerance_days),
     wanted.length === 0 ? Promise.resolve({ data: [] as Array<Record<string, any>>, error: null }) : chunkIn<Record<string, any>>(wanted, (batch, f, t) => sb
       .from('mfg_sales_order_payments').select(PAYMENT_COLUMNS_SO)
       .eq('company_id', companyId).in('approval_code', batch)
-      .order('id').range(f, t)),
-    paginateAll<Record<string, any>>((f, t) => sb
-      .from('sales_invoice_payments').select(PAYMENT_COLUMNS_SI)
-      .eq('company_id', companyId).gte('paid_at', lo).lte('paid_at', hi)
       .order('id').range(f, t)),
     wanted.length === 0 ? Promise.resolve({ data: [] as Array<Record<string, any>>, error: null }) : chunkIn<Record<string, any>>(wanted, (batch, f, t) => sb
       .from('sales_invoice_payments').select(PAYMENT_COLUMNS_SI)
       .eq('company_id', companyId).in('approval_code', batch)
       .order('id').range(f, t)),
-    loadPreviousKeys(sb, companyId),
   ]);
-  if (!previous.ok) return previous;
-  if (soAll.error) return { ok: false, reason: `SO payments: ${soAll.error.message}` };
+  if (!read.ok) return read;
   if (soByRef.error) return { ok: false, reason: `SO payments by reference: ${soByRef.error.message}` };
-  const soFetched = dedupeById([...(soAll.data ?? []), ...soByRef.data]).filter(notPrevious(previous.keys, 'SOPAY'));
+  if (siByRef.error) return { ok: false, reason: `SI payments by reference: ${siByRef.error.message}` };
+  const { soRows, siRows, previousKeys } = read.window;
+  const soFetched = dedupeById([...soRows.filter(inWindow), ...soByRef.data]).filter(notPrevious(previousKeys, 'SOPAY'));
   let soRaw = soFetched.filter(belongs);
   const soElsewhere = soFetched.filter(elsewhere);
-  if (siAll.error) return { ok: false, reason: `SI payments: ${siAll.error.message}` };
-  if (siByRef.error) return { ok: false, reason: `SI payments by reference: ${siByRef.error.message}` };
-  const siFetched = dedupeById([...(siAll.data ?? []), ...siByRef.data]).filter(notPrevious(previous.keys, 'SIPAY'));
+  const siFetched = dedupeById([...siRows.filter(inWindow), ...siByRef.data]).filter(notPrevious(previousKeys, 'SIPAY'));
   let siRaw = siFetched.filter(belongs);
   const siElsewhere = siFetched.filter(elsewhere);
 

@@ -12,6 +12,7 @@
 // merchant (docs/bugs/0688).
 // ----------------------------------------------------------------------------
 
+import { loadPaymentWindow, type PaymentWindow } from './payment-window';
 import { loadPaymentCandidates } from './settlement';
 import { loadSettledKeysFor } from './settled-keys';
 import { listOnce, recordedNotArrived, type PaymentCandidate } from './settlement-match';
@@ -21,13 +22,42 @@ type Sb = Parameters<typeof resolveRoles>[0];
 
 export type WaitingMerchant = { code: string; display_name: string; date_tolerance_days: number; so_names?: string[] | null };
 export type WaitingCardPayment = PaymentCandidate & { ageDays: number; acquirerCode: string | null };
+type Waiting = { ok: true; payments: WaitingCardPayment[] } | { ok: false; reason: string };
 
 /** The merchants' pools walked in the order given — listOnce depends on it — each
     payment not yet taken listed once, oldest-waiting first within its merchant. */
 export async function loadWaitingCardPayments(
   sb: Sb, companyId: number, merchants: readonly WaitingMerchant[], from: string, to: string,
-): Promise<{ ok: true; payments: WaitingCardPayment[] } | { ok: false; reason: string }> {
-  const pools = await Promise.all(merchants.map((a) => loadPaymentCandidates(sb, companyId, a, from, to)));
+): Promise<Waiting> {
+  const read = await loadPaymentWindow(sb, companyId, from, to, widestTolerance(merchants));
+  return read.ok ? waitingCards(sb, companyId, merchants, from, to, read.window) : read;
+}
+
+/** The waiting card payments, and the cash payments no bank credit or merchant report
+    has taken yet, oldest-waiting first — offered to a bank credit beside the card money
+    (owner 2026-11-30: recon 时也要包括cash, 因为sales person可能会放错). The payments are
+    read once for both. */
+export async function loadWaitingCardAndCashPayments(
+  sb: Sb, companyId: number, merchants: readonly WaitingMerchant[], from: string, to: string,
+): Promise<{ ok: true; card: WaitingCardPayment[]; cash: WaitingCardPayment[] } | { ok: false; reason: string }> {
+  const read = await loadPaymentWindow(sb, companyId, from, to, widestTolerance(merchants));
+  if (!read.ok) return read;
+  const [card, cash] = await Promise.all([
+    waitingCards(sb, companyId, merchants, from, to, read.window),
+    waitingCash(sb, companyId, from, to, read.window),
+  ]);
+  if (!card.ok) return card;
+  if (!cash.ok) return cash;
+  return { ok: true, card: card.payments, cash: cash.payments };
+}
+
+const widestTolerance = (merchants: readonly WaitingMerchant[]): number =>
+  Math.max(0, ...merchants.map((m) => m.date_tolerance_days));
+
+async function waitingCards(
+  sb: Sb, companyId: number, merchants: readonly WaitingMerchant[], from: string, to: string, window: PaymentWindow,
+): Promise<Waiting> {
+  const pools = await Promise.all(merchants.map((a) => loadPaymentCandidates(sb, companyId, a, from, to, [], { window })));
   const pooled: PaymentCandidate[] = [];
   for (const got of pools) {
     if (!got.ok) return { ok: false, reason: got.reason };
@@ -44,13 +74,10 @@ export async function loadWaitingCardPayments(
   return { ok: true, payments };
 }
 
-/** The cash payments no bank credit or merchant report has taken yet, oldest-waiting
-    first — offered to a bank credit beside the card money (owner 2026-11-30: recon
-    时也要包括cash, 因为sales person可能会放错). */
-export async function loadWaitingCashPayments(
-  sb: Sb, companyId: number, from: string, to: string,
-): Promise<{ ok: true; payments: WaitingCardPayment[] } | { ok: false; reason: string }> {
-  const got = await loadPaymentCandidates(sb, companyId, { display_name: 'Cash', date_tolerance_days: 0 }, from, to, [], { cash: true });
+async function waitingCash(
+  sb: Sb, companyId: number, from: string, to: string, window: PaymentWindow,
+): Promise<Waiting> {
+  const got = await loadPaymentCandidates(sb, companyId, { display_name: 'Cash', date_tolerance_days: 0 }, from, to, [], { cash: true, window });
   if (!got.ok) return { ok: false, reason: got.reason };
   const settled = await loadSettledKeysFor(sb, companyId, got.payments);
   if (!settled.ok) return { ok: false, reason: settled.reason };
