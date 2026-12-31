@@ -1,5 +1,5 @@
 
-import { SOFA_PRICE_TIERS, combosAtTier, rankComboMatches, type ComboMatch, type SofaComboRow, type SofaPriceTier } from './sofa-combo-pricing';
+import { SOFA_PRICE_TIERS, combosAtTier, combosBySize, rankComboMatches, sizedCode, type ComboMatch, type SofaComboRow, type SofaPriceTier } from './sofa-combo-pricing';
 export type { SofaComboRow } from './sofa-combo-pricing';
 export { comboChargedPrices } from './sofa-combo-pricing';
 import { resolveSeatHeightSelling, resolveSeatHeightSen, type MfgSeatHeightPrice, type MfgFabricTier } from './mfg-pricing';
@@ -15,7 +15,21 @@ export interface Cell {
   y: number;
   rot: Rot;
   recliners?: { seatIdx: number; open: boolean }[];
+  /** Its own seat size, on a sofa built in several (2990 owner 2026-12-31). Absent = the
+   *  sofa's. */
+  depth?: Depth;
 }
+
+/** The seat size of one module: its own, or the sofa's. */
+export const cellDepth = (cell: Pick<Cell, 'depth'>, depth: Depth): Depth => cell.depth || depth;
+
+/** The seat size a stored or sent build is priced from: its first module's where the
+ *  modules carry one, because the build's own then reads 36" + 32"; else `otherwise`. */
+export const sofaBuildDepth = (variants: unknown, otherwise: string): string => {
+  const cells = (variants as { cells?: unknown } | null | undefined)?.cells;
+  const own = Array.isArray(cells) && cells.length > 0 ? (cells[0] as { depth?: unknown } | null)?.depth : null;
+  return typeof own === 'string' && own ? own : otherwise;
+};
 
 export interface SofaModuleSpec {
   id: string;
@@ -47,6 +61,7 @@ export interface SofaProductPricingBundle {
 }
 export interface SofaProductPricing {
   compartments: SofaProductPricingRow[];
+  compartmentsAt?: (depth: Depth) => SofaProductPricingRow[];
   bundles: SofaProductPricingBundle[];
   reclinerUpgradeSen: number;
   seatUpgradeLabel?: string | null;
@@ -357,6 +372,7 @@ export const sofaModuleSellingPricesFromSkus = (
 export interface SofaModulePriceBook {
   base: SofaModulePriceSen;
   tiers: Partial<Record<SofaPriceTier, SofaModulePriceSen>>;
+  at?: (depth: Depth) => SofaModulePriceBook;
 }
 
 /** Build the price book from the Model's sofa SKU rows. The POS and the server
@@ -380,7 +396,8 @@ export const sofaModulePriceBookFromSkus = (
     }
     if (Object.keys(own).length > 0) tiers[tier] = own;
   }
-  return { base: sofaModuleSellingPricesFromSkus(rows as Parameters<typeof sofaModuleSellingPricesFromSkus>[0], baseModel, depth, 'PRICE_1'), tiers };
+  return { base: sofaModuleSellingPricesFromSkus(rows as Parameters<typeof sofaModuleSellingPricesFromSkus>[0], baseModel, depth, 'PRICE_1'), tiers,
+    at: (size) => sofaModulePriceBookFromSkus(rows, baseModel, size) };
 };
 
 /** The module→price map of one level: only its own prices. `tier` null = each
@@ -471,6 +488,7 @@ export const computeSofaSellingAtTier = (
   accessories: import('./sofa-combo-pricing').SofaPricedAccessory[] = [],
 ): SofaPriceResult => computeSofaPrice(cells, depth, {
   compartments: sofaCompartmentsFromPriceBook(book),
+  compartmentsAt: (size) => (book.at ? sofaCompartmentsFromPriceBook(book.at(size)) : []),
   bundles: [],
   reclinerUpgradeSen: 0,
   combos,
@@ -812,7 +830,7 @@ export interface Bbox { x: number; y: number; w: number; h: number }
 export const cellBbox = (cell: Cell, depth: Depth): Bbox | null => {
   const m = findModule(cell.moduleId);
   if (!m) return null;
-  const fp = moduleFootprint(m, cell.rot, depth);
+  const fp = moduleFootprint(m, cell.rot, cellDepth(cell, depth));
   return { x: cell.x, y: cell.y, w: fp.w, h: fp.h };
 };
 
@@ -1017,11 +1035,11 @@ export const orderSofaCellsLeftToRight = (cells: Cell[], depth: Depth): Cell[] =
 };
 
 
-const compRow = (pricing: SofaProductPricing, compartmentId: string): SofaProductPricingRow | undefined =>
-  pricing.compartments.find((c) => c.compartmentId === compartmentId);
+const compRow = (rows: readonly SofaProductPricingRow[], compartmentId: string): SofaProductPricingRow | undefined =>
+  rows.find((c) => c.compartmentId === compartmentId);
 
-const moduleSenAt = (pricing: SofaProductPricing, moduleId: string, tier: SofaPriceTier | null): number => {
-  for (const row of [compRow(pricing, moduleId), compRow(pricing, mirrorCode(moduleId))]) {
+const moduleSenAt = (rows: readonly SofaProductPricingRow[], moduleId: string, tier: SofaPriceTier | null): number => {
+  for (const row of [compRow(rows, moduleId), compRow(rows, mirrorCode(moduleId))]) {
     const sen = (tier ? row?.tierPricesSen?.[tier] : row?.priceSen) ?? 0;
     if (sen > 0) return sen;
   }
@@ -1033,19 +1051,21 @@ const moduleSenAt = (pricing: SofaProductPricing, moduleId: string, tier: SofaPr
  *  as it always has. Only a module left with no price brings in another combo
  *  (2990 owner 2026-12-27), so a sofa that could be sold before costs what it did. */
 const combosOf = (
-  args: { modules: string[]; cellIds: string[]; ownSen: number[]; height: string; tier: SofaPriceTier | null },
+  args: { modules: string[]; cellIds: string[]; ownSen: number[]; height: string; tier: SofaPriceTier | null; sizes?: string[] },
   pricing: SofaProductPricing,
 ): { sets: ComboMatch[]; unpriced: number[] } => {
+  const modules = args.sizes ? args.modules.map((code, i) => sizedCode(code, args.sizes![i]!)) : args.modules;
   const all = args.modules.map((_, i) => i);
   const bare = (left: number[]): number[] => left.filter((i) => args.ownSen[i]! <= 0);
   const priced = (c: SofaComboRow): boolean => !args.tier || (c.pricesByHeight[args.height] ?? 0) > 0;
-  const rows = combosAtTier(pricing.combos ?? [], args.tier).filter(priced);
+  const atTier = combosAtTier(pricing.combos ?? [], args.tier);
+  const rows = (args.sizes ? combosBySize(atTier, args.height) : atTier).filter(priced);
   if (rows.length === 0) return { sets: [], unpriced: bare(all) };
   const matches = (left: number[], used: ComboMatch[], cover?: number): ComboMatch[] => {
     const taken = new Set(used.flatMap((m) => m.matchedAccessoryIds));
     return rankComboMatches({
       baseModel: pricing.baseModel ?? '',
-      modules: left.map((i) => args.modules[i]!),
+      modules: left.map((i) => modules[i]!),
       cellIds: left.map((i) => args.cellIds[i]!),
       accessories: (pricing.accessories ?? []).filter((p) => !taken.has(p.id)),
       customerId: null,
@@ -1059,7 +1079,7 @@ const combosOf = (
   const cover = (left: number[], used: ComboMatch[]): ComboMatch[] | null => {
     const next = bare(left).at(0);
     if (next === undefined) return used;
-    const pieces = pricing.accessories?.length ? [left, used.flatMap((m) => m.matchedAccessoryIds)] : left.map((i) => args.modules[i]).sort();
+    const pieces = pricing.accessories?.length ? [left, used.flatMap((m) => m.matchedAccessoryIds)] : left.map((i) => modules[i]).sort();
     const key = JSON.stringify(pieces);
     if (dead.has(key)) return null;
     for (const m of matches(left, used, next)) {
@@ -1105,7 +1125,11 @@ const groupPrice = (group: Cell[], depth: Depth, pricing: SofaProductPricing): S
   const signature = familySignature(modIds);
   const tier = pricing.fabricTier ?? null;
 
-  const ownSen = modIds.map((id) => moduleSenAt(pricing, id, tier));
+  // A module with a seat size of its own is priced at that size (2990 owner 2026-12-31).
+  const sizes = group.map((c) => cellDepth(c, depth));
+  const mixed = new Set(sizes).size > 1;
+  const rowsAt = new Map(sizes.map((size) => [size, size === depth ? pricing.compartments : pricing.compartmentsAt?.(size) ?? []]));
+  const ownSen = group.map((c, i) => moduleSenAt(rowsAt.get(sizes[i]!)!, c.moduleId, tier));
   const aLaCarteTotal = ownSen.reduce((sum, sen) => sum + sen, 0);
 
   const candidate = detectBundle(modIds);
@@ -1116,7 +1140,7 @@ const groupPrice = (group: Cell[], depth: Depth, pricing: SofaProductPricing): S
   if (candidate) {
     const row = bundleRow(pricing, candidate.id);
     const closed = group.length === 1 || analyzeSofa(group, depth).closed;
-    if (row && row.active && closed) {
+    if (row && row.active && closed && !mixed) {
       bundle = candidate;
       bundlePrice = row.priceSen;
       basis = 'bundle';
@@ -1128,8 +1152,9 @@ const groupPrice = (group: Cell[], depth: Depth, pricing: SofaProductPricing): S
   let comboExtrasALaCarte: number | null = null;
   let comboMatchedCellIds: string[] | null = null;
   let comboMatchedAccessoryIds: string[] = [];
+  const height = sizes[0] === depth ? pricing.comboHeight ?? String(depth) : sizes[0]!;
   const { sets, unpriced } = combosOf(
-    { modules: modIds, cellIds, ownSen, height: pricing.comboHeight ?? String(depth), tier }, pricing,
+    { modules: modIds, cellIds, ownSen, height, tier, ...(mixed ? { sizes } : {}) }, pricing,
   );
   if (sets.length > 0) {
     basis = 'combo';

@@ -26,6 +26,8 @@ import {
   sofaModulePriceBookFromSkus,
   sofaModuleCostPricesFromSkus,
   normalizeCompartmentCode,
+  cellDepth,
+  sofaBuildDepth,
   type Cell,
   type SofaComboRow,
   type SofaModulePriceBook,
@@ -259,6 +261,18 @@ export const unitAfterLineEdit = (resolvedSen: number, storedSen: number | null,
 const splitPricesOf = (prices: SofaModulePriceBook, tier: SofaPriceTier | null): Record<string, number> =>
   Object.assign({ ...prices.base }, ...(tier ? SOFA_PRICE_TIERS.slice(0, SOFA_PRICE_TIERS.indexOf(tier) + 1).map((t) => prices.tiers[t]) : []));
 
+const splitPricesOfBuild = (prices: SofaModulePriceBook, tier: SofaPriceTier | null, cells: unknown, depth: string): Record<string, number> => {
+  const list = Array.isArray(cells) ? (cells as Cell[]) : [];
+  if (!prices.at || new Set(list.map((cell) => cellDepth(cell, depth))).size < 2) return splitPricesOf(prices, tier);
+  const out: Record<string, number> = {};
+  for (const cell of list) {
+    const code = normalizeCompartmentCode(String(cell.moduleId ?? ''));
+    const sen = splitPricesOf(prices.at(cellDepth(cell, depth)), tier)[code] ?? 0;
+    out[code] = Math.min(out[code] ?? sen, sen);
+  }
+  return out;
+};
+
 /** What a line sells from besides its product: the level its fabric sells at (2990 owner
  *  2026-12-25, lib/sofa-fabric-tiers.ts; null = the company does not price by fabric),
  *  and for a sofa its Model's module prices at the line's seat size. */
@@ -349,7 +363,7 @@ export function recomputeFromSnapshot(
 
   const depthRaw = variants.depth;
   const depthStr = depthRaw != null && String(depthRaw).trim() !== '' ? String(depthRaw).trim() : null;
-  const seatSizeKey = depthStr ?? variants.seatHeight ?? null;
+  const seatSizeKey = sofaBuildDepth(variants, depthStr ?? variants.seatHeight ?? '') || null;
 
   const pricingInput = {
     product:       pricingProduct,
@@ -459,7 +473,7 @@ export function recomputeFromSnapshot(
     sofaModuleCostRows && sofaModuleCostRows.length > 0
   ) {
     const buildSeatSize = seatSizeKey ?? '24';
-    const costMap = sofaModuleCostPricesFromSkus(
+    const costsAt = (size: string) => sofaModuleCostPricesFromSkus(
       sofaModuleCostRows.map((r) => ({
         code:             r.code,
         basePriceSen:     r.base_price_sen,
@@ -468,14 +482,19 @@ export function recomputeFromSnapshot(
         seatHeightPrices: r.seat_height_prices,
       })),
       product?.base_model ?? null,
-      buildSeatSize,
+      size,
       fabricTier,
     );
+    const costMap = { ...costsAt(buildSeatSize) };
     let modulesCostSen = 0;
     for (const cell of sofaCells as Cell[]) {
       const modId = String((cell as { moduleId?: unknown })?.moduleId ?? '').trim();
       if (!modId) continue;
-      modulesCostSen += costMap[normalizeCompartmentCode(modId)] ?? 0;
+      const code = normalizeCompartmentCode(modId);
+      const size = cellDepth(cell, buildSeatSize);
+      const costSen = (size === buildSeatSize ? costMap : costsAt(size))[code] ?? 0;
+      if (size !== buildSeatSize) costMap[code] = costSen;
+      modulesCostSen += costSen;
     }
     if (modulesCostSen > 0) {
       sofaModuleCostsSen = costMap;
@@ -515,7 +534,7 @@ export function recomputeFromSnapshot(
   let unitToPersistSen: number;
   if (sofaPrices) {
     const tier = selling?.tier ?? null;
-    const sofaDepth = String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24');
+    const sofaDepth = sofaBuildDepth(item.variants, String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24'));
     const lineCombos = (sofaCombos ?? []).filter(
       (c) => !product?.base_model || c.baseModel === product.base_model,
     );
@@ -591,7 +610,7 @@ export function recomputeFromSnapshot(
     line_cost_sen:     unitCostSen * safeQty,
     costBreakdown:     effectiveCostBreakdown,
     sofa_module_costs_sen: sofaModuleCostsSen,
-    sofa_module_prices_sen: selling?.prices ? splitPricesOf(selling.prices, selling.tier) : null,
+    sofa_module_prices_sen: selling?.prices ? splitPricesOfBuild(selling.prices, selling.tier, sofaCells, seatSizeKey ?? '24') : null,
     price_tier: priceTier,
     unpriced,
     drift,
@@ -1051,7 +1070,7 @@ export async function recomputeOneLine(
           sb,
           { get: (key: string) => (key === 'companyId' ? companyId : undefined) },
           product,
-          String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24'),
+          sofaBuildDepth(item.variants, String((item.variants as { depth?: unknown; seatHeight?: unknown } | null | undefined)?.depth ?? (item.variants as { seatHeight?: unknown } | null | undefined)?.seatHeight ?? '24')),
           item.variants,
         )
       : null,

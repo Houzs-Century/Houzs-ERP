@@ -117,6 +117,32 @@ export const comboChargedPrices = (
   return out;
 };
 
+/** A combo of compartments in different seat sizes (2990 owner 2026-12-31) keeps its price
+ *  under those sizes, one per slot in the slots' own order: "36_32" on 1B + L is
+ *  1B 36" with L 32". A height alone is every slot at that size, as ever. */
+export const mixedSizeKey = (sizes: readonly string[]): string => (new Set(sizes).size === 1 ? sizes[0]! : sizes.join('_'));
+
+/** The seat size of each slot in such a key; null for a plain height. */
+export const mixedSizesOf = (key: string): string[] | null => (key.includes('_') ? key.split('_') : null);
+
+/** A compartment told apart by its seat size, to match a sofa of several sizes. */
+export const sizedCode = (code: string, size: string): string => `${code}@${size}`;
+
+/** The combos as a sofa of several seat sizes can match them: a row for every key
+ *  priced, its slots naming the size, and that price at `height`. Match them against
+ *  `sizedCode` modules. */
+export const combosBySize = (rows: readonly SofaComboRow[], height: string): SofaComboRow[] => rows.flatMap((row) => {
+  const slots = normalizeComboModules(row.modules);
+  return Object.keys(row.pricesByHeight ?? {}).flatMap((key) => {
+    const sizes = mixedSizesOf(key) ?? slots.map(() => key);
+    if (sizes.length !== slots.length) return [];
+    return [{
+      ...row, modules: slots.map((slot, j) => slot.map((code) => sizedCode(code, sizes[j]!))),
+      pricesByHeight: { [height]: row.pricesByHeight[key] ?? null },
+    }];
+  });
+});
+
 /** The combos sold at one level, each carrying that level's prices as its own. One
  *  not priced at the level does not exist there (2990 owner 2026-12-27): no other
  *  level's price stands in for it. `tier` null = combos not priced by fabric, which
