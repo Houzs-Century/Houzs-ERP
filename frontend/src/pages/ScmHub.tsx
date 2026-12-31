@@ -3,6 +3,7 @@ import { Info } from "lucide-react";
 import { NAV_TABS, type NavTab } from "../components/Sidebar";
 import { useAuth } from "../auth/AuthContext";
 import { capability } from "../auth/capabilities";
+import { canScanAwb } from "../auth/salesAccess";
 import { PageHeader } from "../components/Layout";
 import { cn } from "../lib/utils";
 import { prefetchRoute } from "../lib/prefetch-routes";
@@ -23,6 +24,7 @@ export function ScmHub() {
 
   const visible = (t: NavTab): boolean => {
     if (t.requireCapability && !capability(user, t.requireCapability)) return false;
+    if (t.requireAwbScan && !canScanAwb(user)) return false;
     if (t.perm && !can(t.perm)) return false;
     if (t.anyPerm || t.anyAccess) {
       const permOk = t.anyPerm ? t.anyPerm.some((p) => can(p)) : false;

@@ -5,7 +5,7 @@ import { HubGrid, type HubCard } from "../components/HubGrid";
 import { useAuth } from "../auth/AuthContext";
 import { capability } from "../auth/capabilities";
 import { collapsedEntryTo, navPermsFor, type NavFilterCtx } from "../components/navFilter";
-import { canViewFairReport } from "../auth/salesAccess";
+import { canScanAwb, canViewFairReport } from "../auth/salesAccess";
 
 /**
  * Card copy per module — Nick 2026-07-09 "加上description". Keyed by
@@ -137,6 +137,7 @@ export function subgroupHubEntries(groupId: string, ctx: NavFilterCtx): { group:
   const { user, can, pageAccess } = ctx;
   const visible = (t: NavTab): boolean => {
     if (t.requireCapability && !capability(user, t.requireCapability)) return false;
+    if (t.requireAwbScan && !canScanAwb(user)) return false;
     if (t.perm && !can(t.perm)) return false;
     if (t.anyPerm || t.anyAccess) {
       const perms = navPermsFor(user, t);

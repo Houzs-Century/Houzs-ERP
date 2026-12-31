@@ -2,6 +2,8 @@ export type SoGenerationResult =
   | { applied: true; version: number; previous: Record<string, unknown> }
   | { applied: false; reason: 'not_found' | 'lease' | 'conflict'; currentVersion?: number };
 
+const REPLY_AT = 'postage_customer_reply->>at';
+
 const leaseActive = (row: { edit_lease_token?: string | null; edit_lease_expires_at?: string | null }): boolean => {
   if (!row.edit_lease_token || !row.edit_lease_expires_at) return false;
   const expires = Date.parse(row.edit_lease_expires_at);
@@ -13,12 +15,15 @@ const leaseActive = (row: { edit_lease_token?: string | null; edit_lease_expires
  * monotonically increasing generation as human edits and stands down while a
  * composite edit lease is active. Callers recompute on conflict; they never
  * overwrite a newer header snapshot.
+ * `expected.customerReplyAt`: when the postage reply that was read came, null for
+ * none. A reply can be written without a new version, so a save that replaces what
+ * the customer said names the reply it was made from.
  */
 export async function advanceSoGeneration(
   sb: any,
   docNo: string,
   patch: Record<string, unknown>,
-  expected?: { version?: number; status?: string | null },
+  expected?: { version?: number; status?: string | null; customerReplyAt?: string | null },
 ): Promise<SoGenerationResult> {
   const { data: current, error: loadError } = await sb.from('mfg_sales_orders')
     .select('doc_no, status, version, edit_lease_token, edit_lease_expires_at')
@@ -48,6 +53,8 @@ export async function advanceSoGeneration(
   }).eq('doc_no', docNo).eq('version', version)
     .or(`edit_lease_token.is.null,edit_lease_expires_at.lt.${new Date().toISOString()}`);
   if (row.status != null) query = query.eq('status', row.status);
+  if (expected?.customerReplyAt === null) query = query.is(REPLY_AT, null);
+  else if (expected?.customerReplyAt !== undefined) query = query.eq(REPLY_AT, expected.customerReplyAt);
   const { data: saved, error } = await query.select('version').maybeSingle();
   if (error) throw error;
   if (!saved) return { applied: false, reason: 'conflict', currentVersion: version };
