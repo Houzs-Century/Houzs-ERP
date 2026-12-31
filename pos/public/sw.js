@@ -4,9 +4,9 @@
  * the build), so the POS opens with no signal at all. Navigations and shell
  * files are served cache-first; /api is never cached (the app keeps its own
  * data in IndexedDB and queues its sales itself). A new build is a new cache
- * name: it installs in the background, the page shows "Update available" on
- * the login screen, and only a "Restart now" tells this worker to take over
- * (skipWaiting) - never in the middle of a sale. */
+ * name: it installs in the background and only a SKIP_WAITING message tells
+ * this worker to take over (skipWaiting). The page sends it from the login
+ * screen alone (src/updater.ts) - never in the middle of a sale. */
 const VERSION = "houzs-pos-__SW_BUILD_ID__";
 const PRECACHE = __SW_PRECACHE__;
 const SHELL = new Set(PRECACHE);
@@ -31,6 +31,7 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  if (event.data && event.data.type === "VERSION") event.ports[0]?.postMessage(VERSION);
 });
 
 self.addEventListener("fetch", (event) => {

@@ -4,15 +4,16 @@
  * offline against the bundle's PIN hashes. A manager (ERP account that may
  * manage POS) signs in with email + password: on a device not set up yet
  * that is the whole front, and Settings inside does the setup. Gear: Device
- * setup after a supervisor PIN. "Update available" shows only here. */
+ * setup after a supervisor PIN. The newer-version bar shows only here. */
 import { failureWords } from "../failureWords";
 import { useEffect, useMemo, useState } from "react";
 import { PinPad } from "../PinPad";
 import { afterWrongPin, findCashierById, fmtDateRange, fmtMyt, freshLock, lockedFor, loginTiles, syncTone, type LockState } from "../loginRules";
 import { currentManager, forgetManager, lastEmail, managerLogin, managerVerifyCode, resumeManager, type Manager, type ManagerContext } from "../manager";
 import { verifyPin } from "../pin";
-import { APP_VERSION, applyUpdate, isStandalone, onInstallAvailable, promptInstall } from "../pwa";
+import { APP_VERSION, applyUpdate, isStandalone, onInstallAvailable, promptInstall, updateWouldLose } from "../pwa";
 import { ReconnectBanner, SyncPanel } from "../sell/SyncPanel";
+import { LATER_MS } from "../updater";
 import type { BundleCashier, DeviceState } from "../types";
 
 export function Login({ state, online, updateWaiting, onLogin, onManager, onOpenSetup, onStateChanged }: {
@@ -39,7 +40,7 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
   const [shakeKey, setShakeKey] = useState(0);
   const [checking, setChecking] = useState(false);
   const [gear, setGear] = useState(false);
-  const [updateLater, setUpdateLater] = useState(false);
+  const [updateLaterAt, setUpdateLaterAt] = useState(0);
   const [canInstall, setCanInstall] = useState(false);
   const [installLater, setInstallLater] = useState(false);
   useEffect(() => onInstallAvailable(setCanInstall), []);
@@ -122,6 +123,11 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
     setTyping(false);
   };
 
+  async function refreshNow() {
+    if ((await updateWouldLose()) && !window.confirm("Something here is not finished: typed text, or sales not sent yet (they stay saved on this device). Refresh anyway?")) return;
+    applyUpdate();
+  }
+
   const tone = syncTone(state?.last_sync_at ?? null, now);
   const supervisorsExist = cashiers.some((c) => c.role === "SUPERVISOR");
   const setUp = !!state && !state.provisional;
@@ -147,8 +153,8 @@ export function Login({ state, online, updateWaiting, onLogin, onManager, onOpen
         {!setUp && <div className="meta"><div>Not set up yet</div><div>Sign in, then Settings</div></div>}
       </header>
       {state?.test_mode && <div className="banner test">TEST MODE is ON: bills print *** TEST ***, are numbered T-, are never sent to the ERP and never take stock. Turn it off in Settings before real sales.</div>}
-      {updateWaiting && !updateLater && (
-        <div className="banner update"><span className="grow">Update available for Houzs POS.</span><button type="button" className="btn primary" onClick={applyUpdate}>Restart now</button><button type="button" className="btn" onClick={() => setUpdateLater(true)}>Later</button></div>
+      {updateWaiting && now - updateLaterAt >= LATER_MS && (
+        <div className="banner update" data-update-bar><span className="grow">A newer version is ready. It will load by itself when you are free.</span><button type="button" className="btn primary" onClick={() => void refreshNow()}>Refresh now</button><button type="button" className="btn" onClick={() => { setUpdateLaterAt(Date.now()); setNow(Date.now()); }}>Later</button></div>
       )}
       {canInstall && !installLater && !isStandalone() && (
         <div className="banner update"><span className="grow">Install Houzs POS on this device: it opens in its own window from the Start menu and works offline.</span><button type="button" className="btn primary" onClick={() => void promptInstall()}>Install</button><button type="button" className="btn" onClick={() => setInstallLater(true)}>Later</button></div>

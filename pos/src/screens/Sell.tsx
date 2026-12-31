@@ -16,6 +16,7 @@ import { cashierLeft } from "../cashierRefresh";
 import { discardHold, holdCart, listHolds } from "../holdsStore";
 import { fmtMyt } from "../loginRules";
 import { onPrinterStatus, type PrinterStatus } from "../printer";
+import { onUpdateOverdue } from "../pwa";
 import { printSale } from "../printing";
 import { buildReturn, buildSale, mytDate, newUuid, type PaymentDraft, type ReturnPick, type SaleRecord } from "../sale";
 import { applyStock, currentCounter, listSales, nextCounter, pendingSummary, saveSale, stockAdjustments } from "../salesStore";
@@ -67,6 +68,8 @@ export function Sell({ state, session, online, onLogout, onCashierLeft, onOpenSe
   const [counter, setCounter] = useState<number>(b.terminal.receipt_counter);
   const [stockAdj, setStockAdj] = useState<Record<string, number>>({});
   const [printer, setPrinter] = useState<PrinterStatus>({ connected: false, name: null, transport: null, error: null });
+  const [overdue, setOverdue] = useState(false);
+  useEffect(() => onUpdateOverdue(setOverdue), []);
   const scanRef = useRef<HTMLInputElement>(null);
   const searchTimer = useRef<number | null>(null);
   const lastSalesman = useRef<Cart["salesman"]>(null);
@@ -385,6 +388,7 @@ export function Sell({ state, session, online, onLogout, onCashierLeft, onOpenSe
       <div className="status">
         <span>Cashier {session.cashier.name}{session.cashier.role === "SUPERVISOR" ? " (supervisor)" : ""}</span><span>Terminal {b.terminal.code}</span><span>{b.event.name}</span>
         <span className={printer.connected ? "ok-text" : ""}>Printer: {printer.connected ? `${printer.name} ready` : "not paired"}</span>
+        {overdue && <span>Sign out when free to get the new version.</span>}
         <span className="grow" />
         <button type="button" className="btn link" style={{ padding: 0, minHeight: 0, fontSize: 12 }} onClick={actions.syncPanel}>{ss.pending} pending{ss.pending ? ` · RM ${rm(ss.pending_sen)}` : ""} · last sent {ss.last_sync_at ?? state.last_sync_at ? fmtMyt(ss.last_sync_at ?? state.last_sync_at) : "--"}</button><span>{fmtMyt(new Date(clock).toISOString())}</span>
       </div>

@@ -13,6 +13,11 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 15_000;
 
+let writing = 0;
+let wroteAt = 0;
+/** A save or upload is on its way, or finished within `ms`: no reload now. */
+export const apiWorking = (ms: number): boolean => writing > 0 || Date.now() - wroteAt < ms;
+
 /** The words shown for a refused call: the server's sentence, never its short code (that stays on ApiError.body). */
 export function refusalWords(body: unknown): string {
   const b = (body && typeof body === "object" ? body : {}) as { error?: unknown; message?: unknown; reason?: unknown; detail?: unknown };
@@ -26,6 +31,8 @@ export function refusalWords(body: unknown): string {
 async function call<T>(path: string, init: RequestInit & { headers?: Record<string, string> }, timeoutMs = TIMEOUT_MS): Promise<T> {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  const saves = init.method !== "GET";
+  if (saves) writing += 1;
   try {
     const res = await fetch(path, { ...init, signal: ctl.signal, headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers } });
     const text = await res.text();
@@ -41,6 +48,7 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
     return body as T;
   } finally {
     clearTimeout(timer);
+    if (saves) { writing -= 1; wroteAt = Date.now(); }
   }
 }
 

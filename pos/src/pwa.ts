@@ -1,60 +1,93 @@
-/* Service worker registration and the "Update available" signal (layout
- * P17). A new build installs in the background and WAITS; only the login
- * screen offers "Restart now", which tells the waiting worker to take over
- * and reloads. Selling is never interrupted and pending sales live in
+/* Service worker registration and the newer-version signal (layout P17). A
+ * new build installs in the background and WAITS; updater.ts says when the
+ * page may take it. Selling is never interrupted and pending sales live in
  * IndexedDB, untouched by a reload. Dev never registers a worker. */
+import { countsAsTouch, createUpdater, screenInUse, type Screen, type Worker } from "./updater";
+
 declare const __POS_VERSION__: string;
 export const APP_VERSION: string = typeof __POS_VERSION__ === "string" ? __POS_VERSION__ : "dev";
 
-type Listener = (waiting: boolean) => void;
-const listeners = new Set<Listener>();
-let waitingWorker: ServiceWorker | null = null;
+/** What only the app knows: sales not yet sent, and saves on their way. */
+export type PwaProbe = { pendingSales: () => Promise<number>; working: () => boolean };
 
-export function onUpdateAvailable(fn: Listener): () => void {
-  listeners.add(fn);
-  fn(waitingWorker !== null);
-  return () => listeners.delete(fn);
+let probe: PwaProbe = { pendingSales: () => Promise.resolve(0), working: () => false };
+let registration: ServiceWorkerRegistration | null = null;
+const typed = new Set<HTMLElement>();
+
+/** A worker that does not answer within 2 s has no name. */
+function versionOf(waiting: Worker | null): Promise<string | null> {
+  const worker = waiting ?? navigator.serviceWorker.controller;
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const none = setTimeout(() => resolve(null), 2000);
+    channel.port1.onmessage = (e) => { clearTimeout(none); channel.port1.close(); resolve(typeof e.data === "string" ? e.data : null); };
+    worker.postMessage({ type: "VERSION" }, [channel.port2]);
+  });
 }
 
-function setWaiting(w: ServiceWorker | null) {
-  waitingWorker = w;
-  for (const fn of listeners) fn(w !== null);
-}
+const updater = createUpdater({
+  now: () => Date.now(),
+  ageMs: () => Date.now() - performance.timeOrigin,
+  visible: () => !document.hidden,
+  session: () => sessionStorage,
+  local: () => localStorage,
+  pendingSales: () => probe.pendingSales(),
+  working: () => probe.working(),
+  inUse: () => screenInUse(document, typed),
+  versionOf,
+  check: () => { registration?.update().catch(() => {}); },
+  reload: () => window.location.reload(),
+});
 
-export function registerPwa(): void {
+export function onUpdateAvailable(fn: (waiting: boolean) => void): () => void {
+  return updater.subscribe(() => fn(updater.newer()));
+}
+/** True once a newer version has waited a day: the sell screen then asks to be signed out. */
+export function onUpdateOverdue(fn: (overdue: boolean) => void): () => void {
+  return updater.subscribe(() => fn(updater.newerForADay()));
+}
+export const setUpdateScreen = (screen: Screen): void => { void updater.onScreen(screen); };
+export const updateWouldLose = (): Promise<boolean> => updater.unfinished();
+/** "Refresh now": the waiting build takes over and the page reloads. */
+export const applyUpdate = (): void => updater.restartNow();
+
+export function registerPwa(app: PwaProbe): void {
+  probe = app;
   if (!("serviceWorker" in navigator)) return;
   if (import.meta.env.DEV) {
     navigator.serviceWorker.getRegistrations().then((regs) => regs.forEach((r) => r.unregister())).catch(() => {});
     return;
   }
+  const hand = () => updater.onHand();
+  for (const ev of ["pointerdown", "keydown", "touchstart", "wheel", "scroll"]) window.addEventListener(ev, hand, { capture: true, passive: true });
+  window.addEventListener("input", (e) => { updater.onHand(); if (e.target instanceof HTMLElement) typed.add(e.target); }, true);
+  const touch = (e: Event) => { if (e.target instanceof Element && countsAsTouch(e.type, e.target)) updater.onTouch(); };
+  for (const ev of ["click", "input", "change", "paste", "drop", "keydown"]) window.addEventListener(ev, touch, true);
+  document.addEventListener("visibilitychange", () => void updater.onVisibility());
+  setInterval(() => { for (const el of typed) if (!el.isConnected) typed.delete(el); void updater.tick(); }, 30_000);
   window.addEventListener("load", () => {
+    // The first worker a device gets also claims the page; that is not an update.
+    let controlled = navigator.serviceWorker.controller !== null;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (controlled) updater.onControllerChange();
+      controlled = true;
+    });
     navigator.serviceWorker
       .register("/sw.js")
       .then((reg) => {
-        if (reg.waiting) setWaiting(reg.waiting);
+        registration = reg;
+        void updater.onWaiting(reg.active ? reg.waiting : null);
         reg.addEventListener("updatefound", () => {
           const sw = reg.installing;
           if (!sw) return;
           sw.addEventListener("statechange", () => {
-            if (sw.state === "installed" && navigator.serviceWorker.controller) setWaiting(reg.waiting ?? sw);
+            if (sw.state === "installed" && navigator.serviceWorker.controller) void updater.onWaiting(reg.waiting ?? sw);
           });
         });
-        setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
       })
       .catch(() => {});
-    let reloading = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (reloading) return;
-      reloading = true;
-      window.location.reload();
-    });
   });
-}
-
-/** "Restart now": the waiting build takes over and the page reloads. */
-export function applyUpdate(): void {
-  if (!waitingWorker) return;
-  waitingWorker.postMessage({ type: "SKIP_WAITING" });
 }
 
 export function checkForUpdate(): void {
