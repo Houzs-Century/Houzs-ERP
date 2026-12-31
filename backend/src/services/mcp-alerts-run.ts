@@ -74,7 +74,6 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
     const ran = await q("SELECT 1 AS ran FROM job_runs WHERE job = ? AND started_at >= ? LIMIT 1", [OWNER_ALERTS_JOB, since]);
     if (!ran.length) await opts.record(async () => {});
   };
-  // From the run hour, not midnight: a first run recorded at 03:00 must not stand in for the 08:00 one.
   const runHour = hour < ALERTS_CONFIG.runFromHourMyt ? 0 : ALERTS_CONFIG.runFromHourMyt;
   const dueSince = new Date(Date.parse(`${day}T00:00:00+08:00`) + runHour * 3_600_000).toISOString();
   if (!opts.anyHour && hour < ALERTS_CONFIG.runFromHourMyt) {
