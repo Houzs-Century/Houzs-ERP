@@ -55,6 +55,8 @@ export async function visibleFor(userId: number, fresh: readonly AlertItem[], ro
   return { send, deferred, hidden };
 }
 
+const OWNER_ALERTS_JOB = "mcp-owner-alerts";
+
 /** Runs the sending under its own job name, so System Health times it against other sends. */
 export type RecordRun = (send: () => Promise<void>) => Promise<void>;
 
@@ -67,22 +69,36 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
   const { day, hour } = mytDay(nowMs);
   const q = dbRead(env.DB);
   const out: OwnerAlertsSummary = { ran: false, day, items: 0, people: 0, done: 0, sent: 0, deferred: 0, duplicates: 0, hidden: 0, noAccess: 0, left: 0, problems: [] };
-  if (!opts.anyHour && hour < ALERTS_CONFIG.runFromHourMyt) return { ...out, reason: "before the run hour" };
+  // PR #7189: a run with nothing to send is still recorded, once, or System Health reads the job as missed.
+  const recordIdle = async (since: string) => {
+    const ran = await q("SELECT 1 AS ran FROM job_runs WHERE job = ? AND started_at >= ? LIMIT 1", [OWNER_ALERTS_JOB, since]);
+    if (!ran.length) await opts.record(async () => {});
+  };
+  const dayStart = new Date(`${day}T00:00:00+08:00`).toISOString();
+  if (!opts.anyHour && hour < ALERTS_CONFIG.runFromHourMyt) {
+    await recordIdle(new Date(0).toISOString());
+    return { ...out, reason: "before the run hour" };
+  }
   const enabled = enabledSet(await alertSwitches(q));
-  if (!enabled.size) return { ...out, reason: "no alert type is switched on" };
+  if (!enabled.size) {
+    await recordIdle(dayStart);
+    return { ...out, reason: "no alert type is switched on" };
+  }
   const done = opts.dryRun ? new Set<number>() : await doneToday(q, day);
   const { items, problems } = await loadAlertItems(q, enabled, day, nowMs, { forUser: null, companyId: null });
   const byPerson = routeAlerts(items, enabled, await allOptOuts(q));
   const people = [...byPerson.keys()].filter((u) => !done.has(u)).sort((a, b) => a - b);
   Object.assign(out, { ran: true, items: items.length, people: byPerson.size, problems });
-  if (byPerson.size && !people.length) return out;
+  if (!people.length) {
+    await recordIdle(dayStart);
+    return out;
+  }
   await opts.record(() => sendToPeople(env, execCtx, people, byPerson, day, opts.dryRun, out, problems));
   out.left = people.length - out.done;
   return out;
 }
 
 async function sendToPeople(env: Env, execCtx: unknown, people: number[], byPerson: ReadonlyMap<number, AlertItem[]>, day: string, dryRun: boolean, out: OwnerAlertsSummary, problems: string[]): Promise<void> {
-  if (!people.length) return;
   const q = dbRead(env.DB);
   const ledger = await sentLedger(q, people, day);
   const grants = await companyGrants(q, people);
