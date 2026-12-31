@@ -23,3 +23,16 @@ describe('over-order refusal on a purchase order', () => {
     expect(shown).toBe(message);
   });
 });
+
+describe('HC-0311: adding by hand an item the PO already orders', () => {
+  test('the server sentence naming the item and the PO is shown', () => {
+    const message = 'DL-MP(K) is on HC-PO-2612-347. Use "From Purchase Order" to add it.';
+    expect(humanApiError(409, body({ error: 'unlinked_po_lines', message }))).toBe(message);
+  });
+
+  test('a sentence too long to show still says what to do, not the generic 409', () => {
+    const shown = humanApiError(409, body({ error: 'unlinked_po_lines', message: 'x'.repeat(300) }));
+    expect(shown).not.toBe(GENERIC_409);
+    expect(shown).toContain('From Purchase Order');
+  });
+});

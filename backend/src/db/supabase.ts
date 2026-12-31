@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import type { Env } from "../types";
 import { recordStep } from "../lib/step-timing";
 import { countRestBytes } from "@houzs-it/egress-tracking";
+import { isMissingPacker, unsealRows } from "./packed";
 
 
 function requireConfig(env: Env): { url: string; serviceKey: string } {
@@ -37,6 +38,42 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
   }
 }
 
+const PACKED = "application/vnd.houzs.packed";
+
+async function packedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  const accept = headers.get("accept") ?? "*/*";
+  const url = String(input);
+  const isListRead = (init?.method ?? "GET").toUpperCase() === "GET"
+    && (accept === "application/json" || accept === "*/*")
+    && url.includes("/rest/v1/") && !url.includes("/rest/v1/rpc/");
+  if (!isListRead) return retryingFetch(input, init);
+
+  headers.set("accept", `${PACKED}, application/json;q=0.9`);
+  const res = await retryingFetch(input, { ...init, headers });
+  if (!res.ok) {
+    const isJson = res.headers.get("content-type")?.includes("json");
+    const error: unknown = isJson ? await res.clone().json() : null;
+    if (!isMissingPacker(error)) return res;
+    console.warn(`[packed] served plain: ${res.status} ${JSON.stringify(error).slice(0, 160)}`);
+    return retryingFetch(input, init);
+  }
+  if (!res.headers.get("content-type")?.startsWith(PACKED)) return res;
+  const sealed = new Uint8Array(await res.arrayBuffer());
+  let json: Uint8Array;
+  try {
+    json = unsealRows(sealed);
+  } catch (e) {
+    console.warn(`[packed] served plain: ${String(e).slice(0, 160)}`);
+    return retryingFetch(input, init);
+  }
+  const plain = new Headers(res.headers);
+  plain.set("content-type", "application/json; charset=utf-8");
+  plain.delete("content-length");
+  plain.delete("content-encoding");
+  return new Response(json, { status: res.status, statusText: res.statusText, headers: plain });
+}
+
 /**
  * Service-role client (full access, RLS bypassed) for the server-side SCM route
  * handlers. Built per request — a Worker request boundary can't share a client.
@@ -51,7 +88,7 @@ export function getSupabaseService(env: Env, actorUserId: number | null = null) 
   const { url, serviceKey } = requireConfig(env);
   return createClient(url, serviceKey, {
     global: {
-      fetch: retryingFetch,
+      fetch: env.REST_PACKED === "on" ? packedFetch : retryingFetch,
       headers: actorUserId != null && Number.isFinite(actorUserId) ? { "x-houzs-user-id": String(actorUserId) } : {},
     },
     db: { schema: "scm" },

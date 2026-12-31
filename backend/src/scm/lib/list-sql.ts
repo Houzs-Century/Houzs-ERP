@@ -1,5 +1,6 @@
 
 import type { Sql } from 'postgres';
+import { packedRows } from '../../db/packed';
 import { getSql, resolveDatabaseUrl } from '../../db/pg';
 import { recordStep } from '../../lib/step-timing';
 import { PgrestSqlUnsupported, sqlIdent } from './pgrest-sql';
@@ -49,9 +50,9 @@ export function positionalSql(inner: string, cols: readonly string[]): string {
 /** A SELECT's rows as PostgREST would serialise them: Postgres's own JSON for
  *  every type (dates stay 'YYYY-MM-DD' strings, arrays stay arrays), which is
  *  what PostgREST builds its response from. `inner` is a complete SELECT whose
- *  output columns are exactly `cols`, unique. */
-export async function jsonRows<T>(sql: Sql, inner: string, values: readonly string[], cols: readonly string[]): Promise<T[]> {
-  const res = await sql.unsafe(positionalSql(inner, cols), values as string[]);
-  const body = (res[0] as { body?: string } | undefined)?.body ?? '[]';
+ *  output columns are exactly `cols`, unique. `packed` = `isPackingOn(env)`. */
+export async function jsonRows<T>(sql: Sql, inner: string, values: readonly string[], cols: readonly string[], packed: boolean): Promise<T[]> {
+  const res = await packedRows<{ body: string }>(sql, positionalSql(inner, cols), values as string[], packed);
+  const body = res[0]?.body ?? '[]';
   return fromArrays<T>(cols, JSON.parse(body) as unknown[][]);
 }

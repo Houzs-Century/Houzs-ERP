@@ -1,6 +1,7 @@
 
 import { FRESH_READ, SqlParams, selectCol, whereOf, type SqlFilterRecorder } from './pgrest-sql';
 import { jsonRows, trySql } from './list-sql';
+import { isPackingOn } from '../../db/packed';
 
 export const SO_CUSTOMER_COLS = 'doc_no, status, on_hold, debtor_name, phone, local_total_sen, created_at, so_date, line_count';
 const COLS = SO_CUSTOMER_COLS.split(', ');
@@ -17,11 +18,11 @@ export function soCustomerRowsStatement(scope: (q: SqlFilterRecorder) => unknown
 }
 
 export function soCustomerRowsSql<T>(
-  env: { HYPERDRIVE?: { connectionString: string }; DATABASE_URL?: string },
+  env: { HYPERDRIVE?: { connectionString: string }; DATABASE_URL?: string; DB_PACKED?: string },
   scope: (q: SqlFilterRecorder) => unknown,
 ): Promise<T[] | null> {
   return trySql(env, 'so-customers', (sql) => {
     const st = soCustomerRowsStatement(scope);
-    return jsonRows<T>(sql, st.text, st.values, st.cols);
+    return jsonRows<T>(sql, st.text, st.values, st.cols, isPackingOn(env));
   });
 }

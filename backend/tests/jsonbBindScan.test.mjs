@@ -256,3 +256,45 @@ test('reads the funnel off a SQL constant declared in the file (delivery-board-s
   // An identifier the file does not declare still flags: no text, no funnel.
   assert.equal(scan('await sql.unsafe(IMPORTED_Q, [JSON.stringify(ids)]);').length, 1);
 });
+
+test('flags a stringified param bound through packedRows(sql, text, params), type argument or not', () => {
+  const src = (cast, type) => `
+    const Q = \`SELECT jsonb_array_elements($2${cast})\`;
+    const docsJson = JSON.stringify(docs);
+    const rows = await packedRows${type}(sql, Q, [id, docsJson], isPackingOn(c.env));
+  `;
+  for (const type of ['', '<Row>', '<Omit<Row, Keys> & Record<Keys, unknown[][]>>', '<{ a: B[]; so: Array<string | null> }>']) {
+    const found = scan(src('::jsonb', type));
+    assert.equal(found.length, 1, type);
+    assert.match(found[0].snippet, /^\$2 <-/);
+    assert.deepEqual(scan(src('::text::jsonb', type)), []);
+  }
+});
+
+test('flags a stringified param bound through .unsafe<T>(text, params)', () => {
+  const src = (cast) => `await sql.unsafe<{ id: string }[]>('UPDATE t SET v = $1${cast}', [JSON.stringify(v)]);`;
+  assert.equal(scan(src('::jsonb')).length, 1);
+  assert.deepEqual(scan(src('::text::jsonb')), []);
+});
+
+test('flags a param stringified by a one-line helper of the same file (delivery-board-sql.ts jsonOrNull)', () => {
+  const src = (cast) => `
+    const jsonOrNull = (v: unknown): string | null => (v == null ? null : JSON.stringify(v));
+    const rows = await packedRows<Row>(sql, 'SELECT $1${cast}', [jsonOrNull(ids ?? null)], true);
+  `;
+  assert.equal(scan(src('::jsonb')).length, 1);
+  assert.deepEqual(scan(src('::text::jsonb')), []);
+  assert.deepEqual(scan(`
+    const shown = (v) => (v === null ? 'null' : JSON.stringify(v));
+    await sql\`INSERT INTO log (note) VALUES (\${\`was \${shown(old)}\`})\`;
+  `), [], 'a helper quoted inside a text note is not a json bind');
+});
+
+test('a stringified name in the middle of the params array is not mistaken for a function parameter', () => {
+  const found = scan(`
+    const pairsJson = JSON.stringify(pairs);
+    await packedRows(sql, 'SELECT $1, $2::jsonb, $3', [a, pairsJson, b], true);
+  `);
+  assert.equal(found.length, 1);
+  assert.match(found[0].snippet, /^\$2 <- pairsJson/);
+});
