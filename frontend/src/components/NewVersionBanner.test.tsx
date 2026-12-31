@@ -69,6 +69,21 @@ describe("NewVersionBanner", () => {
     expect(await screen.findByText(/A newer version is ready/)).toBeTruthy();
   });
 
+  it.each(["./VersionBar", "../lib/newVersionMoments"])(
+    "says so in a plain message with Refresh when %s cannot be fetched and a newer version is known",
+    async (file) => {
+      vi.doMock(file, () => { throw new Error("missing"); });
+      disposers.push(() => vi.doUnmock(file));
+      const { dispose, again } = await mount({ updateReady: false });
+      disposers.push(dispose);
+      expect(screen.queryByRole("status")).toBeNull();
+      useVersionCheck.mockReturnValue({ updateReady: true });
+      await again();
+      await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("A newer version is ready.Refresh"));
+      expect(screen.getByRole("status").hasAttribute("data-update-bar")).toBe(true);
+    },
+  );
+
   it("offers the upgrade when a poll finds a newer build", async () => {
     disposers.push((await mount({ updateReady: true })).dispose);
     expect(screen.getByText(/A newer version is ready/)).toBeTruthy();
@@ -162,31 +177,28 @@ describe("NewVersionBanner is mounted where BOTH surfaces see it", () => {
   });
 });
 
-describe("the mobile tab bar cannot be covered by the banner", () => {
-  function px(source: string, pattern: RegExp): number {
-    const m = source.match(pattern);
-    expect(m, `no match for ${pattern}`).toBeTruthy();
-    return Number(m![1]);
-  }
+describe("below the computer width the bar sits above the app and covers nothing", () => {
+  afterEach(() => cleanup());
 
-  it("clears the tab bar's real height at the breakpoint useIsMobile uses", () => {
-    const css = src("mobile/mobile.css");
-    const tabBarHeight = px(css, /\.hz-m \.tabbar \{[^}]*height: (\d+)px/);
-    const navWrapPadding = px(
-      css,
-      /\.hz-m \.navwrap \{[^}]*padding: 0 \d+px calc\(env\(safe-area-inset-bottom\) \+ (\d+)px\)/,
-    );
-    const bannerOffset = px(
-      src("components/VersionBar.tsx"),
-      /bottom-\[calc\(env\(safe-area-inset-bottom\)\+(\d+)px\)\]/,
-    );
+  it("is in the page flow there, floats only from the computer width, and Later is readable", async () => {
+    const { dispose } = await mount({ updateReady: true });
+    const bar = screen.getByRole("status");
+    expect(bar.hasAttribute("data-update-bar")).toBe(true);
+    expect(bar.className).toBe("");
+    const rule = src("index.css").match(/\[data-update-bar\] \{([^}]*)\}/)![1];
+    expect(rule).toContain("lg:fixed");
+    expect(rule).not.toMatch(/ fixed /);
+    expect(rule).toContain("env(safe-area-inset-top)");
+    expect(screen.getByRole("button", { name: "Later" }).className).not.toContain("text-ink-muted");
+    dispose();
+  });
 
-    expect(bannerOffset).toBeGreaterThan(tabBarHeight + navWrapPadding);
-
-    expect(src("components/VersionBar.tsx")).toContain("lg:bottom-6");
+  it("gives the app the rest of the screen, at the breakpoint useIsMobile uses", () => {
+    expect(src("main.tsx")).toMatch(/<div data-app-frame[^>]*>\s*<AuthGate>/);
+    const css = src("index.css");
+    expect(css).toContain("@media screen and (max-width: 1023.98px)");
+    expect(css).toContain("#root:has(> [data-update-bar]) > [data-app-frame]");
     expect(src("mobile/useIsMobile.ts")).toContain("breakpoint = 1024");
-    expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(
-      /\bscreens\b/,
-    );
+    expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(/\bscreens\b/);
   });
 });

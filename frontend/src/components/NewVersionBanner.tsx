@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
 import { useVersionCheck } from "../hooks/useVersionCheck";
 import { useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
-import { headStartFailed } from "../lib/lazyPage";
+import { useDialogOptional } from "../hooks/useDialog";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
 import type { VersionBar } from "./VersionBar";
 
@@ -33,8 +33,9 @@ import type { VersionBar } from "./VersionBar";
  * screen; when it declines, this banner is what the operator gets, and its
  * button reopens that print after the reload.)
  *
- * The pill itself (VersionBar.tsx) is fetched as the app starts and held, so it
- * is already here when a later file is missing.
+ * The bar itself (VersionBar.tsx) is fetched as the app starts and held, so it
+ * is already here when a later file is missing. A browser may not fetch a failed
+ * file again, so a missed bar or moments file gets a plain message built in here.
  *
  * useLocation is read HERE and not in App(): App creates the element tree for
  * 137 lazy routes on every render, and subscribing it to the location would
@@ -46,16 +47,31 @@ import type { VersionBar } from "./VersionBar";
 export function NewVersionBanner() {
   const { pathname } = useLocation();
   const { updateReady, version } = useVersionCheck({ routeKey: pathname });
-  useNewVersionOnPageChange({ updateReady, version, pathname });
+  const momentsMissed = useNewVersionOnPageChange({ updateReady, version, pathname });
+  const dialog = useDialogOptional();
   const chunkFailed = useSyncExternalStore(
     subscribeChunkFailure,
     chunkFailureSnapshot,
     chunkFailureSnapshot,
   );
   const [Bar, setBar] = useState<typeof VersionBar | null>(null);
+  const [barMissed, setBarMissed] = useState(false);
   useEffect(() => {
     if (Bar) return;
-    void import("./VersionBar").then((m) => { setBar(() => m.VersionBar); }).catch(headStartFailed);
+    void import("./VersionBar").then((m) => { setBar(() => m.VersionBar); }).catch(() => { setBarMissed(true); });
   }, [Bar, updateReady, version, pathname, chunkFailed]);
+  if (updateReady && ((barMissed && !Bar) || (momentsMissed && !(chunkFailed && Bar)))) {
+    const refresh = () => {
+      void import("../lib/askBeforeReload").then((m) => m.askThenReload(dialog)).catch(async () => {
+        if (await dialog?.confirm({ title: "Reload now?", message: "Anything not saved will be lost." })) window.location.reload();
+      });
+    };
+    return (
+      <div role="status" data-update-bar="plain">
+        <span>A newer version is ready.</span>
+        <button type="button" onClick={refresh}>Refresh</button>
+      </div>
+    );
+  }
   return Bar && <Bar updateReady={updateReady} version={version} chunkFailed={chunkFailed} />;
 }

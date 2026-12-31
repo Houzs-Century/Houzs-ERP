@@ -10,8 +10,8 @@ export const LATER_MS = 30 * 60_000;
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /**
- * The pill NewVersionBanner shows. It can be dragged anywhere on screen (mouse or
- * touch) so it never sits on top of the field the operator is working in. The
+ * The bar NewVersionBanner shows. Below the computer width it is a row above the
+ * app. From that width it floats and can be dragged off whatever it sits on; the
  * move lasts until reload. Later hides only the message it was pressed on.
  */
 export function VersionBar(
@@ -66,7 +66,6 @@ export function VersionBar(
 
   return (
     <div
-      className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+90px)] left-1/2 z-[100] w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 text-[12.5px] text-white sm:w-auto lg:bottom-6"
       role="status"
       data-update-bar
       aria-live="polite"
@@ -78,9 +77,9 @@ export function VersionBar(
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         style={{ transform: `translate(${offset[0]}px,${offset[1]}px)` }}
-        className="pointer-events-auto flex cursor-grab touch-none select-none items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 shadow-slab active:cursor-grabbing sm:rounded-full sm:pl-2.5 sm:pr-3"
+        className="flex items-center gap-3 px-3 py-2 max-lg:!transform-none lg:pointer-events-auto lg:cursor-grab lg:touch-none lg:select-none lg:rounded-full lg:bg-ink lg:py-2.5 lg:pl-2.5 lg:pr-3 lg:shadow-slab lg:active:cursor-grabbing"
       >
-        <GripVertical size={14} className="shrink-0 text-ink-muted" aria-hidden />
+        <GripVertical size={14} className="hidden shrink-0 text-ink-muted lg:block" aria-hidden />
         <span className="relative flex h-2 w-2 shrink-0">
           <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
           <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
@@ -104,7 +103,7 @@ export function VersionBar(
         <button
           type="button"
           onClick={() => setLater(chunkFailed ? "chunk" : "update")}
-          className="shrink-0 rounded-full px-1.5 py-1.5 text-[11px] font-semibold text-ink-muted hover:text-white"
+          className="shrink-0 rounded-full px-1.5 py-1.5 text-[11px] font-semibold text-white underline"
         >
           Later
         </button>

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { headStartFailed } from "../lib/lazyPage";
 import type { watchNewVersionMoments } from "../lib/newVersionMoments";
 
 /** Releases come many times a day: a tab takes a new one at most this often by itself. */
@@ -22,12 +21,14 @@ export function mayLoadByItself(version: string | null): boolean {
  * A tab left open all day kept the program of that morning, with every bug fixed
  * since. lib/newVersionMoments.ts, loaded after the app, decides when to take the
  * new one; until it has arrived nothing loads by itself. What the person does
- * meanwhile is kept and handed to it, and a missed file is asked for again.
+ * meanwhile is kept and handed to it. A missed file is asked for again, and the
+ * answer says so while it is missing.
  */
 export function useNewVersionOnPageChange(
   { updateReady, version, pathname, reload = () => { window.location.reload(); } }:
     { updateReady: boolean; version: string | null; pathname: string; reload?: () => void },
-): void {
+): boolean {
+  const [missed, setMissed] = useState(false);
   const latest = useRef({ updateReady, version, reload });
   useEffect(() => {
     latest.current = { updateReady, version, reload };
@@ -60,7 +61,8 @@ export function useNewVersionOnPageChange(
         if (gone) return;
         stopNoting();
         moments.current = lazy.watchNewVersionMoments(() => latest.current, early.current.splice(0));
-      }).catch(headStartFailed).finally(() => { asking = false; });
+        setMissed(false);
+      }).catch(() => { setMissed(true); }).finally(() => { asking = false; });
     };
     load.current();
     return () => {
@@ -77,4 +79,5 @@ export function useNewVersionOnPageChange(
     load.current();
     moments.current?.look();
   }, [updateReady, version, pathname]);
+  return missed;
 }
