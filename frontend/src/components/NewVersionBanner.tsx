@@ -1,13 +1,12 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { useLocation } from "react-router-dom";
-import { GripVertical, RefreshCw } from "lucide-react";
 import { useVersionCheck } from "../hooks/useVersionCheck";
 import { useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
+import { useDialogOptional } from "../hooks/useDialog";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
-import { runBeforeManualReload } from "../lib/beforeManualReload";
+import type { VersionBar } from "./VersionBar";
 
-const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+const fetchBar = () => import("./VersionBar");
 
 /**
  * NewVersionBanner — a non-blocking "this tab is behind the deploy" prompt.
@@ -29,108 +28,54 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
  * site. It stays OUTSIDE the public surfaces (survey, portal, reset) on purpose:
  * those are single-screen flows, and there is no reason to poll on them.
  *
- * This banner never reloads a page someone is on — they click when they're
- * ready, so a deploy mid-data-entry can't wipe their work. A tab two hours old
- * takes the new version by itself as another page opens, when nothing would be
- * lost (hooks/useNewVersionOnPageChange.ts). (The other automatic reload in this
- * area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved work on
+ * The banner itself reloads only on a click, and asks first when work would be
+ * lost. A tab two hours old also takes the new version by itself when the person
+ * is free (hooks/useNewVersionOnPageChange.ts). (The other automatic reload in
+ * this area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved work on
  * screen; when it declines, this banner is what the operator gets, and its
- * button reopens that print after the reload.) Clicking enters a brief loading
- * state (spinning icon) so a double-click can't fire two reloads.
+ * button reopens that print after the reload.)
  *
- * The pill can be dragged anywhere on screen (mouse or touch) so it never sits
- * on top of the field the operator is working in. The move lasts until reload.
+ * The bar itself (VersionBar.tsx) is fetched as the app starts and held, so it
+ * is already here when a later file is missing. A browser may not fetch a failed
+ * file again, so a missed bar or moments file gets a plain message built in here.
  *
  * useLocation is read HERE and not in App(): App creates the element tree for
  * 137 lazy routes on every render, and subscribing it to the location would
  * re-run all of that on every navigation. This banner is a leaf, so the
- * subscription costs one re-render of one pill. On mobile the pathname never
- * changes (MobileApp holds `tab`/`screen` in useState and deliberately keeps
- * them out of the URL), so there the navigation check simply never fires and the
- * 60s poll is the whole mechanism — which is what it was everywhere before.
+ * subscription costs one re-render of one pill. On the phone layout most screens
+ * change without changing the address, so the page-change moment rarely fires
+ * there; the other two moments do.
+ *
+ * `loadBar` is for tests: a fetch that fails, without a mocked module.
  */
-export function NewVersionBanner() {
+export function NewVersionBanner({ loadBar = fetchBar }: { loadBar?: typeof fetchBar }) {
   const { pathname } = useLocation();
-  const { updateReady } = useVersionCheck({ routeKey: pathname });
-  useNewVersionOnPageChange({ updateReady, pathname });
+  const { updateReady, version } = useVersionCheck({ routeKey: pathname });
+  const momentsMissed = useNewVersionOnPageChange({ updateReady, version, pathname });
+  const dialog = useDialogOptional();
   const chunkFailed = useSyncExternalStore(
     subscribeChunkFailure,
     chunkFailureSnapshot,
     chunkFailureSnapshot,
   );
-  const [reloading, setReloading] = useState(false);
-  const [offset, setOffset] = useState([0, 0]);
-  const drag = useRef<
-    [grabX: number, grabY: number, minX: number, maxX: number, minY: number, maxY: number] | null
-  >(null);
-  if (!updateReady && !chunkFailed) return null;
-
-  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement).closest("button")) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const [x, y] = offset;
-    drag.current = [
-      e.clientX - x,
-      e.clientY - y,
-      x - r.left,
-      x + innerWidth - r.right,
-      y - r.top,
-      y + innerHeight - r.bottom,
-    ];
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-
-  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const d = drag.current;
-    if (d) setOffset([clamp(e.clientX - d[0], d[2], d[3]), clamp(e.clientY - d[1], d[4], d[5])]);
-  };
-
-  const onPointerUp = () => {
-    drag.current = null;
-  };
-
-  const reload = () => {
-    setReloading(true);
-    if (chunkFailed) runBeforeManualReload();
-    window.location.reload();
-  };
-
-  return (
-    <div
-      className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+90px)] left-1/2 z-[100] w-[calc(100vw-1.5rem)] max-w-[calc(100vw-1.5rem)] -translate-x-1/2 text-[12.5px] text-white sm:w-auto lg:bottom-6"
-      role="status"
-      aria-live="polite"
-    >
-      <div
-        title="Drag to move"
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        style={{ transform: `translate(${offset[0]}px,${offset[1]}px)` }}
-        className="pointer-events-auto flex cursor-grab touch-none select-none items-center gap-3 rounded-2xl bg-ink px-4 py-2.5 shadow-slab active:cursor-grabbing sm:rounded-full sm:pl-2.5 sm:pr-3"
-      >
-        <GripVertical size={14} className="shrink-0 text-ink-muted" aria-hidden />
-        <span className="relative flex h-2 w-2 shrink-0">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
-        </span>
-        <span className="min-w-0 leading-snug">
-          {chunkFailed ? "This tab is on an older version" : "A newer version is ready"}
-          <span className="ml-1.5 text-ink-muted">
-            {chunkFailed ? "· refresh to finish that action" : "· refresh to update"}
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={reload}
-          disabled={reloading}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold text-white hover:bg-primary-ink disabled:opacity-80"
-        >
-          <RefreshCw size={14} strokeWidth={2} className={reloading ? "animate-spin" : ""} />
-          {reloading ? "Refreshing…" : "Refresh now"}
-        </button>
+  const [Bar, setBar] = useState<typeof VersionBar | null>(null);
+  const [barMissed, setBarMissed] = useState(false);
+  useEffect(() => {
+    if (Bar) return;
+    void loadBar().then((m) => { setBar(() => m.VersionBar); }).catch(() => { setBarMissed(true); });
+  }, [Bar, loadBar, updateReady, version, pathname, chunkFailed]);
+  if (updateReady && ((barMissed && !Bar) || (momentsMissed && !(chunkFailed && Bar)))) {
+    const refresh = () => {
+      void import("../lib/askBeforeReload").then((m) => m.askThenReload(dialog)).catch(async () => {
+        if (await dialog?.confirm({ title: "Reload now?", message: "Anything not saved will be lost." })) window.location.reload();
+      });
+    };
+    return (
+      <div role="status" data-update-bar="plain">
+        <span>A newer version is ready.</span>
+        <button type="button" onClick={refresh}>Refresh</button>
       </div>
-    </div>
-  );
+    );
+  }
+  return Bar && <Bar updateReady={updateReady} version={version} chunkFailed={chunkFailed} />;
 }

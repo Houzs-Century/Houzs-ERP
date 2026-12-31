@@ -93,7 +93,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
       void import("../mobile/workInProgress").then((work) => {
         if (gone) return;
         stopWatching = work.watchFields();
-        setTypedTextCheck(work.hasTypedFormText);
+        setTypedTextCheck(() => work.hasTypedFormText() || work.hasPickedFiles());
       }).catch(headStartFailed);
     }, COVER_READY_AFTER_MS);
     return () => {
