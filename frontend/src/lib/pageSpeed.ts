@@ -1,4 +1,5 @@
 import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestTimes } from "./requestTimes";
+import { splitOpening, type Wait, type WaitKind } from "./pageSplit";
 
 /**
  * How long each page takes until its figures are on the screen. The browser adds
@@ -10,6 +11,16 @@ import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestT
  * started for half a second. Requests after that (badges, polls) are not counted,
  * nor are the ones held back until the screen is done (sideRequests.ts).
  */
+/** Sums over all openings, then over the slow ones alone. The rest of the time is what the three do not explain. */
+export type PageSpeedParts = {
+  server_ms: number;
+  network_ms: number;
+  code_ms: number;
+  slow_ms: number;
+  slow_server_ms: number;
+  slow_network_ms: number;
+  slow_code_ms: number;
+};
 export type PageSpeedRow = {
   page: string;
   device: "phone" | "desktop";
@@ -18,6 +29,7 @@ export type PageSpeedRow = {
   worst_ms: number;
   slow_n: number;
   stuck_n: number;
+  parts: PageSpeedParts;
 };
 
 export const QUIET_MS = 500;
@@ -26,9 +38,12 @@ export const STUCK_MS = 15_000;
 export const GIVE_UP_MS = 60_000;
 export const SEND_EVERY_MS = 5 * 60_000;
 const MAX_ROWS = 100;
+const MAX_EARLIER = 200;
+const NO_PARTS: PageSpeedParts = { server_ms: 0, network_ms: 0, code_ms: 0, slow_ms: 0, slow_server_ms: 0, slow_network_ms: 0, slow_code_ms: 0 };
 
-type Opening = { page: string; startedAt: number; busy: number; doneAt: number };
+type Opening = { page: string; startedAt: number; busy: number; doneAt: number; waits: Wait[] };
 
+/** `earlier` is what was waited for before the meter ran. */
 export type PageSpeedDeps = {
   send: (rows: PageSpeedRow[], leaving: boolean, requests: RequestTimes | null) => void;
   isPhone: () => boolean;
@@ -37,6 +52,7 @@ export type PageSpeedDeps = {
   setTimer: (run: () => void, ms: number) => unknown;
   clearTimer: (timer: unknown) => void;
   ownOrigin?: string;
+  earlier: Wait[];
 };
 
 /** How long to wait for the browser to draw before going on without it. */
@@ -61,6 +77,7 @@ export function afterPaintOrWait(
 export function createPageSpeed(deps: PageSpeedDeps) {
   const sums = new Map<string, PageSpeedRow>();
   let opening: Opening | null = null;
+  let earlier: Wait[] | null = [...deps.earlier];
   let quietTimer: unknown = null;
   let giveUpTimer: unknown = null;
   let visits: { at: number; page: string | null }[] = [];
@@ -77,26 +94,36 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     quietTimer = giveUpTimer = null;
   };
 
-  const add = (page: string, ms: number) => {
+  const add = ({ page, startedAt, waits }: Opening, ms: number) => {
     const device = deps.isPhone() ? "phone" : "desktop";
     const key = `${device} ${page}`;
     let row = sums.get(key);
     if (!row) {
       if (sums.size >= MAX_ROWS) return;
-      row = { page, device, n: 0, total_ms: 0, worst_ms: 0, slow_n: 0, stuck_n: 0 };
+      row = { page, device, n: 0, total_ms: 0, worst_ms: 0, slow_n: 0, stuck_n: 0, parts: { ...NO_PARTS } };
       sums.set(key, row);
     }
     const whole = Math.min(GIVE_UP_MS, Math.max(0, Math.round(ms)));
     row.n += 1;
     row.total_ms += whole;
     row.worst_ms = Math.max(row.worst_ms, whole);
-    if (whole > SLOW_MS) row.slow_n += 1;
+    const { server_ms, network_ms, code_ms } = splitOpening(waits, startedAt, startedAt + whole);
+    row.parts.server_ms += server_ms;
+    row.parts.network_ms += network_ms;
+    row.parts.code_ms += code_ms;
+    if (whole > SLOW_MS) {
+      row.slow_n += 1;
+      row.parts.slow_ms += whole;
+      row.parts.slow_server_ms += server_ms;
+      row.parts.slow_network_ms += network_ms;
+      row.parts.slow_code_ms += code_ms;
+    }
     if (whole >= STUCK_MS) row.stuck_n += 1;
   };
 
   const finish = (at: number) => {
     if (!opening) return;
-    add(opening.page, at - opening.startedAt);
+    add(opening, at - opening.startedAt);
     opening = null;
     stopTimers();
   };
@@ -116,7 +143,8 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       stopTimers();
       showPage(page, startedAt);
       if (!page) return;
-      const mine: Opening = { page, startedAt, busy: 0, doneAt: startedAt };
+      const mine: Opening = { page, startedAt, busy: 0, doneAt: startedAt, waits: earlier ?? [] };
+      earlier = null;
       opening = mine;
       giveUpTimer = deps.setTimer(() => { if (opening === mine) finish(deps.now()); }, GIVE_UP_MS);
       deps.afterPaint(() => {
@@ -137,14 +165,21 @@ export function createPageSpeed(deps: PageSpeedDeps) {
 
     noteRequest: (entry: RequestEntry) => requests.note(entry),
 
-    requestStarted(): () => void {
+    requestStarted(kind: WaitKind, startedAt: number): (serverMs: number | null) => void {
+      const wait: Wait = { kind, from: startedAt, to: null, serverMs: null };
+      const answered = (serverMs: number | null) => { wait.to = deps.now(); wait.serverMs = serverMs; };
       const mine = opening;
-      if (!mine) return () => {};
+      if (!mine) {
+        if (earlier && earlier.length < MAX_EARLIER) earlier.push(wait);
+        return answered;
+      }
+      mine.waits.push(wait);
       mine.busy += 1;
       let ended = false;
-      return () => {
+      return (serverMs) => {
         if (ended) return;
         ended = true;
+        answered(serverMs);
         deps.afterPaint(() => {
           mine.busy -= 1;
           if (opening !== mine) return;
@@ -183,6 +218,7 @@ export function startPageSpeed(o: {
   send: PageSpeedDeps["send"];
   isPhone: () => boolean;
   pageOf: (path: string) => string | null;
+  earlier: Wait[];
 }) {
   const quietly = (run: () => void) => { try { run(); } catch { } };
   const speed = createPageSpeed({
@@ -195,6 +231,7 @@ export function startPageSpeed(o: {
     setTimer: (run, ms) => window.setTimeout(run, ms),
     clearTimer: (timer) => window.clearTimeout(timer as number),
     ownOrigin: location.origin,
+    earlier: o.earlier,
   });
 
   let path = location.pathname;

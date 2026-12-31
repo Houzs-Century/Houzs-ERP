@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { phoneScreenName } from "./phoneScreenName";
 import { staffPagePattern, toPatternRequests, toPatternRows } from "./pageSpeedPages";
-import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import { correlatedFetch } from "./requestCorrelation";
+import { onRequestStarted } from "./requestMeter";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -45,12 +46,13 @@ describe("openPhoneScreen", () => {
     localStorage.setItem("auth:token", "test-token");
     const openPage = vi.fn();
     const flush = vi.fn();
-    vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => () => {} }) }));
+    const heard: (number | null)[] = [];
+    vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => (serverMs: number | null) => heard.push(serverMs) }) }));
     const { installPageSpeed, openPhoneScreen } = await import("./pageSpeedStart");
     const ready = installPageSpeed({ phoneShell: () => phoneShell });
     for (const name of before) openPhoneScreen(name);
     await ready;
-    return { openPhoneScreen, openPage, flush };
+    return { openPhoneScreen, openPage, flush, heard };
   }
 
   afterEach(() => {
@@ -59,6 +61,14 @@ describe("openPhoneScreen", () => {
     vi.restoreAllMocks();
     vi.resetModules();
     localStorage.clear();
+  });
+
+  test("the server's time is read from the answer's header", async () => {
+    const { heard } = await boot(true);
+    const fresh = await import("./requestCorrelation");
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "Server-Timing": "app;dur=9, edge;dur=61" } }));
+    await fresh.correlatedFetch("/api/assr");
+    expect(heard).toEqual([61]);
   });
 
   test("the first screen counts from the page load, later ones from when they open", async () => {
@@ -111,11 +121,13 @@ test("the leave guard hears Back before the meter, so a Back it stops is not a p
   expect(main.indexOf("installPageSpeed({")).toBeGreaterThan(guard);
 });
 
+const partsOf = (ms: number) => ({ server_ms: ms, network_ms: 0, code_ms: 0, slow_ms: 0, slow_server_ms: 0, slow_network_ms: 0, slow_code_ms: 0 });
+
 test("only patterns are sent: ids are merged away and unlisted paths are dropped", () => {
-  const row = (page: string, ms: number) => ({ page, device: "desktop" as const, n: 1, total_ms: ms, worst_ms: ms, slow_n: 0, stuck_n: 0 });
+  const row = (page: string, ms: number) => ({ page, device: "desktop" as const, n: 1, total_ms: ms, worst_ms: ms, slow_n: 0, stuck_n: 0, parts: partsOf(ms) });
   const sent = toPatternRows([row("/scm/grns/1", 100), row("/scm/grns/2", 300), row("/no-such-page", 5), row("phone:staff-page/scm/grns/3", 7), row("phone:staff-page/nowhere", 7), row("phone:tab/orders", 9)]);
   expect(sent).toEqual([
-    { ...row("/scm/grns/:id", 100), n: 2, total_ms: 400, worst_ms: 300 },
+    { ...row("/scm/grns/:id", 100), n: 2, total_ms: 400, worst_ms: 300, parts: partsOf(400) },
     row("phone:staff-page/scm/grns/:id", 7),
     row("phone:tab/orders", 9),
   ]);
@@ -130,14 +142,17 @@ test("a slow request is sent under its page's pattern, and one from an unlisted 
 test("requests still out when the meter arrives are handed to it, finished ones are not", async () => {
   vi.resetModules();
   const fresh = await import("./requestCorrelation");
-  const done = fresh.countAsRequest();
-  const out = fresh.countAsRequest();
-  done();
+  const taking = await import("./requestMeter");
+  const done = fresh.countAsRequest("request");
+  const out = fresh.countAsRequest("code");
+  done("app;dur=40");
+  expect(taking.endedBeforeTheMeter()).toEqual([{ kind: "request", from: expect.any(Number), to: expect.any(Number), timing: "app;dur=40" }]);
   const seen: string[] = [];
-  fresh.onRequestStarted(() => { seen.push("start"); return () => seen.push("end"); });
-  expect(seen).toEqual(["start"]);
-  out();
-  expect(seen).toEqual(["start", "end"]);
+  taking.onRequestStarted((kind) => { seen.push(`start ${kind}`); return () => seen.push("end"); });
+  expect(seen).toEqual(["start code"]);
+  out(null);
+  expect(seen).toEqual(["start code", "end"]);
+  expect(taking.endedBeforeTheMeter()).toEqual([]);
 });
 
 test("the meter hears every request start and end, except the reports' own", async () => {

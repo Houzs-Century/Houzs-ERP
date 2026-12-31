@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { correlateError, requestIdFromError, countAsRequest, onRequestStarted } from "./requestCorrelation";
+import { describe, expect, it, vi } from "vitest";
+import { correlateError, requestIdFromError, countAsRequest, correlatedFetch } from "./requestCorrelation";
+import { serverTimeOf } from "./pageSplit";
+import { onRequestStarted } from "./requestMeter";
 import { afterTheScreen } from "./sideRequests";
 
 const ID = "abcdef0123456789";
@@ -43,10 +45,47 @@ describe("what the page timer counts", () => {
   it("counts a request of the screen, not one asked for beside it", async () => {
     let started = 0, ended = 0;
     onRequestStarted(() => { started += 1; return () => { ended += 1; }; });
-    const ask = async () => { const over = countAsRequest(); await Promise.resolve(); over(); return "answer"; };
+    const ask = async () => { const over = countAsRequest("request"); await Promise.resolve(); over(null); return "answer"; };
     await expect(afterTheScreen(ask)).resolves.toBe("answer");
     expect([started, ended]).toEqual([0, 0]);
     await ask();
     expect([started, ended]).toEqual([1, 1]);
+  });
+});
+
+describe("how long our server took", () => {
+  const answer = (timing?: string) => new Response("{}", { headers: timing ? { "Server-Timing": timing } : {} });
+
+  it("takes the whole time behind the API address, else the backend's own count, else nothing", () => {
+    expect(serverTimeOf('app;dur=9, s-db-sql;dur=9;desc="1x", edge;dur=61')).toBe(61);
+    expect(serverTimeOf('app;dur=9, s-app;dur=700;desc="1x"')).toBe(9);
+    expect(serverTimeOf("cfExtPri")).toBeNull();
+    expect(serverTimeOf(null)).toBeNull();
+  });
+
+  it("is handed to the page timer with the answer, and a failed request has none", async () => {
+    const heard: (string | null)[] = [];
+    onRequestStarted(() => (timing) => heard.push(timing));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/fails")) throw new Error("offline");
+      return answer("app;dur=12");
+    });
+    await correlatedFetch("/api/assr");
+    await expect(correlatedFetch("/api/fails")).rejects.toThrow("offline");
+    vi.unstubAllGlobals();
+    expect(heard).toEqual(["app;dur=12", null]);
+  });
+
+  it("is not told for a request sent again after a release, so that wait is not called the network's", async () => {
+    const heard: (string | null)[] = [];
+    onRequestStarted(() => (timing) => heard.push(timing));
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => {
+      asked += 1;
+      return asked === 1 ? new Response("Deployment Not Found", { status: 404, headers: { "Content-Type": "text/html" } }) : answer("edge;dur=50");
+    });
+    await correlatedFetch("/api/assr");
+    vi.unstubAllGlobals();
+    expect([asked, heard]).toEqual([2, [null]]);
   });
 });

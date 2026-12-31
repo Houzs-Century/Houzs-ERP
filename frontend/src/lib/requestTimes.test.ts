@@ -9,7 +9,7 @@ const entry = (path: string, duration: number, changes = {}) => ({ name: `${API}
 function rig() {
   const sent: { rows: unknown[]; requests: RequestTimes | null }[] = [];
   const clock = { ms: 0 };
-  const speed = createPageSpeed({
+  const speed = createPageSpeed({ earlier: [],
     send: (rows, _leaving, requests) => sent.push({ rows, requests }),
     isPhone: () => false,
     now: () => clock.ms,

@@ -1,5 +1,5 @@
 import { routePatternMatches, STAFF_ROUTE_PATTERNS } from "../routing/routeManifest";
-import type { PageSpeedRow } from "./pageSpeed";
+import type { PageSpeedParts, PageSpeedRow } from "./pageSpeed";
 import type { RequestTimes } from "./requestTimes";
 
 const STAFF_PAGE_ON_PHONE = "phone:staff-page";
@@ -18,6 +18,16 @@ function patternName(page: string): string | null {
   return pattern && `${STAFF_PAGE_ON_PHONE}${pattern}`;
 }
 
+const addParts = (a: PageSpeedParts, b: PageSpeedParts): PageSpeedParts => ({
+  server_ms: a.server_ms + b.server_ms,
+  network_ms: a.network_ms + b.network_ms,
+  code_ms: a.code_ms + b.code_ms,
+  slow_ms: a.slow_ms + b.slow_ms,
+  slow_server_ms: a.slow_server_ms + b.slow_server_ms,
+  slow_network_ms: a.slow_network_ms + b.slow_network_ms,
+  slow_code_ms: a.slow_code_ms + b.slow_code_ms,
+});
+
 /** What may leave the browser: paths become their patterns, unlisted ones are dropped. */
 export function toPatternRows(rows: PageSpeedRow[]): PageSpeedRow[] {
   const out = new Map<string, PageSpeedRow>();
@@ -35,6 +45,7 @@ export function toPatternRows(rows: PageSpeedRow[]): PageSpeedRow[] {
     sum.worst_ms = Math.max(sum.worst_ms, row.worst_ms);
     sum.slow_n += row.slow_n;
     sum.stuck_n += row.stuck_n;
+    sum.parts = addParts(sum.parts, row.parts);
   }
   return [...out.values()];
 }

@@ -1,12 +1,16 @@
 import { expect, test, vi } from "vitest";
 import { afterPaintOrWait, createPageSpeed, FRAME_WAIT_MS, startPageSpeed, type PageSpeedRow } from "./pageSpeed";
+import type { Wait, WaitKind } from "./pageSplit";
 
-function rig() {
+const timesOf = (rows: PageSpeedRow[]) => rows.map(({ parts: _parts, ...times }) => times);
+
+function rig(earlier: Wait[] = []) {
   let clock = 0, id = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
   const sent: { rows: PageSpeedRow[]; leaving: boolean }[] = [];
   let phone = false;
-  const speed = createPageSpeed({
+  const meter = createPageSpeed({
+    earlier,
     send: (rows, leaving) => sent.push({ rows, leaving }),
     isPhone: () => phone,
     now: () => clock,
@@ -14,6 +18,13 @@ function rig() {
     setTimer: (run, ms) => { timers.set(++id, { at: clock + ms, run }); return id; },
     clearTimer: (t) => timers.delete(t as number),
   });
+  const speed = {
+    ...meter,
+    requestStarted: (kind: WaitKind = "request") => {
+      const end = meter.requestStarted(kind, clock);
+      return (serverMs: number | null = null) => end(serverMs);
+    },
+  };
   const pass = (ms: number) => {
     const end = clock + ms;
     for (;;) {
@@ -23,8 +34,9 @@ function rig() {
     }
     clock = end;
   };
-  const rows = () => { sent.length = 0; speed.flush(false); return sent[0]?.rows ?? []; };
-  return { speed, pass, rows, sent, setPhone: (v: boolean) => { phone = v; } };
+  const rows = () => { sent.length = 0; speed.flush(false); return timesOf(sent[0]?.rows ?? []); };
+  const parts = () => { sent.length = 0; speed.flush(false); return sent[0].rows[0].parts; };
+  return { speed, pass, rows, parts, sent, setPhone: (v: boolean) => { phone = v; } };
 }
 
 test("a page is timed until its last request is answered and drawn", () => {
@@ -136,6 +148,7 @@ test("in the browser: a click to another page is timed, a filter in the address 
   try {
     const sent: PageSpeedRow[] = [];
     startPageSpeed({
+      earlier: [],
       isPhone: () => false,
       pageOf: (p) => { if (p === "/broken") throw new Error("no"); return p.replace(/\/\d+/g, "/:id"); },
       send: (rows) => { sent.push(...rows); throw new Error("offline"); },
@@ -169,4 +182,30 @@ test("a window that is not drawn goes on after a short wait, and a drawn one goe
   expect(run).toHaveBeenCalledTimes(1);
   frames[0](); frames[1]();
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+test("an opening tells where its time went, and the slow ones are also added up alone", () => {
+  const r = rig();
+  r.speed.openPage("/a"); const a = r.speed.requestStarted(); r.pass(1000); a(400); r.pass(600);
+  r.speed.openPage("/a"); const page = r.speed.requestStarted("code"); r.pass(1000); page();
+  const b = r.speed.requestStarted(); r.pass(3000); b(500); r.pass(600);
+  expect(r.parts()).toEqual({
+    server_ms: 900, network_ms: 3100, code_ms: 1000,
+    slow_ms: 4020, slow_server_ms: 500, slow_network_ms: 2500, slow_code_ms: 1000,
+  });
+});
+
+test("the first opening knows what was waited for before the meter and before its screen had a name", () => {
+  const r = rig([{ kind: "code", from: 0, to: 300, serverMs: null }]);
+  r.pass(400); const me = r.speed.requestStarted(); r.pass(400); me(100);
+  r.speed.openPage("phone:tab/a", 0); r.pass(600);
+  expect(r.parts()).toMatchObject({ server_ms: 100, network_ms: 300, code_ms: 300 });
+  r.speed.openPage("phone:tab/a"); r.pass(600);
+  expect(r.parts()).toMatchObject({ server_ms: 0, network_ms: 0, code_ms: 0 });
+});
+
+test("an opening cut at a minute is not split into more than a minute", () => {
+  const r = rig();
+  r.speed.openPage("/a"); const a = r.speed.requestStarted("code"); r.pass(70_000); a();
+  expect(r.parts()).toMatchObject({ code_ms: 60_000, slow_ms: 60_000, slow_code_ms: 60_000 });
 });

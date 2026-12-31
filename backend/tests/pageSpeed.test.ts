@@ -54,6 +54,15 @@ describe("POST /api/page-speed", () => {
     expect(calls[0].body).toEqual({ person: { key: "42", name: "Test Person" }, rows: [ROW] });
   });
 
+  test("passes on where the time went, and refuses a part that is not a whole number", async () => {
+    const calls = fakeHub(() => new Response("{}", { status: 201 }));
+    const parts = { server_ms: 900, network_ms: 2000, code_ms: 500, slow_ms: 3100, slow_server_ms: 400, slow_network_ms: 1500, slow_code_ms: 300 };
+    expect((await post({ rows: [{ ...ROW, parts: { ...parts, url: "/secret" } }] })).status).toBe(204);
+    expect(calls[0].body).toMatchObject({ rows: [{ ...ROW, parts }] });
+    expect(JSON.stringify(calls[0].body)).not.toContain("secret");
+    expect((await post({ rows: [{ ...ROW, parts: { ...parts, code_ms: "1" } }] })).status).toBe(400);
+  });
+
   test("someone viewing as another person is counted under their own name", async () => {
     const calls = fakeHub(() => new Response("{}", { status: 201 }));
     await post({ rows: [ROW] }, { user: { ...PERSON, impersonator: { id: 7, email: "viewer@houzs.test", name: "Test Viewer" } } });
