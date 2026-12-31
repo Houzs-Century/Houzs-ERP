@@ -38,7 +38,7 @@ const client = () => {
 };
 async function tap(event: 'postage_confirm' | 'postage_amend', body: Row = {}, over: Row = {}, sb: unknown = client()) {
   const input = { companyId: 1, docNo: 'SO-1', customerRef: 'SO-1', callbackId: 'cb-1', event, phone: '60111111111', requestedDate: null, reason: null, property: null, note: null, ...over };
-  const record = postageTapRecorder(ENV, parsePostageReply(event, body, '2026-12-30T02:00:00.000Z'), 1, [1, 2]);
+  const record = postageTapRecorder(ENV, parsePostageReply(event, body, '2026-12-30T02:00:00.000Z'), 1, [1, 2], true);
   return (await record(sb as Parameters<typeof record>[0], input as Parameters<typeof record>[1])).so_request;
 }
 const SHOWN = '12 jalan abc taman satu; shah alam, 40000 selangor, 40000 SHAH ALAM, Selangor';
@@ -301,7 +301,7 @@ describe('the SO cannot be saved', () => {
 
   it('at all: the callback fails and a second try is not read as a repeat', async () => {
     tables.wa_message_log!.push(sent('SO-1', SHOWN), { id: 'other', source: 'chat-callback', doc_no: 'SO-1', company_id: 1, payload: JSON.stringify({ callback_id: 'cbx1' }) });
-    const record = postageTapRecorder(ENV, parsePostageReply('postage_confirm', {}, 'x'), 1, [1, 2]);
+    const record = postageTapRecorder(ENV, parsePostageReply('postage_confirm', {}, 'x'), 1, [1, 2], true);
     const real = client() as unknown as { from: (t: string) => unknown };
     const broken = { from: (t: string) => { if (t === 'mfg_sales_orders') throw new Error('down'); return real.from(t); } };
     const input = { companyId: 1, docNo: 'SO-1', customerRef: 'SO-1', callbackId: 'cb-1', event: 'postage_confirm', phone: null, requestedDate: null, reason: null, property: null, note: null };

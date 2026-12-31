@@ -52,13 +52,15 @@ describe('POST /api/chat-callback, the two postage events', () => {
     expect(row('SO-1').postage_address_status).toBe('TO_UPDATE');
   });
 
-  test('while postage by SPX is off the reply is only recorded: no SO is converted and no address changes', async () => {
+  test('while postage by SPX is off no SO is converted and no address changes, and a new address waits on the SO for staff', async () => {
     tables.app_config = [];
     const before = structuredClone(row('SO-1'));
     expect((await tap({ event: 'postage_confirm' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
+    expect(row('SO-1')).toEqual(before);
     expect((await tap({ event: 'postage_amend', callback_id: 'run-2', address: '88 Jalan Baru' })).json).toMatchObject({ ok: true, refs: ['SO-1'] });
     const after = row('SO-1');
-    for (const k of ['address1', 'postcode', 'status', 'postage_converted_at', 'postage_address', 'postage_address_status', 'postage_customer_reply']) expect(after[k], k).toEqual(before[k]);
+    for (const k of ['address1', 'postcode', 'status', 'postage_converted_at', 'postage_address', 'version']) expect(after[k], k).toEqual(before[k]);
+    expect(after).toMatchObject({ postage_address_status: 'TO_UPDATE', postage_customer_reply: { words: '88 Jalan Baru' } });
     expect(JSON.parse(tables.wa_message_log!.at(-1)!.payload).note).toContain('88 Jalan Baru');
   });
 

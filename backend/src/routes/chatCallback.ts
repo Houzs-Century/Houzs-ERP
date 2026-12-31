@@ -259,7 +259,7 @@ app.post("/", async (c) => {
   }
   const postageOn = postageReply ? await postageIsOn(sb).catch((e: Error) => e) : false;
   if (postageOn instanceof Error) return c.json({ error: "load_failed", reason: postageOn.message }, 500);
-  const recordSoTap = postageOn && postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds) : recordChatTap;
+  const recordSoTap = postageReply && postageCompanyId !== null ? postageTapRecorder(c.env, postageReply, postageCompanyId, orderCompanyIds, postageOn) : recordChatTap;
   const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
   for (const r of refs) {

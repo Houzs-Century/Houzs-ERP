@@ -31,6 +31,7 @@ const NOT_READ = 'The SO could not be checked when the reply came, so nothing wa
 const BUSY = 'The SO was being edited when the reply came, so nothing was changed on it.';
 const SAVED_NOT_CHECKED = 'The new address was saved, but the DOs of the SO could not be checked after it.';
 const NOT_RAISED = 'The SO is locked, and the new address could not be sent to Logistic as an SO Amendment. Correct it here.';
+const CAME_WHILE_OFF = 'The reply came while postage by SPX was turned off, so nothing was changed on the SO.';
 const NOT_SHOWN = 'The customer confirmed, but the ERP has no record of the address the message showed.';
 const HEAD = `${SO_CONVERT_HEADER}, delivery_address1, delivery_address2, delivery_address3, delivery_address4, status, version, processing_date, postage_converted_at, postage_address, postage_customer_reply`;
 
@@ -236,14 +237,20 @@ async function forgetTap(sb: Sb, companyId: number, docNo: string, id: string | 
 /**
  * `recordChatTap` for the two postage events: the log row first, then the SO. Only the postage company's SOs go by post.
  * The log row of a reply that reached no SO is taken back, so the sender's next try is not read as a repeat.
+ * `on` false (postage by SPX is off): nothing is converted or corrected. A new address only marks the SO, for staff to see once it is on.
  */
-export function postageTapRecorder(env: Env, reply: CustomerReply, postageCompanyId: number, companyIds: readonly number[]) {
+export function postageTapRecorder(env: Env, reply: CustomerReply, postageCompanyId: number, companyIds: readonly number[], on: boolean) {
   return async (client: Parameters<typeof logChatTap>[0], input: ChatTapInput): Promise<ChatTapResult> => {
     const { companyId, docNo } = input;
     const { id, duplicate } = await logChatTap(client, input);
     if (duplicate) return { docNo, id, duplicate, so_request: { written: false, reason: 'duplicate' } };
     if (companyId === null || companyId !== postageCompanyId) return { docNo, id, duplicate, so_request: { written: false, reason: 'not_a_postage_company' } };
+    if (!on && reply.event === 'postage_confirm') return { docNo, id, duplicate, so_request: { written: false, reason: 'nothing_to_write' } };
     try {
+      if (!on) {
+        await markOnly(client as unknown as Sb, companyId, docNo, reply, reply.problem ?? CAME_WHILE_OFF);
+        return { docNo, id, duplicate, so_request: { written: true, reason: 'address_to_update' } };
+      }
       return { docNo, id, duplicate, so_request: await applyPostageReply(env, client as unknown as Sb, companyId, companyIds, docNo, reply) };
     } catch (e) {
       if (input.callbackId) await forgetTap(client as unknown as Sb, companyId, docNo, id, input.callbackId);
