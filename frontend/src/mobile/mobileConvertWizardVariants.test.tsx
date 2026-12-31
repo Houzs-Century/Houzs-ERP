@@ -212,3 +212,41 @@ describe("MobileConvertWizard — PO → GRN", () => {
     await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith("HC-GRN-2610-009", "grn-9"));
   });
 });
+
+describe("MobileConvertWizard — PO → GRN discount (HC-0311)", () => {
+  it("the PO discount comes along, by the quantity received", async () => {
+    let sent: { items: Array<Record<string, unknown>> } | null = null;
+    authedFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+      if (url === "/grns" && init?.method === "POST") {
+        sent = JSON.parse(init.body ?? "{}");
+        return { id: "grn-9", grnNumber: "HC-GRN-2612-009" };
+      }
+      if (url.startsWith("/mfg-purchase-orders?limit=200")) {
+        return {
+          purchaseOrders: [{
+            id: "po-1", po_number: "HC-PO-2612-001", status: "SUBMITTED", po_date: "2026-12-17", total_sen: 0,
+            supplier: { id: "sup-1", code: "400-D001", name: "Pillow Supplier" },
+          }],
+        };
+      }
+      if (url.startsWith("/grns/outstanding-po-items")) {
+        return {
+          items: [{
+            poItemId: "poi-1", poId: "po-1", poDocNo: "HC-PO-2612-001", supplierId: "sup-1",
+            itemCode: "PILLOW", supplierSku: null, description: "Latex pillow", itemGroup: "accessory", variants: null,
+            qty: 2, receivedQty: 0, remainingQty: 2, unitPriceSen: 19400, discountSen: 19400,
+            deliveryDate: null, warehouseLocationId: "wh-1",
+          }],
+        };
+      }
+      return {};
+    });
+
+    wrap(<MobileConvertWizard onOpenSo={() => undefined} target="grn" onBack={() => {}} onCreated={() => {}} />);
+    await userEvent.click(await screen.findByText("HC-PO-2612-001"));
+    await userEvent.click(await screen.findByLabelText("Decrease quantity"));
+    await userEvent.click(screen.getByRole("button", { name: /Create draft/ }));
+    await vi.waitFor(() => { expect(sent).not.toBeNull(); });
+    expect(sent!.items[0]).toMatchObject({ qtyReceived: 1, unitPriceSen: 19400, discountSen: 9700 });
+  });
+});

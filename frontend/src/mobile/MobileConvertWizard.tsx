@@ -103,18 +103,22 @@ type OutstandingPoLine = {
   supplierSku: string | null;
   description: string | null; itemGroup: string | null; variants: unknown;
   deliveryDate: string | null; warehouseLocationId: string | null;
-  qty: number; receivedQty: number; remainingQty: number; unitPriceSen: number;
+  qty: number; receivedQty: number; remainingQty: number; unitPriceSen: number; discountSen: number;
 };
 
 type GrnPickLine = {
   poItemId: string; poId: string; supplierId: string;
   itemCode: string; supplierSku: string | null; description: string | null; itemGroup: string | null;
   variants: unknown; unitPriceSen: number;
+  discountSen: number;
   origQty: number;
   remaining: number;
   checked: boolean;
   qty: string;
 };
+
+const grnLineDiscountSen = (l: Pick<GrnPickLine, "discountSen" | "origQty" | "remaining">, qty: number): number =>
+  lineDiscountShare(l.discountSen, l.origQty, l.origQty - l.remaining, qty);
 
 type PickLine = {
   lineId: string;
@@ -354,6 +358,7 @@ export function MobileConvertWizard({
           itemGroup: (pick(r, "itemGroup") as string | undefined) ?? null,
           variants: r.variants ?? null,
           unitPriceSen: Number(r.unitPriceSen) || 0,
+          discountSen: Number(r.discountSen) || 0,
           origQty: Number(r.qty) || 0,
           remaining: Number(r.remainingQty) || 0,
           checked: true,
@@ -383,7 +388,10 @@ export function MobileConvertWizard({
     [grnLines],
   );
   const grnPickedTotalSen = useMemo(
-    () => grnPicks.reduce((a, l) => a + l.unitPriceSen * clampQty(l.qty, l.remaining), 0),
+    () => grnPicks.reduce((a, l) => {
+      const q = clampQty(l.qty, l.remaining);
+      return a + l.unitPriceSen * q - grnLineDiscountSen(l, q);
+    }, 0),
     [grnPicks],
   );
 
@@ -453,6 +461,7 @@ export function MobileConvertWizard({
               qtyAccepted: q,
               qtyRejected: 0,
               unitPriceSen: l.unitPriceSen,
+              discountSen: grnLineDiscountSen(l, q),
               itemGroup: l.itemGroup,
               variants: l.variants,
             };
@@ -927,7 +936,7 @@ function GrnLinesStep({
                       +
                     </button>
                   </div>
-                  <span className="tnum" style={{ fontSize: 13, fontWeight: 800, color: "var(--hz-c-primary-ink)" }}>{fmtSen(l.unitPriceSen * qtyNum)}</span>
+                  <span className="tnum" style={{ fontSize: 13, fontWeight: 800, color: "var(--hz-c-primary-ink)" }}>{fmtSen(l.unitPriceSen * qtyNum - grnLineDiscountSen(l, qtyNum))}</span>
                 </div>
               )}
             </div>
