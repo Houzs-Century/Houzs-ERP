@@ -466,6 +466,49 @@ function FromSoPickerModal({
 }
 
 
+function DoFormHeading({ editing, onBack, children }: { editing: boolean; onBack: () => void; children?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-start gap-3">
+      <button
+        type="button"
+        onClick={onBack}
+        aria-label="Back to Delivery Orders"
+        className="mt-0.5 inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-semibold text-ink-secondary hover:border-primary/50 hover:text-primary"
+      >
+        <ArrowLeft size={14} /> Delivery Orders
+      </button>
+      <div className="min-w-0">
+        <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
+          {editing ? "Edit Delivery Order" : "New Delivery Order"}
+        </h1>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function EditNotReady({ failed, onBack, onRetry }: { failed: boolean; onBack: () => void; onRetry: () => void }) {
+  return (
+    <div className="pb-20">
+      <div className="-mx-4 border-b border-border px-4 py-4 sm:-mx-6 sm:px-6">
+        <DoFormHeading editing onBack={onBack} />
+      </div>
+      {failed ? (
+        <div role="alert" className="mx-auto max-w-lg px-4 py-16 text-center">
+          <div className="mb-2 font-display text-[18px] font-extrabold text-err">Couldn't load this delivery order</div>
+          <p className="text-[13px] text-ink-muted">Nothing has been changed. Load it before you edit.</p>
+          <div className="mt-4">
+            <Button variant="secondary" onClick={onRetry}>Try again</Button>
+          </div>
+        </div>
+      ) : (
+        <div role="status" className="p-8 text-center text-[13px] text-ink-muted">Loading this delivery order…</div>
+      )}
+    </div>
+  );
+}
+
+
 export function DeliveryOrderNewV2() {
   const navigate = useNavigate();
   const { touched: formTouched, markTouched } = useFormTouched();
@@ -983,6 +1026,17 @@ export function DeliveryOrderNewV2() {
 
   const submitting = createDo.isPending || savingEdit;
 
+  if (editId && !editSeeded) {
+    const loaded = !!(doDetail.data as { deliveryOrder?: unknown } | undefined)?.deliveryOrder;
+    return (
+      <EditNotReady
+        failed={!loaded && !doDetail.isPending && !doDetail.isFetching}
+        onBack={goList}
+        onRetry={() => void doDetail.refetch()}
+      />
+    );
+  }
+
   return (
     <FormTouchScope onTouch={markTouched}>
     <div className="pb-20">
@@ -993,33 +1047,20 @@ export function DeliveryOrderNewV2() {
           stacked sticky boxes would each pin at top:0 and overlap. */}
       <div className="sticky top-12 lg:top-[52px] z-20 -mx-4 border-b border-border bg-bg/95 px-4 py-4 backdrop-blur-sm sm:-mx-6 sm:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
-            <button
-              type="button"
-              onClick={goList}
-              aria-label="Back to Delivery Orders"
-              className="mt-0.5 inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-[13px] font-semibold text-ink-secondary hover:border-primary/50 hover:text-primary"
-            >
-              <ArrowLeft size={14} /> Delivery Orders
-            </button>
-            <div className="min-w-0">
-              <h1 className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">
-                {editId ? "Edit Delivery Order" : "New Delivery Order"}
-              </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-secondary">
-                <span>{editId ? "Editing · changes save in place" : "Draft · not yet saved"}</span>
-                {soDocNo && (
-                  <>
-                    <span className="text-border-strong">·</span>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 text-[11.5px] font-semibold text-accent-ink">
-                      ⇄ Converted from{" "}
-                      <b className="font-mono">{soDocNo}</b>
-                    </span>
-                  </>
-                )}
-              </div>
+          <DoFormHeading editing={!!editId} onBack={goList}>
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-secondary">
+              <span>{editId ? "Editing · changes save in place" : "Draft · not yet saved"}</span>
+              {soDocNo && (
+                <>
+                  <span className="text-border-strong">·</span>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent-soft px-2.5 py-0.5 text-[11.5px] font-semibold text-accent-ink">
+                    ⇄ Converted from{" "}
+                    <b className="font-mono">{soDocNo}</b>
+                  </span>
+                </>
+              )}
             </div>
-          </div>
+          </DoFormHeading>
 
           {!editId && soDocNo && soSource.isError && (
             <div
