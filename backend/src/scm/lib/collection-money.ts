@@ -32,7 +32,8 @@ export type CompanyLists = { methods: ListOption[]; banks: ListOption[]; plans: 
 
 /** One order payment paid in the period, as the report reads it. refundVoucher: on a refund voucher's row on the order,
  *  the voucher's number, or '' when it could not be read; null = no refund. orderTotalSen / orderPaidSen: the order's
- *  value, and everything paid on it up to the period's end (every row, refunds and moves included). */
+ *  value, and everything paid on it up to the period's end (every row, refunds and moves included). paidOrders: the
+ *  orders its money is on (paymentOrders). */
 export type CollectionPaymentFact = {
   id: string; docNo: string; paidOn: string; amountSen: number;
   method: string; provider: string | null; months: number | null; onlineType: string | null;
@@ -41,24 +42,53 @@ export type CollectionPaymentFact = {
   movedTo: string | null; movedFrom: string | null;
   salespersonId: string | null; salesperson: string; customer: string | null; orderCancelled: boolean;
   orderTotalSen: number; orderPaidSen: number;
+  paidOrders: readonly PaidOrder[];
 };
+
+/** An order a payment's money is on, with the order's value. */
+export type PaidOrder = { docNo: string; totalSen: number };
+/** A payment row as paymentOrders reads it: movedTo names the order a negative row's money moved on to. */
+export type OrderMoneyRow = { id: string; docNo: string; day: string; createdAt: string; amountSen: number; movedTo: string | null };
+
+/** The orders each payment's money is on, by the payment's id: its own order while any of it stays there, and every order
+ *  part of it was moved on to (a customer's one transfer for two orders, or a changed order's deposit). A move comes out
+ *  of the payment in by its day with exactly that much left, else the latest with enough; none, and it touches no payment. */
+export function paymentOrders(rows: readonly OrderMoneyRow[]): Map<string, string[]> {
+  const inOrder = [...rows].sort((a, b) =>
+    a.day.localeCompare(b.day) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const paid = inOrder.filter((r) => r.amountSen > 0).map((row) => ({ row, left: row.amountSen, movedOn: [] as string[] }));
+  for (const move of inOrder) {
+    if (move.amountSen >= 0 || !move.movedTo) continue;
+    const need = -move.amountSen;
+    const able = paid.filter((p) => p.row.docNo === move.docNo && p.row.day <= move.day && p.left >= need);
+    const from = able.filter((p) => p.left === need).at(-1) ?? able.at(-1);
+    if (!from) continue;
+    from.left -= need;
+    from.movedOn.push(move.movedTo);
+  }
+  return new Map(paid.map((p) => [p.row.id, [...new Set([...(p.left > 0 ? [p.row.docNo] : []), ...p.movedOn])]]));
+}
 
 /** A payment on the report. kind: the Cash Flow's Deposit or Balance. chargeSen: what the card money cost; null = card
  *  money not matched yet, 0 = money that costs nothing. orderPaidPct / under (deposits): the order's paid share at the
- *  period's end, and whether it is under the line. */
+ *  period's end, and whether it is under the line. salesSen: the value of the orders it paid, and salesPct its share of
+ *  that; null for a refund and for money in no total. */
 export type CollectionLine = {
   id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null; kind: 'deposit' | 'balance';
   amountSen: number; chargeSen: number | null; chargePct: number | null; note: string;
   orderPaidPct: number | null; under: boolean;
+  salesSen: number | null; salesPct: number | null;
 };
 /** A salesman, method, bank, plan or transfer type, added up; amountSen = depositSen + balanceSen. outside: listed in no
  *  total (a voucher, a move between orders, AutoCount money), so the level above leaves it out. under: the orders under
- *  the line, each once. */
+ *  the line, each once. depositSalesSen / balanceSalesSen: the value of the orders the deposits / balances came in on,
+ *  each once whatever month it was taken in, and depositPct / balancePct the money over it (null = no such order). */
 export type CollectionNode = {
   key: string; label: string; outside: boolean;
   payments: number; depositSen: number; balanceSen: number; amountSen: number;
   chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
   under: number;
+  depositSalesSen: number; depositPct: number | null; balanceSalesSen: number; balancePct: number | null;
   children: CollectionNode[]; lines: CollectionLine[];
 };
 export type CollectionView = { groups: CollectionNode[]; outside: CollectionNode[]; total: CollectionNode };
@@ -79,6 +109,7 @@ const FALLBACK_RANK: Readonly<Record<string, number>> = { merchant: 1, transfer:
 const isCode = (m: string): m is PaymentMethodCode => (PAYMENT_METHOD_CODES as readonly string[]).includes(m);
 const pct1 = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
 const pct2 = (part: number, whole: number): number => (whole > 0 ? Math.round((part / whole) * 10_000) / 100 : 0);
+const shareOf = (part: number, whole: number): number | null => (whole > 0 ? pct1(part, whole) : null);
 const labelOfOption = (o: ListOption): string => (o.label ?? '').trim() || o.value.trim();
 const byListOrder = (a: ListOption, b: ListOption): number =>
   Number(b.active !== false) - Number(a.active !== false) || (a.sort_order ?? 999) - (b.sort_order ?? 999) || a.value.localeCompare(b.value);
@@ -183,14 +214,29 @@ function placeOf(
   return plain([top(p.method)], false);
 }
 
-type Building = { step: Step; outside: boolean; children: Map<string, Building>; lines: CollectionLine[] };
+type Placed = { line: CollectionLine; orders: readonly PaidOrder[] };
+type Building = { step: Step; outside: boolean; children: Map<string, Building>; lines: Placed[] };
 const building = (step: Step, outside: boolean): Building => ({ step, outside, children: new Map(), lines: [] });
 
-type Finished = { node: CollectionNode; underDocs: Set<string> };
+type SideSales = Record<CollectionLine['kind'], Map<string, number>>;
+type Finished = { node: CollectionNode; underDocs: Set<string>; sales: SideSales };
+
+const noSales = (): SideSales => ({ deposit: new Map(), balance: new Map() });
+const addSales = (into: SideSales, from: SideSales): void => {
+  from.deposit.forEach((sen, doc) => into.deposit.set(doc, sen));
+  from.balance.forEach((sen, doc) => into.balance.set(doc, sen));
+};
+const sumOf = (orders: Iterable<number>): number => [...orders].reduce((sum, sen) => sum + sen, 0);
+const setSales = (node: CollectionNode, sales: SideSales): void => {
+  node.depositSalesSen = sumOf(sales.deposit.values());
+  node.balanceSalesSen = sumOf(sales.balance.values());
+  node.depositPct = shareOf(node.depositSen, node.depositSalesSen);
+  node.balancePct = shareOf(node.balanceSen, node.balanceSalesSen);
+};
 
 const emptyNode = (key: string, label: string, outside: boolean): CollectionNode => ({
   key, label, outside, payments: 0, depositSen: 0, balanceSen: 0, amountSen: 0, chargeSen: 0, chargePct: 0, notMatched: 0, notMatchedSen: 0,
-  under: 0, children: [], lines: [],
+  under: 0, depositSalesSen: 0, depositPct: null, balanceSalesSen: 0, balancePct: null, children: [], lines: [],
 });
 
 const addUp = (into: CollectionNode, n: CollectionNode): void => {
@@ -207,7 +253,10 @@ function finish(b: Building): Finished {
   const kids = [...b.children.values()]
     .sort((x, y) => Number(x.outside) - Number(y.outside) || x.step.rank - y.step.rank || x.step.label.localeCompare(y.step.label))
     .map(finish);
-  const lines = [...b.lines].sort((x, y) => x.paidOn.localeCompare(y.paidOn) || x.docNo.localeCompare(y.docNo) || x.id.localeCompare(y.id));
+  const lines = b.lines.map((p) => p.line)
+    .sort((x, y) => x.paidOn.localeCompare(y.paidOn) || x.docNo.localeCompare(y.docNo) || x.id.localeCompare(y.id));
+  const sales = noSales();
+  for (const { line, orders } of b.lines) for (const o of orders) sales[line.kind].set(o.docNo, o.totalSen);
   const underDocs = new Set<string>(lines.filter((l) => l.under).map((l) => l.docNo));
   const node = emptyNode(b.step.key, b.step.label, b.outside);
   node.children = kids.map((k) => k.node);
@@ -221,11 +270,13 @@ function finish(b: Building): Finished {
   for (const k of kids) {
     if (k.node.outside && !b.outside) continue;
     addUp(node, k.node);
+    addSales(sales, k.sales);
     k.underDocs.forEach((d) => underDocs.add(d));
   }
   node.under = underDocs.size;
   node.chargePct = pct2(node.chargeSen, node.amountSen);
-  return { node, underDocs };
+  setSales(node, sales);
+  return { node, underDocs, sales };
 }
 
 function viewOf(groups: Map<string, Building>, outside: Map<string, Building>, order: 'list' | 'money'): CollectionView {
@@ -235,15 +286,24 @@ function viewOf(groups: Map<string, Building>, outside: Map<string, Building>, o
     ? byList(groups)
     : [...groups.values()].map(finish).sort((x, y) => y.node.amountSen - x.node.amountSen || x.node.label.localeCompare(y.node.label));
   const underDocs = new Set<string>();
+  const sales = noSales();
   const total = emptyNode('total', 'Total', false);
   for (const g of inTotal) {
     addUp(total, g.node);
+    addSales(sales, g.sales);
     g.underDocs.forEach((d) => underDocs.add(d));
   }
   total.under = underDocs.size;
   total.chargePct = pct2(total.chargeSen, total.amountSen);
+  setSales(total, sales);
   return { groups: inTotal.map((g) => g.node), outside: byList(outside).map((g) => g.node), total };
 }
+
+const movedNote = (p: CollectionPaymentFact, orders: readonly PaidOrder[]): string => {
+  const others = orders.filter((o) => o.docNo !== p.docNo).map((o) => o.docNo);
+  if (others.length === 0) return '';
+  return `${others.length === orders.length ? 'all' : 'part'} moved to ${others.join(', ')}`;
+};
 
 const detailOnce = (at: Place): Step[] => {
   const [method, bank, plan] = at.path;
@@ -270,7 +330,7 @@ export function buildCollectionMoney(input: {
     balance: { groups: new Map<string, Building>(), outside: new Map<string, Building>() },
   };
   const sellers = new Map<string, Building>();
-  const place = (level: Map<string, Building>, path: readonly Step[], outside: readonly boolean[], line: CollectionLine): void => {
+  const place = (level: Map<string, Building>, path: readonly Step[], outside: readonly boolean[], placed: Placed): void => {
     let at = level;
     let node: Building | null = null;
     for (const [i, step] of path.entries()) {
@@ -278,24 +338,28 @@ export function buildCollectionMoney(input: {
       at.set(step.key, node);
       at = node.children;
     }
-    node?.lines.push(line);
+    node?.lines.push(placed);
   };
   for (const p of input.payments) {
     const charge = input.charges.get(p.id) ?? null;
     const at = placeOf(p, charge, names, bank, plan, type);
+    const orders = at.outside || at.refund ? [] : p.paidOrders;
+    const salesSen = orders.length > 0 ? sumOf(orders.map((o) => o.totalSen)) : null;
     const paidPct = at.view === 'deposit' && !at.refund && p.orderTotalSen > 0 ? pct1(p.orderPaidSen, p.orderTotalSen) : null;
     const line: CollectionLine = {
       id: p.id, docNo: p.docNo, paidOn: p.paidOn, salesperson: p.salesperson, customer: p.customer, kind: at.view, amountSen: p.amountSen,
       chargeSen: at.card ? (charge ? charge.chargeSen : null) : 0,
       chargePct: at.card && charge ? pct2(charge.chargeSen, p.amountSen) : null,
-      note: [...at.notes, p.orderCancelled ? 'order cancelled' : ''].filter(Boolean).join(' · '),
+      note: [...at.notes, movedNote(p, orders), p.orderCancelled ? 'order cancelled' : ''].filter(Boolean).join(' · '),
       orderPaidPct: paidPct,
       under: paidPct != null && !at.outside && paidPct < input.thresholdPct,
+      salesSen, salesPct: salesSen == null ? null : shareOf(p.amountSen, salesSen),
     };
-    place(at.outside ? books[at.view].outside : books[at.view].groups, at.path, at.path.map(() => at.outside), line);
+    const placed: Placed = { line, orders };
+    place(at.outside ? books[at.view].outside : books[at.view].groups, at.path, at.path.map(() => at.outside), placed);
     const seller: Step = { key: `seller:${p.salespersonId ?? `name:${p.salesperson}`}`, label: p.salesperson, rank: 0 };
     const detail = detailOnce(at);
-    place(sellers, [seller, ...detail], [false, ...detail.map(() => at.outside)], line);
+    place(sellers, [seller, ...detail], [false, ...detail.map(() => at.outside)], placed);
   }
   return {
     from: input.from, to: input.to, thresholdPct: input.thresholdPct, salespeople: input.salespeople,

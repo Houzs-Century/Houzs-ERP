@@ -72,11 +72,12 @@ export function accountsUnder(codes: readonly string[], chart: ReadonlyArray<{ a
 
 type SettingsRow = {
   performance_opex_rate_bp?: number | null; performance_opex_account?: string | null; performance_opex_also?: string[] | null;
-  performance_opex_above_sen?: number | string | null; performance_opex_above_rate_bp?: number | null;
+  performance_opex_above_sen?: number | string | null; performance_opex_above_rate_bp?: number | null; books_start_date?: string | null;
 };
 /** The company's rate and account, else the owner's defaults (a company with
-    no settings row yet reads the same numbers the migration defaulted). */
-export async function loadPerformanceSettings(sb: Db, companyId: number): Promise<{ ok: true; settings: PerformanceSettings } | { ok: false; reason: string }> {
+    no settings row yet reads the same numbers the migration defaulted), and the
+    day its books start, null for one whose books have none (lib/old-orders.ts). */
+export async function loadPerformanceSettings(sb: Db, companyId: number): Promise<{ ok: true; settings: PerformanceSettings; booksStart: string | null } | { ok: false; reason: string }> {
   const { data, error } = await sb.from('acc_company_settings')
     .select('*')
     .eq('company_id', companyId)
@@ -88,6 +89,7 @@ export async function loadPerformanceSettings(sb: Db, companyId: number): Promis
   const aboveSen = Number(row?.performance_opex_above_sen ?? 0);
   return {
     ok: true,
+    booksStart: row?.books_start_date ? row.books_start_date.slice(0, 10) : null,
     settings: {
       rateBp: row?.performance_opex_rate_bp != null && Number.isFinite(rate) ? rate : DEFAULT_PERFORMANCE_SETTINGS.rateBp,
       account,

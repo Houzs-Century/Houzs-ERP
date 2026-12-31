@@ -186,7 +186,7 @@ Transporter: it keeps the account out of the default staff list.
 
 ## The review copy's Worker (`backend/src/review/`, `[env.review]`)
 
-The same ERP served as a second Worker on invented data. Not deployed yet; nothing names `--env review`.
+The same ERP served as a second Worker on invented data. Only the workflow `review-copy.yml` deploys it, right after rebuilding its database, so its code and tables are the same build.
 
 - It answers 503 unless every setting it needs is there, the database login is `review_app` (no special rights, member of no other role), no API role can enter an `archive_*` schema, `public.review_copy_marker` (`id`, `archive_schema`) holds exactly one row that the REST API of the project named by `REVIEW_PROJECT_REF` returns too, the archive schema it names exists, and the account named by `STORE_REVIEW_COPY_EMAIL` exists and is held still by the database (below). Rechecked every minute.
 - The app gets only the names in `KEPT` (`review/env.ts`). A new binding or setting the copy needs is added there.

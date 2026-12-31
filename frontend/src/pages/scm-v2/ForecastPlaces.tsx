@@ -141,10 +141,11 @@ export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrang
       return its.flatMap((d) => { const line = lineOf(m, d.key, a.code); return line && hasFigure(line) ? [{ m, d, line }] : []; });
     });
     if (from.length === 0) return null;
-    const usual = isOpex(a, places) ? undefined : from.find(({ m, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)));
+    const before = ownOf(depts.lines, a.code) ?? {};
+    const usual = isOpex(a, places) ? undefined : from.find(({ m, d, line }) => line.typed === null && isAveraged(line, cellsOn(m, a)) && d.key in before);
     return (
       <SourcePanel title={name} sub={(sourcesOn.get(on) ?? sources).sub(key)} onClose={close}
-        ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, home: usual.line.home, key: a.code, months: depts.months, parts, ticked: ticked ?? [] }) : null}
+        ask={usual ? linesBehind({ basis: 'performance', dept: on, block: usual.line.block, home: usual.line.home, key: a.code, months: depts.months, groups: places.groups, parts, ticked: ticked ?? [] }) : null}
         rows={() => from.map(({ m, d, line }) => sourceRow({ id: `${m}:${d.key}`, month: m, row: d.label, sen: line.amountSen, account: name, how: saysOf(m, d.key, a, line, false) }))} />
     );
   };

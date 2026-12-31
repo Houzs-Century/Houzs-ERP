@@ -14,6 +14,8 @@
      • a line with no figure is typed once Empty lines is on; a month only typed in is shown;
      • a supplier's rebate follows the month's mattress & sofa cost, typed or the fairs' (owner 2026-12-28); a figure typed wins;
      • it stands in the group the P&L's layout puts it in (owner 2026-12-28), typed there too; the group's figure opens it;
+     • a figure at its average opens the lines booked over those months, on All departments the whole company's (owner
+       2026-12-30: 「我说的点不开是点不开看detail ledger」);
      • the page is not left without asking while a box is being typed in or stands in red; a figure saved asks nothing;
      • someone who may not write sees the typed figures and no box.
    What each box's text means is forecastPerformanceView.test.ts; the arithmetic backend/tests/forecastTyped.test.ts. */
@@ -138,6 +140,29 @@ test("how each of a supplier's rebates is worked out for a month's cost, a tier 
   expect(says('sales')).toBe(`2% of 32,000.00, the part of its goods the rebate is given on. ${goods}`);
   expect(says('display')).toBe(`4.5% of its goods, as the display discounts on its POs were. ${goods}`);
   expect(rebateSays({ ...r!, salesBp: 0 }, 'sales', 8_000_000, 'x')).toMatch(/^0% of 32,000\.00, /);
+});
+
+test("a figure at its average opens the lines booked over the months averaged, on All departments the whole company's; a rebate's too", async () => {
+  const asked: string[] = [];
+  const usual = fetched.getMockImplementation()!;
+  fetched.mockImplementation((path: string, init?: object) => {
+    if (!path.startsWith('/acc-events/departments/lines?')) return usual(path, init);
+    asked.push(path);
+    return Promise.resolve({ lines: [], totalSen: 0, releaseEstimate: null });
+  });
+  const lines = (at: string) => `/acc-events/departments/lines?${at.replace('&', '&dbasis=performance&from=2026-09-01&to=2026-11-30&')}`;
+  const open = (id: string) => {
+    fireEvent.click(within(cellAt(id, '2026-12')).getByRole('button'));
+    fireEvent.click(screen.getByRole('button', { name: 'Show the lines booked over Sep 2026 – Nov 2026' }));
+  };
+  await draw();
+  open('acc:900-S001');
+  await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=expenses&d=all&keys=900-S001')));
+  open('fig:rebate:400-R001:sponsor');
+  await waitFor(() => expect(asked.at(-1)).toBe(lines('view=all&block=otherIncome&d=all&keys=rebate%3A400-R001%3Asponsor')));
+  department('Operation');
+  open('acc:900-S001');
+  await waitFor(() => expect(asked.at(-1)).toBe(lines('view=dept&block=expenses&d=operation&keys=900-S001')));
 });
 
 describe('typing over the Performance view', () => {

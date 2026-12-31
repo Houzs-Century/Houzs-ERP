@@ -32,7 +32,7 @@ import {
   type MasterName as DayMasterName, type MasterLorry as DayMasterLorry,
   type MasterWarehouse as DayMasterWarehouse, type LatLng as DayLatLng,
 } from '../lib/fleet-day-view';
-import { resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment, type DeliveryScope } from '../lib/deliveryScope';
+import { ownFleetScope, resolveDeliveryScope, scopeMatchesAssignment, type CrewAssignment, type DeliveryScope } from '../lib/deliveryScope';
 import { lorryPlatesByIds } from '../lib/lorry-plate-lookup';
 import { reconcileStopsToBoard, reconcileFieldsFor, type ReconcileStop } from '../lib/tripReconcile';
 import { validatePing, shouldAcceptPing, latestPerDriver, PING_ACCEPTED_STATUSES, pingCallerAllowed } from '../lib/tripLocation';
@@ -144,7 +144,9 @@ trips.get('/', async (c) => {
     return q;
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
+  const user = c.get('houzsUser');
+  const scope = c.req.query('mine') === '1' ? await ownFleetScope(sb, Number(user?.id ?? 0)) : await resolveDeliveryScope(sb, user);
+  if (!scope) return c.json({ error: 'load_failed', reason: 'Could not check which trips are yours' }, 500);
   const plates = await platesForTripRows(sb, scope, data ?? []);
   const scoped = scope.mode === 'all'
     ? (data ?? [])
@@ -1150,7 +1152,7 @@ trips.post('/:id/stops', async (c) => {
   let revenue = p.revenueSen ?? null;
   let customerName = p.customerName ?? null;
   let address = p.address ?? null;
-  let soId = p.soId ?? null;
+  const soId = p.soId ?? null;
 
   if (p.doId) {
     const co = requireActiveCompanyId(c);
@@ -1174,10 +1176,9 @@ trips.post('/:id/stops', async (c) => {
     if (byPost instanceof Error) return c.json({ error: 'load_failed', reason: byPost.message }, 500);
     if (byPost.has(p.soDocNo)) return c.json(postageRefusal([p.soDocNo], 'be put on a trip'), 409);
     const { data: soRow } = await scopeToAllowedCompanies(sb.from('mfg_sales_orders')
-      .select('id, local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
+      .select('local_total_sen, debtor_name, address1, address2').eq('doc_no', p.soDocNo), c).maybeSingle();
     if (soRow) {
       const r = soRow as Record<string, unknown>;
-      if (soId == null) soId = dual<string>(r, 'id') ?? null;
       if (revenue == null) revenue = Number(dual(r, 'local_total_sen') ?? 0);
       if (customerName == null) customerName = (dual<string>(r, 'debtor_name') ?? null);
       if (address == null) address = [dual<string>(r, 'address1'), dual<string>(r, 'address2')].filter(Boolean).join(', ') || null;
@@ -1622,9 +1623,10 @@ trips.post('/:id/location', async (c) => {
   if (!trip) return c.json({ error: 'trip_not_found' }, 404);
   const t = trip as Record<string, unknown>;
 
-  const scope = await resolveDeliveryScope(sb, c.get('houzsUser'));
-  const pingPlate = await platesForTripRows(sb, scope, [t]);
-  if (!pingCallerAllowed(scope, tripAssignment(t, pingPlate), c.get('scmWriteBypassed') === true)) {
+  const own = await ownFleetScope(sb, Number(c.get('houzsUser')?.id ?? 0));
+  if (!own) return c.json({ error: 'load_failed', reason: 'Could not check whose trip this is' }, 503);
+  const pingPlate = await platesForTripRows(sb, own, [t]);
+  if (!pingCallerAllowed(own, tripAssignment(t, pingPlate))) {
     return c.json({ error: 'not_your_trip' }, 403);
   }
 

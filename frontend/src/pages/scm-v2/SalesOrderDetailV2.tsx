@@ -1439,6 +1439,7 @@ function SalesOrderDetailV2ReadOnly() {
                     slip={{ slipKey: salesOrder.slip_key ?? null, fetcher: fetchSoSlipUrl }}
                     initialDrafts={paymentRetryDrafts}
                     onDraftCommitted={paymentRetryCommitted}
+                    onDraftDiscarded={paymentRetryCommitted}
                     onUnsavedChange={setUnsavedPayments}
                     headerAction={canOfferPayEdit ? (
                       <Button variant="secondary" onClick={() => setPayEditing((v) => !v)} icon={<Wallet size={14} />}>

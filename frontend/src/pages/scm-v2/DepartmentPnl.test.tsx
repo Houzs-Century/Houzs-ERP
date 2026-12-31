@@ -10,12 +10,13 @@
        its own test), the department switch in its toolbar;
      • Performance: All departments the company's accounts on its tree, the Total only —
        the departments added up, no department's column, no charges between them; the
-       levels and the Codes switch; the % of the company's sales beside; its figures open
-       no lines (a department's own page does); by month (owner 2026-12-08: 「为什么all
-       department 没有by month?」) the Total, then each month's own read, the newest leftmost;
+       levels and the Codes switch; the % of the company's sales beside; by month (owner
+       2026-12-08: 「为什么all department 没有by month?」) the Total, then each month's own
+       read, the newest leftmost;
      • a figure opens the lines behind it under its line (owner 2026-11-20: 「我希望这里点开
-       也能看」); a charge its months at the rate; on orders the selling department's
-       sales and cost open no lines;
+       也能看」), on orders too, All's Total as well (owner 2026-12-30: 「我说的点不开是点不开看
+       detail ledger」), sales and cost of sales their sales orders, each number the order's
+       page; a charge its months at the rate;
      • a department's own P&L: its part of the books (Performance: its orders' sales and
        cost by product group), the charges between departments, its profit — the profit
        of its column on All; the rates Finance sets here; G&A's HQ teams; Operation's
@@ -58,7 +59,7 @@ import type { JournalDocument } from '../../vendor/scm/lib/journal-refs';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { estimateCells, releaseText, standInCells } from './reports/pnlEstimates';
 
-type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string; doc: string | null; document: JournalDocument | null; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
+type Entry = { id: string; month: string; day: string | null; accountCode: string; accountName: string | null; doc: string | null; document: JournalDocument | null; ref: string | null; text: string | null; dept: string; team: string | null; sen: number; source: string };
 const reply = (lines: Entry[]) => ({ lines, totalSen: lines.reduce((t, l) => t + l.sen, 0) });
 const ledger = (id: string, day: string, accountCode: string, accountName: string, text: string, dept: string, sen: number, team: string | null = null): Entry =>
   ({ id, month: day.slice(0, 7), day, accountCode, accountName, doc: `API-${id}`, document: { kind: 'API', id: `bill-${id}`, number: `API-${id}` }, ref: `JE-${id}`, text, dept, team, sen, source: 'ledger' });
@@ -75,6 +76,10 @@ const LINES: Record<string, ReturnType<typeof reply>> = {
   '900-T009': reply(['2026-09', '2026-10'].map((month, i) => ({
     id: `rate:${month}:900-T009`, month, day: null, accountCode: '900-T009', accountName: 'TERMINAL INTEREST CHARGES', doc: null, document: null, ref: null, text: null,
     dept: 'exhibition', team: null, sen: [50_000, 36_000][i]!, source: 'rate',
+  }))),
+  'order:bedframe': reply([['SO-1', '2026-09-05', 'BUYER ONE', 1_800_000] as const, ['SO-2', '2026-10-12', 'BUYER TWO', 700_000] as const].map(([no, day, buyer, sen]) => ({
+    id: `order:${no}`, month: day.slice(0, 7), day, accountCode: '', accountName: null, doc: no, document: { kind: 'SO', id: no, number: no }, ref: null, text: buyer,
+    dept: 'exhibition', team: null, sen, source: 'order',
   }))),
 };
 fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
@@ -164,16 +169,21 @@ describe('All departments', () => {
     expect(figures(table, 'BOOTH SET UP')).toEqual(['8,500.0019.8%']);
   });
 
-  test("Performance: the Total's figures open no lines — a department's own page does; an account's name says so", async () => {
+  test("Performance: every figure but the profits opens, the Total's lines whichever department has them, sales and cost of sales their orders", async () => {
     draw('&dbasis=performance&dpct=0');
     const table = await screen.findByRole('table', { name: ALL });
-    const room = rowOf(table, 'SHOW ROOM (KELANA JAYA)');
-    expect(within(room).getAllByRole('cell').filter((td) => within(td).queryByRole('button'))).toEqual([]);
-    fireEvent.click(within(room).getByRole('button', { name: 'Lines of 900-R009 · SHOW ROOM (KELANA JAYA)' }));
-    expect(await screen.findByText(/On orders the Total adds the departments up: pick a department above/)).toBeTruthy();
-    fireEvent.click(within(table).getAllByRole('button', { name: 'Lines of Bedframe' })[0]!);
-    expect(await screen.findByText(/These are the sales orders’ own figures, by product group/)).toBeTruthy();
-    expect(linesAsked()).toEqual([]);
+    const printed = within(table).getAllByRole('row').filter((tr) => within(tr).queryAllByRole('cell').some((td) => /\d/.test(td.textContent)));
+    const shut = printed.filter((tr) => within(tr).getAllByRole('cell').every((td) => within(td).queryByRole('button') === null));
+    expect(shut.map((tr) => within(tr).getByRole('rowheader').textContent)).toEqual(['GROSS PROFIT', 'NET PROFIT']);
+    const whole = { view: 'all', d: 'all', dbasis: 'performance', ...MONTHS };
+    fireEvent.click(within(rowOf(table, 'SHOW ROOM (KELANA JAYA)')).getByRole('button', { name: '900-R009 · SHOW ROOM (KELANA JAYA) · Total' }));
+    await screen.findByRole('region', { name: 'Lines of 900-R009 · SHOW ROOM (KELANA JAYA)' });
+    expect(linesAsked().at(-1)).toEqual({ ...whole, block: 'expenses', keys: '900-R009' });
+    fireEvent.click(within(rowOf(table, 'Bedframe')).getByRole('button', { name: 'Bedframe · Total' }));
+    const orders = await screen.findByRole('region', { name: 'Lines of Bedframe' });
+    expect((await within(orders).findByRole('link', { name: 'SO-2' })).getAttribute('href')).toBe('/scm/sales-orders/SO-2');
+    expect(linesAsked().at(-1)).toEqual({ ...whole, block: 'tradingIncome', keys: 'order:bedframe' });
+    expect(screen.getByText(/Click a figure for the lines behind it\.$/)).toBeTruthy();
   });
 
   test('by month: the Total, then each month from its own read, the newest leftmost; each estimate in its own month', async () => {
@@ -241,8 +251,23 @@ describe("a department's own P&L", () => {
     expect(rowText(table, 'Total charges between departments')).toContain('(5,590.00)');
     expect(rowText(table, 'EXHIBITION PROFIT / (LOSS)')).toContain('10,640.00');
     expect(screen.getByText('2 orders by SO date')).toBeTruthy();
-    expect(within(rowOf(table, 'Bedframe')).queryAllByRole('button')).toHaveLength(0);
-    expect(within(rowOf(table, 'Total sales')).queryAllByRole('button')).toHaveLength(0);
+  });
+
+  test('its sales and cost of sales open the orders behind them, each under its customer, the number opening the order', async () => {
+    draw('&dbasis=performance&dv=exhibition');
+    const table = await screen.findByRole('table', { name: 'Department P&L, Exhibition' });
+    const asked = { view: 'dept', d: 'exhibition', dbasis: 'performance', ...MONTHS };
+    fireEvent.click(within(rowOf(table, 'Bedframe')).getByRole('button', { name: '25,000.00' }));
+    const panel = await screen.findByRole('region', { name: 'Lines of Bedframe' });
+    expect((await within(panel).findByRole('link', { name: 'SO-1' })).getAttribute('href')).toBe('/scm/sales-orders/SO-1');
+    expect(heads(panel)).toEqual(['Date', 'Document', 'Description', 'Amount']);
+    expect(rowText(panel, 'BUYER ONE')).toMatch(/SO-1BUYER ONE18,000\.00$/);
+    expect(within(panel).getByText('25,000.00')).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /General ledger/ })).toBeNull();
+    expect(linesAsked().at(-1)).toEqual({ ...asked, block: 'tradingIncome', keys: 'order:bedframe' });
+    fireEvent.click(within(rowOf(table, 'Total cost of sales')).getByRole('button', { name: '17,000.00' }));
+    await screen.findByRole('region', { name: 'Lines of Total cost of sales' });
+    expect(linesAsked().at(-1)).toEqual({ ...asked, block: 'costOfSales', keys: 'order:bedframe,order:mattress' });
   });
 
   test("Exhibition: a charge opens its months at the rate; merchandise's rate is Finance's to set", async () => {

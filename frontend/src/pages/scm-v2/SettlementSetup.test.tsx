@@ -260,6 +260,21 @@ describe('the report layout — the shared half', () => {
     );
   });
 
+  /* Owner 2026-12-30: GHL's MONTHLY FEE sits among the card sales. The layout names the
+     column and the charge, so another name is added here, not in the program. */
+  test("the merchant's own charge and its column are part of the layout, and saving keeps them", () => {
+    saveLayout.mockReset();
+    draw();
+    fireEvent.click(within(merchantRow('PBB')).getByText('Edit'));
+    fireEvent.change(screen.getByLabelText('PBB Charge column heading'), { target: { value: 'tx_code_true' } });
+    fireEvent.change(screen.getByLabelText('PBB Charge names in it'), { target: { value: 'MONTHLY FEE' } });
+    fireEvent.click(screen.getByText('Save'));
+    expect(saveLayout).toHaveBeenCalledWith(
+      expect.objectContaining({ code: 'PBB', columnMap: expect.objectContaining({ date: 'Date', charge: 'tx_code_true', charge_values: 'MONTHLY FEE' }) }),
+      expect.anything(),
+    );
+  });
+
   test('a date tolerance that is not a whole number of days is refused', () => {
     saveLayout.mockReset();
     draw();

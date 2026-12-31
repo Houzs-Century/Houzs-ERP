@@ -585,8 +585,11 @@ export type DeptOrders = {
     service in place of the terminal charges it names (「merchant charge … 以percentage算」). */
 export type DeptMerchandise = { codes: ReadonlySet<string>; bp: number; months: readonly MonthCharges[] };
 
+const ORDER_FIGURE = 'order:';
 /** The figure of a product group on the orders. */
-export const orderFigureId = (group: string): string => `order:${group}`;
+export const orderFigureId = (group: string): string => `${ORDER_FIGURE}${group}`;
+/** The product group a figure is of; null for any other figure's. */
+export const orderGroupOf = (key: string): string | null => (key.startsWith(ORDER_FIGURE) ? key.slice(ORDER_FIGURE.length) : null);
 function orderGroupNodes(months: readonly OrdersMonthIn[], pick: 'salesSen' | 'cogsSen'): LaidNode[] {
   const byKey = new Map<string, { label: string; cells: Record<string, number> }>();
   for (const m of months) {

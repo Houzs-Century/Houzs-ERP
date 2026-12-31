@@ -58,13 +58,24 @@ export function extensionsUsed(dump, members) {
   return [...used].sort();
 }
 
+/** The roles every Supabase project has, so the copy has them too. */
+const PLATFORM_ROLES = new Set(["public", "anon", "authenticated", "service_role", "authenticator"]);
+
+/**
+ * Leaves out the policies that let only another application's login read a table.
+ * The copy has no such login, and without the policy nobody gains anything.
+ */
+const withoutOtherLogins = (dump) =>
+  dump.replace(/^CREATE POLICY [^;]*? TO ([\w", ]+?)(?: USING\b| WITH CHECK\b|;)[\s\S]*?(?:(?<=;)|;)$/gm, (statement, roles) =>
+    roles.split(",").some((r) => PLATFORM_ROLES.has(r.trim().replace(/"/g, "").toLowerCase())) ? statement : "");
+
 /**
  * The dump as the copy can take it: no psql commands, no schema creation (the
  * build makes its own two), extension objects looked for where the copy keeps
  * them, and functions that pin a search_path able to see that schema.
  */
 export function cleanDump(dump, members) {
-  let out = dump
+  let out = withoutOtherLogins(dump)
     .replace(/^\\.*$/gm, "")
     .replace(/^SET transaction_timeout = .*$/gm, "")
     .replace(/^CREATE SCHEMA (?:public|scm);$/gm, "");

@@ -122,6 +122,53 @@ function hasWildcard(caller: DeliveryScopeCaller): boolean {
   return Array.isArray(p) ? p.includes("*") : (p as ReadonlySet<string>).has("*");
 }
 
+/** The trips and jobs that belong to this person themselves. */
+export type OwnFleetScope = Extract<DeliveryScope, { mode: "self" }>;
+
+/**
+ * The person's OWN driver / helper rows and lorry plates, whatever their
+ * position: an office user has none, so nothing matches. `null` when the lookup
+ * failed, which is not the same as "not a driver".
+ */
+export async function ownFleetScope(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every scm caller
+  sb: any,
+  userId: number,
+): Promise<OwnFleetScope | null> {
+  const driverIds = new Set<string>();
+  const helperIds = new Set<string>();
+  // The login's OWN lorry plate(s), for the lorry-plate arm above. We read the
+  // login's own driver row only — NEVER expand by other drivers' `vehicle` (the
+  // abandoned approach that would show one driver another's lorry; owner 2026-11-28):
+  // the plate is the login's account identity. `vehicle` if an admin set it
+  // (Fleet profile), else the account `name` — for a lorry account the name IS
+  // the plate ("MCF 3084"). normalizePlate drops anything with no alphanumerics,
+  // so a person driver whose name is not a plate contributes nothing matchable.
+  const lorryPlates = new Set<string>();
+  try {
+    const [d, h] = await Promise.all([
+      sb.from("drivers").select("id, vehicle, name, full_name").eq("user_id", userId),
+      sb.from("helpers").select("id").eq("user_id", userId),
+    ]);
+    if (d?.error || h?.error) return null;
+    for (const r of (d?.data ?? []) as Array<{ id?: string; vehicle?: string | null; name?: string | null; full_name?: string | null }>) {
+      if (r.id) driverIds.add(String(r.id));
+      for (const raw of r.vehicle ? [r.vehicle] : [r.name, r.full_name]) {
+        const plate = normalizePlate(raw);
+        if (plate) lorryPlates.add(plate);
+      }
+    }
+    for (const r of (h?.data ?? []) as Array<{ id?: string }>) if (r.id) helperIds.add(String(r.id));
+  } catch (e) {
+    console.log(
+      `[deliveryScope] fleet link lookup failed for user=${userId}: ${String((e as Error)?.message ?? e).slice(0, 160)}`,
+    );
+    return null;
+  }
+
+  return { mode: "self", driverIds, helperIds, lorryPlates };
+}
+
 /**
  * Resolve a caller's delivery-board row scope. `all` for every unscoped caller
  * (wildcard, or any position the policy does not confine to the transportation
@@ -154,36 +201,8 @@ export async function resolveDeliveryScope(
   const uid = caller.id;
   if (uid == null || !Number.isFinite(Number(uid))) return SCOPE_ALL;
 
-  const driverIds = new Set<string>();
-  const helperIds = new Set<string>();
-  // The login's OWN lorry plate(s), for the lorry-plate arm above. We read the
-  // login's own driver row only — NEVER expand by other drivers' `vehicle` (the
-  // abandoned approach that would show one driver another's lorry; owner 2026-11-28):
-  // the plate is the login's account identity. `vehicle` if an admin set it
-  // (Fleet profile), else the account `name` — for a lorry account the name IS
-  // the plate ("MCF 3084"). normalizePlate drops anything with no alphanumerics,
-  // so a person driver whose name is not a plate contributes nothing matchable.
-  const lorryPlates = new Set<string>();
-  try {
-    const [d, h] = await Promise.all([
-      sb.from("drivers").select("id, vehicle, name, full_name").eq("user_id", Number(uid)),
-      sb.from("helpers").select("id").eq("user_id", Number(uid)),
-    ]);
-    if (d?.error || h?.error) return SCOPE_ALL;
-    for (const r of (d?.data ?? []) as Array<{ id?: string; vehicle?: string | null; name?: string | null; full_name?: string | null }>) {
-      if (r.id) driverIds.add(String(r.id));
-      for (const raw of r.vehicle ? [r.vehicle] : [r.name, r.full_name]) {
-        const plate = normalizePlate(raw);
-        if (plate) lorryPlates.add(plate);
-      }
-    }
-    for (const r of (h?.data ?? []) as Array<{ id?: string }>) if (r.id) helperIds.add(String(r.id));
-  } catch (e) {
-    console.log(
-      `[deliveryScope] fleet link lookup failed for user=${uid}: ${String((e as Error)?.message ?? e).slice(0, 160)}`,
-    );
-    return SCOPE_ALL;
-  }
+  const own = await ownFleetScope(sb, Number(uid));
+  if (!own) return SCOPE_ALL;
 
   // A restricted caller with NO fleet identity: FLEET personnel (Driver/Helper)
   // fail CLOSED to an empty self scope — an empty self matches no assignment, so
@@ -191,16 +210,16 @@ export async function resolveDeliveryScope(
   // 到分配给自己的). A restricted NON-fleet caller (Storekeeper / Supervisor)
   // keeps the whole board. A transient lookup error already returned SCOPE_ALL
   // above, so this branch is only the clean "no rows" case.
-  if (driverIds.size === 0 && helperIds.size === 0) {
+  if (own.driverIds.size === 0 && own.helperIds.size === 0) {
     // No driver/helper row ⇒ no lorry plate either (lorryPlates is only built
     // from the login's own driver rows), so a fail-closed fleet login matches
     // nothing on ANY arm — including the new plate arm. Still closed (owner 2026-11-28).
     return isFleetPosition(caller.position_name ?? null, caller.position_policy ?? null)
-      ? { mode: "self", driverIds, helperIds, lorryPlates }
+      ? own
       : SCOPE_ALL;
   }
 
-  return { mode: "self", driverIds, helperIds, lorryPlates };
+  return own;
 }
 
 /**

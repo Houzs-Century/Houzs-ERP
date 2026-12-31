@@ -46,8 +46,14 @@ export function reopenShortages(lines: readonly ReopenLine[], lots: readonly Ope
   return out;
 }
 
+const shortageList = (shortages: readonly ReopenShortage[]) =>
+  shortages.map((s) => `${s.itemCode}${s.variantKey ? ` (${s.variantKey})` : ''}${s.batchNo ? ` batch ${s.batchNo}` : ''}: needs ${s.requested}, ${s.available} there now`).join('; ');
+
 /** One line per shortage, for the refusal message. */
 export function reopenShortageMessage(warehouseName: string, shortages: readonly ReopenShortage[]): string {
-  const parts = shortages.map((s) => `${s.itemCode}${s.variantKey ? ` (${s.variantKey})` : ''}${s.batchNo ? ` batch ${s.batchNo}` : ''}: needs ${s.requested}, ${s.available} there now`);
-  return `${warehouseName} no longer has enough to send, so the transfer was not reopened. ${parts.join('; ')}.`;
+  return `${warehouseName} no longer has enough to send, so the transfer was not reopened. ${shortageList(shortages)}.`;
+}
+
+export function createShortageMessage(warehouseName: string, shortages: readonly ReopenShortage[]): string {
+  return `${warehouseName} does not have enough to send, so nothing was saved. ${shortageList(shortages)}. Lower the quantity, or receive the goods first.`;
 }

@@ -534,9 +534,77 @@ describe('parseStatement — Hong Leong DuitNow QR lines', () => {
   });
 });
 
+/* Owner 2026-12-30: GHL lists its own MONTHLY FEE among the card sales. The tax sits on
+   top, so its net is larger than its gross, and the whole report was refused over it,
+   sales included. The layout names such a line; it is left out and said. */
+describe("parseStatement — the merchant's own charge among the sales", () => {
+  const HEADING = 'tx_create_date,gateway_tx_id,mah_ref,product_itemname,tx_code_true,terminal_id,currency_code,currency_tx_amount,tx_amount,merchant_mdr_amount,product_commission_amount,vat_amount,net_amount,tokenized_fee_amount';
+  const SALE_1 = "2026-08-27 11:20:00.0,'600000000001,'X1,VISA-Scheme Credit/VISA-SC,PAYMENT,60000001,MYR,,1000.0000,-12.0000,0.0000,0.0000,988.0000,0.0000";
+  const SALE_2 = "2026-08-27 19:40:00.0,'600000000002,'X2,MASTER-Scheme Credit/MASTER-SC,PAYMENT,60000001,MYR,,2000.0000,-24.0000,0.0000,0.0000,1976.0000,0.0000";
+  const FEE = "2026-08-28 00:00:00.0,'M000001P000D00000000,,MASTER-Scheme Debit,MONTHLY FEE,,MYR,,-30.0000,0.0000,0.0000,-2.4000,-32.4000,0.0000";
+  const LAYOUT = { date: 'tx_create_date', ref: 'gateway_tx_id', gross: 'tx_amount', fee: 'merchant_mdr_amount', net: 'net_amount' };
+  const NAMED = { ...LAYOUT, charge: 'tx_code_true', charge_values: 'MONTHLY FEE' };
+  const ghl = (column_map: ParseConfig['column_map'] = NAMED): ParseConfig => ({
+    code: 'GHL', statement_format: 'CSV', fee_method: 'gross-minus-net', column_map,
+  });
+
+  it('reads the sales, leaves the fee out and says what it was', () => {
+    const r = parseStatement(ghl(), CSV(HEADING, SALE_1, SALE_2, FEE));
+    expect(r).toMatchObject({
+      ok: true, grossSen: 300000, feeSen: 3600, netSen: 296400, skippedLines: 0, adjustmentSen: 0,
+      periodFrom: '2026-08-27', periodTo: '2026-08-27',
+      chargeLines: [{ lineNo: 4, name: 'MONTHLY FEE', chargeSen: 3240 }],
+    });
+    expect(r.ok && r.rows.map((x) => [x.lineNo, x.ref, x.netSen])).toEqual([[2, '600000000001', 98800], [3, '600000000002', 197600]]);
+  });
+
+  it('a file with no such line says there was none', () => {
+    const r = parseStatement(ghl(), CSV(HEADING, SALE_1));
+    expect(r).toMatchObject({ ok: true, chargeLines: [], netSen: 98800 });
+  });
+
+  it('a file of nothing but the fee is refused, saying where the fee is booked', () => {
+    const r = parseStatement(ghl(), CSV(HEADING, FEE));
+    expect(r).toEqual({
+      ok: false,
+      reason: "Nothing to upload: this file has no sale, only GHL's own charge (MONTHLY FEE RM 32.40). GHL takes it off a payout — book it on Bank Recon when that payout comes in short.",
+    });
+  });
+
+  it('several names, in any case, each on its own line', () => {
+    const r = parseStatement(ghl({ ...NAMED, charge_values: 'monthly fee, TERMINAL RENTAL' }), CSV(
+      HEADING, SALE_1, FEE, FEE.replace('MONTHLY FEE', 'Terminal Rental').replace('-32.4000', '-10.8000'),
+    ));
+    expect(r.ok && r.chargeLines).toEqual([
+      { lineNo: 3, name: 'MONTHLY FEE', chargeSen: 3240 },
+      { lineNo: 4, name: 'Terminal Rental', chargeSen: 1080 },
+    ]);
+  });
+
+  it('a charge whose amount cannot be read refuses the file, naming the line', () => {
+    const r = parseStatement(ghl(), CSV(HEADING, SALE_1, FEE.replace('-32.4000', 'n/a')));
+    expect(r).toEqual({ ok: false, reason: 'Line 3: cannot read the amount "n/a" of the MONTHLY FEE.' });
+  });
+
+  it('only a named line is left out: a refund stays a line of the report', () => {
+    const refund = SALE_2.replace('PAYMENT', 'REFUND').replace('2000.0000', '-2000.0000').replace('-24.0000', '24.0000').replace('1976.0000', '-1976.0000');
+    const r = parseStatement(ghl(), CSV(HEADING, SALE_1, refund, FEE));
+    expect(r.ok && r.rows.map((x) => x.netSen)).toEqual([98800, -197600]);
+    expect(r.ok && r.chargeLines.map((l) => l.lineNo)).toEqual([4]);
+  });
+
+  it('any other line whose net is larger than its gross still refuses the file', () => {
+    const wrongNet = SALE_2.replace('1976.0000', '2024.0000');
+    for (const [layout, line] of [[NAMED, wrongNet], [LAYOUT, FEE]] as const) {
+      const r = parseStatement(ghl(layout), CSV(HEADING, SALE_1, line));
+      expect(!r.ok && r.reason).toMatch(/^Line 3: the net .* is larger than the gross/);
+    }
+  });
+});
+
 describe('cardTotalsOf', () => {
   const ok = (rows: Array<Partial<ParsedRow> & { grossSen: number; netSen: number }>, statedNetSen: number | null = null) => ({
-    ok: true as const,
+    ok: true as const, chargeLines: [],
     rows: rows.map((x, i) => ({ lineNo: i + 1, txnDate: '2026-11-01', ref: null, feeSen: 0, ...x })),
     grossSen: rows.reduce((s, x) => s + x.grossSen, 0),
     feeSen: rows.reduce((s, x) => s + (x.feeSen ?? 0), 0),

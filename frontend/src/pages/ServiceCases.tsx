@@ -2023,9 +2023,7 @@ function PullFromAutoCount({
           ? `${doc} isn't in AutoCount.`
           : status === 422
             ? `${doc} isn't a West/East-Malaysia/SG sales order.`
-            : status === 503
-              ? "Getting data from AutoCount is switched off. Try again later."
-              : "Couldn't reach AutoCount — try again."
+            : "Couldn't reach AutoCount — try again."
       );
       setState("error");
     }

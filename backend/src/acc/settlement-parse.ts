@@ -28,6 +28,8 @@ export type StatementColumnMap = {
   net?: string;
   qr?: string;
   qr_values?: string;
+  charge?: string;
+  charge_values?: string;
 };
 
 export type ParseConfig = {
@@ -59,9 +61,14 @@ export type ParsedRow = {
   terminalId?: string;
 };
 
+/** The merchant's own charge, listed among the sales (owner 2026-12-30: GHL's MONTHLY FEE
+    refused the whole report). It is no sale, so no line of the report: the merchant takes
+    `chargeSen` off a payout, and Bank Recon books it there. */
+export type ChargeLine = { lineNo: number; name: string; chargeSen: number };
+
 export type ParseResult =
   | {
-      ok: true; rows: ParsedRow[];
+      ok: true; rows: ParsedRow[]; chargeLines: ChargeLine[];
       grossSen: number; feeSen: number; netSen: number;
       periodFrom: string; periodTo: string; skippedLines: number;
       statedNetSen: number | null;
@@ -182,6 +189,9 @@ export function toIsoDate(raw: string, hint?: { year: number; month: number } | 
   return null;
 }
 
+const codesOf = (list: string | undefined): ReadonlySet<string> =>
+  new Set(String(list ?? '').split(',').map((v) => v.trim().toUpperCase()).filter(Boolean));
+
 function headerIndex(headers: string[], wanted: string): number {
   const norm = (s: string) => s.replace(/[\s_]+/g, '').toLowerCase();
   const target = norm(wanted);
@@ -262,7 +272,9 @@ export function parseStatement(cfg: ParseConfig, text: string): ParseResult {
   const idxFee = map.fee ? headerIndex(headers, map.fee) : -1;
   const idxNet = map.net ? headerIndex(headers, map.net) : -1;
   const idxQr = map.qr ? headerIndex(headers, map.qr) : -1;
-  const qrValues = new Set(String(map.qr_values ?? '').split(',').map((v) => v.trim().toUpperCase()).filter(Boolean));
+  const qrValues = codesOf(map.qr_values);
+  const idxCharge = map.charge ? headerIndex(headers, map.charge) : -1;
+  const chargeNames = codesOf(map.charge_values);
   const idxTerminal = headers.findIndex(isTerminalName);
   const blockTerminal = blockTerminals(lines);
 
@@ -271,6 +283,7 @@ export function parseStatement(cfg: ParseConfig, text: string): ParseResult {
     : null;
 
   const rows: ParsedRow[] = [];
+  const chargeLines: ChargeLine[] = [];
   let skipped = headerLine;
   for (let i = headerLine + 1; i < lines.length; i += 1) {
     const cells = splitCsvLine(lines[i]);
@@ -288,6 +301,15 @@ export function parseStatement(cfg: ParseConfig, text: string): ParseResult {
 
     const txnDate = toIsoDate(rawDate, hint);
     if (!txnDate) { skipped += 1; continue; }
+
+    const charge = idxCharge >= 0 ? (cells[idxCharge] ?? '').trim() : '';
+    if (chargeNames.has(charge.toUpperCase())) {
+      const raw = idxNet >= 0 ? (cells[idxNet] ?? '') : rawGross;
+      const netSen = toSen(raw);
+      if (netSen == null) return { ok: false, reason: `Line ${i + 1}: cannot read the amount "${raw}" of the ${charge}.` };
+      chargeLines.push({ lineNo: i + 1, name: charge, chargeSen: 0 - netSen });
+      continue;
+    }
 
     if (!rawGross.trim()) { skipped += 1; continue; }
     const grossSen = toSen(rawGross);
@@ -329,6 +351,10 @@ export function parseStatement(cfg: ParseConfig, text: string): ParseResult {
     rows.push({ lineNo: i + 1, txnDate, ref, grossSen, feeSen, netSen, ...terminal });
   }
 
+  if (rows.length === 0 && chargeLines.length > 0) {
+    const charges = chargeLines.map((l) => `${l.name} ${fmtSen(l.chargeSen)}`).join(', ');
+    return { ok: false, reason: `Nothing to upload: this file has no sale, only ${cfg.code}'s own charge (${charges}). ${cfg.code} takes it off a payout — book it on Bank Recon when that payout comes in short.` };
+  }
   if (rows.length === 0) {
     return { ok: false, reason: `No transaction lines were found in this file. It has ${lines.length - 1} data line(s), none of them readable as a ${cfg.code} transaction — check that this is the right file.` };
   }
@@ -400,6 +426,7 @@ export function parseStatement(cfg: ParseConfig, text: string): ParseResult {
   return {
     ok: true,
     rows,
+    chargeLines,
     grossSen: rows.reduce((s, r) => s + r.grossSen, 0),
     feeSen: rows.reduce((s, r) => s + r.feeSen, 0),
     netSen: rows.reduce((s, r) => s + r.netSen, 0),

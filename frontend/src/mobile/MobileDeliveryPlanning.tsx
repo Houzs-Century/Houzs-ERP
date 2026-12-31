@@ -1342,6 +1342,21 @@ function StopDetail({
 
   const start = useUpdateMfgDeliveryOrderStatus();
 
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => { onScreen.current = false; };
+  }, []);
+
+  const rereadDoNumber = useMutation({
+    mutationFn: async () => {
+      await qc.invalidateQueries({ queryKey: ["delivery-planning"] });
+      const rows = qc.getQueriesData<BoardResponse>({ queryKey: ["delivery-planning", "ALL"] }).flatMap(([, board]) => board?.orders ?? []);
+      const row = rows.find((o) => rowRefOf(o) === rowRefOf(order));
+      return row ? latestDo(row)?.do_number : null;
+    },
+  });
+
   /* "Arrived" — stamps delivery_orders.arrival_at with the CURRENT time.
      
      The column, and the "Arrived" pill that reads it, both already existed. The
@@ -1437,18 +1452,21 @@ function StopDetail({
   const onComplete = async () => {
     if (!canDoSteps) return;
     if (!(await requireDo())) return;
-    const doNumber = doRef?.do_number;
-    if (!doNumber || !onPod) {
-      await notify({
+    let doNumber = doRef?.do_number;
+    while (!doNumber || !onPod) {
+      const retry = await confirm({
         title: "Can't open Proof of Delivery",
-        body: "This stop's delivery order number isn't available yet. Pull to refresh, then try again.",
+        body: "This stop's delivery order number did not load.",
+        confirmLabel: "Retry",
       });
-      return;
+      if (!retry) return;
+      doNumber = await rereadDoNumber.mutateAsync();
+      if (!onScreen.current) return;
     }
     onPod(String(doNumber), order.company_code ?? null);
   };
 
-  const busy = start.isPending || arrive.isPending;
+  const busy = start.isPending || arrive.isPending || rereadDoNumber.isPending;
   const goToDo = () => onOpen?.(order.so_doc_no);
   const [editingFields, setEditingFields] = useState(false);
 
@@ -2000,7 +2018,7 @@ function StopDetail({
               <TrackButton
                 onClick={onComplete}
                 busy={busy}
-                label="Take POD photo — complete"
+                label={rereadDoNumber.isPending ? "Retrying…" : "Take POD photo — complete"}
                 icon="camera"
                 primary
               />

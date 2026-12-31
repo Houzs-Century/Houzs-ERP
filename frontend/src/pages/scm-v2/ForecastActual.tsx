@@ -606,7 +606,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
   const lineSource = (on: string, a: ForecastAccount): GridRow['detail'] => (key, close) => {
     const name = `${a.code} · ${a.name}`;
     const { kind, month } = columnOf(key);
-    const booked = ({ block, home }: Pick<PrintedLine, 'block' | 'home'>, months: readonly string[]) => linesBehind({ basis: 'actual', dept: on, block, home, key: a.code, months, parts, ticked: ticked ?? [] });
+    const booked = ({ block, home }: Pick<PrintedLine, 'block' | 'home'>, months: readonly string[]) => linesBehind({ basis: 'actual', dept: on, block, home, key: a.code, months, groups: null, parts, ticked: ticked ?? [] });
     if (kind === 'actual') {
       const line = lineOf(on, key, a.code);
       const ask = line ? booked(line, [month]) : null;

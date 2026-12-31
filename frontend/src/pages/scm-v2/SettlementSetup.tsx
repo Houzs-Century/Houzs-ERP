@@ -860,6 +860,11 @@ const HEADING_FIELDS = [
      the Online sale and post nothing. Blank for a card-only file. */
   { key: 'qr', label: 'QR column heading', hint: 'only if the file mixes in QR, e.g. TENURE/CASHOUT*' },
   { key: 'qr_values', label: 'QR codes in it', hint: 'e.g. DN, WC, WL' },
+  /* Owner 2026-12-30: GHL lists its MONTHLY FEE among the card sales, and that one
+     line refused the whole report. A line so named is the merchant's own charge: left
+     out of the report, booked on Bank Recon when the payout comes in short. */
+  { key: 'charge', label: 'Charge column heading', hint: 'only if the file lists its own fees, e.g. tx_code_true' },
+  { key: 'charge_values', label: 'Charge names in it', hint: 'e.g. MONTHLY FEE' },
 ] as const;
 
 const namesOf = (text: string): string[] => text.split(',').map((s) => s.trim()).filter(Boolean);

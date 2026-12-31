@@ -36,7 +36,8 @@ const FAKE_API = `
     note({ words: 'api ' + init.method + ' ' + url.pathname + url.search, origin: url.origin, sql,
       token: init.headers.authorization === 'Bearer ${TOKEN}' });
     if (process.env.FAKE_BAD_TOKEN) return reply(401, { message: 'JWT could not be decoded' });
-    if (url.pathname === '/v1/projects') return reply(200, [{ id: '${REF}', ref: '${REF}', name: 'store review demo' }]);
+    if (url.pathname === '/v1/projects/${REF}') return reply(200, { id: '${REF}', ref: '${REF}', name: 'store review demo' });
+    if (/^\\/v1\\/projects\\/[a-z]+$/.test(url.pathname)) return reply(404, { message: 'Project not found' });
     if (url.pathname.endsWith('/api-keys')) return reply(200, [{ name: 'service_role', api_key: '${SERVICE_KEY}' }]);
     if (url.pathname.endsWith('/pooler')) return reply(200, [{ database_type: 'PRIMARY', db_user: 'postgres.${REF}', db_host: '${HOST}' }]);
     const fail = (message) => reply(400, { message: 'Failed to run sql query: ERROR: ' + message + ' ' + sql });
@@ -168,7 +169,7 @@ test('plan shows the project by name first and sends only read-only transactions
   const done = go();
   assert.equal(done.status, 0, done.out);
   assert.match(done.out, /project "store review demo" \(abcdefghijklmnopqrst\)/);
-  assert.equal(done.calls[0].words, 'api GET /v1/projects');
+  assert.equal(done.calls[0].words, `api GET /v1/projects/${REF}`);
   assert.ok(done.sent.length > 0);
   for (const { sql, words } of done.sent) {
     assert.match(sql, /^BEGIN READ ONLY;\n[\s\S]*;\nCOMMIT;\n$/);
@@ -210,7 +211,7 @@ test('a wrong project, no token or a refused one stops before any SQL', () => {
   for (const env of [{}, { MODE: 'apply', CONFIRM: 'MOVE EARLIER CONTENT ASIDE' }, { MODE: 'rehearse' }]) {
     const wrong = go({ ...env, REVIEW_PROJECT_REF: 'tsrqponmlkjihgfedcba' });
     assert.equal(wrong.status, 1);
-    assert.match(wrong.out, /does not list/);
+    assert.match(wrong.out, /answered 404: Project not found/);
     const none = go({ ...env, SUPABASE_ACCESS_TOKEN: '' });
     assert.match(none.out, /set SUPABASE_ACCESS_TOKEN/);
     assert.equal(none.calls.length, 0);

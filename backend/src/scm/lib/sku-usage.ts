@@ -15,6 +15,15 @@ const CHECKS: Array<{ table: string; col: string; label: string; docCol: string 
   { table: 'mfg_sales_order_items', col: 'item_code',    label: 'a sales order',    docCol: 'doc_no' },
   { table: 'purchase_order_items',  col: 'item_code',    label: 'a purchase order', docCol: null },
   { table: 'inventory_movements',   col: 'item_code', label: 'a stock movement', docCol: 'source_doc_no' },
+  { table: 'consignment_sales_order_items',      col: 'item_code',     label: 'a consignment order',           docCol: 'doc_no' },
+  { table: 'consignment_delivery_order_items',   col: 'item_code',     label: 'a consignment note',            docCol: null },
+  { table: 'consignment_delivery_return_items',  col: 'item_code',     label: 'a consignment return',          docCol: null },
+  { table: 'purchase_consignment_order_items',   col: 'item_code',     label: 'a purchase consignment order',  docCol: null },
+  { table: 'purchase_consignment_receive_items', col: 'item_code',     label: 'a purchase consignment receipt', docCol: null },
+  { table: 'purchase_consignment_return_items',  col: 'item_code',     label: 'a purchase consignment return', docCol: null },
+  { table: 'stock_take_lines',                   col: 'item_code',     label: 'a stock take',                  docCol: null },
+  { table: 'stock_transfer_lines',               col: 'item_code',     label: 'a stock transfer',              docCol: null },
+  { table: 'warehouse_rack_items',               col: 'item_code',     label: 'a warehouse rack',              docCol: 'source_doc_no' },
 ];
 
 /**
