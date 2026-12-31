@@ -44,8 +44,8 @@ function settle(): void {
  * named the new screen (a layout effect), hence one step later.
  */
 export function countedDownload<T>(download: Promise<T>): Promise<T> {
-  const ended = Promise.resolve().then(countAsRequest);
-  return download.finally(() => ended.then((end) => end()));
+  const ended = Promise.resolve().then(() => countAsRequest("code"));
+  return download.finally(() => ended.then((end) => end(null)));
 }
 
 function drawInThisPass<M>(module: M): Promise<M> {

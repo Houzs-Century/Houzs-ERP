@@ -1,6 +1,7 @@
 
 import { absorbSessionPass } from "./authToken";
 import { endIfRefused } from "./sessionHold";
+import type { Wait, WaitKind } from "./pageSplit";
 import { countForTheScreen, isSideRequest } from "./sideRequests";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
@@ -51,28 +52,50 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
 const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat)$/;
-type End = () => void;
-let requestStarted: (() => End) | null = null;
-const beforeTheMeter = new Set<{ end?: End }>();
+const MAX_ENDED_EARLY = 100;
+type End = (serverMs: number | null) => void;
+type Listener = (kind: WaitKind, startedAt: number) => End;
+let requestStarted: Listener | null = null;
+const beforeTheMeter = new Set<{ kind: WaitKind; from: number; end?: End }>();
+let endedEarly: Wait[] = [];
 
 /** The page-speed meter's way to learn when a request starts and ends. It loads after the app: what is out by then is handed to it. */
-export function onRequestStarted(listener: () => End): void {
+export function onRequestStarted(listener: Listener): void {
   requestStarted = listener;
-  for (const request of beforeTheMeter) request.end = listener();
+  for (const request of beforeTheMeter) request.end = listener(request.kind, request.from);
   beforeTheMeter.clear();
 }
 
-/** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over. */
-export function countAsRequest(): End {
+/** What was over before the meter came. It takes them once. */
+export function endedBeforeTheMeter(): Wait[] {
+  const waits = endedEarly;
+  endedEarly = [];
+  return waits;
+}
+
+/** How long our side worked on an answer: `edge` holds the whole time behind the API address, `app` is the backend's own count. */
+export function serverTimeOf(response: Response): number | null {
+  const timing = response.headers.get("Server-Timing") ?? "";
+  const found = /(?:^|,)\s*edge;dur=([\d.]+)/.exec(timing) ?? /(?:^|,)\s*app;dur=([\d.]+)/.exec(timing);
+  const ms = Number(found?.[1] ?? NaN);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over, with our server's time when it is known. */
+export function countAsRequest(kind: WaitKind): End {
   if (isSideRequest()) return () => {};
   const answered = countForTheScreen();
   if (requestStarted) {
-    const measured = requestStarted();
-    return () => { answered(); measured(); };
+    const measured = requestStarted(kind, performance.now());
+    return (serverMs) => { answered(); measured(serverMs); };
   }
-  const request: { end?: End } = {};
+  const request: { kind: WaitKind; from: number; end?: End } = { kind, from: performance.now() };
   beforeTheMeter.add(request);
-  return () => { answered(); beforeTheMeter.delete(request); request.end?.(); };
+  return (serverMs) => {
+    answered();
+    if (beforeTheMeter.delete(request) && endedEarly.length < MAX_ENDED_EARLY) endedEarly.push({ kind, from: request.from, to: performance.now(), serverMs });
+    request.end?.(serverMs);
+  };
 }
 
 const RELEASE_WAITS_MS = [400, 1500];
@@ -123,10 +146,12 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
   const address = String(input instanceof Request ? input.url : input);
-  const ended = OWN_REPORT.test(address) ? undefined : countAsRequest();
+  const ended = OWN_REPORT.test(address) ? undefined : countAsRequest("request");
   const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
+  let serverMs: number | null = null;
   try {
     const response = await fetchPastRelease(() => fetch(input, { ...init, headers }), canSendAgain(input, init));
+    serverMs = serverTimeOf(response);
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
     if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));
@@ -134,7 +159,7 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   } catch (error) {
     throw correlateError(error, clientRequestId);
   } finally {
-    ended?.();
+    ended?.(serverMs);
     arrived?.();
   }
 }

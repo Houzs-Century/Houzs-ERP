@@ -33,6 +33,18 @@ interface PagesContext {
 
 const DEFAULT_API_ORIGIN = "https://autocount-sync-api.houzs-erp.workers.dev";
 
+/* Told to the page meter, for reads only: the Worker's own count (`app`) lacks its start-up and the work after its
+   last database answer. The answer goes on as it came when the time cannot be added. */
+function withEdgeTime(response: Response, ms: number): Response {
+  try {
+    const timed = new Response(response.body, response);
+    timed.headers.append("Server-Timing", `edge;dur=${ms}`);
+    return timed;
+  } catch {
+    return response;
+  }
+}
+
 export const onRequest = async ({ request, env }: PagesContext): Promise<Response> => {
   const url = new URL(request.url);
   // X-Forwarded-Host: the address the person used (erp.houzscentury.com /
@@ -46,13 +58,15 @@ export const onRequest = async ({ request, env }: PagesContext): Promise<Respons
     else fwd.headers.delete("X-Houzs-Client-IP");
     return fwd;
   };
-  const toProduction = (): Promise<Response> => {
+  const toProduction = async (): Promise<Response> => {
     // API_ORIGIN Pages env var overrides the target (e.g. point a preview
     // project at the staging Worker) — unset means production.
     const origin = env.API_ORIGIN || DEFAULT_API_ORIGIN;
     // Forward the request verbatim (method, headers, streamed body). fetch()
     // sets the Host header from the upstream URL. Responses stream back.
-    return fetch(stamped(new Request(`${origin}${url.pathname}${url.search}`, request)));
+    const sentAt = Date.now();
+    const response = await fetch(stamped(new Request(`${origin}${url.pathname}${url.search}`, request)));
+    return request.method === "GET" ? withEdgeTime(response, Date.now() - sentAt) : response;
   };
   const address = reviewAddress(env.STORE_REVIEW_COPY_EMAIL);
   if (!address) return toProduction();

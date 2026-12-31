@@ -6,7 +6,7 @@ import { checkRateLimit } from "../middleware/rateLimit";
 
 const app = new Hono<{ Bindings: Env }>();
 
-const MAX_BODY_BYTES = 32 * 1024;
+const MAX_BODY_BYTES = 64 * 1024;
 const HUB_TIMEOUT_MS = 10_000;
 const COMPANY_CODE = /^[A-Z0-9]{2,12}$/;
 const RL_MAX = 60;
@@ -22,6 +22,15 @@ const requestsSchema = z.object({
   failed_n: whole,
   slow: z.array(z.object({ page, device, path: z.string().min(1).max(120).regex(/^\//), slow_n: whole, failed_n: whole, worst_ms: whole })).max(50),
 });
+const partsSchema = z.object({
+  server_ms: whole,
+  network_ms: whole,
+  code_ms: whole,
+  slow_ms: whole,
+  slow_server_ms: whole,
+  slow_network_ms: whole,
+  slow_code_ms: whole,
+});
 const bodySchema = z.object({
   requests: requestsSchema.optional(),
   rows: z
@@ -34,6 +43,7 @@ const bodySchema = z.object({
         worst_ms: whole,
         slow_n: whole,
         stuck_n: whole,
+        parts: partsSchema.optional(),
       }),
     )
     .max(100),

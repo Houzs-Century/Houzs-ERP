@@ -4,7 +4,8 @@ import { isMobileViewportNow } from "../mobile/useIsMobile";
 import { companyHeader } from "./activeCompany";
 import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
 import { startPageSpeed, type PageSpeedDeps } from "./pageSpeed";
-import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import { bootWaits, type Wait } from "./pageSplit";
+import { correlatedFetch, endedBeforeTheMeter, onRequestStarted } from "./requestCorrelation";
 import type { EarlyScreen } from "./pageSpeedStart";
 
 let speed: ReturnType<typeof startPageSpeed> | null = null;
@@ -36,6 +37,18 @@ function sender(): PageSpeedDeps["send"] {
   };
 }
 
+function waitsSoFar(): Wait[] {
+  const ended = endedBeforeTheMeter();
+  try {
+    const page = performance.getEntriesByType("navigation").at(0) as PerformanceNavigationTiming | undefined;
+    const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
+    return [...bootWaits(page, files, location.origin), ...ended];
+  } catch (e) {
+    console.debug("the first screen's downloads are not timed", e);
+    return ended;
+  }
+}
+
 /**
  * Starts the meter. `pageSpeedStart.ts` calls it once the app is up, with the
  * phone screen that opened in the meantime. The phone shell does not change the
@@ -51,6 +64,7 @@ export function startMeter(o: { phoneShell: () => boolean; signedInAtBoot: boole
   });
   speed = startPageSpeed({
     send: sender(),
+    earlier: waitsSoFar(),
     isPhone: () => isMobileViewportNow(),
     pageOf: (path) =>
       o.phoneShell() || !readAuthToken() || appSurfaceForPath(path) !== "staff" ? null : path,

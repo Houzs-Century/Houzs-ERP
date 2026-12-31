@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { correlateError, requestIdFromError, countAsRequest, onRequestStarted } from "./requestCorrelation";
+import { describe, expect, it, vi } from "vitest";
+import { correlateError, requestIdFromError, countAsRequest, correlatedFetch, onRequestStarted, serverTimeOf } from "./requestCorrelation";
 import { afterTheScreen } from "./sideRequests";
 
 const ID = "abcdef0123456789";
@@ -43,10 +43,34 @@ describe("what the page timer counts", () => {
   it("counts a request of the screen, not one asked for beside it", async () => {
     let started = 0, ended = 0;
     onRequestStarted(() => { started += 1; return () => { ended += 1; }; });
-    const ask = async () => { const over = countAsRequest(); await Promise.resolve(); over(); return "answer"; };
+    const ask = async () => { const over = countAsRequest("request"); await Promise.resolve(); over(null); return "answer"; };
     await expect(afterTheScreen(ask)).resolves.toBe("answer");
     expect([started, ended]).toEqual([0, 0]);
     await ask();
     expect([started, ended]).toEqual([1, 1]);
+  });
+});
+
+describe("how long our server took", () => {
+  const answer = (timing?: string) => new Response("{}", { headers: timing ? { "Server-Timing": timing } : {} });
+
+  it("takes the whole time behind the API address, else the backend's own count, else nothing", () => {
+    expect(serverTimeOf(answer('app;dur=9, s-db-sql;dur=9;desc="1x", edge;dur=61'))).toBe(61);
+    expect(serverTimeOf(answer('app;dur=9, s-app;dur=700;desc="1x"'))).toBe(9);
+    expect(serverTimeOf(answer("cfExtPri"))).toBeNull();
+    expect(serverTimeOf(answer())).toBeNull();
+  });
+
+  it("is handed to the page timer with the answer, and a failed request has none", async () => {
+    const heard: (number | null)[] = [];
+    onRequestStarted(() => (serverMs) => heard.push(serverMs));
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.endsWith("/fails")) throw new Error("offline");
+      return answer("app;dur=12");
+    });
+    await correlatedFetch("/api/assr");
+    await expect(correlatedFetch("/api/fails")).rejects.toThrow("offline");
+    vi.unstubAllGlobals();
+    expect(heard).toEqual([12, null]);
   });
 });
