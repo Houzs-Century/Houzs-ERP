@@ -240,8 +240,14 @@ function RootApp() {
 
 if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pathname) === "staff") {
   const primed = primeAuthMe();
-  if (mobileShellEnabled(isMobileViewportNow())) preloadMobileApp();
-  else {
+  if (mobileShellEnabled(isMobileViewportNow())) {
+    preloadMobileApp();
+    if (window.location.pathname === "/") {
+      void Promise.all([import("./mobile/calendarMonth"), primed])
+        .then(([m, user]) => user && m.startCalendarEarly(user))
+        .catch(headStartFailed);
+    }
+  } else {
     preloadRouteChunks(window.location.pathname);
     if (window.location.pathname === "/scm/delivery-planning") {
       void Promise.all([import("./vendor/scm/lib/delivery-board-bands"), primed])
