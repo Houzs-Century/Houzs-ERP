@@ -77,7 +77,7 @@ describePg('the review copy build', () => {
     await source.end();
 
     target = open(address(TARGET));
-    await target.unsafe(`CREATE SCHEMA extensions; CREATE EXTENSION pg_trgm SCHEMA extensions;
+    await target.unsafe(`CREATE SCHEMA extensions; CREATE EXTENSION pg_trgm SCHEMA extensions; CREATE EXTENSION pgcrypto SCHEMA extensions;
       GRANT USAGE ON SCHEMA extensions TO review_app, service_role;
       CREATE SCHEMA archive_houzs_20260612; CREATE TABLE archive_houzs_20260612.kept (a int);
       DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION review_app; CREATE SCHEMA scm AUTHORIZATION review_app;
