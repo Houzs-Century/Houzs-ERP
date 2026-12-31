@@ -92,7 +92,7 @@ SO, PO, GRN, DO, SI, PI, ASSR, credit note, debit note, delivery return, purchas
 - `after-sales`: Service Admin (after-sales): first week
 - `admin`: Office admin: first week
 
-## Error messages (`explain_error`, 64)
+## Error messages (`explain_error`, 65)
 
 - `session-expired` (system): The ERP no longer recognises your login.
 - `no-permission` (system): Your role does not include the permission this action needs.
@@ -103,6 +103,7 @@ SO, PO, GRN, DO, SI, PI, ASSR, credit note, debit note, delivery return, purchas
 - `wrong-company` (system): The record belongs to the other company (Houzs or 2990).
 - `mcp-read-only` (ai-connector): The AI tried to change something directly, which the connector does not allow.
 - `server-error` (system): The ERP hit an unexpected problem and saved nothing for this click.
+- `save-not-answered` (system): The connection to the database was lost during a save, so the ERP cannot tell whether it was recorded.
 - `so-venue-required` (sales-orders): The Sales Order has no venue, so it cannot be confirmed.
 - `so-salesperson-required` (sales-orders): The order has no real salesperson on it.
 - `so-fair-required` (sales-orders): A Houzs order must name the fair it was sold at, or be marked No fair.

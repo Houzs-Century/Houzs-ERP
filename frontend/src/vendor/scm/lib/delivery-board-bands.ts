@@ -13,6 +13,9 @@
    first (runBoardRequest): a board open or a full re-read used to fire all five
    bands plus counts_only together, and every open tab did so within the same
    30 s, which piled up on the database (production 2026-11-10: p95 208 s).
+   Two at a time was set for that; each band has since become a few SQL statements
+   instead of hundreds of reads, so three run (2026-12-30): a board opens in two
+   rounds of requests, not three.
    Every band is queued at once, so the next starts the moment a slot frees,
    without waiting for the previous band to render.
 
@@ -23,9 +26,11 @@
    and the 30 s change poll keep them current like the old single board; a row
    that sits in two caches after a refresh is shown once. */
 import { useMemo } from 'react';
-import { useQueries, useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { planningCountsFrom, type PlanningCounts, type PlanningOrder, type PlanningResponse } from './delivery-planning-queries';
+import { queryClient } from '../../../lib/queryClient';
+import type { AuthUser } from '../../../types';
 import { bandOrder, mergeBands, type BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands';
 
 export { bandOfDay, bandOrder, mergeBands } from '../../../../../shared/src/lib/fleet-day/board-bands';
@@ -34,10 +39,11 @@ export type { BandNo } from '../../../../../shared/src/lib/fleet-day/board-bands
 export const BAND_LABEL: Record<BandNo, string> = {
   1: 'within 15 days', 2: '16-30 days', 3: '31-60 days', 4: '61-90 days', 5: 'over 90 days or no date',
 };
+type BoardReadState = 'ALL' | 'OPEN';
 type BandPage = PlanningResponse & { band?: { band: number; page: number; page_count: number } };
 
 /** Board requests (bands, counts_only) running at once in this tab. */
-export const BOARD_MAX_IN_FLIGHT = 2;
+export const BOARD_MAX_IN_FLIGHT = 3;
 /** counts_only's place in the queue: right after the first band. */
 export const COUNTS_PRIORITY = 1.5;
 
@@ -74,7 +80,7 @@ export function runBoardRequest<T>(priority: number, fn: () => Promise<T>): Prom
   return boardLimiter.run(priority, fn);
 }
 
-async function fetchBand(band: BandNo, state: string, priority: number): Promise<PlanningResponse> {
+async function fetchBand(band: BandNo, state: BoardReadState, priority: number): Promise<PlanningResponse> {
   const pages: BandPage[] = [];
   for (let page = 0, count = 1; page < count; page += 1) {
     const r = await runBoardRequest(priority, () => authedFetch<BandPage>(`/delivery-planning?band=${band}&page=${page}${state === 'ALL' ? '' : `&state=${state}`}`));
@@ -85,6 +91,28 @@ async function fetchBand(band: BandNo, state: string, priority: number): Promise
   const counts = { ...pages[0]!.counts };
   for (const p of pages.slice(1)) for (const [k, v] of Object.entries(p.counts)) counts[k as keyof PlanningCounts] += v;
   return { ...pages[0]!, orders: pages.flatMap((p) => p.orders), counts, ...(pages[0]!.delivered_by_region ? { delivered_by_region: d.byRegion } : {}) };
+}
+
+const bandQuery = (state: BoardReadState, band: BandNo, priority: number) => ({
+  queryKey: ['delivery-planning', 'ALL', state, 'band', band] as const,
+  queryFn: () => fetchBand(band, state, priority),
+  staleTime: 30_000,
+});
+
+export function boardReadState(tab: string): BoardReadState {
+  return tab === 'ALL' || tab === 'DELIVERED' ? 'ALL' : 'OPEN';
+}
+
+const mayOpenBoard = (u: AuthUser): boolean =>
+  !u.password_change_required
+  && (u.permissions.some((p) => p === '*' || p === 'scm.access') || (u.page_access?.['scm.transportation.drivers'] ?? 'none') !== 'none');
+
+/** Ask for Delivery Planning's first band while the app is still drawing. The page
+    uses the same query, so it joins this request instead of sending its own. */
+export function startBoardEarly(search: string, user: AuthUser): void {
+  if (!mayOpenBoard(user)) return;
+  const state = boardReadState((new URLSearchParams(search).get('state') ?? 'ALL').toUpperCase());
+  void queryClient.prefetchQuery(bandQuery(state, 1, 1));
 }
 
 /** Delivered per region and in total, summed over the loaded OPEN bands (each counts its own). */
@@ -121,20 +149,16 @@ export type BandedBoard = {
   firstLoading: boolean;
   loading: { band: BandNo; label: string } | null;
   failed: { band: BandNo; label: string; error: unknown; retry: () => void } | null;
+  firstWaiting: UseQueryResult<PlanningResponse> | null;
   complete: boolean;
   updatedAt: number;
   refetch: () => void;
 };
 
-export function useBandedBoard(opts: { state: 'ALL' | 'OPEN'; first: BandNo }): BandedBoard {
+export function useBandedBoard(opts: { state: BoardReadState; first: BandNo }): BandedBoard {
   const order = useMemo(() => bandOrder(opts.first), [opts.first]);
-  const keyOf = (b: BandNo) => ['delivery-planning', 'ALL', opts.state, 'band', b] as const;
   const results = useQueries({
-    queries: order.map((b, i) => ({
-      queryKey: keyOf(b),
-      queryFn: () => fetchBand(b, opts.state, i + 1),
-      staleTime: 30_000,
-    })),
+    queries: order.map((b, i) => bandQuery(opts.state, b, i + 1)),
   });
   const [d0, d1, d2, d3, d4] = results.map((r) => r.data);
   const parts = useMemo(() => {
@@ -158,6 +182,7 @@ export function useBandedBoard(opts: { state: 'ALL' | 'OPEN'; first: BandNo }): 
     firstLoading: !results[0]?.data && !results[0]?.isError,
     loading,
     failed,
+    firstWaiting: results[next] ?? null,
     complete: !loading && !failed,
     updatedAt: Math.max(0, ...results.map((r) => r.dataUpdatedAt)),
     refetch: () => { for (const r of results) void r.refetch(); },

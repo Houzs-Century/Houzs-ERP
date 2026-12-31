@@ -1,7 +1,7 @@
 
 import type { SourceChain } from "../../lib/sourceChain";
 import { BOUGHT_FOR_NOT_USED, boundPoNotUsed, readyChipText } from "../../lib/soLineSource";
-import { SoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard";
+import { SoDeliveryIssuesCard } from "../../components/scm-v2/DeliveryIssuesCard"; import { useSoDeliveryIssues } from "../../vendor/scm/lib/delivery-issue-queries";
 import { lazy, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { coverageStateOf } from "../../components/coverage-state";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -1439,6 +1439,7 @@ function SalesOrderDetailV2ReadOnly() {
                     slip={{ slipKey: salesOrder.slip_key ?? null, fetcher: fetchSoSlipUrl }}
                     initialDrafts={paymentRetryDrafts}
                     onDraftCommitted={paymentRetryCommitted}
+                    onDraftDiscarded={paymentRetryCommitted}
                     onUnsavedChange={setUnsavedPayments}
                     headerAction={canOfferPayEdit ? (
                       <Button variant="secondary" onClick={() => setPayEditing((v) => !v)} icon={<Wallet size={14} />}>
@@ -1724,6 +1725,7 @@ function SoDetailWarmup({ docNo }: { docNo: string | undefined }) {
   useConvertSources(key);
   useCancelRequest("so", key);
   useSoBackdateRequests(key);
+  useSoDeliveryIssues(key);
   useDocumentFlow("so", key);
   useSoDropdownOptions("payment_method");
   return null;

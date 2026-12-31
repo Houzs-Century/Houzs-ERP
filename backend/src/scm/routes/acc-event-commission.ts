@@ -594,7 +594,7 @@ const markWords = (m: Pick<CommissionMark, 'kind' | 'month'>): string => {
   if (m.kind === 'keep_paid') return "Closed months' adjustments not counted";
   return `Counted in ${monthLabel(nextMonth(m.month ?? ''))}, not ${monthLabel(m.month ?? '')}`;
 };
-const historyActor = (c: any) => {
+export const historyActor = (c: any) => {
   const user = c.get('user');
   return {
     actorId: (user?.id as string | undefined) ?? null,

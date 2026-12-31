@@ -1,6 +1,7 @@
 
 import { absorbSessionPass } from "./authToken";
 import { endIfRefused } from "./sessionHold";
+import { countForTheScreen, isSideRequest } from "./sideRequests";
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,63}$/;
 
@@ -49,6 +50,7 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 }
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
+const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat)$/;
 type End = () => void;
 let requestStarted: (() => End) | null = null;
 const beforeTheMeter = new Set<{ end?: End }>();
@@ -62,10 +64,57 @@ export function onRequestStarted(listener: () => End): void {
 
 /** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over. */
 export function countAsRequest(): End {
-  if (requestStarted) return requestStarted();
+  if (isSideRequest()) return () => {};
+  const answered = countForTheScreen();
+  if (requestStarted) {
+    const measured = requestStarted();
+    return () => { answered(); measured(); };
+  }
   const request: { end?: End } = {};
   beforeTheMeter.add(request);
-  return () => { beforeTheMeter.delete(request); request.end?.(); };
+  return () => { answered(); beforeTheMeter.delete(request); request.end?.(); };
+}
+
+const RELEASE_WAITS_MS = [400, 1500];
+
+const canSendAgain = (input: RequestInfo | URL, init: RequestInit): boolean =>
+  !(input instanceof Request) && !(init.body instanceof ReadableStream);
+
+async function neverReachedOurServer(response: Response): Promise<boolean> {
+  if (response.status !== 404 || !/text\/html/i.test(response.headers.get("content-type") ?? "")) return false;
+  return /Deployment Not Found/i.test(await response.clone().text().catch(() => ""));
+}
+
+/** For about a minute after a release Cloudflare answers some requests "Deployment Not Found" (Hookka 292aa8cd4). No program saw them, so a save is safe to send again too. */
+export async function fetchPastRelease(ask: () => Promise<Response>, mayRepeat = true): Promise<Response> {
+  for (const wait of mayRepeat ? RELEASE_WAITS_MS : []) {
+    const response = await ask();
+    if (!(await neverReachedOurServer(response))) return response;
+    // eslint-disable-next-line houzs/no-imperative-timers -- one short wait inside a request, no component to clean up
+    await new Promise((go) => setTimeout(go, wait));
+  }
+  return ask();
+}
+
+const ASKED_BY_THE_NEXT_PAGE_MS = 1_000;
+const AFTER_A_SAVE_MS = 10_000;
+const onTheWay = new Set<{ since: number; isSave: boolean }>();
+let lastSaveEndedAt = -Infinity;
+
+/** True while a save is on its way or just answered, or an answer is still awaited that the page just left asked for. */
+export function stillTalkingToServer(now: number): boolean {
+  if (now - lastSaveEndedAt < AFTER_A_SAVE_MS) return true;
+  return [...onTheWay].some(({ since, isSave }) => isSave || now - since > ASKED_BY_THE_NEXT_PAGE_MS);
+}
+
+function sendOff(input: RequestInfo | URL, init: RequestInit): () => void {
+  const method = init.method ?? (input instanceof Request ? input.method : "GET");
+  const request = { since: performance.now(), isSave: !/^(GET|HEAD)$/i.test(method) };
+  onTheWay.add(request);
+  return () => {
+    onTheWay.delete(request);
+    if (request.isSave) lastSaveEndedAt = performance.now();
+  };
 }
 
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
@@ -73,9 +122,11 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
-  const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : countAsRequest();
+  const address = String(input instanceof Request ? input.url : input);
+  const ended = OWN_REPORT.test(address) ? undefined : countAsRequest();
+  const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
   try {
-    const response = await fetch(input, { ...init, headers });
+    const response = await fetchPastRelease(() => fetch(input, { ...init, headers }), canSendAgain(input, init));
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
     if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));
@@ -84,6 +135,7 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
     throw correlateError(error, clientRequestId);
   } finally {
     ended?.();
+    arrived?.();
   }
 }
 

@@ -42,7 +42,7 @@ attempts. Three drain paths: (1) the saving request itself schedules a drain
 edits into one delivery, sweeps up to 4×25=100 docs, re-sweeps when a full
 batch left the queue, or after the same wait when an order was saved again
 while in flight); (2) the unchanged `*/5` cron
-(`drainVenturePortalOutbox`) — the zero-loss guarantee; (3) the `*/30` cron
+(`drainVenturePortalOutbox`) — the zero-loss guarantee; (3) the `3,33` cron
 (`reconcileVenturePortalOutbox`) requeues any in-scope order with no
 delivered row, and any such old order whose newest change, or newest payment
 dated on or after `vp.since`, never reached the portal (a sent row alone is

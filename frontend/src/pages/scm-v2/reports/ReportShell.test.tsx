@@ -66,7 +66,7 @@ describe('the report catalog', () => {
       'Statements', 'Who owes whom', 'Sales & collection', 'Events & logistics', 'Plan', 'Books', 'Audit',
     ]);
     expect(REPORT_CATALOG.map((r) => r.id)).toEqual([
-      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'ordercosts', 'changes', 'changesum', 'sotodo',
+      'departments', 'forecast', 'pnlviews', 'bs', 'rp', 'board', 'tb', 'ar', 'ap', 'collection', 'fair', 'products', 'ordercosts', 'changes', 'changesum', 'sotodo',
       'events', 'commission', 'logistics', 'dashboard', 'je', 'gl', 'corrections',
     ]);
     /* One P&L, the Department P&L, with its three views (owner 2026-12-04: the Overall P&L moved under it, its Forecast with it). */
@@ -122,7 +122,7 @@ describe('the report list', () => {
     const nav = screen.getByRole('navigation', { name: 'Reports' });
     const statements = within(nav).getByRole('group', { name: 'Statements' });
     expect(within(statements).getAllByRole('link').map((a) => a.textContent)).toEqual([
-      'Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp,
+      'Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp, 'Board report',
     ]);
     expect(within(nav).queryByRole('group', { name: 'Books' })).toBeNull();
     expect(within(nav).queryByRole('group', { name: 'Plan' })).toBeNull();
@@ -230,7 +230,7 @@ describe('one P&L, the Department P&L, its views Actual | Performance | Forecast
     auth.access = new Set(ALL);
     at('/scm/accounting?tab=departments&dbasis=actual&from=2026-09-01&to=2026-09-30', <ReportShell report="departments"><p>body</p></ReportShell>);
     const nav = screen.getByRole('navigation', { name: 'Reports' });
-    expect(names(within(nav).getByRole('group', { name: 'Statements' }))).toEqual(['Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp]);
+    expect(names(within(nav).getByRole('group', { name: 'Statements' }))).toEqual(['Department P&L', ACCOUNTING_TAB_TITLES.bs, ACCOUNTING_TAB_TITLES.rp, 'Board report']);
     const shown = within(nav).getAllByRole('link').map((a) => a.getAttribute('aria-label') ?? a.textContent);
     for (const gone of ['P&L', 'Overall P&L', 'Performance P&L', 'Forecast P&L']) expect(shown).not.toContain(gone);
     const entry = within(nav).getAllByRole('link', { name: 'Department P&L' });

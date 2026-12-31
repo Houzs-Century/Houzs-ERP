@@ -11,6 +11,9 @@ const ACTIONS: Record<string, string> = {
   COMMISSION_UNMARK: 'Event commission mark taken away',
   COMMISSION_LINE_ADD:    'Event commission line added by Finance',
   COMMISSION_LINE_REMOVE: 'Event commission line taken away',
+  /* Finance's mark on an order the Performance P&L leaves out (owner 2026-12-30). */
+  OLD_ORDER_MARK:   'Marked as an old order',
+  OLD_ORDER_UNMARK: 'Old order mark taken away',
   UPDATE_STATUS:  'Status changed',
   ADD_LINE:       'Added line',
   UPDATE_LINE:    'Updated line',
@@ -24,6 +27,7 @@ const FIELDS: Record<string, string> = {
   debtorCode: 'Customer code', debtorName: 'Customer', agent: 'Agent',
   phone: 'Phone', email: 'Email', soDate: 'SO date', status: 'Status',
   eventCommission: 'Event commission',
+  performance: 'Performance P&L',
   dsAllocated: 'DS number (dead stock)',
   paymentMethod: 'Payment method', depositSen: 'Deposit',
   processingDate: 'Processing date', customerSoNo: 'Ref No.',

@@ -8,3 +8,9 @@ pages_build_output_dir = "./dist"
 #
 # `wrangler pages deploy` reads `name` + `pages_build_output_dir`
 # from this file, so the npm script doesn't need any CLI flags.
+
+# The store review copy (docs/modules/store-review-copy.md). Unused until the
+# Pages setting STORE_REVIEW_COPY_EMAIL is there.
+[[services]]
+binding = "REVIEW_APP"
+service = "houzs-erp-review"

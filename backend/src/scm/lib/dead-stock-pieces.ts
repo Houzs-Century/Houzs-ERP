@@ -15,6 +15,8 @@ import { isDsBatch } from './dead-stock-tags';
 
 const SO_DONE: ReadonlySet<string> = new Set(SO_TERMINAL_STATES);
 
+const NOT_YET_READY = 'stock_status.is.null,and(stock_status.neq.READY,stock_status.neq.DELIVERED)';
+
 export type PieceSource = {
   key: string; warehouseId: string; itemCode: string; variantKey: string; batchNo: string | null;
   sourceDocType: string | null; sourceDocNo: string | null; sourceDocId: string | null; lacksVariant: boolean;
@@ -83,15 +85,21 @@ export const deadSeenKeysOf = (rows: ReadonlyArray<Record<string, unknown>>): st
 export async function firstSeenDead(sb: any, companyId: number, keys: readonly string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const uniq = [...new Set(keys)];
-  for (let i = 0; i < uniq.length; i += 300) {
-    const part = uniq.slice(i, i + 300);
+  if (!uniq.length) return out;
+  const readDays = async (wanted: string[]): Promise<void> => {
+    const seen = await chunkIn<{ piece_key: string; first_seen: string }>(wanted, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_seen').select('piece_key, first_seen'), companyId).in('piece_key', b).order('piece_key').range(f, t));
+    if (seen.error) return;
+    for (const r of seen.data) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
+  };
+  await readDays(uniq);
+  const unstamped = uniq.filter((k) => !out.has(k));
+  if (!unstamped.length) return out;
+  for (let i = 0; i < unstamped.length; i += 300) {
+    const part = unstamped.slice(i, i + 300);
     // eslint-disable-next-line no-await-in-loop -- a few chunks of keys
     await sb.from('dead_stock_seen').upsert(part.map((k) => ({ company_id: companyId, piece_key: k })), { onConflict: 'company_id,piece_key', ignoreDuplicates: true });
   }
-  if (!uniq.length) return out;
-  const seen = await chunkIn<{ piece_key: string; first_seen: string }>(uniq, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_seen').select('piece_key, first_seen'), companyId).in('piece_key', b).order('piece_key').range(f, t));
-  if (seen.error) return out;
-  for (const r of seen.data) out.set(r.piece_key, String(r.first_seen).slice(0, 10));
+  await readDays(unstamped);
   return out;
 }
 
@@ -121,9 +129,9 @@ export async function wantedLines(sb: any, companyId: number, itemCodes: readonl
   const res = await chunkIn<{ id: string; doc_no: string; item_code: string; item_group: string | null; variants: Record<string, unknown> | null; qty: number | null; stock_status: string | null; warehouse_id: string | null; line_delivery_date: string | null; line_delivery_date_overridden: boolean | null }>(
     codes, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_order_items')
       .select('id, doc_no, item_code, item_group, variants, qty, stock_status, warehouse_id, line_delivery_date, line_delivery_date_overridden'), companyId)
-      .in('item_code', b).eq('cancelled', false).order('id').range(f, t));
+      .in('item_code', b).eq('cancelled', false).or(NOT_YET_READY).order('id').range(f, t));
   if (res.error) return out;
-  const open = res.data.filter((l) => !['READY', 'DELIVERED'].includes(String(l.stock_status ?? '')));
+  const open = res.data;
   const docs = [...new Set(open.map((l) => l.doc_no))];
   const heads = await chunkIn<{ doc_no: string; status: string | null; on_hold: boolean | null; processing_date: string | null; customer_delivery_date: string | null; amended_delivery_date: string | null }>(
     docs, (b, f, t) => scopeToCompanyId(sb.from('mfg_sales_orders').select('doc_no, status, on_hold, processing_date, customer_delivery_date, amended_delivery_date'), companyId)

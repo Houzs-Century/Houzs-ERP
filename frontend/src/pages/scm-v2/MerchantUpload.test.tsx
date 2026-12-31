@@ -92,7 +92,7 @@ describe('the advice', () => {
 describe('a merchant report', () => {
   test('its lines are said as the piles they fell into, and Done hands what it made to the page', async () => {
     state.report.mockReset().mockResolvedValue({
-      batchId: 41, rows: 11, skippedLines: 0, alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
+      batchId: 41, rows: 11, skippedLines: 0, chargeLines: [], alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
       grossSen: 1868000, feeSen: 10446, netSen: 1857554, periodFrom: '2026-10-27', periodTo: '2026-10-27',
       heldByBank: { closed: 1, left: [] }, buckets: { MATCHED: 7, NEEDS_CONFIRM: 3, UNMATCHED: 1 },
     });
@@ -113,6 +113,23 @@ describe('a merchant report', () => {
     expect(onClose).toHaveBeenCalledWith(expect.objectContaining({ kind: 'report', batchIds: [41] }));
   });
 
+  /* Owner 2026-12-30: GHL's MONTHLY FEE is listed among the sales. They go up; the fee
+     is said, with where it is booked. */
+  test("the merchant's own charge is said as left out, and where to book it", async () => {
+    state.report.mockReset().mockResolvedValue({
+      batchId: 43, rows: 2, skippedLines: 0, alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
+      chargeLines: [{ lineNo: 4, name: 'MONTHLY FEE', chargeSen: 3240 }],
+      grossSen: 300000, feeSen: 3600, netSen: 296400, periodFrom: '2026-08-27', periodTo: '2026-08-27', buckets: { NEEDS_CONFIRM: 2 },
+    });
+    render(<MerchantUploadDrawer acq="GHL" acquirers={ACQUIRERS} startWith={null} onClose={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Statement files'), { target: { files: [csv('ghl.csv')] } });
+    const go = screen.getByRole('button', { name: /Upload & match/ }) as HTMLButtonElement;
+    await waitFor(() => expect(go.disabled).toBe(false));
+    fireEvent.click(go);
+    expect(await screen.findByText('2 lines · 2026/08/27 · gross RM 3,000.00 · fees RM 36.00')).toBeTruthy();
+    expect(screen.getByText("MONTHLY FEE RM 32.40 left out — GHL's own charge, not a sale. The bank pays RM 32.40 less: book it as a charge on Bank Recon.")).toBeTruthy();
+  });
+
   test('a refused file is named in the server\'s words and stays picked for Try again', async () => {
     state.report.mockReset().mockRejectedValue(new Error('This file has no Txn Date column — it is not a MBB merchant report.'));
     render(<MerchantUploadDrawer acq="MBB" acquirers={ACQUIRERS} startWith={null} onClose={vi.fn()} />);
@@ -128,7 +145,7 @@ describe('a merchant report', () => {
   test('a statement fee typed with a thousands comma goes up as that amount; an unreadable one is refused', async () => {
     const PRO = [acq('MBB', { fee_method: 'prorated-summary' } as Partial<AcquirerSetup>)];
     state.report.mockReset().mockResolvedValue({
-      batchId: 42, rows: 1, skippedLines: 0, alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
+      batchId: 42, rows: 1, skippedLines: 0, chargeLines: [], alreadyOnReport: 0, alreadyOnReportDetail: [], statedNetSen: null, adjustmentSen: 0,
       grossSen: 100, feeSen: 1, netSen: 99, periodFrom: '2026-10-27', periodTo: '2026-10-27', buckets: {},
     });
     const first = render(<MerchantUploadDrawer acq="MBB" acquirers={PRO} startWith={null} onClose={vi.fn()} />);

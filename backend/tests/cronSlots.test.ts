@@ -24,9 +24,15 @@ describe('the cron slots', () => {
     expect(tracked('0 2 * * *')).not.toContain('deliver-due');
   });
 
+  test('the half-hourly group never starts in the same minute as the five or fifteen minute groups', () => {
+    const minutes = crons.find((c) => c.startsWith('3,33'))!.split(' ')[0]!.split(',').map(Number);
+    expect(minutes).toHaveLength(2);
+    expect(minutes.filter((m) => m % 5 === 0)).toEqual([]);
+  });
+
   test('the service case digest runs in the half-hourly slot, away from the 10:00 batch that runs out of memory', () => {
-    expect(tracked('*/30 * * * *')).toContain('assr-digest');
+    expect(tracked('3,33 * * * *')).toContain('assr-digest');
     expect(tracked('0 2 * * *')).not.toContain('assr-digest');
-    expect(slot('*/30 * * * *')).toMatch(/if \(h === 2\) \{\s*ctx\.waitUntil\(\s*track\("assr-digest"/);
+    expect(slot('3,33 * * * *')).toMatch(/if \(h === 2\) \{\s*ctx\.waitUntil\(\s*track\("assr-digest"/);
   });
 });

@@ -58,6 +58,7 @@ const STAGE_LABEL: Record<string, string | undefined> = {
   do_line_consumed: 'what this line has invoiced or returned',
   grn_lines: 'the receipt lines',
   grn_po_lines: 'the purchase order lines',
+  grn_linked_documents: 'the linked purchase invoices and returns',
   grn_linked_invoices: 'the invoices for this receipt',
   po_lines: 'the purchase order lines',
   po_line_receipts: 'what each line has received',

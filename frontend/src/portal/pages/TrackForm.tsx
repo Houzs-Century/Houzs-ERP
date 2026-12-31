@@ -20,7 +20,7 @@ export function TrackForm() {
       const res = await portalApi.post<{ token: string; assr_no: string }>(
         "/api/track",
         null,
-        { assr_no: assrNo.trim(), phone: phone.trim() }
+        { assr_no: assrNo.trim().toUpperCase(), phone: phone.trim() }
       );
       nav(`/portal/case/${res.token}`, { replace: true });
     } catch (e: any) {

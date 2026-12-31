@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Check, FileText, Info, Upload, X } from 'lucide-react';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
-import { useUploadPayoutAdvice, useUploadStatement, type AcquirerSetup, type PayoutDay } from './settlement-queries';
+import { useUploadPayoutAdvice, useUploadStatement, type AcquirerSetup, type PayoutDay, type UploadResult } from './settlement-queries';
 import { merchantFollowsText } from './bank-follows';
 import { fmt, refusalText } from './settlement-ui';
 import { fmtDate } from '../../../../shared/src/vendor/shared/format';
@@ -41,6 +41,12 @@ export const readAdviceFiles = (picked: File[]): Promise<Array<{ name: string; c
     reader.onload = () => resolve({ name: f.name, contentBase64: String(reader.result ?? '') });
     reader.readAsDataURL(f);
   })));
+
+const chargesText = (code: string, charges: UploadResult['chargeLines']): string => {
+  const takenSen = charges.reduce((s, l) => s + l.chargeSen, 0);
+  return `${charges.map((l) => `${l.name} ${fmt(l.chargeSen)}`).join(', ')} left out — ${code}'s own charge, not a sale.`
+    + (takenSen > 0 ? ` The bank pays ${fmt(takenSen)} less: book it as a charge on Bank Recon.` : '');
+};
 
 const bucket = (buckets: Record<string, number>, key: string): number => Number(buckets[key] ?? 0);
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -99,13 +105,17 @@ export function MerchantUploadDrawer({ acq, acquirers, startWith, onClose }: {
         ids.push(r.batchId);
         const qrLines = merchantFollowsText(r.heldByBank);
         const where = r.alreadyOnReport > 0 ? [...new Set(r.alreadyOnReportDetail.map((d) => d.fileName ?? `batch ${d.batchId}`))].join(', ') : '';
+        const leftOut = [
+          /* A line the bank pays once, already on another report (docs/bugs/0823). */
+          ...(r.alreadyOnReport > 0 ? [`${r.alreadyOnReport} line(s) already on ${where} left out — the bank pays a card transaction once`] : []),
+          ...(r.chargeLines.length > 0 ? [chargesText(code, r.chargeLines)] : []),
+        ];
         done.push({
           name: f.name, ok: true,
           text: `${plural(r.rows, 'line')} · ${r.periodFrom === r.periodTo ? fmtDate(r.periodFrom) : `${fmtDate(r.periodFrom)} – ${fmtDate(r.periodTo)}`}`
             + ` · gross ${fmt(r.grossSen)} · fees ${fmt(r.feeSen)}`
             + (r.skippedLines > 0 ? ` · ${r.skippedLines} summary line(s) left out` : ''),
-          /* A line the bank pays once, already on another report (docs/bugs/0823). */
-          ...(r.alreadyOnReport > 0 ? { leftOut: `${r.alreadyOnReport} line(s) already on ${where} left out — the bank pays a card transaction once` } : {}),
+          ...(leftOut.length > 0 ? { leftOut: leftOut.join(' · ') } : {}),
           ...(qrLines ? { qrLines } : {}),
           piles: { matched: bucket(r.buckets, 'MATCHED'), choose: bucket(r.buckets, 'NEEDS_CONFIRM'), none: bucket(r.buckets, 'UNMATCHED') },
         });

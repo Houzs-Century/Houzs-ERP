@@ -17,7 +17,7 @@
    forecast month said; one that sells in its showrooms (owner 2026-12-28) by place, on its
    accounts, with no fair read. The replies are made up in the server's own shape. */
 
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
@@ -309,6 +309,19 @@ describe('Performance beside the Forecast’s Performance', () => {
     expect(director).toContain('4,000.00');
     expect(director).toContain('100.00');
     expect(screen.getByText(/with Finance’s other lines, else their 3-month average/)).toBeTruthy();
+  });
+
+  test('a company whose books start on a day: the note says which orders Performance counts (owner 2026-12-30)', async () => {
+    const reply = answer(FORECAST);
+    fetchMock.mockImplementation(async (path: string) => (path.startsWith('/acc-events/departments/all?') ? { ...departments.all, ordersFrom: '2026-09-01' } : reply(path)));
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    await table();
+    expect(screen.getByText(/Only orders sold from 2026\/09\/01, the day the books start, are counted/)).toBeTruthy();
+    cleanup();
+    fetchMock.mockImplementation(reply);
+    draw('&views=performance,forecast&from=2026-09-01&to=2026-10-31');
+    await table();
+    expect(screen.queryByText(/Only orders sold from/)).toBeNull();
   });
 
   test('what Finance typed over the Performance view is its figure here too', async () => {

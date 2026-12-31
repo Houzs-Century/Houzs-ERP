@@ -194,7 +194,7 @@ import { runWeeklyServiceCaseStatus } from "./services/assrWeeklyStatus";
 import { runOverdueEscalation } from "./services/announcementEscalation";
 import { runScheduledLeadTimeActivations } from "./services/assrLeadTime";
 import { runPosAlerts } from "./services/posAlerts";
-import { distillAllSalespersonRules, warmCatalogCacheForCron, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
+import { distillAllSalespersonRules, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
 import { processAiReadQueueMessage } from "./scm/lib/ai-read-runners";
 import { CLAUDE_MODEL } from "./scm/lib/scan-ocr";
 import { runAgentHeartbeat } from "./services/agent-scheduler";
@@ -524,8 +524,11 @@ app.use("/api/scm/*", noticeDecided);
 app.use("/api/scm/*", requireScmAccess);
 app.route("/api/scm", scmApp);
 
-function humanizeError(err: Error): { status: 500 | 503; message: string } {
+/** What a person is told when a request fails. A lost save is worded so no screen sends it again by itself. */
+export function humanizeError(err: Error, method: string): { status: 500 | 503; message: string } {
   const m = String(err?.message ?? err);
+  if (TRANSIENT_CONN_RE.test(m) && method !== "GET" && method !== "HEAD")
+    return { status: 503, message: "The database is not answering, so this may not have gone through. Check before you try it again." };
   if (TRANSIENT_CONN_RE.test(m))
     return { status: 503, message: "The database is briefly unavailable. Please try again in a moment." };
   if (/operator does not exist|column .* does not exist|relation .* does not exist|syntax error|invalid input syntax|violates .* constraint|duplicate key/i.test(m))
@@ -540,7 +543,7 @@ app.onError((err, c) => {
     typeof anyErr.getResponse === "function"
       ? anyErr.getResponse()
       : (() => {
-          const { status, message } = humanizeError(err);
+          const { status, message } = humanizeError(err, c.req.method);
           return c.json({ error: message }, status);
         })();
   const res = new Response(base.body, base);
@@ -819,7 +822,7 @@ export default {
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-brief]", e))
       );
-    } else if (event.cron === "*/30 * * * *") {
+    } else if (event.cron === "3,33 * * * *") {
       // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
       // Forecast P&L shows it (on the 1st, at 00:00 MYT, the forecast it starts with), and
       // a month gone by since 2026-09 never kept, rebuilt as at its 1st. One month a run,
@@ -930,16 +933,6 @@ export default {
           })
           .catch((e) => console.error("[cron agent-heartbeat]", e))
       );
-      {
-        const h = new Date(event.scheduledTime).getUTCHours();
-        if (h >= 0 && h < 14 && env.ANTHROPIC_API_KEY) {
-          ctx.waitUntil(
-            track("scan-so-warm", () => warmCatalogCacheForCron(env))
-              .then((r) => console.log(`[cron scan-so warm] ${JSON.stringify(r)}`))
-              .catch((e) => console.error("[cron scan-so warm]", e)),
-          );
-        }
-      }
       {
         const h = new Date(event.scheduledTime).getUTCHours();
         if (h === 0) {

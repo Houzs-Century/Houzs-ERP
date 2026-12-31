@@ -57,6 +57,27 @@ describe('NumberInput — leading zero and sign', () => {
     expect(box().value).toBe('12.53');
   });
 
+  test('typing 2 . 5 key by key in a whole-number box keeps 2, never 25, and says so', () => {
+    render(<Harness sign="unsigned" decimal={false} initial={1} emptyAs={0} />);
+    fireEvent.focus(box());
+    fireEvent.change(box(), { target: { value: '2' } });
+    for (const key of ['.', '5']) fireEvent.change(box(), { target: { value: box().value + key } });
+    expect(box().value).toBe('2.5');
+    expect(val()).toBe('2');
+    fireEvent.blur(box());
+    expect(box().value).toBe('2');
+    expect(screen.getByRole('alert').textContent).toBe('Whole numbers only. Using 2.');
+    fireEvent.change(box(), { target: { value: '3' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('1,000.00 pasted in a whole-number box is 1000 with no warning', () => {
+    render(<Harness sign="unsigned" decimal={false} initial={1} emptyAs={0} />);
+    fireEvent.change(box(), { target: { value: '1,000.00' } });
+    expect(val()).toBe('1000');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   test('an empty box emits null; a nullable caller stays empty on blur', () => {
     render(<Harness sign="unsigned" decimal={false} initial={7} emptyAs={null} />);
     fireEvent.focus(box());
@@ -85,7 +106,7 @@ describe('NumberInput — leading zero and sign', () => {
 
 describe('cleanNumericText / parseNumericText', () => {
   test('unsigned int strips minus and dot', () => {
-    expect(cleanNumericText('-1.5abc', 'unsigned', false)).toBe('15');
+    expect(cleanNumericText('-1.5abc', 'unsigned', false)).toBe('1');
   });
   test('signed int keeps only a leading minus', () => {
     expect(cleanNumericText('1-2-3', 'signed', false)).toBe('123');

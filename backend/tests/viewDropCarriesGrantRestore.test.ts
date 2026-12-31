@@ -18,7 +18,8 @@
    service_role in both schemas — that is the floor prod stands on. (2) Every
    migration NEWER than this gate that DROPs a view must carry a grant-restore:
    either 0191's self-adapting `role_table_grants` copy or an explicit
-   `GRANT ... ON <view>`. The applied files that predate the gate are inventory,
+   `GRANT ... ON <view>`. A view that neither that file nor a later one creates
+   again is gone for good and has nothing to re-grant. The applied files that predate the gate are inventory,
    printed, not failed — a checksummed migration cannot be edited anyway.
 
    The population is asserted non-empty (migrationNumbers.test.ts's lesson: a
@@ -35,7 +36,14 @@ const stripComments = (sql: string) => sql.replace(/--[^\n]*/g, '');
 const read = (f: string) => stripComments(readFileSync(join(DIR, f), 'utf8'));
 
 const droppedViews = (sql: string) =>
-  [...sql.matchAll(/drop\s+view\s+(?:if\s+exists\s+)?([a-z_][a-z0-9_.]*)/gi)].map((m) => m[1].toLowerCase());
+  [...sql.matchAll(/drop\s+view\s+(?:if\s+exists\s+)?([a-z_][a-z0-9_.]*(?:\s*,\s*[a-z_][a-z0-9_.]*)*)/gi)]
+    .flatMap((m) => m[1].toLowerCase().split(/\s*,\s*/));
+
+/** True when `sql` creates `view`; a name written without a schema counts as either schema's. */
+const createsView = (sql: string, view: string) => {
+  const [schema, bare] = view.includes('.') ? view.split('.') : ['[a-z_]+', view];
+  return new RegExp(`create\\s+(?:or\\s+replace\\s+)?view\\s+(?:if\\s+not\\s+exists\\s+)?(?:${schema}\\.)?${bare}\\b`, 'i').test(sql);
+};
 
 const carriesGrantRestore = (sql: string, views: string[]) => {
   if (/role_table_grants/i.test(sql)) return true;
@@ -75,11 +83,22 @@ describe('view grants survive a DROP + CREATE', () => {
 
   it.each(droppers.filter((f) => f > GATE_INTRODUCED))('%s (newer than the gate) re-grants what it drops', (file) => {
     const sql = read(file);
-    const views = droppedViews(sql);
+    const fromHere = files.filter((f) => f >= file).map(read);
+    const views = droppedViews(sql).filter((v) => fromHere.some((s) => createsView(s, v)));
     expect(
       carriesGrantRestore(sql, views),
       `${file} drops ${views.join(', ')} and never re-grants it — copy the DO block from 0191 or ${GATE_INTRODUCED} (docs/bugs/0824)`,
     ).toBe(true);
+  });
+
+  it('a view counts as coming back only when it is created again, in its own schema or with none named', () => {
+    expect(droppedViews('DROP VIEW IF EXISTS public.v_a, public.v_b;')).toEqual(['public.v_a', 'public.v_b']);
+    expect(createsView('CREATE OR REPLACE VIEW public.v_a AS SELECT 1', 'public.v_a')).toBe(true);
+    expect(createsView('CREATE VIEW v_a AS SELECT 1', 'public.v_a')).toBe(true);
+    expect(createsView('CREATE VIEW scm.v_a AS SELECT 1', 'public.v_a')).toBe(false);
+    expect(createsView('CREATE VIEW public.v_ab AS SELECT 1', 'public.v_a')).toBe(false);
+    const recreated = read('0189_drop_so_processing_date.sql');
+    expect(droppedViews(recreated).some((v) => createsView(recreated, v))).toBe(true);
   });
 
   it('the matcher sees the 0189 shape (would be RED without the ratchet date)', () => {

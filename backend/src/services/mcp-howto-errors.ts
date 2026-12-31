@@ -83,6 +83,15 @@ export const ERRORS: ErrorEntry[] = [
     source: "backend/src/index.ts",
   },
   {
+    id: "save-not-answered",
+    match: ["The database is not answering, so this may not have gone through. Check before you try it again."],
+    module: "system",
+    meaning: "The connection to the database was lost during a save, so the ERP cannot tell whether it was recorded.",
+    cause: "A temporary database problem.",
+    fix: "Refresh and check whether the record is there or changed. Save again only if it is not.",
+    source: "backend/src/index.ts",
+  },
+  {
     id: "so-venue-required",
     match: ["A venue is required before this order can be confirmed."],
     module: "sales-orders",

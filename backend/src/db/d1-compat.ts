@@ -151,11 +151,28 @@ const FIRST_ATTEMPT_TIMEOUT_MARKER =
 export const TRANSIENT_CONN_RE =
   /CONNECTION_CLOSED|Network connection lost|ECONNRESET|ECONNREFUSED|connection closed|terminating connection|server closed the connection|EPIPE|Timed out .*pool|d1-compat first attempt timed out|Cannot perform I\/O on behalf of a different request|too many clients already|remaining connection slots are reserved|Connection terminated|ETIMEDOUT|fetch failed|socket hang up|MaxClientsInSessionMode|EMAXCONNSESSION|max clients reached/i;
 
-const POOL_FULL_RE = /EMAXCONNSESSION|max clients reached|MaxClientsInSessionMode/i;
+const NEVER_RAN_RE =
+  /EMAXCONNSESSION|max clients reached|MaxClientsInSessionMode|too many clients already|remaining connection slots are reserved|ECONNREFUSED/i;
 
-function isDeadConnError(e: unknown): boolean {
-  const m = String((e as Error)?.message ?? e ?? "");
-  return TRANSIENT_CONN_RE.test(m);
+const messageOf = (e: unknown): string => String((e as { message?: unknown } | null | undefined)?.message ?? e ?? "");
+const isConnFailure = (e: unknown): boolean => TRANSIENT_CONN_RE.test(messageOf(e));
+const neverRan = (e: unknown): boolean => NEVER_RAN_RE.test(messageOf(e));
+
+const WRITES_RE = /\b(insert\s+into\s|update\s|delete\s+from\s|merge\s+into\s|scm\.next_doc_no_n\b)/i;
+
+/** A statement that only reads, so asking it twice changes nothing. */
+export const isReadStatement = (text: string): boolean => /^\s*(select|with)\b/i.test(text) && !WRITES_RE.test(text);
+
+async function withinFirstAttempt<T>(work: PromiseLike<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(FIRST_ATTEMPT_TIMEOUT_MARKER)), FIRST_ATTEMPT_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([work, timedOut]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 export function rewriteDialect(sql: string): string {
@@ -288,37 +305,26 @@ class PreparedStatement {
     const text = textOverride ?? toPgPlaceholders(rewriteDialect(this.query));
     const t0 = Date.now();
     let res: T[] & { count?: number };
+    const canRepeat = isReadStatement(text);
+    const retryable = canRepeat ? isConnFailure : neverRan;
     try {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timedOut = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(FIRST_ATTEMPT_TIMEOUT_MARKER)),
-          FIRST_ATTEMPT_TIMEOUT_MS,
-        );
-      });
-      try {
-        res = (await Promise.race([
-          this.sql.unsafe(text, this.args as never[]),
-          timedOut,
-        ])) as unknown as T[] & { count?: number };
-      } finally {
-        if (timer !== undefined) clearTimeout(timer);
-      }
+      const work = this.sql.unsafe(text, this.args as never[]);
+      res = (await (canRepeat ? withinFirstAttempt(work) : work)) as unknown as T[] & { count?: number };
     } catch (e) {
-      if (!isDeadConnError(e)) throw e;
+      if (!retryable(e)) throw e;
       const RETRIES = 3;
       let ok: (T[] & { count?: number }) | undefined;
       let lastErr: unknown = e;
       for (let i = 0; i < RETRIES && ok === undefined; i++) {
-        console.warn(`[db-retry ${i + 1}/${RETRIES}] ${String((lastErr as Error)?.message ?? lastErr).slice(0, 70)}`);
-        if (i === 0 && POOL_FULL_RE.test(lastErr instanceof Error ? lastErr.message : String(lastErr))) {
+        console.warn(`[db-retry ${i + 1}/${RETRIES}] ${messageOf(lastErr).slice(0, 70)}`);
+        if (i === 0 && neverRan(lastErr)) {
           await new Promise((r) => setTimeout(r, 150 + Math.random() * 250));
         }
         try {
           ok = (await this.makeSql().unsafe(text, this.args as never[])) as unknown as T[] & { count?: number };
         } catch (e2) {
           lastErr = e2;
-          if (!isDeadConnError(e2)) throw e2;
+          if (!retryable(e2)) throw e2;
           if (i < RETRIES - 1) await new Promise((r) => setTimeout(r, 250 + i * 400));
         }
       }

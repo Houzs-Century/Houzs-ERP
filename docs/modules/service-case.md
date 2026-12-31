@@ -82,7 +82,8 @@ follows the new SLA at once.
   shared, open to all) and AutoCount orders carrying their own or downline's
   name; any other AutoCount order appears only for its whole order or reference
   number, without the phone (`services/assrOrderReach.ts`). `POST
-  /resync-so/:docNo` answers them with the number only.
+  /resync-so/:docNo` answers them with the number only; it works while
+  `AUTOCOUNT_SYNC_DISABLED` is on (that stops only the scheduled pull).
 - `GET /api/assr/lookup-items/:docNo` answers 404 for an order of a company the
   caller is not granted.
 - A case id in the path is digits only; anything else that starts like a number
@@ -136,7 +137,7 @@ follows the new SLA at once.
   unmuted assignee. Grouped one notice per (recipient set, event), so one scan
   is one banner item however many cases fired. A breach is category `WARNING`;
   the half-time and approaching-breach timers are `GENERAL`.
-- The daily digest runs at 10:00 and 10:30 MYT, in the `*/30` cron slot; the
+- The daily digest runs at 10:03 and 10:33 MYT, in the `3,33` cron slot; the
   second run posts only if that day has no digest notice yet.
 - **Escalation is an in-app notice** (`assrEscalation.ts`, more than 24 h past
   the deadline): the assignee AND the assignee's direct manager; no active,

@@ -37,6 +37,13 @@ export function connectionVerdict(used: number, limit: number): Verdict {
   return "ok";
 }
 
+/** The pooler's cap is per database account; the database's own limit is for all accounts together. */
+export function connectionsVerdict(used: number, maxConnections: number, busiestAccount: number): Verdict {
+  const verdicts = [connectionVerdict(used, maxConnections), connectionVerdict(busiestAccount, POOLER_CONNECTION_CAP)];
+  if (verdicts.includes("critical")) return "critical";
+  return verdicts.includes("warning") ? "warning" : "ok";
+}
+
 const HIDDEN_QUERY = "<insufficient privilege>";
 
 const CLIENT_SESSIONS = sql`pid <> pg_backend_pid()
@@ -111,20 +118,28 @@ async function lockWaits(db: DB) {
 }
 
 async function connections(db: DB) {
-  const row = await readRow<{ used: number; hidden: number; maxConnections: number }>(
+  const row = await readRow<{ used: number; hidden: number; maxConnections: number; accounts: string }>(
     db,
-    sql`SELECT count(*)::int AS used,
+    sql`WITH s AS (
+          SELECT usename::text AS account, query FROM pg_stat_activity
+          WHERE datid IS NOT NULL AND (backend_type = 'client backend' OR backend_type IS NULL)
+        )
+        SELECT count(*)::int AS used,
                count(*) FILTER (WHERE query = ${HIDDEN_QUERY})::int AS hidden,
-               (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') AS "maxConnections"
-        FROM pg_stat_activity
-        WHERE datid IS NOT NULL AND (backend_type = 'client backend' OR backend_type IS NULL)`,
+               (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') AS "maxConnections",
+               (SELECT coalesce(json_agg(t), '[]'::json)::text FROM (
+                 SELECT coalesce(account, 'unknown') AS account, count(*)::int AS used
+                 FROM s GROUP BY 1 ORDER BY 2 DESC, 1
+               ) t) AS accounts
+        FROM s`,
   );
-  const limit = Math.min(row.maxConnections, POOLER_CONNECTION_CAP);
+  const accounts = JSON.parse(row.accounts) as Array<{ account: string; used: number }>;
   return {
     value: row.used,
-    limit,
-    threshold: "Warning above 70% of the smaller limit, critical above 90%",
-    verdict: connectionVerdict(row.used, limit),
+    limit: row.maxConnections,
+    threshold: "Warning above 70% of the database's limit, or of the pooler cap for one account; critical above 90%",
+    verdict: connectionsVerdict(row.used, row.maxConnections, accounts[0]?.used ?? 0),
+    accounts,
     maxConnections: row.maxConnections,
     poolerCap: POOLER_CONNECTION_CAP,
     hiddenSessions: row.hidden,

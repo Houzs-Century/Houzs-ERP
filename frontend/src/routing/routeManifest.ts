@@ -108,6 +108,7 @@ export const STAFF_ROUTE_PATTERNS = [
   "/scm/payment-listing",
   "/scm/forecast",
   "/scm/finance-dashboard",
+  "/scm/board-report",
   "/scm/payment-vouchers/:id",
   "/scm/stock-adjustments",
   "/scm/stock-adjustments/new",

@@ -60,7 +60,7 @@ import { groupKeyFor } from '../lib/po-grouping';
 import { diningLineNote, diningPoHeaderNotes } from '../lib/po-dining-remark';
 import { isOwnPoOnlyLine, HARD_BOUND_COMPANY_ID } from '../lib/so-stock-allocation';
 import { coverUnownedFromStockPos, loadLiveStockPoSupply, stockPoCoverRefusal, type CoverPick, type UnownedLine } from '../lib/unowned-incoming-cover';
-import { findOverConvertOffender, soLineHeadroom, soLineOverConvertRefusal, type OverConvertOffender, loadBoundOrderedQty, boundAwarePicked, isBoundForCompany } from '../lib/po-over-convert';
+import { findOverConvertOffender, soLineHeadroom, soLineOverConvertRefusal, type OverConvertOffender, loadBoundOrderedQty, boundAwarePicked, isBoundForCompany, overConvertMessage } from '../lib/po-over-convert';
 import {
   planAllocationCreate,
   planAllocationQtyUpdate,
@@ -346,6 +346,7 @@ mfgPurchaseOrders.get('/', async (c) => {
       VALID_STATUSES,
     ).range(page * pageSize, page * pageSize + pageSize - 1);
 
+    const pageRead = eager((async () => q)());
     const countBase = () => {
       let cq = supabase.from('purchase_orders').select('*', { count: 'exact', head: true });
       if (supplierId) cq = cq.eq('supplier_id', supplierId);
@@ -362,7 +363,7 @@ mfgPurchaseOrders.get('/', async (c) => {
       countBase().in('status', PO_STATUS_BUCKETS.cancelled),
       countBase().or(HELD_OR_TERM),
     ]));
-    const res = await q;
+    const res = (await pageRead)();
     data = res.data;
     error = res.error;
     total = res.count ?? (res.data?.length ?? 0);
@@ -379,16 +380,18 @@ mfgPurchaseOrders.get('/', async (c) => {
      OMITTED here — not blanked (C16). The client heals them a beat after render
      via GET /mfg-purchase-orders/list-mrp-enrichment
      (routes/mfg-purchase-orders-list-enrichment.ts + lib/listMrpEnrichment.ts). */
-  const stamped = await stampPoListGrns(supabase, (data ?? []) as Array<{ id: string } & Record<string, unknown>>, true);
+  const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
+  const [stamped, deliverBefore, withLines] = await Promise.all([
+    stampPoListGrns(supabase, rows, true),
+    readPoListDeliverBefore(supabase, c, rows.map((r) => r.id)),
+    paginate ? attachPoLines(supabase, c, rows, { outstandingOnly: status === 'outstanding' }) : null,
+  ]);
   if (stamped.error) return c.json({ error: 'grn_read_failed', reason: stamped.error }, 500);
-  await stampPoListDeliverBefore(supabase, c, stamped.rows);
-  if (paginate) {
-    const withLines = await attachPoLines(supabase, c, stamped.rows, { outstandingOnly: status === 'outstanding' });
-    if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
-    return c.json({ purchaseOrders: withLines.rows, total, page, pageSize, statusCounts });
-  }
-  const purchaseOrders = stamped.rows;
-  return c.json({ purchaseOrders });
+  const purchaseOrders = stamped.rows.map((r) => ({ ...r, customer_deliver_by_date: deliverBefore.get(r.id) ?? null }));
+  if (!withLines) return c.json({ purchaseOrders });
+  if (withLines.error) return c.json({ error: 'lines_read_failed', reason: withLines.error }, 500);
+  const linesOf = new Map(withLines.rows.map((r) => [r.id, r.lines]));
+  return c.json({ purchaseOrders: purchaseOrders.map((r) => ({ ...r, lines: linesOf.get(r.id) ?? [] })), total, page, pageSize, statusCounts });
 });
 
 mfgPurchaseOrders.get('/outstanding-so-items', async (c) => {
@@ -538,13 +541,12 @@ mfgPurchaseOrders.get('/so-line-candidates', async (c) => {
   return c.json({ items });
 });
 
-async function stampPoListDeliverBefore(sb: any, c: Context<any>, rows: Array<{ id: string } & Record<string, unknown>>): Promise<void> {
+async function readPoListDeliverBefore(sb: any, c: Context<any>, poIds: string[]): Promise<Map<string, string | null>> {
   try {
-    const byPo = await poListDeliverBefore(sb, c, rows.map((r) => r.id));
-    for (const r of rows) r.customer_deliver_by_date = byPo.get(r.id) ?? null;
+    return await poListDeliverBefore(sb, c, poIds);
   } catch (e) {
     console.error('[mfg-purchase-orders] Deliver Before read failed, the column shows blank:', e instanceof Error ? e.message : e);
-    for (const r of rows) r.customer_deliver_by_date = null;
+    return new Map();
   }
 }
 
@@ -919,7 +921,7 @@ export const createMfgPurchaseOrderHandler = async (c: any) => {
         const offender = findOverConvertOffender(items.filter((it) => !dupGate.confirmed.has(it.soItemId as string)), soRows);
         if (offender) {
           markIdempotencyNoWrite(c);
-          return c.json({ error: 'qty_exceeds_remaining', ...offender }, 409);
+          return c.json({ error: 'qty_exceeds_remaining', ...offender, message: overConvertMessage(offender) }, 409);
         }
       }
     }
@@ -1241,7 +1243,7 @@ export async function convertSosToPosCore(c: PoConvertContext): Promise<PoConver
       // pooled picker decides). A company-1 BOUND line is capped on every path against
       // every live PO on it, MRP-origin included (owner 2026-09-14; lib/bound-line-ordered.ts).
       if ((!fromMrp || isBoundForCompany(activeCompanyId(c) ?? null, row)) && p.qty > remaining)
-        return c.json({ error: 'qty_exceeds_remaining', soItemId: p.soItemId, requested: p.qty, remaining }, 409);
+        return c.json({ error: 'qty_exceeds_remaining', soItemId: p.soItemId, requested: p.qty, remaining, message: overConvertMessage({ requested: p.qty, remaining }) }, 409);
       pickedItems.push({ row, qty: p.qty, pickSupplierId: p.supplierId ?? null });
       /* Houzs, and a 2990 line on an order created from 2026-12-17 (owner
          2026-12-17): the same stock-PO cover check as MRP. */
@@ -2230,7 +2232,7 @@ mfgPurchaseOrders.post('/:id/items', async (c) => {
   if (dupGate.refusal) { markIdempotencyNoWrite(c); return c.json(await withMrpAssignments(sb, c, dupGate.refusal), 409); }
   if (it.confirmOverConvert !== true) {
     const over = await soLineOverConvertRefusal(sb, soItemId, qty, 0);
-    if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
+    if (over) return c.json({ error: 'qty_exceeds_remaining', ...over, message: overConvertMessage(over) }, 409);
   }
 
   const row: Record<string, unknown> = {
@@ -2406,7 +2408,7 @@ mfgPurchaseOrders.patch('/:id/items/:itemId', async (c) => {
       ? Number(prev.qty ?? 0)
       : 0;
     const over = await soLineOverConvertRefusal(sb, nextSoItemId, qty, ownCurrentQty);
-    if (over) return c.json({ error: 'qty_exceeds_remaining', ...over }, 409);
+    if (over) return c.json({ error: 'qty_exceeds_remaining', ...over, message: overConvertMessage(over) }, 409);
   }
 
   /* Owner 2026-12-03: a spec change asks about the linked SO line(s) first (lib/linked-doc-spec.ts). */

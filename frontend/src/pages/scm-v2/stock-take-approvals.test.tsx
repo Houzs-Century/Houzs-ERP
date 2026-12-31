@@ -3,7 +3,7 @@
  * inline Approve / Return, a SINGLE click opens the count on the right (with its
  * variance lines and the same Approve / Return), and a double-click opens the
  * full stock take. */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -45,15 +45,16 @@ vi.mock('../../vendor/scm/components/NotifyDialog', async (orig) => ({
 }));
 
 const { StockTakeApprovals } = await import('./StockTakeApprovals');
+const { ConfirmProvider } = await import('../../vendor/scm/components/ConfirmDialog');
 
 const mount = () => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <MemoryRouter initialEntries={['/scm/stock-take-approvals']}>
+    <ConfirmProvider><MemoryRouter initialEntries={['/scm/stock-take-approvals']}>
       <Routes>
         <Route path="/scm/stock-take-approvals" element={<StockTakeApprovals />} />
         <Route path="/scm/stock-takes/:id" element={<div>Stock take page</div>} />
       </Routes>
-    </MemoryRouter>
+    </MemoryRouter></ConfirmProvider>
   </QueryClientProvider>,
 );
 
@@ -64,6 +65,34 @@ const rowOf = (container: HTMLElement, text: string): HTMLElement => {
 };
 
 afterEach(() => { localStorage.clear(); rows = []; approveMutate.mockClear(); rejectMutate.mockClear(); });
+
+describe('stock moved after it was counted', () => {
+  const refused = Object.assign(new Error('Stock moved after it was counted'), {
+    body: JSON.stringify({ error: 'stock_moved_since_count', moved: [{ itemCode: 'MATT-A', movedQty: -1, docs: ['DO-1'] }] }),
+  });
+  const approveRefused = async () => {
+    rows = [row('11')];
+    const { container } = mount();
+    fireEvent.click(within(rowOf(container, 'HC-STK-2611')).getByRole('button', { name: 'Approve' }));
+    const [, opts] = approveMutate.mock.calls[0] as unknown as [string, { onError: (e: unknown) => Promise<void> }];
+    void opts.onError(refused);
+    await screen.findByText(/MATT-A: 1 went out after the count \(DO-1\)/);
+  };
+
+  test('the supervisor is told what moved, and may accept the counted figure', async () => {
+    await approveRefused();
+    fireEvent.click(screen.getByRole('button', { name: 'Counted figure is right' }));
+    await waitFor(() => { expect(approveMutate).toHaveBeenCalledTimes(2); });
+    expect(approveMutate.mock.calls[1][0]).toEqual({ id: rows[0].id, acceptMoved: true });
+  });
+
+  test('"Count again" approves nothing', async () => {
+    await approveRefused();
+    fireEvent.click(screen.getByRole('button', { name: 'Count again' }));
+    await waitFor(() => { expect(screen.queryByText(/went out after the count/)).toBeNull(); });
+    expect(approveMutate).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('Stock Take Approvals inbox', () => {
   test('one click opens the count on the right, with its variance line and Approve / Return', () => {
