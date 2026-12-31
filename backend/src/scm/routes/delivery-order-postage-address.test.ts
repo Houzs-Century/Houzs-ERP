@@ -45,8 +45,7 @@ async function ask(method: 'GET' | 'POST', path: string, body: unknown, set: Row
 const check = (docNo = 'SO-1', set: Row = {}) => ask('GET', `/address?soNumber=${docNo}`, null, set);
 const save = (body: Row = {}, set: Row = {}) => ask('POST', '/address', { soNumber: 'SO-1', replyAt: AT, ...body }, set);
 
-/** The database of a request whose SO changes after it was read and before it is saved. */
-const changedMeanwhile = (change: () => void) => {
+const soChangesBeforeTheSave = (change: () => void) => {
   const sb = fakeSb(tables);
   return { ...sb, from: (table: string) => {
     const query = sb.from(table);
@@ -120,7 +119,7 @@ describe('Update delivery address', () => {
 
   it('keeps the mark and the words of a reply that comes while staff save', async () => {
     const reply = { postage_address_status: 'TO_UPDATE', postage_customer_reply: { ...REPLY, at: '2026-12-29T09:00:00.000Z', words: 'no, 5 Jalan Lain' } };
-    expect(await save({}, { supabase: changedMeanwhile(() => Object.assign(row(), reply)) })).toMatchObject({ status: 409, message: expect.stringMatching(/changed by someone else just now/) });
+    expect(await save({}, { supabase: soChangesBeforeTheSave(() => Object.assign(row(), reply)) })).toMatchObject({ status: 409, message: expect.stringMatching(/changed by someone else just now/) });
     expect(row()).toMatchObject({ ...reply, postage_converted_at: null, version: 4 });
     expect(tables.mfg_so_audit_log).toEqual([]);
   });
@@ -154,15 +153,22 @@ describe('an SO whose customer sent another address', () => {
   ])('is not moved back over %s that comes at the same moment', async (_name, had, reply) => {
     Object.assign(row(), { postage_converted_at: AT, postage_address_status: 'CONFIRMED', postage_customer_reply: had });
     const written = { ...reply, postage_customer_reply: { ...REPLY, words: 'the new one' } };
-    const answer = await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: changedMeanwhile(() => Object.assign(row(), written)) });
+    const answer = await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => Object.assign(row(), written)) });
     expect(answer).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/changed by someone else just now/) }] });
     expect(row()).toMatchObject({ ...written, postage_converted_at: AT });
     expect(tables.mfg_so_audit_log).toEqual([]);
   });
 
+  it.each([['CONFIRMED', 'TO_UPDATE'], ['TO_UPDATE', 'CONFIRMED']])('is not moved back when its mark goes from %s to %s for the same reply', async (from, to) => {
+    Object.assign(row(), { postage_converted_at: AT, postage_address_status: from });
+    const answer = await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => { row().postage_address_status = to; }) });
+    expect(answer).toMatchObject({ done: [], refused: [{ soNumber: 'SO-1', message: expect.stringMatching(/changed by someone else just now/) }] });
+    expect(row()).toMatchObject({ postage_converted_at: AT, postage_address_status: to });
+  });
+
   it('is moved back when only something else on the SO changed at the same moment', async () => {
     Object.assign(row(), { postage_converted_at: AT, postage_address_status: 'CONFIRMED' });
-    expect(await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: changedMeanwhile(() => { if (row().version === 4) row().version = 9; }) })).toMatchObject({ done: ['SO-1'], refused: [] });
+    expect(await ask('POST', '/convert/undo', { soNumbers: ['SO-1'] }, { supabase: soChangesBeforeTheSave(() => { if (row().version === 4) row().version = 9; }) })).toMatchObject({ done: ['SO-1'], refused: [] });
     expect(row()).toMatchObject({ postage_converted_at: null, postage_address_status: null, version: 10 });
   });
 

@@ -87,7 +87,7 @@ export async function confirmAddress(c: Ctx, companyId: number, docNo: string, s
   const converting = !head.postage_converted_at;
   const saved = await advanceSoGeneration(sb, docNo, {
     postage_converted_at: head.postage_converted_at ?? new Date().toISOString(), postage_address: address, postage_address_status: 'CONFIRMED',
-  }, { version: check.version, customerReplyAt: replyAt }).catch((e: unknown) => {
+  }, { version: check.version, postageReply: { at: replyAt, mark: 'TO_UPDATE' } }).catch((e: unknown) => {
     console.error(`[postage-address] ${docNo} not saved:`, e);
     return null;
   });

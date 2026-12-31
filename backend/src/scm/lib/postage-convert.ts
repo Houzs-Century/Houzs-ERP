@@ -15,7 +15,7 @@ import { problemOf, readPostageSos, type PostageSo, type ReadyLine } from './pos
 import { deriveCountryFromState } from './sales-doc-derive';
 import { applySoScope } from './salesScope';
 import { recordSoAudit } from './so-audit';
-import { advanceSoGeneration } from './so-generation';
+import { advanceSoGeneration, type SeenPostageReply } from './so-generation';
 import { deferAllocationRecompute } from './stock-allocation-job';
 import { soAddressOf, type SoAddress } from './tms-postage-address';
 
@@ -84,17 +84,16 @@ export async function checkConversion(c: Ctx, companyId: number, docNos: string[
 }
 
 type Conversion = { at: string | null; address: ParcelAddress | null; status: PostageAddressStatus | null | 'as it is' };
-/** `replyAt`: the customer's reply the SO had when it was read. A newer one is never written over. */
-type Wanted = { docNo: string; refusal: string | null; replyAt: string | null; before: Conversion; after: Conversion };
+type Wanted = { docNo: string; refusal: string | null; reply: SeenPostageReply; before: Conversion; after: Conversion };
 
-async function writeConversion(c: Ctx, { docNo, replyAt, before, after }: Wanted): Promise<string | null> {
+async function writeConversion(c: Ctx, { docNo, reply, before, after }: Wanted): Promise<string | null> {
   const sb = c.get('supabase');
   let reason: keyof typeof NOT_WRITTEN = 'conflict';
   for (let attempt = 0; attempt <= CONFLICT_RETRIES && reason === 'conflict'; attempt++) {
     const saved = await advanceSoGeneration(sb, docNo, {
       postage_converted_at: after.at, ...(before.address || after.address ? { postage_address: after.address } : {}),
       ...(after.status === 'as it is' ? {} : { postage_address_status: after.status }),
-    }, { customerReplyAt: replyAt }).catch((e: unknown) => {
+    }, { postageReply: reply }).catch((e: unknown) => {
       console.error(`[postage-convert] ${docNo} not saved:`, e);
       return null;
     });
@@ -143,7 +142,7 @@ export async function convertToPostage(c: Ctx, companyId: number, docNos: string
     const address = addresses.get(docNo) ?? null;
     const refusal = !s ? `${docNo} ${NOT_HERE}`
       : s.refusal ?? (address && !locks.delivered.has(docNo) ? `${docNo} ${NOT_PARCEL_ONLY}` : (address && parcelLineTooLong(docNo, address)) ?? problemOf(docNo, withParcelAddress(s.head, address), s.lines));
-    return { docNo, refusal, replyAt: (s?.head.postage_reply_at as string | null | undefined) ?? null, before: { at: null, address: null, status: 'as it is' }, after: { at, address, status: 'as it is' } };
+    return { docNo, refusal, reply: { at: (s?.head.postage_reply_at as string | null | undefined) ?? null, mark: s?.addressStatus ?? null }, before: { at: null, address: null, status: 'as it is' }, after: { at, address, status: 'as it is' } };
   }));
 }
 
@@ -156,6 +155,6 @@ export async function moveBackToPlanning(c: Ctx, companyId: number, docNos: stri
   const was = new Map(rows.data.map((r) => [r.doc_no, { at: r.postage_converted_at, address: r.postage_address ?? null, status: r.postage_address_status ?? null, replyAt: r.postage_reply_at ?? null }]));
   return writeAll(c, docNos.map((docNo) => {
     const { replyAt, ...before } = was.get(docNo) ?? { at: null, address: null, status: null, replyAt: null };
-    return { docNo, refusal: before.at ? null : `${docNo} is not in "Address confirmed" any more. Refresh the page.`, replyAt, before, after: { at: null, address: null, status: before.status === 'TO_UPDATE' ? 'TO_UPDATE' : null } };
+    return { docNo, refusal: before.at ? null : `${docNo} is not in "Address confirmed" any more. Refresh the page.`, reply: { at: replyAt, mark: before.status }, before, after: { at: null, address: null, status: before.status === 'TO_UPDATE' ? 'TO_UPDATE' : null } };
   }));
 }
