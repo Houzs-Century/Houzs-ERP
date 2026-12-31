@@ -101,6 +101,16 @@ const AFTER_A_SAVE_MS = 10_000;
 const onTheWay = new Set<{ since: number; isSave: boolean }>();
 let lastSaveEndedAt = -Infinity;
 
+/** When the last save answered, in performance.now() time. */
+export function lastSaveAt(): number {
+  return lastSaveEndedAt;
+}
+
+/** True while a save is on its way or just answered. */
+export function savingOrJustSaved(now: number): boolean {
+  return now - lastSaveEndedAt < AFTER_A_SAVE_MS || [...onTheWay].some(({ isSave }) => isSave);
+}
+
 /** True while a save is on its way or just answered, or an answer is still awaited that the page just left asked for. */
 export function stillTalkingToServer(now: number): boolean {
   if (now - lastSaveEndedAt < AFTER_A_SAVE_MS) return true;

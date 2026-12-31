@@ -2,7 +2,7 @@ import { useEffect, useState, lazy, type ReactNode } from "react";
 import { LazySlot } from "../components/LazySlot";
 import { NotificationsProvider } from "../hooks/useNotifications";
 import { headStartFailed, lazyPage } from "../lib/lazyPage";
-import { setTypedTextCheck } from "../lib/unsavedWork";
+import { setBusyCheck, setTypedTextCheck } from "../lib/unsavedWork";
 import { useAuth } from "./AuthContext";
 import {
   HOUZS_COMPANY_CODE,
@@ -90,10 +90,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const timer = setTimeout(() => {
       void SessionCover.preload().catch(headStartFailed);
       if (phone) void MobileLogin.preload().catch(headStartFailed);
-      void import("../mobile/workInProgress").then((work) => {
+      void Promise.all([import("../mobile/workInProgress"), import("../lib/appBusy")]).then(([work, busy]) => {
         if (gone) return;
         stopWatching = work.watchFields();
-        setTypedTextCheck(work.hasTypedFormText);
+        setTypedTextCheck(() => work.hasTypedFormText() || work.hasPickedFiles());
+        setBusyCheck(busy.isPersonBusy);
       }).catch(headStartFailed);
     }, COVER_READY_AFTER_MS);
     return () => {

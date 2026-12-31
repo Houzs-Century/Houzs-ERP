@@ -1,3 +1,4 @@
+import { useInMemoryOnly } from "../lib/phonePlace";
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -278,6 +279,7 @@ export function MobilePMS({
   onCreateCase?: () => void;
 }) {
   const [openId, setOpenId] = useState<number | null>(initialProjectId ?? null);
+  useInMemoryOnly(openId !== (initialProjectId ?? null), "view");
   const [direct, setDirect] = useState<boolean>(initialProjectId != null);
   const [creating, setCreating] = useState(false);
 

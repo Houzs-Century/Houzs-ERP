@@ -1,11 +1,14 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useLocation } from "react-router-dom";
 import { GripVertical, RefreshCw } from "lucide-react";
 import { useVersionCheck } from "../hooks/useVersionCheck";
-import { useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
+import { mayLoadByItself, useNewVersionOnPageChange } from "../hooks/useNewVersionOnPageChange";
+import { useDialogOptional } from "../hooks/useDialog";
+import { askThenReload } from "../lib/askBeforeReload";
 import { chunkFailureSnapshot, subscribeChunkFailure } from "../lib/staleBuild";
-import { runBeforeManualReload } from "../lib/beforeManualReload";
+
+export const LATER_MS = 30 * 60_000;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
@@ -29,14 +32,12 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
  * site. It stays OUTSIDE the public surfaces (survey, portal, reset) on purpose:
  * those are single-screen flows, and there is no reason to poll on them.
  *
- * This banner never reloads a page someone is on — they click when they're
- * ready, so a deploy mid-data-entry can't wipe their work. A tab two hours old
- * takes the new version by itself as another page opens, when nothing would be
- * lost (hooks/useNewVersionOnPageChange.ts). (The other automatic reload in this
- * area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved work on
+ * The banner itself reloads only on a click, and asks first when work would be
+ * lost. A tab two hours old also takes the new version by itself when the person
+ * is free (hooks/useNewVersionOnPageChange.ts). (The other automatic reload in
+ * this area is lib/chunkActionRecovery.ts, for a PRINT with no unsaved work on
  * screen; when it declines, this banner is what the operator gets, and its
- * button reopens that print after the reload.) Clicking enters a brief loading
- * state (spinning icon) so a double-click can't fire two reloads.
+ * button reopens that print after the reload.)
  *
  * The pill can be dragged anywhere on screen (mouse or touch) so it never sits
  * on top of the field the operator is working in. The move lasts until reload.
@@ -44,15 +45,22 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
  * useLocation is read HERE and not in App(): App creates the element tree for
  * 137 lazy routes on every render, and subscribing it to the location would
  * re-run all of that on every navigation. This banner is a leaf, so the
- * subscription costs one re-render of one pill. On mobile the pathname never
- * changes (MobileApp holds `tab`/`screen` in useState and deliberately keeps
- * them out of the URL), so there the navigation check simply never fires and the
- * 60s poll is the whole mechanism — which is what it was everywhere before.
+ * subscription costs one re-render of one pill. On the phone layout most screens
+ * change without changing the address, so the page-change moment rarely fires
+ * there; the other two moments do.
  */
 export function NewVersionBanner() {
   const { pathname } = useLocation();
-  const { updateReady } = useVersionCheck({ routeKey: pathname });
-  useNewVersionOnPageChange({ updateReady, pathname });
+  const { updateReady, version } = useVersionCheck({ routeKey: pathname });
+  useNewVersionOnPageChange({ updateReady, version, pathname });
+  const dialog = useDialogOptional();
+  const [later, setLater] = useState(false);
+  useEffect(() => {
+    if (!later) return;
+    // eslint-disable-next-line houzs/no-imperative-timers -- the half hour of Later; cleared in this cleanup
+    const id = window.setTimeout(() => setLater(false), LATER_MS);
+    return () => window.clearTimeout(id);
+  }, [later]);
   const chunkFailed = useSyncExternalStore(
     subscribeChunkFailure,
     chunkFailureSnapshot,
@@ -63,7 +71,7 @@ export function NewVersionBanner() {
   const drag = useRef<
     [grabX: number, grabY: number, minX: number, maxX: number, minY: number, maxY: number] | null
   >(null);
-  if (!updateReady && !chunkFailed) return null;
+  if (later || (!updateReady && !chunkFailed)) return null;
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     if ((e.target as HTMLElement).closest("button")) return;
@@ -91,8 +99,9 @@ export function NewVersionBanner() {
 
   const reload = () => {
     setReloading(true);
-    if (chunkFailed) runBeforeManualReload();
-    window.location.reload();
+    void askThenReload(dialog).then((left) => {
+      if (!left) setReloading(false);
+    });
   };
 
   return (
@@ -116,10 +125,11 @@ export function NewVersionBanner() {
           <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
         </span>
         <span className="min-w-0 leading-snug">
-          {chunkFailed ? "This tab is on an older version" : "A newer version is ready"}
-          <span className="ml-1.5 text-ink-muted">
-            {chunkFailed ? "· refresh to finish that action" : "· refresh to update"}
-          </span>
+          {chunkFailed
+            ? "This tab is on an older version. Refresh to finish that action."
+            : mayLoadByItself(version)
+              ? "A newer version is ready. It will load by itself when you are free."
+              : "A newer version is ready."}
         </span>
         <button
           type="button"
@@ -129,6 +139,13 @@ export function NewVersionBanner() {
         >
           <RefreshCw size={14} strokeWidth={2} className={reloading ? "animate-spin" : ""} />
           {reloading ? "Refreshing…" : "Refresh now"}
+        </button>
+        <button
+          type="button"
+          onClick={() => setLater(true)}
+          className="shrink-0 rounded-full px-1.5 py-1.5 text-[11px] font-semibold text-ink-muted hover:text-white"
+        >
+          Later
         </button>
       </div>
     </div>

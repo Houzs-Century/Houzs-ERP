@@ -7,17 +7,18 @@ import { samePageOfAnother } from "./mobileRoute";
  * a computer page inside it moves by address. This keeps the two in step: a new
  * address opens its screen, and Back returns to the screen left behind.
  */
-export function useAddressScreens<S extends { t: string }>({ screenHere, home, onArrive }: {
+export function useAddressScreens<S extends { t: string }>({ screenHere, home, onArrive, restored }: {
   screenHere: () => S;
   home: S;
   onArrive: () => void;
+  restored: S | null;
 }) {
   const address = useLocation();
   const navigate = useNavigate();
   const wantsFullPage = (address.state as { fullPage?: boolean } | null)?.fullPage === true;
   const arriving = (): S => (wantsFullPage ? ({ t: "staff-page" } as unknown as S) : screenHere());
 
-  const [screen, setScreen] = useState<S>(arriving);
+  const [screen, setScreen] = useState<S>(() => restored ?? arriving());
   const at = useRef({ key: address.key, path: address.pathname });
   const left = useRef(new Map<string, S>());
   const arrivedWith = useRef(new Map<string, string>());

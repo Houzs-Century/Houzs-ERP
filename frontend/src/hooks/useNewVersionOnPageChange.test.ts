@@ -1,4 +1,4 @@
-import { renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 let clock = 0;
@@ -12,7 +12,7 @@ async function openTab(updateReady = true) {
   const { holdLeaveGuard } = await import("../lib/leaveGuard");
   const reload = vi.fn();
   window.history.replaceState(null, "", "/scm/purchase-invoices");
-  const { rerender } = renderHook((p: { pathname: string; updateReady: boolean }) => { useNewVersionOnPageChange({ ...p, reload }); }, {
+  const { rerender } = renderHook((p: { pathname: string; updateReady: boolean }) => { useNewVersionOnPageChange({ ...p, version: p.updateReady ? "new1" : null, reload }); }, {
     initialProps: { pathname: "/scm/purchase-invoices", updateReady: false },
   });
   const go = (pathname: string) => {
@@ -27,8 +27,13 @@ describe("a tab left open takes the new version as another page opens", () => {
   beforeEach(() => {
     clock = 3 * HOUR;
     vi.spyOn(performance, "now").mockImplementation(() => clock);
+    vi.spyOn(Date, "now").mockImplementation(() => performance.timeOrigin + clock);
+    sessionStorage.clear();
   });
   afterEach(() => {
+    cleanup();
+    document.body.innerHTML = "";
+    vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
     window.history.replaceState(null, "", "/");
@@ -106,5 +111,154 @@ describe("a tab left open takes the new version as another page opens", () => {
     clock += 1_500;
     go("/scm/grns");
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+function setHidden(hidden: boolean) {
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+}
+
+describe("a tab the person stays on takes the new version when they are free", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(performance.timeOrigin + 3 * HOUR);
+    sessionStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    setHidden(false);
+    document.body.innerHTML = "";
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function stay(version: string | null = "new1") {
+    vi.resetModules();
+    const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
+    const { watchFields } = await import("../mobile/workInProgress");
+    const { isPersonBusy } = await import("../lib/appBusy");
+    const { setBusyCheck } = await import("../lib/unsavedWork");
+    setBusyCheck(isPersonBusy);
+    const { correlatedFetch } = await import("../lib/requestCorrelation");
+    const stop = watchFields();
+    const reload = vi.fn();
+    const view = renderHook((p: { version: string | null }) => {
+      useNewVersionOnPageChange({ updateReady: p.version !== null, version: p.version, pathname: "/", reload });
+    }, { initialProps: { version } });
+    return { reload, correlatedFetch, stop, found: (v: string) => view.rerender({ version: v }) };
+  }
+  const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  const away = (ms: number) => {
+    setHidden(true);
+    vi.setSystemTime(Date.now() + ms);
+    setHidden(false);
+  };
+
+  it("applies on the way back after two minutes, not after less", async () => {
+    const short = await stay();
+    away(119_000);
+    expect(short.reload).not.toHaveBeenCalled();
+    away(120_000);
+    expect(short.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies on the way back even when the version is read after the return", async () => {
+    const tab = await stay(null);
+    away(3 * 60_000);
+    tab.found("new1");
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies after ten idle minutes, and a touch starts the count again", async () => {
+    const tab = await stay();
+    wait(9 * 60_000);
+    act(() => { document.dispatchEvent(new Event("pointerdown")); });
+    wait(9 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+    wait(90_000);
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts the person as busy until the busy check has arrived", async () => {
+    vi.resetModules();
+    const { useNewVersionOnPageChange } = await import("./useNewVersionOnPageChange");
+    const reload = vi.fn();
+    renderHook(() => { useNewVersionOnPageChange({ updateReady: true, version: "new1", pathname: "/", reload }); });
+    wait(30 * 60_000);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("never while hidden, and not in a tab younger than two hours", async () => {
+    const tab = await stay();
+    setHidden(true);
+    wait(11 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+    setHidden(false);
+    cleanup();
+    vi.setSystemTime(performance.timeOrigin + 60 * 60_000);
+    const young = await stay();
+    wait(11 * 60_000);
+    expect(young.reload).not.toHaveBeenCalled();
+  });
+
+  it("does not try a version again that the page is still behind after loading", async () => {
+    const first = await stay();
+    wait(11 * 60_000);
+    expect(first.reload).toHaveBeenCalledTimes(1);
+    cleanup();
+    const again = await stay();
+    wait(30 * 60_000);
+    away(5 * 60_000);
+    expect(again.reload).not.toHaveBeenCalled();
+  });
+
+  it("never by itself when the store is refused", async () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("refused"); });
+    const tab = await stay();
+    wait(11 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["typed text", () => {
+      document.body.innerHTML = '<input aria-label="Name">';
+      const el = document.querySelector("input")!;
+      el.focus();
+      el.value = "Ali";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.blur();
+    }],
+    ["a picked file", () => {
+      document.body.innerHTML = '<input type="file">';
+      const el = document.querySelector("input")!;
+      Object.defineProperty(el, "files", { value: [new File(["x"], "a.jpg")] });
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    }],
+    ["the cursor in a field", () => {
+      document.body.innerHTML = "<textarea></textarea>";
+      document.querySelector("textarea")!.focus();
+    }],
+    ["an open pop-up without a role", () => { document.body.innerHTML = '<div class="fixed inset-0"></div>'; }],
+  ])("keeps %s", async (_what, make) => {
+    const tab = await stay();
+    act(() => { make(); });
+    wait(11 * 60_000);
+    away(3 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
+    document.body.innerHTML = "";
+    wait(11 * 60_000);
+    expect(tab.reload).toHaveBeenCalledTimes(1);
+    tab.stop();
+  });
+
+  it("does not cut a save on its way", async () => {
+    const tab = await stay();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    void tab.correlatedFetch("/api/x", { method: "POST", body: "{}" });
+    wait(11 * 60_000);
+    away(3 * 60_000);
+    expect(tab.reload).not.toHaveBeenCalled();
   });
 });

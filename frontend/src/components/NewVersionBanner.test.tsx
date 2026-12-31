@@ -55,6 +55,23 @@ describe("NewVersionBanner", () => {
     expect(screen.getByRole("button", { name: /Refresh now/ })).toBeTruthy();
   });
 
+  it("asks first when something is unsaved, and Later only hides it for half an hour", async () => {
+    const confirm = vi.fn(async () => false);
+    vi.doMock("../hooks/useDialog", () => ({ useDialogOptional: () => ({ confirm }) }));
+    disposers.push((await mount({ updateReady: true })).dispose, () => vi.doUnmock("../hooks/useDialog"));
+    const { holdUnsavedWork } = await import("../lib/unsavedWork");
+    disposers.push(holdUnsavedWork());
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Refresh now/ })); });
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    disposers.push(() => vi.useRealTimers());
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => { vi.advanceTimersByTime(30 * 60_000); });
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
   it("appears on a FAILED dynamic import even when no poll has noticed yet", async () => {
     disposers.push((await mount({ updateReady: false })).dispose);
     expect(screen.queryByRole("status")).toBeNull();
@@ -62,7 +79,7 @@ describe("NewVersionBanner", () => {
     dispatchPreloadError(CHUNK_GONE);
 
     expect(screen.getByText(/This tab is on an older version/)).toBeTruthy();
-    expect(screen.getByText(/refresh to finish that action/)).toBeTruthy();
+    expect(screen.getByText(/Refresh to finish that action/)).toBeTruthy();
   });
 
   it("can be dragged by mouse or touch, but the button still just refreshes", async () => {

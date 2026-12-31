@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from "react";
 import { ArrowDown, RefreshCw } from "lucide-react";
+import { useDialogOptional } from "../hooks/useDialog";
 import { useToast } from "../hooks/useToast";
+import { askThenReload } from "../lib/askBeforeReload";
 import { cn } from "../lib/utils";
 
 
@@ -94,6 +96,7 @@ export function PullToRefresh({
   const [reducedMotion, setReducedMotion] = useState(false);
   const blocked = usePullToRefreshBlocked();
   const toast = useToast();
+  const dialog = useDialogOptional();
   const blockedRef = useRef(blocked);
   useEffect(() => {
     blockedRef.current = blocked;
@@ -166,8 +169,7 @@ export function PullToRefresh({
           if (onRefresh) {
             await onRefresh();
           } else {
-            window.location.reload();
-            return;
+            await askThenReload(dialog);
           }
         } catch {
         } finally {
@@ -189,7 +191,7 @@ export function PullToRefresh({
       wrap.removeEventListener("touchend", handleEnd);
       wrap.removeEventListener("touchcancel", handleEnd);
     };
-  }, [pull, refreshing, onRefresh]);
+  }, [pull, refreshing, onRefresh, dialog, toast]);
 
   const armed = pull >= THRESHOLD;
   const opacity = Math.min(pull / 20, 1);

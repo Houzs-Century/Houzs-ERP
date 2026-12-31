@@ -7,10 +7,13 @@ import {
   chunkUrlFrom,
   isDeployStaleEvidence,
   isStaleChunkError,
+  noteChunkFailure,
   probeChunk,
 } from "../lib/staleBuild";
 import { BUILD_ID, isJustReleased } from "../lib/buildId";
 import { hasTypedWork } from "../lib/unsavedWork";
+import { leaveGuardActive } from "../lib/leaveGuard";
+import { savingOrJustSaved } from "../lib/requestCorrelation";
 import { dropCopyOfEarlierRelease } from "../lib/query-persist";
 
 /**
@@ -197,6 +200,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
         return;
       }
       if (step === "escalate") {
+        if (this.holdForWork(error)) return;
         if (this.mark("hard", error)) void hardRecover();
         return;
       }
@@ -214,15 +218,20 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
 
   private async recoverFromStaleChunk(error: Error): Promise<void> {
     const url = chunkUrlFrom(error);
-    if (!url) {
-      if (this.mark("hard", error)) void hardRecover();
-      return;
-    }
-    if ((await probeChunk(url)) === "absent") {
+    const gone = !url || (await probeChunk(url)) === "absent";
+    if (this.holdForWork(error)) return;
+    if (gone) {
       if (this.mark("hard", error)) void hardRecover();
       return;
     }
     if (this.mark("soft", error)) defaultReload();
+  }
+
+  private holdForWork(error: Error): boolean {
+    if (!hasTypedWork() && !leaveGuardActive() && !savingOrJustSaved(performance.now())) return false;
+    noteChunkFailure(error);
+    this.giveUp(error);
+    return true;
   }
 
   private waitForRelease(error: Error): void {

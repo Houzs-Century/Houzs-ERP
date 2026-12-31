@@ -1,3 +1,4 @@
+import { useInMemoryOnly } from "../lib/phonePlace";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { fairAllowedStages } from "../auth/salesAccess";
@@ -106,6 +107,7 @@ export function MobileFairReport({ onBack }: { onBack: () => void }) {
   const [filters, setFilters] = useState<FairFilters>({});
   const [sheetOpen, setSheetOpen] = useState(false);
   const [openSo, setOpenSo] = useState<string | null>(null);
+  useInMemoryOnly(openSo !== null, "view");
 
   const activeStage: FairStage = allowed.includes(stage) ? stage : (allowed[0] ?? "so");
   const q = useFairReport(activeStage, filters, allowed.includes(activeStage));

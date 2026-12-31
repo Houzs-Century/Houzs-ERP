@@ -1,3 +1,4 @@
+import { holdUnsavedWork } from "../lib/unsavedWork";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CURRENT_BUILD_ID, ChunkReloadBoundary, hardRecover } from "./RouteFallback";
@@ -333,6 +334,28 @@ describe("ChunkReloadBoundary", () => {
 
     expect(getRegistrations).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("Loading page")).toBeTruthy();
+  });
+
+  it("does not reload over unsaved work, on the first step or the second", async () => {
+    const release = holdUnsavedWork();
+    const fetchMock = vi.fn().mockResolvedValue(fakeResponse(true, "application/javascript"));
+    vi.stubGlobal("fetch", fetchMock);
+
+    for (const mark of [null, { at: Date.now() - 1_000, buildId: CURRENT_BUILD_ID, kind: "soft" }]) {
+      sessionStorage.clear();
+      if (mark) sessionStorage.setItem(RECOVER_AT_KEY, JSON.stringify(mark));
+      render(
+        <ChunkReloadBoundary resetKey="/scm/sales-orders/SO-1">
+          <ThrowError message={chunkError()} />
+        </ChunkReloadBoundary>,
+      );
+      await flush();
+      expect(screen.getByRole("button", { name: "Reload now" })).toBeTruthy();
+      expect(sessionStorage.getItem(RECOVER_AT_KEY)).toBe(mark ? JSON.stringify(mark) : null);
+      cleanup();
+    }
+    expect(getRegistrations).not.toHaveBeenCalled();
+    release();
   });
 
   it("honours a legacy bare-timestamp mark as a same-build attempt", () => {

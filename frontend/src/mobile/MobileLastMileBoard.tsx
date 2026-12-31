@@ -1,3 +1,4 @@
+import { useInMemoryOnly } from "../lib/phonePlace";
 import { useMemo, useState } from "react";
 import { Route } from "lucide-react";
 import { DateField } from "../vendor/scm/components/DateField";
@@ -90,6 +91,7 @@ export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; on
   const [plate, setPlate] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(true);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);
+  useInMemoryOnly(selectedRef !== null, "view");
   const [suggestOpen, setSuggestOpen] = useState<{ run: LorryRun; suggestion: PlateSuggestion } | null>(null);
   const day = useLastMileDay(date, "");
   const dayRead = readStateOf(day.query);

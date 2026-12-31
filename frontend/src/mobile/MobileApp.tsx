@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { onBeforeManualReload } from "../lib/beforeManualReload";
+import { clearPhonePlace, readPhonePlace, savePhonePlace, useInMemoryOnly, type PhonePlace } from "../lib/phonePlace";
 import { lazyPage } from "../lib/lazyPage";
 import { OnLoanCard } from "../vendor/scm/components/OnLoanCard";
 import { useQueryClient } from "@tanstack/react-query";
@@ -170,6 +172,29 @@ type Screen =
   | { t: "stub"; title: string };
 
 type DestinationTarget = Screen | { t: "orders-tab" };
+
+const SCREEN_IS_A_JOB: Record<Screen["t"], boolean> = {
+  "new-so": true, scan: true, "scan-pi": true, "grn-scan": true, "module-form": true, "do-edit": true,
+  convert: true, "purchase-doc-new": true, "stock-transfer-new": true, pod: true, "mileage-capture": true,
+  tab: false, search: false, "so-detail": false, amendments: false, "po-amendments": false,
+  "po-amendment-detail": false, "so-maintenance": false, "fair-report": false, "autocount-sync": false,
+  "venture-portal-feed": false, "change-log": false, "staff-reports": false, "driver-problems": false,
+  module: false, "module-detail": false, punch: false, racks: false, "dead-stock": false, "ds-detail": false,
+  "payment-requests": false, "product-requests": false, service: false, "delivery-planning": false,
+  "delivery-planning-driver": false, overview: false, "last-mile-board": false, pms: false,
+  "pms-defects": false, mail: false, roles: false, titles: false, announcements: false, announcement: false,
+  inbox: false, "it-support": false, meetings: false, "ai-approvals": false, locked: false,
+  "staff-page": false, "not-found": false, stub: false,
+};
+
+/** The screen to put back after a version reload; home when it can no longer open. */
+export function restoredScreen(place: PhonePlace | null): Screen | null {
+  if (!place) return null;
+  const screen = place.screen as Screen;
+  const known = Object.prototype.hasOwnProperty.call(SCREEN_IS_A_JOB, screen.t);
+  const moduleGone = "key" in screen && screen.t !== "grn-scan" && !Object.prototype.hasOwnProperty.call(MODULE_CONFIGS, screen.key);
+  return known && !moduleGone ? screen : { t: "tab" };
+}
 
 export function destinationScreen(to: string, label: string): DestinationTarget {
   const path = (to || "").split("?")[0];
@@ -555,16 +580,29 @@ function MobileAppInner() {
   const here = `${address.pathname}${address.search}${address.hash}`;
   const routeHere = resolveMobileRoute(here, visibleDestinations, allKnownDestinations);
 
-  const [tab, setTab] = useState<Tab>(routeHere.t === "tab" ? routeHere.tab : firstTab);
+  const [saved] = useState(() => readPhonePlace(here));
+  const open: Record<Tab, boolean> = { orders: canOrders, service: canService, calendar: canCalendar, profile: true };
+  const savedTab = saved && Object.prototype.hasOwnProperty.call(open, saved.tab) && open[saved.tab as Tab] ? (saved.tab as Tab) : null;
+  const [tab, setTab] = useState<Tab>(savedTab ?? (routeHere.t === "tab" ? routeHere.tab : firstTab));
   const [menuOpen, setMenuOpen] = useState(false);
   const { screen, setScreen, leave, leaveStaffPage, openFullPage } = useAddressScreens<Screen>({
     screenHere: () => initialScreenFor(routeHere),
     home: { t: "tab" },
+    restored: restoredScreen(saved),
     onArrive: () => {
       if (routeHere.t === "tab") setTab(routeHere.tab);
       else if (routeHere.t === "menu" && routeHere.to === "/scm/sales-orders") setTab("orders");
     },
   });
+  const at = useRef({ place: { tab, screen }, here });
+  useEffect(() => {
+    at.current = { place: { tab, screen }, here };
+  });
+  useEffect(() => {
+    clearPhonePlace();
+    return onBeforeManualReload(() => savePhonePlace(at.current.place, at.current.here));
+  }, []);
+  useInMemoryOnly(SCREEN_IS_A_JOB[screen.t], "job");
   const screenKey = JSON.stringify(screen);
   const speedName = phoneScreenName(screen, tab, address.pathname);
   useLayoutEffect(() => openPhoneScreen(speedName), [screenKey, speedName]);
