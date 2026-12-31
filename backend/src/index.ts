@@ -194,7 +194,7 @@ import { runWeeklyServiceCaseStatus } from "./services/assrWeeklyStatus";
 import { runOverdueEscalation } from "./services/announcementEscalation";
 import { runScheduledLeadTimeActivations } from "./services/assrLeadTime";
 import { runPosAlerts } from "./services/posAlerts";
-import { distillAllSalespersonRules, warmCatalogCacheForCron, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
+import { distillAllSalespersonRules, processScanQueueMessage, processDistillQueueMessage } from "./scm/routes/scan-so";
 import { processAiReadQueueMessage } from "./scm/lib/ai-read-runners";
 import { CLAUDE_MODEL } from "./scm/lib/scan-ocr";
 import { runAgentHeartbeat } from "./services/agent-scheduler";
@@ -933,16 +933,6 @@ export default {
           })
           .catch((e) => console.error("[cron agent-heartbeat]", e))
       );
-      {
-        const h = new Date(event.scheduledTime).getUTCHours();
-        if (h >= 0 && h < 14 && env.ANTHROPIC_API_KEY) {
-          ctx.waitUntil(
-            track("scan-so-warm", () => warmCatalogCacheForCron(env))
-              .then((r) => console.log(`[cron scan-so warm] ${JSON.stringify(r)}`))
-              .catch((e) => console.error("[cron scan-so warm]", e)),
-          );
-        }
-      }
       {
         const h = new Date(event.scheduledTime).getUTCHours();
         if (h === 0) {

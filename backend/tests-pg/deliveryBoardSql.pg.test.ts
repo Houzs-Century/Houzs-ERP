@@ -24,7 +24,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
 import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
@@ -58,7 +58,7 @@ const DDL = `
   DROP TABLE IF EXISTS scm.delivery_planning_regions, scm.state_delivery_regions, scm.warehouses, scm.mfg_sales_orders,
     scm.mfg_sales_order_items, scm.mfg_products, scm.delivery_orders, scm.delivery_order_items, scm.delivery_returns,
     scm.delivery_return_items, scm.trip_stops, scm.trips, scm.delivery_order_crew, scm.purchase_order_items,
-    scm.purchase_orders, scm.dp_test_balances, scm.delivery_board_shadow_runs, public.sales_orders CASCADE;
+    scm.purchase_orders, scm.lorries, scm.dp_orders, scm.dp_test_balances, scm.delivery_board_shadow_runs, public.sales_orders CASCADE;
   CREATE TABLE scm.delivery_planning_regions (id text PRIMARY KEY, code text, name text, sort_order integer, active boolean, company_id bigint);
   CREATE TABLE scm.state_delivery_regions (id serial PRIMARY KEY, state_key text, country text, region_id text);
   CREATE TABLE scm.warehouses (id text PRIMARY KEY, code text, name text);
@@ -87,8 +87,10 @@ const DDL = `
   CREATE TABLE scm.delivery_order_items (id text PRIMARY KEY, delivery_order_id text, so_item_id text, item_code text, qty integer);
   CREATE TABLE scm.delivery_returns (id text PRIMARY KEY, status text);
   CREATE TABLE scm.delivery_return_items (id text PRIMARY KEY, delivery_return_id text, do_item_id text, qty_returned integer);
-  CREATE TABLE scm.trip_stops (id serial PRIMARY KEY, dp_no text, do_id text, trip_id text, stop_no integer, eta_offset_s integer);
-  CREATE TABLE scm.trips (id text PRIMARY KEY, trip_no text, trip_date date, status text);
+  CREATE TABLE scm.trip_stops (id serial PRIMARY KEY, dp_no text, do_id text, trip_id text, stop_no integer, eta_offset_s integer, assr_case_id bigint, stop_type text);
+  CREATE TABLE scm.trips (id text PRIMARY KEY, trip_no text, trip_date date, status text, driver_id text, helper_1_id text, helper_2_id text, lorry_id text);
+  CREATE TABLE scm.lorries (id text PRIMARY KEY, plate text);
+  CREATE TABLE scm.dp_orders (id bigint PRIMARY KEY, trip_id text);
   CREATE TABLE scm.delivery_order_crew (
     do_id text PRIMARY KEY, driver_1_id text, driver_2_id text, helper_1_id text, helper_2_id text, driver_1_name text,
     driver_1_ic text, driver_1_contact text, driver_2_name text, helper_1_name text, helper_2_name text, lorry_plate text
@@ -112,7 +114,7 @@ const PG_TABLE: Record<string, string> = {
 };
 
 async function seed(s: Sql, tables: Record<string, Row[]>): Promise<void> {
-  await s.unsafe(`TRUNCATE ${[...new Set(Object.values(PG_TABLE))].join(', ')}`);
+  await s.unsafe(`TRUNCATE ${[...new Set(Object.values(PG_TABLE))].join(', ')}, scm.dp_orders`);
   for (const [name, rows] of Object.entries(tables)) {
     const target = PG_TABLE[name];
     if (!target) continue; // read by the fake only (drivers, helpers, dp_orders)
@@ -249,6 +251,36 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(open2).toMatchObject({ dp_no: 'DP-77', trip_no: 'TR-1', trip_stop_no: 2, ac_sales_exemption_expiry: '2026-12-31', region: 'NORTHERN' });
   });
 
+  test('a driver and a lorry account: the own-jobs statement picks the same rows as the PostgREST path', async () => {
+    const own = () => {
+      const t = richTables();
+      const dp = t.dp_orders![0]!;
+      const trip = (id: string, over: Row): Row => ({ id, trip_no: id, trip_date: '2026-11-12', status: 'PLANNED', driver_id: null, helper_1_id: null, helper_2_id: null, lorry_id: null, ...over });
+      t.drivers = [{ id: 'drv-1', user_id: 77, name: 'Ali' }, { id: 'drv-lorry', user_id: 88, name: 'VXX9' }];
+      t.lorries = [{ id: 'l-9', plate: 'vxx-9' }];
+      t.trips = [...t.trips!, trip('t-ali', { driver_id: 'drv-1' }), trip('t-plate', { driver_id: 'drv-x', lorry_id: 'l-9' })];
+      t.trip_stops = [...t.trip_stops!, { do_id: null, trip_id: 't-ali', assr_case_id: 1, stop_type: 'DELIVERY' }];
+      t.dp_orders = [{ ...dp, id: 5, trip_id: 't-ali' }, { ...dp, id: 6, trip_id: 't-plate' }, { ...dp, id: 7, trip_id: null }];
+      t.delivery_order_crew = t.delivery_order_crew!.map((r) => (r.do_id === 'd-45' ? { ...r, lorry_plate: 'VXX 9' } : r));
+      return t;
+    };
+    const tables = own();
+    await seed(client, tables);
+    await client.unsafe('INSERT INTO scm.lorries (id, plate) VALUES ($1, $2)', ['l-9', 'vxx-9'] as never[]);
+    for (const d of tables.dp_orders!) await client.unsafe('INSERT INTO scm.dp_orders (id, trip_id) VALUES ($1, $2)', [d.id, d.trip_id] as never[]);
+    warnings.length = 0;
+    const seen: Record<string, string[]> = {};
+    for (const caller of ['driver', 'lorry'] as const) {
+      for (const qs of ['', '?band=1&page=0', '?band=3&page=0', '?band=5&page=0']) {
+        const sql = await board(qs, 'sql', caller, own());
+        expect(instants(sql), `${caller} ${qs}`).toEqual(instants(await board(qs, null, caller, own())));
+        if (!qs) seen[caller] = sql.orders.map((o) => o.so_doc_no).sort();
+      }
+    }
+    expect(seen).toEqual({ driver: ['ASSR-001#delivery', 'DP:5', 'SO-DEL-OLD', 'SO-OPEN-2'], lorry: ['DP:6', 'SO-DEL-45'] });
+    expect(warnings.filter((w) => w.includes('SQL'))).toEqual([]);
+  });
+
   test('countDeliveredOnly ($6): DELIVERED head rows carry only what the counts read; other rows and the flag-off read stay whole', async () => {
     await seed(client, fixtureTables());
     const head = async (flag: boolean) => {
@@ -348,6 +380,81 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(got).toEqual(BAND_BODY);
     expect(total, `${Math.round(total / 1000)} kB: ${perTable.join(', ')}`).toBeLessThanOrEqual(BAND_BYTES);
   }, 300_000);
+
+  test('packed reads: a production-size board is unchanged, from under half the query bytes', async () => {
+    await client.unsafe('CREATE SCHEMA IF NOT EXISTS extensions; CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions');
+    await seed(client, {});
+    await client.unsafe(WORLD_DB_DDL);
+    await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
+    const counted = countPoolerBytes(client);
+    const db = d1Compat(() => counted);
+    let bytes = 0;
+    const log = vi.spyOn(console, 'log').mockImplementation((m: unknown) => {
+      const line = m as { msg?: string; table?: string; bytes?: number };
+      if (line?.msg === 'pooler-bytes') bytes += line.bytes!;
+    });
+    const read = async (qs: string, packed: 'on' | 'off') => {
+      bytes = 0;
+      const r = await runBoard(deliveryPlanningBoardHandler, 'office', qs, 'sql', deliveryBoardWorld(), undefined, db, { DB_PACKED: packed });
+      expect([qs, packed, r.status]).toEqual([qs, packed, 200]);
+      return { body: instants(r.body), bytes };
+    };
+    warnings.length = 0;
+    h.client = counted;
+    const sizes: Array<[string, number, number]> = [];
+    try {
+      for (const qs of ['?band=1&page=0', '?band=3&page=0', '?counts_only=1', '?state=OPEN']) {
+        const plain = await read(qs, 'off');
+        const packed = await read(qs, 'on');
+        expect(packed.body, qs).toEqual(plain.body);
+        sizes.push([qs, plain.bytes, packed.bytes]);
+      }
+    } finally {
+      log.mockRestore();
+      h.client = client;
+    }
+    expect(warnings).toEqual([]);
+    for (const [qs, plain, packed] of sizes) expect(packed, qs).toBeLessThan(plain / 2);
+  }, 300_000);
+
+  describe('the DO lines linked to an SO line, on a production-size board', () => {
+    const world = deliveryBoardWorld();
+    const soLines = new Map(world.mfg_sales_order_items!.filter((i) => !i.cancelled).map((i) => [i.id, i]));
+    const statusOf = new Map(world.delivery_orders!.map((d) => [d.id, d.status]));
+    const wanted = world.delivery_order_items!.filter((l) => soLines.has(l.so_item_id))
+      .map((l) => [l.id, l.so_item_id, l.qty, statusOf.get(l.delivery_order_id) ?? null, statusOf.has(l.delivery_order_id)]);
+    const args = (display: boolean) => [JSON.stringify(world.mfg_sales_orders!.map((o) => o.doc_no)), display, 'open', null, '[]', '[]', null] as never[];
+    const byId = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+    beforeAll(async () => {
+      await seed(client, {});
+      await client.unsafe(WORLD_DB_DDL);
+      await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, world);
+      await client.unsafe('ANALYZE');
+    }, 120_000);
+
+    test('the whole board and the counts name the same SO line for every DO line', async () => {
+      const read = async (display: boolean) => (await client.unsafe(BOARD_DATA_SQL, args(display)))[0] as { items: unknown[][]; linked: unknown[][] };
+      const whole = await read(true);
+      const counts = await read(false);
+      expect(wanted.length).toBeGreaterThan(1000);
+      expect(byId(whole.linked)).toEqual(byId(wanted));
+      const uuidOf = new Map(counts.items.map((row, i) => [row[0], whole.items[i]![0]]));
+      expect(uuidOf.size).toBe(whole.items.length);
+      expect(byId(counts.linked.map(([id, line, ...rest]) => [id, uuidOf.get(line), ...rest]))).toEqual(byId(wanted));
+    });
+
+    test('neither reads the SO lines again for each DO line', async () => {
+      type Plan = { 'Node Type': string; 'CTE Name'?: string; 'Actual Loops': number; Plans?: Plan[] };
+      const scans = (n: Plan): number[] => [...(n['CTE Name'] === 'items' ? [n['Actual Loops']] : []), ...(n.Plans ?? []).flatMap(scans)];
+      for (const display of [true, false]) {
+        const [row] = await client.unsafe(`EXPLAIN (ANALYZE, FORMAT JSON) ${BOARD_DATA_SQL}`, args(display)) as unknown as Array<{ 'QUERY PLAN': Array<{ Plan: Plan }> }>;
+        const loops = scans(row!['QUERY PLAN'][0]!.Plan);
+        expect(loops.length).toBeGreaterThan(0);
+        expect(Math.max(...loops), `display ${display}`).toBe(1);
+      }
+    });
+  });
 
   test('counts_only on a production-size board: the same counts as the board, from at most 831 kB of query results', async () => {
     await seed(client, {});

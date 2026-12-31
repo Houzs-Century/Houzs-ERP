@@ -50,6 +50,7 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 }
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
+const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
 type End = () => void;
 let requestStarted: (() => End) | null = null;
 const beforeTheMeter = new Set<{ end?: End }>();
@@ -95,12 +96,45 @@ export async function fetchPastRelease(ask: () => Promise<Response>, mayRepeat =
   return ask();
 }
 
+const ASKED_BY_THE_NEXT_PAGE_MS = 1_000;
+const AFTER_A_SAVE_MS = 10_000;
+const onTheWay = new Set<{ since: number; isSave: boolean }>();
+let lastSaveEndedAt = -Infinity;
+
+/** When the last save answered, in performance.now() time. */
+export function lastSaveAt(): number {
+  return lastSaveEndedAt;
+}
+
+/** True while a save has not answered yet. */
+export function saveOnTheWay(): boolean {
+  return [...onTheWay].some(({ isSave }) => isSave);
+}
+
+/** True while a save is on its way or just answered, or an answer is still awaited that the page just left asked for. */
+export function stillTalkingToServer(now: number): boolean {
+  if (now - lastSaveEndedAt < AFTER_A_SAVE_MS) return true;
+  return [...onTheWay].some(({ since, isSave }) => isSave || now - since > ASKED_BY_THE_NEXT_PAGE_MS);
+}
+
+function sendOff(input: RequestInfo | URL, init: RequestInit): () => void {
+  const method = init.method ?? (input instanceof Request ? input.method : "GET");
+  const request = { since: performance.now(), isSave: !/^(GET|HEAD)$/i.test(method) };
+  onTheWay.add(request);
+  return () => {
+    onTheWay.delete(request);
+    if (request.isSave) lastSaveEndedAt = performance.now();
+  };
+}
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
-  const ended = OWN_REPORT.test(String(input instanceof Request ? input.url : input)) ? undefined : countAsRequest();
+  const address = String(input instanceof Request ? input.url : input);
+  const ended = OWN_REPORT.test(address) ? undefined : countAsRequest();
+  const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
   try {
     const response = await fetchPastRelease(() => fetch(input, { ...init, headers }), canSendAgain(input, init));
     responseClientIds.set(response, clientRequestId);
@@ -111,6 +145,7 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
     throw correlateError(error, clientRequestId);
   } finally {
     ended?.();
+    arrived?.();
   }
 }
 

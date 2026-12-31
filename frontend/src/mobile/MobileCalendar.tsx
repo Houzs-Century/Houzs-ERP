@@ -14,6 +14,8 @@ import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch } from "../pages/projects/calendarSearch";
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
+import { SearchProgress } from "../components/SearchProgress";
+import { isSavedCopy } from "../lib/query-persist";
 import "./mobile.css";
 
 
@@ -476,7 +478,10 @@ export function MobileCalendar({
           <button onClick={() => nav(-1)} aria-label="Previous month" className="cal-navbtn">‹</button>
           <button onClick={goToday} className="cal-today">Today</button>
           <button onClick={() => nav(1)} aria-label="Next month" className="cal-navbtn">›</button>
-          <div style={{ flex: 1, fontSize: 17, fontWeight: 800, color: "var(--hz-c-ink)", textAlign: "right" }}>{MONTHS[month]} {year}</div>
+          <div style={{ flex: 1, fontSize: 17, fontWeight: 800, color: "var(--hz-c-ink)", textAlign: "right" }}>
+            <SearchProgress active={isSavedCopy(eventsQ.dataUpdatedAt) && eventsQ.isFetching} label="Updating…" className="mr-2" />
+            {MONTHS[month]} {year}
+          </div>
         </div>
 
         <div style={{ display: "flex", background: "var(--bg)", border: "1px solid var(--line-card)", borderRadius: 10, padding: 3, marginBottom: 10 }}>

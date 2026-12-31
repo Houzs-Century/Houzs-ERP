@@ -315,6 +315,11 @@
       "file": "frontend/src/vendor/pos2990/shared/hr-commission.v5.test.ts",
       "text": "expect(carriedChanges(baselinesOf([p1, p2]), new Map()), 'P3 has nothing left to take').toEqual([]);",
       "why": "A test assertion message in a byte copy of 2990's POS (frontend/src/vendor/pos2990/manifest.json, owner 2026-12-09 pick B), edited only in the POS and re-copied; manifest.test.ts fails on a hand edit here. It names what the carry maths must return for an order already taken back; no screen shows it."
+    },
+    {
+      "file": "backend/src/scm/lib/grn-unlinked-po-lines.test.ts",
+      "text": "'DL-MP(K) on HC-PO-2612-347 is fully received. For extra units, raise a PO Amendment or create a separate GRN without a PO.',",
+      "why": "A test pinning a refusal about ONE named item: it is only said when that item's own PO lines were read and qty minus received_qty is zero. A failed or empty read gives the other wording."
     }
   ]
 }

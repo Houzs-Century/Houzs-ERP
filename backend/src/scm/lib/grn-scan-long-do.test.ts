@@ -25,7 +25,7 @@ describe('the read call', () => {
     const full = JSON.stringify(doc([line(1), line(2), line(3)]));
     const cut = full.slice(0, full.indexOf('BF-3') + 6);
     vi.stubGlobal('fetch', vi.fn(async () => answer(cut, 'max_tokens')));
-    const got = await callClaudeGrExtract('k', [], usage);
+    const got = await callClaudeGrExtract('k', [], '', usage);
     expect(got.truncated).toBe(true);
     expect(got.errorMsg).toBeNull();
     expect(got.parsed?.doNo).toBe('DO-2611-037');
@@ -34,7 +34,7 @@ describe('the read call', () => {
 
   test('an Anthropic 503 reads nothing and reports the error, never an empty delivery order', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":{"message":"credential validation failed"}}', { status: 503 })));
-    const got = await callClaudeGrExtract('k', [], usage);
+    const got = await callClaudeGrExtract('k', [], '', usage);
     expect(got.parsed).toBeNull();
     expect(got.errorMsg).toMatch(/Anthropic 503/);
   });
@@ -43,7 +43,7 @@ describe('the read call', () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => answer(JSON.stringify(doc([line(1)])), 'end_turn'));
     vi.stubGlobal('fetch', fetchMock);
     const file = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } as const;
-    await callClaudeGrExtract('k', [file], usage);
+    await callClaudeGrExtract('k', [file], '', usage);
     const { content } = JSON.parse(String(fetchMock.mock.calls[0]![1].body)).messages[0];
     expect(content.map((b: { type: string }) => b.type)).toEqual(['text', 'image', 'text']);
     expect(content[2].text).toMatch(/^Extract the delivery order above/);

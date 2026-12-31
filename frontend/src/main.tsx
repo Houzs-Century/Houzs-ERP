@@ -230,9 +230,11 @@ function RootApp() {
   }
   return (
     <AuthProvider>
-      <AuthGate>
-        <App />
-      </AuthGate>
+      <div data-app-frame className="contents">
+        <AuthGate>
+          <App />
+        </AuthGate>
+      </div>
       <NewVersionBanner />
     </AuthProvider>
   );

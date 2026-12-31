@@ -42,6 +42,7 @@ import {
   useStockTakeDetail,
   useUpdateStockTakeLines,
   usePostStockTake,
+  type BookStockTake,
   useApproveStockTake,
   useRejectStockTake,
   useCancelStockTake,
@@ -67,6 +68,7 @@ import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { STOCK_TAKE_AUDIT_LABELS } from './entity-audit-labels';
 import { groupByModel } from './stock-take-grouping';
 import { SourcePoNote } from './stock-take-source-po-note';
+import { useAskMovedCount } from './stock-take-moved';
 import {
   COUNT_SHEET_COLUMN_KEYS,
   COUNT_SHEET_HEADERS,
@@ -190,6 +192,7 @@ export const StockTakeDetail = () => {
   const delLine = useDeleteStockTakeLine();
 
   const askConfirm = useConfirm();
+  const askMovedCount = useAskMovedCount();
   const notify = useNotify();
 
   const [lines,  setLines]  = useState<LineDraft[]>([]);
@@ -467,7 +470,11 @@ export const StockTakeDetail = () => {
       confirmLabel: 'Post',
     });
     if (!proceed) return;
-    post.mutate(id, {
+    book(id);
+  };
+
+  const book = (take: BookStockTake) => {
+    post.mutate(take, {
       onSuccess: (res) => {
         detail.refetch();
         if (res.pendingApproval) {
@@ -491,7 +498,11 @@ export const StockTakeDetail = () => {
           notify({ title: 'Posted', body: `${res.movementsWritten} adjustment movement${res.movementsWritten === 1 ? '' : 's'} written.${rackNote}` });
         }
       },
-      onError: (err) => notify({ title: 'Post failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }),
+      onError: async (err) => {
+        const stillRight = await askMovedCount(err);
+        if (stillRight && id) book({ id, acceptMoved: true });
+        if (stillRight === null) void notify({ title: 'Post failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      },
     });
   };
 
@@ -503,7 +514,11 @@ export const StockTakeDetail = () => {
       confirmLabel: 'Approve & post',
     });
     if (!proceed) return;
-    approve.mutate(id, {
+    bookApproved(id);
+  };
+
+  const bookApproved = (take: BookStockTake) => {
+    approve.mutate(take, {
       onSuccess: (res) => {
         void detail.refetch();
         if (res.movementErrors && res.movementErrors.length > 0) {
@@ -516,7 +531,11 @@ export const StockTakeDetail = () => {
           void notify({ title: 'Approved', body: `${res.movementsWritten} adjustment movement${res.movementsWritten === 1 ? '' : 's'} written.` });
         }
       },
-      onError: (err) => notify({ title: 'Approve failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }),
+      onError: async (err) => {
+        const stillRight = await askMovedCount(err);
+        if (stillRight && id) bookApproved({ id, acceptMoved: true });
+        if (stillRight === null) void notify({ title: 'Approve failed', body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      },
     });
   };
 

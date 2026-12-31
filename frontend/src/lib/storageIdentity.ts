@@ -20,7 +20,14 @@ export function bindBrowserStorageIdentity(userId: number): void {
   emit();
 }
 
+/** The phone layout's place across a version reload (lib/phonePlace.ts); sign-out drops it. */
+export const PHONE_PLACE_KEY = "version-reload-place";
+
 export function clearBrowserStorageIdentity(): void {
+  try {
+    sessionStorage.removeItem(PHONE_PLACE_KEY);
+  } catch {
+  }
   releaseActiveCompanyBinding();
   if (!identity) return;
   identity = null;

@@ -19,9 +19,10 @@ import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
 import { useStaffLookup } from '../../hooks/useStaffLookup';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import {
-  useStockTakes, useApproveStockTake, useRejectStockTake, type StockTakeRow,
+  useStockTakes, useApproveStockTake, useRejectStockTake, type BookStockTake, type StockTakeRow,
 } from '../../vendor/scm/lib/stock-queries';
 import { StockTakeApprovalQuickView, stockTakePath } from './StockTakeApprovalQuickView';
+import { useAskMovedCount } from './stock-take-moved';
 
 const STORAGE_KEY = 'stock-take-approvals.layout.v1';
 
@@ -56,15 +57,25 @@ export const StockTakeApprovals = () => {
   const q = useStockTakes(scope === 'all' ? { submitted: true } : { status: 'PENDING_APPROVAL' });
   const approve = useApproveStockTake();
   const reject = useRejectStockTake();
+  const askMovedCount = useAskMovedCount();
   const notify = useNotify();
   const { actorNameOf } = useStaffLookup();
   const busy = approve.isPending || reject.isPending;
   const [quickId, setQuickId] = useState<string | null>(null);
 
   const decide = (r: StockTakeRow, action: 'approve' | 'reject') => {
-    const m = action === 'approve' ? approve : reject;
-    m.mutate(r.id, {
-      onError: (err) => { void notify({ title: action === 'approve' ? "Couldn't approve" : "Couldn't return", body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }); },
+    if (action === 'approve') { bookApproved(r.id); return; }
+    reject.mutate(r.id, {
+      onError: (err) => { void notify({ title: "Couldn't return", body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' }); },
+    });
+  };
+  const bookApproved = (take: BookStockTake) => {
+    approve.mutate(take, {
+      onError: async (err) => {
+        const stillRight = await askMovedCount(err);
+        if (stillRight) bookApproved({ id: typeof take === 'string' ? take : take.id, acceptMoved: true });
+        if (stillRight === null) void notify({ title: "Couldn't approve", body: err instanceof Error ? err.message : 'Something went wrong.', tone: 'error' });
+      },
     });
   };
 

@@ -197,7 +197,7 @@ async function runGrnScanJob(
 
     const usage = { env, feature: 'scan_gr', model: CLAUDE_MODEL, companyId: job.companyId, userId: job.houzsUserId, waitUntil: null };
     const call = await readDeliveryOrder(job.fileBlocks, job.firstBuffer,
-      (blocks) => callClaudeGrExtract(apiKey, blocks, usage), () => touch({ status: 'running' }));
+      (blocks) => callClaudeGrExtract(apiKey, blocks, '', usage), () => touch({ status: 'running' }));
     const parsed = call.parsed;
 
     const imageSha256 = job.firstBuffer ? await sha256Hex(job.firstBuffer) : null;

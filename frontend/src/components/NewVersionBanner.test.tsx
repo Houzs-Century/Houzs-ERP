@@ -12,18 +12,26 @@ vi.mock("../lib/errorReporter", () => ({ reportClientError: vi.fn() }));
 
 const src = (p: string) => readFileSync(join(process.cwd(), "src", p), "utf8");
 
-async function mount({ updateReady }: { updateReady: boolean }) {
+type LoadBar = () => Promise<typeof import("./VersionBar")>;
+
+async function mount({ updateReady, loadBar }: { updateReady: boolean; loadBar?: LoadBar }) {
   vi.resetModules();
   useVersionCheck.mockReturnValue({ updateReady });
   const stale = await import("../lib/staleBuild");
   const { NewVersionBanner } = await import("./NewVersionBanner");
   const dispose = stale.installChunkFailureWatch();
-  render(
+  const tree = () => (
     <MemoryRouter>
-      <NewVersionBanner />
-    </MemoryRouter>,
+      <NewVersionBanner loadBar={loadBar} />
+    </MemoryRouter>
   );
-  return { dispose };
+  const view = render(tree());
+  await act(async () => { await vi.dynamicImportSettled(); });
+  const again = async () => {
+    view.rerender(tree());
+    await act(async () => { await vi.dynamicImportSettled(); });
+  };
+  return { dispose, again };
 }
 
 function dispatchPreloadError(message: string) {
@@ -49,10 +57,66 @@ describe("NewVersionBanner", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("asks for the bar again when it did not arrive the first time", async () => {
+    let missed = 0;
+    const loadBar: LoadBar = () => (missed++ === 0 ? Promise.reject(new Error("missing")) : import("./VersionBar"));
+    const { dispose, again } = await mount({ updateReady: false, loadBar });
+    disposers.push(dispose);
+    useVersionCheck.mockReturnValue({ updateReady: true });
+    await again();
+    expect(await screen.findByText(/A newer version is ready/)).toBeTruthy();
+  });
+
+  it.each(["./VersionBar", "../lib/newVersionMoments"])(
+    "says so in a plain message with Refresh when %s cannot be fetched and a newer version is known",
+    async (file) => {
+      const barMissed = file === "./VersionBar";
+      if (!barMissed) {
+        vi.doMock(file, () => { throw new Error("missing"); });
+        disposers.push(() => vi.doUnmock(file));
+      }
+      const loadBar: LoadBar | undefined = barMissed ? () => Promise.reject(new Error("missing")) : undefined;
+      const { dispose, again } = await mount({ updateReady: false, loadBar });
+      disposers.push(dispose);
+      expect(screen.queryByRole("status")).toBeNull();
+      useVersionCheck.mockReturnValue({ updateReady: true });
+      await again();
+      await vi.waitFor(() => expect(screen.getByRole("status").textContent).toBe("A newer version is ready.Refresh"));
+      expect(screen.getByRole("status").hasAttribute("data-update-bar")).toBe(true);
+    },
+  );
+
   it("offers the upgrade when a poll finds a newer build", async () => {
     disposers.push((await mount({ updateReady: true })).dispose);
     expect(screen.getByText(/A newer version is ready/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Refresh now/ })).toBeTruthy();
+  });
+
+  it("asks first when something is unsaved, and Later only hides it for half an hour", async () => {
+    const confirm = vi.fn(async () => false);
+    vi.doMock("../hooks/useDialog", () => ({ useDialogOptional: () => ({ confirm }) }));
+    disposers.push((await mount({ updateReady: true })).dispose, () => vi.doUnmock("../hooks/useDialog"));
+    const { holdUnsavedWork } = await import("../lib/unsavedWork");
+    disposers.push(holdUnsavedWork());
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Refresh now/ })); });
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+
+    vi.useFakeTimers();
+    disposers.push(() => vi.useRealTimers());
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    act(() => { vi.advanceTimersByTime(30 * 60_000); });
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("shows a missing-file message that comes after Later was pressed", async () => {
+    disposers.push((await mount({ updateReady: true })).dispose);
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
+    dispatchPreloadError(CHUNK_GONE);
+    expect(screen.getByText(/This tab is on an older version/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Later" }));
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("appears on a FAILED dynamic import even when no poll has noticed yet", async () => {
@@ -62,7 +126,7 @@ describe("NewVersionBanner", () => {
     dispatchPreloadError(CHUNK_GONE);
 
     expect(screen.getByText(/This tab is on an older version/)).toBeTruthy();
-    expect(screen.getByText(/refresh to finish that action/)).toBeTruthy();
+    expect(screen.getByText(/Refresh to finish that action/)).toBeTruthy();
   });
 
   it("can be dragged by mouse or touch, but the button still just refreshes", async () => {
@@ -115,31 +179,28 @@ describe("NewVersionBanner is mounted where BOTH surfaces see it", () => {
   });
 });
 
-describe("the mobile tab bar cannot be covered by the banner", () => {
-  function px(source: string, pattern: RegExp): number {
-    const m = source.match(pattern);
-    expect(m, `no match for ${pattern}`).toBeTruthy();
-    return Number(m![1]);
-  }
+describe("below the computer width the bar sits above the app and covers nothing", () => {
+  afterEach(() => cleanup());
 
-  it("clears the tab bar's real height at the breakpoint useIsMobile uses", () => {
-    const css = src("mobile/mobile.css");
-    const tabBarHeight = px(css, /\.hz-m \.tabbar \{[^}]*height: (\d+)px/);
-    const navWrapPadding = px(
-      css,
-      /\.hz-m \.navwrap \{[^}]*padding: 0 \d+px calc\(env\(safe-area-inset-bottom\) \+ (\d+)px\)/,
-    );
-    const bannerOffset = px(
-      src("components/NewVersionBanner.tsx"),
-      /bottom-\[calc\(env\(safe-area-inset-bottom\)\+(\d+)px\)\]/,
-    );
+  it("is in the page flow there, floats only from the computer width, and Later is readable", async () => {
+    const { dispose } = await mount({ updateReady: true });
+    const bar = screen.getByRole("status");
+    expect(bar.hasAttribute("data-update-bar")).toBe(true);
+    expect(bar.className).toBe("");
+    const rule = src("index.css").match(/\[data-update-bar\] \{([^}]*)\}/)![1];
+    expect(rule).toContain("lg:fixed");
+    expect(rule).not.toMatch(/ fixed /);
+    expect(rule).toContain("env(safe-area-inset-top)");
+    expect(screen.getByRole("button", { name: "Later" }).className).not.toContain("text-ink-muted");
+    dispose();
+  });
 
-    expect(bannerOffset).toBeGreaterThan(tabBarHeight + navWrapPadding);
-
-    expect(src("components/NewVersionBanner.tsx")).toContain("lg:bottom-6");
+  it("gives the app the rest of the screen, at the breakpoint useIsMobile uses", () => {
+    expect(src("main.tsx")).toMatch(/<div data-app-frame[^>]*>\s*<AuthGate>/);
+    const css = src("index.css");
+    expect(css).toContain("@media screen and (max-width: 1023.98px)");
+    expect(css).toContain("#root:has(> [data-update-bar]) > [data-app-frame]");
     expect(src("mobile/useIsMobile.ts")).toContain("breakpoint = 1024");
-    expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(
-      /\bscreens\b/,
-    );
+    expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(/\bscreens\b/);
   });
 });

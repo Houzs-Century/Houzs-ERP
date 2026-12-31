@@ -86,8 +86,8 @@ The scanned file(s) are copied into the Files of every receipt the scan creates,
    extracts supplier, `poNo`, `doNo`, `deliveryDate`, and lines (item code /
    Article No / barcode, description, qty, and the row's own `poNo`). `qty` is
    SETS, never the piece total (Hookka prints `1 HB + 2 Divan` / Total Qty 3 for
-   one set). No past delivery orders are sent as examples. Adding them raises the AI cost of
-   every scan, and they must be the same supplier's, as staff corrected them: a sample is the AI's own read.
+   one set). No past delivery orders are sent as examples; `backend/scripts/ab-grn-examples.mjs`
+   tests on real delivery orders whether they would help. A sample is the AI's own read.
 2. `insertGrnScanSample` writes `so_scan_samples` `document_type='GR'`.
 3. `matchGrnScanToPoLines` (`lib/grn-scan-match.ts`, **pure**) over open PO lines
    + supplier bindings (`lib/grn-scan-load.ts`) + codes taught for the resolved
@@ -149,7 +149,7 @@ over-receipt race) → needs-review, no document.
 
 `noteGrnScanAccepted(svc, grnNumber)` fires from `grns.ts` `postGrnHandler` on
 DRAFT→POSTED. It finds the GR `scan_jobs` row by `linked_doc_no`, then promotes
-its `so_scan_samples` row `EXTRACTED → ACCEPTED` (it fills the star on the check screen; no later read uses it).
+its `so_scan_samples` row `EXTRACTED → ACCEPTED` (it fills the star on the check screen; no later scan uses it).
 It **only ever marks ACCEPTED** — no rebuilt-correction blob like SO — because
 the sample is the supplier delivery order (supplier codes), while the GRN lines
 are our codes carried from the PO; there is nothing faithfully invertible, so

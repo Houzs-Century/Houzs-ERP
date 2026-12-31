@@ -69,7 +69,7 @@ describe("a leg is Delivered only when its own completion happened", () => {
       return stmt;
     } } } };
     const sb = { from: () => { throw new Error("not read here"); } };
-    await kickOffSubBoardReads(c as never, sb, "2026-11-08", false, null, today, false).assrRowsP;
+    await kickOffSubBoardReads(c as never, sb, "2026-11-08", false, null, today, false, null).assrCasesP;
     expect(seen.find((q) => q.includes("FROM (SELECT assr_cases.id"))).toMatch(/^SELECT assr_no, status, stage, sub_status,/);
   });
 

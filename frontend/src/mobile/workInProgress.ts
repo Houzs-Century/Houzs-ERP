@@ -1,4 +1,4 @@
-import { hasUnsavedWork, onUnsavedWorkReleased } from "../lib/unsavedWork";
+import { hasUnsavedInput, hasUnsavedWork, onUnsavedWorkReleased } from "../lib/unsavedWork";
 
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
 const NOT_WORK = /^(hidden|submit|button|reset|image|search|file)$/;
@@ -8,6 +8,20 @@ const LOOKUP = /^\s*(search|filter|find)/i;
 const SHUT = '[aria-hidden="true"], [hidden], .translate-x-full';
 
 const fields = new Map<HTMLElement, { before: string; edited: boolean }>();
+const picked = new Set<HTMLElement>();
+
+function onPick(e: Event) {
+  const el = e.target;
+  if (el instanceof HTMLInputElement && el.type === "file") picked.add(el);
+  else if (e.type === "drop" && el instanceof HTMLElement && (e as DragEvent).dataTransfer?.files.length) picked.add(el);
+}
+
+export function hasPickedFiles(): boolean {
+  picked.forEach((el) => {
+    if (!el.isConnected) picked.delete(el);
+  });
+  return picked.size > 0;
+}
 
 function isTick(el: HTMLElement): el is HTMLInputElement {
   return el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
@@ -46,7 +60,14 @@ export function watchFields(): () => void {
   document.addEventListener("focusin", onFocus, true);
   document.addEventListener("input", onEdit, true);
   document.addEventListener("change", onEdit, true);
+  document.addEventListener("click", onPick, true);
+  document.addEventListener("change", onPick, true);
+  document.addEventListener("drop", onPick, true);
   return () => {
+    document.removeEventListener("click", onPick, true);
+    document.removeEventListener("change", onPick, true);
+    document.removeEventListener("drop", onPick, true);
+    picked.clear();
     document.removeEventListener("focusin", onFocus, true);
     document.removeEventListener("input", onEdit, true);
     document.removeEventListener("change", onEdit, true);
@@ -75,11 +96,17 @@ function hasTypedText(counts: (el: HTMLElement) => boolean = () => true): boolea
   return typed;
 }
 
+/** Declared, picked or typed: something the person put in. */
+export function hasEnteredWork(): boolean {
+  return hasUnsavedInput() || hasPickedFiles() || hasTypedText();
+}
+
 /** True while replacing the page's tree would lose something: declared unsaved
  *  work, an open sheet or dialog, or a field the person has filled in. */
 export function hasWorkInProgress(): boolean {
   return (
     hasUnsavedWork(window.location) ||
+    hasPickedFiles() ||
     Array.from(document.querySelectorAll(OVERLAYS)).some((el) => !el.closest(SHUT)) ||
     hasTypedText()
   );

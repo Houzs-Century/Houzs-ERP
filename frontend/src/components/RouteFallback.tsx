@@ -7,10 +7,14 @@ import {
   chunkUrlFrom,
   isDeployStaleEvidence,
   isStaleChunkError,
+  noteChunkFailure,
   probeChunk,
 } from "../lib/staleBuild";
 import { BUILD_ID, isJustReleased } from "../lib/buildId";
-import { hasTypedWork } from "../lib/unsavedWork";
+import { hasTypedWork, hasUnsavedInput } from "../lib/unsavedWork";
+import { leaveGuardActive } from "../lib/leaveGuard";
+import { saveOnTheWay } from "../lib/requestCorrelation";
+import { dropCopyOfEarlierRelease } from "../lib/query-persist";
 
 /**
  * Suspense fallback for lazily-loaded route chunks — a brand-tinted page
@@ -196,6 +200,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
         return;
       }
       if (step === "escalate") {
+        if (this.holdForWork(error)) return;
         if (this.mark("hard", error)) void hardRecover();
         return;
       }
@@ -208,26 +213,32 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
     }
     console.error("[route-crash]", error?.message ?? error, info?.componentStack ?? "");
     reportClientError(error, "route-crash");
+    if (!hasTypedWork() && dropCopyOfEarlierRelease()) defaultReload();
   }
 
   private async recoverFromStaleChunk(error: Error): Promise<void> {
     const url = chunkUrlFrom(error);
-    if (!url) {
-      if (this.mark("hard", error)) void hardRecover();
-      return;
-    }
-    if ((await probeChunk(url)) === "absent") {
+    const gone = !url || (await probeChunk(url)) === "absent";
+    if (this.holdForWork(error)) return;
+    if (gone) {
       if (this.mark("hard", error)) void hardRecover();
       return;
     }
     if (this.mark("soft", error)) defaultReload();
   }
 
+  private holdForWork(error: Error): boolean {
+    if (!hasUnsavedInput() && !leaveGuardActive() && !saveOnTheWay()) return false;
+    noteChunkFailure(error);
+    this.giveUp(error);
+    return true;
+  }
+
   private waitForRelease(error: Error): void {
     // eslint-disable-next-line houzs/no-imperative-timers -- a file of a new release arrives without an event to wait for; cleared by clearReleaseTimer
     this.releaseTimer = window.setTimeout(() => {
       this.releaseTimer = null;
-      if (!hasTypedWork() && markHardRecover("soft", (readRecoverMark()?.waits ?? 0) + 1)) defaultReload();
+      if (!hasUnsavedInput() && markHardRecover("soft", (readRecoverMark()?.waits ?? 0) + 1)) defaultReload();
       else this.giveUp(error);
     }, RELEASE_WAIT_MS);
   }

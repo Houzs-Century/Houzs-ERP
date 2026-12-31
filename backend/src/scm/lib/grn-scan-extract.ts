@@ -187,6 +187,7 @@ export function normalizeGrnExtract(raw: unknown): GrnExtracted {
 export async function callClaudeGrExtract(
   apiKey: string,
   fileBlocks: ContentBlock[],
+  fewShotText: string,
   usage: AiUsageTag,
 ): Promise<GrnExtractCall> {
   let errorMsg: string | null = null;
@@ -215,6 +216,7 @@ export async function callClaudeGrExtract(
             role: 'user',
             content: [
               { type: 'text', text: GR_SYSTEM_PROMPT, cache_control: { type: 'ephemeral', ttl: '1h' } },
+              ...(fewShotText ? [{ type: 'text', text: fewShotText }] : []),
               ...fileBlocks,
               {
                 type: 'text',
@@ -267,4 +269,17 @@ export async function callClaudeGrExtract(
   }
 
   return { parsed, errorMsg, timedOut, claudeText, cacheHit, truncated };
+}
+
+/** The past reads as the reader is shown them. '' when there are none. */
+export function grnExamplesText(rows: Array<{ corrected?: unknown; extracted?: unknown }>): string {
+  const examples = rows
+    .map((row) => (row.corrected ?? row.extracted))
+    .filter((v) => v && typeof v === 'object')
+    .map((v, i) => `EXAMPLE ${i + 1} (a delivery order previously read and confirmed correct):\n${JSON.stringify(v)}`);
+  if (examples.length === 0) return '';
+  return (
+    'Here are past delivery orders read and confirmed by an operator. Use them to match this document\'s layout and coding conventions:\n\n' +
+    examples.join('\n\n')
+  );
 }

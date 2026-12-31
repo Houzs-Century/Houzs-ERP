@@ -40,8 +40,9 @@ export interface VersionCheckOptions {
     navigations in a minute now issues N+1 of those GETs instead of 0.2. */
 export function useVersionCheck(
   { routeKey, intervalMs = 60_000 }: VersionCheckOptions,
-): { updateReady: boolean } {
-  const [updateReady, setUpdateReady] = useState(false);
+): { updateReady: boolean; version: string | null } {
+  const [version, setVersion] = useState<string | null>(null);
+  const updateReady = version !== null;
   const checkNow = useRef<() => void>(() => {});
 
   useEffect(() => {
@@ -50,14 +51,13 @@ export function useVersionCheck(
     let stopped = false;
 
     const check = async () => {
-      if (stopped || document.hidden || updateReady) return;
+      if (stopped || document.hidden) return;
       try {
         const res = await fetch(`/version.json?_=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const latest = latestBuildIdFrom(await res.text());
         if (latest && latest !== boot) {
-          setUpdateReady(true);
-          stopped = true;
+          setVersion(latest);
         }
       } catch {
       }
@@ -79,7 +79,7 @@ export function useVersionCheck(
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
-  }, [intervalMs, updateReady]);
+  }, [intervalMs]);
 
   const mounted = useRef(false);
   useEffect(() => {
@@ -87,5 +87,5 @@ export function useVersionCheck(
     checkNow.current();
   }, [routeKey]);
 
-  return { updateReady };
+  return { updateReady, version };
 }

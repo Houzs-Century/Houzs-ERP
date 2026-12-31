@@ -47,7 +47,7 @@ import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { reverseInventoryForDo, returnDoRacksOnCancel } from './delivery-orders-mfg';
 import { retireDoStockCycle } from '../lib/do-stock-cycle';
-import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
+import { syncSosOnDelivery } from '../lib/delivery-order-sos';
 import { doHasDownstream } from '../lib/downstream-lock';
 import { recordEntityAudit, compactChanges, fieldChange } from '../lib/entity-audit';
 import { hasPositionCapability } from '../../services/positionCapabilities';
@@ -195,12 +195,7 @@ export const revertDeliveryOrderHandler = async (
       /* eslint-disable-next-line no-console */
       console.error('[do-revert] rack return failed:', e);
     }
-    try {
-      await syncSoDeliveredFromDo(sb, [row.so_doc_no], performedBy);
-    } catch (e) {
-      /* eslint-disable-next-line no-console */
-      console.error('[do-revert] so-sync failed:', e);
-    }
+    await syncSosOnDelivery(sb, id, performedBy);
     try {
       const { recomputeAllocationAfterSave } = await import('../lib/stock-allocation-job');
       await recomputeAllocationAfterSave(sb, 'do-revert');
