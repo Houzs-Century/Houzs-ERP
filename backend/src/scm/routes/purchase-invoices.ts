@@ -297,9 +297,6 @@ purchaseInvoices.get('/', async (c) => {
 purchaseInvoices.get('/outstanding-pc-receive-items', outstandingPcReceiveItemsHandler);
 purchaseInvoices.get('/outstanding-grn-items', async (c) => {
   const sb = c.get('supabase');
-  const loaded = await loadOutstandingGrnLines({ sb, scopeQuery: (q) => scopeToCompany(q, c) });
-  if (loaded.error !== null) return c.json({ error: 'load_failed', reason: loaded.error }, 500);
-
   /* Owner 2026-08-06 — re-resolve each line's SUPPLIER fabric code from the
      live fabric_trackings row, exactly as the GRN / PO / SI details already do
      at READ. Without it this picker echoed the variants SNAPSHOT taken when
@@ -308,7 +305,11 @@ purchaseInvoices.get('/outstanding-grn-items', async (c) => {
      current one — the same GRN line read two different ways (found on
      2990-GRN-2608-006: detail KN390-1, picker KN390-2). One batched read,
      fail-soft. */
-  await enrichLinesWithFabricSupplierCode(sb, c, loaded.items);
+  const loaded = await loadOutstandingGrnLines({
+    sb, scopeQuery: (q) => scopeToCompany(q, c),
+    enrichLines: (lines) => enrichLinesWithFabricSupplierCode(sb, c, lines),
+  });
+  if (loaded.error !== null) return c.json({ error: 'load_failed', reason: loaded.error }, 500);
 
   return c.json({ items: loaded.items, truncated: loaded.truncated });
 });

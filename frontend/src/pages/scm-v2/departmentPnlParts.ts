@@ -1,6 +1,7 @@
 
+import { fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { monthEnd } from '../../lib/dateRangePresets';
-import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock, OperatingRate } from '../../vendor/scm/lib/department-queries';
+import type { BoothSetup, ChargeRates, DeptBasis, DeptBlock, OperatingRate, OrdersFrom } from '../../vendor/scm/lib/department-queries';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
 import { chargesOpex } from '../../vendor/shared/opex-rate';
 import type { GridRow } from './reports/FinanceGrid';
@@ -29,6 +30,11 @@ export const BASIS_WORDS: Record<DeptBasis, { name: string; sales: string }> = {
   performance: { name: 'Performance', sales: 'sales orders by SO date' },
   actual: { name: 'Actual', sales: 'sales invoices, as booked' },
 };
+
+/** Which orders count, in words, for a company whose books start on a day (owner 2026-12-30); nothing where every one does. */
+export const ordersFromWords = (day: OrdersFrom): string => (day
+  ? `Only orders sold from ${fmtDate(day)}, the day the books start, are counted: an old order keyed in again after it is left out once marked as old, under Sales on the Department P&L.`
+  : '');
 
 /** What a department's page calls its blocks and their totals. */
 export const departmentBlockWords = (name: string): Record<DeptBlock, { label: string; totalLabel: string }> => ({

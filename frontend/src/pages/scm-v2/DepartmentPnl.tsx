@@ -75,7 +75,7 @@ import { gridSheet, pctOf } from './logisticsColumns';
 import { ALL_TOTAL, allLines, allLinesBy, isAllLaidOut } from './departmentPnlAllLines';
 import { monthsIn, othersHold, othersLeftOut, pageColumns, pageFigures, sumIn, tickedOf, tickedParam, withNames, type PageFigures } from './departmentPnlPage';
 import {
-  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, pctText, rateText, short, spanText, whole,
+  BASIS_WORDS, CHARGES_WORDS, MODES, datesOf, departmentBlockWords, departmentRows, departmentTiles, newestFirst, notAsBooked, ordersFromWords, pctText, rateText, short, spanText, whole,
   withEstimateMeta, type Mode,
 } from './departmentPnlParts';
 import shell from './reports/ReportShell.module.css';
@@ -235,7 +235,6 @@ function nodeRows(at: string, nodes: readonly DeptNode[], cellsOf: (n: DeptNode)
     }));
 }
 const leafKeys = (n: DeptNode): string[] => (n.kind === 'account' ? [n.key ?? n.code ?? n.id] : n.children.flatMap(leafKeys));
-const hasNoLedgerLines = (key: string): boolean => key.startsWith('order:');
 const placesOf = (at: string, nodes: readonly DeptNode[]): Array<[string, RowPlace]> => nodes.flatMap((n) => {
   if (n.kind !== 'account') return placesOf(at, n.children);
   const code = placedBy(n);
@@ -286,6 +285,7 @@ function footOf(p: DepartmentView, at: { orders: PageFigures['orders']; hasSales
   const words: string[] = [];
   if (at.orders) {
     words.push(`Sales and cost of sales are the Performance P&L's own: the sales orders dated in each month (not draft or cancelled), delivered or not, each line's own cost — ${at.orders.counted.toLocaleString('en-US')} orders, ${at.orders.notDelivered.toLocaleString('en-US')} not yet delivered.`);
+    if (p.ordersFrom) words.push(ordersFromWords(p.ordersFrom));
     const other = notAsBooked(p);
     words.push(`Expenses: what the ${p.label} department booked, by journal date${other ? `, ${other}` : ''}.`);
     if (Object.values(p.tree).flat().flatMap(leafKeys).some(isRebateKey)) {
@@ -329,7 +329,7 @@ function DeptView({ p, ticked, apart, mode, split, level, showPct, showCodes, pe
       const whose = units ? units.map(nameOf).join(' + ') : colKey === 'T' ? 'Total' : null;
       return whose ? `${whose} · ${spanText(months)}` : spanText(months);
     };
-    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 || accounts.some(hasNoLedgerLines) ? undefined : (colKey, close) => (
+    const detailIn = (b: PnlBlock): DetailOf => (accounts, title) => (accounts.length === 0 ? undefined : (colKey, close) => (
       <DeptLinesPanel title={title} sub={sub(colKey)} onClose={close}
         ask={{ view: p.dept === 'ga' ? 'ga' : 'dept', basis: p.basis, d: p.dept, block: b, ...datesOf(scope(colKey).months), keys: accounts, showrooms: scope(colKey).units }} />
     ));

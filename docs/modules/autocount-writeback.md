@@ -27,7 +27,7 @@ Switches (`scm.app_config`):
 - `scm.autocount_relink_sweep` (`off` / `plan` / `apply`): a cron stamps provable book line keys onto keyless conversion documents. It queues one keyed edit only when a document becomes fully keyed. 25 documents per slot. Fails closed to off. Needs the write-back switch on as well.
 - `scm.autocount_delivery_date_sweep` (`off` / `plan` / `apply`): INBOUND. Copies book line delivery dates onto SO / DO rows by `linked_ac_dtlkey`; skips blanks, overridden lines and amended headers; 200 writes per slot. Meant to stay off.
 - `AC_SYNC_URL` (`[vars]`): when absent the drain does nothing and rows pile up. `AC_SYNC_KEY` (secret): the host's `X-API-KEY`.
-- Separate things, never "the sync": the inbound pull (`AUTOCOUNT_SYNC_DISABLED`), the legacy `services/autocount.ts` push (hard-coded off) and the finished cutover import.
+- Separate things, never "the sync": the scheduled inbound pull (`AUTOCOUNT_SYNC_DISABLED`; Service Case one-order reads ignore it), the legacy `services/autocount.ts` push (hard-coded off) and the finished cutover import.
 
 ## Permissions
 

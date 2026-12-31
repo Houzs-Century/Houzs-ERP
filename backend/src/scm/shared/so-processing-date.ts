@@ -309,7 +309,7 @@ export const SO_PROCESSING_DATE_AC_UDF = 'PDate' as const;
  * CREATED inside the last 90 days** — newest 6.75 days old, oldest 67.88. A row
  * BORN with the value was given it at create; the ERP has not written it at
  * create since #140; therefore **the POS handover is still sending it, today**.
- * And it is still READ: `routes/reports.ts` selects it into the sales-report
+ * And it is still READ: `lib/so-detail-listing-read.ts` selects it into the sales-report
  * export.
  *
  * WHAT HAPPENED. The 2026-08-18 unification sweep removed the name from all

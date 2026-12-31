@@ -21,6 +21,8 @@ import { syncDocRacks, syncDocRackTakeOff, racksNotInWarehouse, rackLabelsById, 
 import { transferRackChanges } from '../lib/transfer-rack-changes';
 import { canAcknowledgeTransfer, TRANSFER_ACK_REFUSAL, TRANSFER_AWAITING_ACK_SQL } from '../lib/transfer-acknowledge';
 import { badgeCountViaSql, countSql } from '../lib/badge-counts-sql';
+import { createShortageMessage, reopenShortages, type OpenLot } from '../lib/stock-transfer-reopen';
+import { markIdempotencyNoWrite } from '../../middleware/idempotency';
 import { reopenStockTransferHandler } from './stock-transfer-reopen';
 import { canArrangeTransferDelivery, needsDeliveryInput, TRANSFER_ARRANGE_REFUSAL } from '../lib/transfer-delivery-need';
 
@@ -706,6 +708,7 @@ stockTransfers.post('/', async (c) => {
   catch { return c.json({ error: 'invalid_json' }, 400); }
   if (body.status === 'DRAFT') return c.json({ error: 'draft_status_not_supported', message: 'DRAFT was removed in migration 0078.' }, 400);
   const res = await createStockTransfer(c, body);
+  if (res.body.error === 'insufficient_stock') markIdempotencyNoWrite(c);
   return c.json(res.body, res.status);
 });
 
@@ -746,7 +749,7 @@ export async function createStockTransfer(
 
   const wanted = [...new Set([fromWarehouseId, toWarehouseId])];
   const { data: ownWhs, error: whErr } = await db
-    .from('warehouses', companyScope(c)).select('id').in('id', wanted);
+    .from('warehouses', companyScope(c)).select('id, code, name').in('id', wanted);
   if (whErr) return { status: 500, body: { error: 'warehouse_check_failed', reason: whErr.message } };
   if ((ownWhs ?? []).length !== wanted.length) return { status: 404, body: NOT_THIS_COMPANY };
   const rackBad = await transferRackRefusal(db.unscoped('library hand-off: the rack ledger sync filters every read and write by the companyId passed beside it'), createCo.companyId, toWarehouseId, items.map(rackOf));
@@ -768,6 +771,24 @@ export async function createStockTransfer(
       return !t || t.status !== 'ACTIVE' || !t.source_batch_no || t.source_batch_no !== it.relabelTo || Number(it.qty) !== 1;
     });
     if (bad) return { status: 400, body: { error: 'ds_off_invalid', message: `${String(batchOf(bad))}: a DS number can only go back to the batch it was given from, one piece at a time.` } };
+  }
+
+  if (!items.every(givesDs)) {
+    const { data: lots, error: lotErr } = await db.from('v_inventory_lots_open', companyScope(c))
+      .select('item_code, variant_key, batch_no, qty_remaining')
+      .eq('warehouse_id', fromWarehouseId)
+      .in('item_code', [...new Set(items.map((it) => String(it.itemCode)))])
+      .gt('qty_remaining', 0);
+    if (lotErr) return { status: 500, body: { error: 'stock_check_failed', reason: lotErr.message } };
+    const shortages = reopenShortages(items.map((it) => ({
+      item_code: String(it.itemCode), variant_key: (it.variantKey as string | undefined) ?? '', qty: Number(it.qty),
+      batch_no: batchOf(it), strict_batch: takesDsOff(it) || it.strictBatch === true,
+    })), lots as unknown as OpenLot[]);
+    if (shortages.length > 0) {
+      const from = (ownWhs as unknown as Array<{ id: string; code: string | null; name: string | null }>).find((w) => w.id === fromWarehouseId);
+      const warehouse = from?.code ?? from?.name ?? 'The sending warehouse';
+      return { status: 409, body: { error: 'insufficient_stock', warehouse, message: createShortageMessage(warehouse, shortages), shortages } };
+    }
   }
 
   const dsIndex = new Map<number, number>();

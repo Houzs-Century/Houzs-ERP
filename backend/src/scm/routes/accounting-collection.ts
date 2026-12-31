@@ -17,7 +17,7 @@ import { requireActiveCompanyId } from '../lib/companyScope';
 import { paginateAll } from '../lib/paginate-all';
 import { paymentKinds } from '../../acc/order-payment-kind';
 import { readPaymentCharges } from '../lib/payment-charges-read';
-import { buildCollectionMoney, type CollectionPaymentFact, type CompanyLists, type ListOption } from '../lib/collection-money';
+import { buildCollectionMoney, paymentOrders, type CollectionPaymentFact, type CompanyLists, type ListOption } from '../lib/collection-money';
 import { PAYMENT_OPTION_CATEGORIES, type PaymentOptionCategory } from '../lib/payment-vocab';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -31,7 +31,9 @@ type PayRow = {
   method: string | null; merchant_provider: string | null; installment_months: number | null; online_type: string | null;
   refund_pv_id: string | null; converted_from_so_doc_no: string | null; converted_to_so_doc_no: string | null;
 };
-type OrderPayRow = { id: string; so_doc_no: string; amount_sen: number | null; paid_at: string | null; created_at: string | null };
+type OrderPayRow = {
+  id: string; so_doc_no: string; amount_sen: number | null; paid_at: string | null; created_at: string | null; converted_to_so_doc_no: string | null;
+};
 type OrderRow = {
   doc_no: string; status: string | null; debtor_name: string | null; local_total_sen: number | null;
   salesperson_id: string | null; agent: string | null;
@@ -80,7 +82,7 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
     if (error) return failed('orders', error);
     for (const o of (Array.isArray(data) ? data : []) as OrderRow[]) orders.set(o.doc_no, o);
     const all = await paginateAll<OrderPayRow>((f, t) =>
-      sb.from('mfg_sales_order_payments').select('id, so_doc_no, amount_sen, paid_at, created_at')
+      sb.from('mfg_sales_order_payments').select('id, so_doc_no, amount_sen, paid_at, created_at, converted_to_so_doc_no')
         .eq('company_id', companyId).in('so_doc_no', part).order('id').range(f, t));
     if (all.error) return failed('order payments', all.error);
     for (const p of (all.data ?? []) as OrderPayRow[]) onOrders.push(p);
@@ -91,6 +93,17 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
   });
   const paidByEnd = new Map<string, number>();
   for (const p of onOrders) if (dayOf(p) <= to) paidByEnd.set(p.so_doc_no, (paidByEnd.get(p.so_doc_no) ?? 0) + Number(p.amount_sen ?? 0));
+
+  const ordersOf = paymentOrders(onOrders.map((p) => ({
+    id: String(p.id), docNo: p.so_doc_no, day: dayOf(p), createdAt: String(p.created_at ?? ''), amountSen: Number(p.amount_sen ?? 0),
+    movedTo: p.converted_to_so_doc_no,
+  })));
+  const totalOf = new Map([...orders.values()].map((o) => [o.doc_no, Number(o.local_total_sen ?? 0)]));
+  for (const part of chunks([...new Set([...ordersOf.values()].flat())].filter((doc) => !totalOf.has(doc)))) {
+    const { data, error } = await sb.from('mfg_sales_orders').select('doc_no, local_total_sen').eq('company_id', companyId).in('doc_no', part);
+    if (error) return failed('orders money was moved to', error);
+    for (const o of (Array.isArray(data) ? data : []) as Array<Pick<OrderRow, 'doc_no' | 'local_total_sen'>>) totalOf.set(o.doc_no, Number(o.local_total_sen ?? 0));
+  }
 
   const sellerOf = (doc: string): string | null => {
     const id = orders.get(doc)?.salesperson_id;
@@ -143,6 +156,7 @@ export const collectionReport = async (c: Ctx): Promise<Response> => {
       salespersonId: sellerOf(p.so_doc_no), salesperson: sellerName(p.so_doc_no), customer: o?.debtor_name ?? null,
       orderCancelled: String(o?.status ?? '').toUpperCase() === 'CANCELLED',
       orderTotalSen: Number(o?.local_total_sen ?? 0), orderPaidSen: paidByEnd.get(p.so_doc_no) ?? 0,
+      paidOrders: (ordersOf.get(String(p.id)) ?? []).map((docNo) => ({ docNo, totalSen: totalOf.get(docNo) ?? 0 })),
     };
   });
   const salespeople = [...new Set(inPeriod.map((p) => sellerOf(p.so_doc_no)).filter((x): x is string => x != null))]

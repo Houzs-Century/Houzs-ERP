@@ -41,6 +41,9 @@ const OTHER_STAFF = 'staff-other';
 
 type Row = Record<string, any>;
 
+/* A table whose reads fail, when a test sets it. */
+let UNREADABLE: string | null = null;
+
 class FakeQuery {
   private preds: Array<(r: Row) => boolean> = [];
   private op: 'select' | 'update' | 'delete' | 'insert' = 'select';
@@ -86,6 +89,7 @@ class FakeQuery {
     return Promise.resolve({ data: h[0] ?? null, error: h.length ? null : { message: 'no rows' } });
   }
   then(res: (v: any) => any, rej?: (e: any) => any) {
+    if (this.op === 'select' && this.table === UNREADABLE) return Promise.resolve({ data: null, error: { message: 'connection lost' } }).then(res, rej);
     const hit = this.run();
     const payload = this.countMode ? { data: null, count: hit.length, error: null } : { data: hit, error: null };
     return Promise.resolve(payload).then(res, rej);
@@ -280,6 +284,70 @@ describe('post gate — variance threshold now SUBMITS for approval (owner 2026-
     expect(t.stock_takes[0].status).toBe('POSTED');
     expect(t.inventory_movements).toHaveLength(1);
     expect(t.inventory_movements[0].qty).toBe(10);
+  });
+});
+
+describe('stock that moved, or could not be read, while counting', () => {
+  afterEach(() => { UNREADABLE = null; });
+  const move = (o: Row): Row => ({ id: 'mv-1', company_id: CO, warehouse_id: 'w1', item_code: 'CODY', variant_key: '', movement_type: 'OUT', qty: 1, source_doc_type: 'DO', source_doc_id: 'do-1', source_doc_no: 'DO-1', created_at: '2026-12-30T03:00:00.000Z', ...o });
+  /* 10 counted, then one delivered: the system now says 9 and the count is not wrong. */
+  const soldAfter = (o?: Row, take?: Partial<Row>) => {
+    const t = takeFixture(take);
+    Object.assign(t.stock_take_lines[0], { counted_qty: 10, counted_at: '2026-12-30T02:00:00.000Z' });
+    t.inventory_balances[0].qty = 9;
+    t.inventory_movements.push(move(o ?? {}));
+    return t;
+  };
+
+  test('goods delivered after the count are named, and nothing goes back into stock', async () => {
+    const t = soldAfter();
+    const res = await jsonReq(harness(t).app, '/stock-takes/st-1/post', 'PATCH');
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as Row;
+    expect(body.error).toBe('stock_moved_since_count');
+    expect(body.message).toContain('CODY (1 out, DO-1)');
+    expect(String(body.message).length).toBeLessThan(200);
+    expect(t.stock_takes[0].status).toBe('OPEN');
+    expect(t.inventory_movements).toHaveLength(1);
+  });
+
+  test('the person may say the counted figure is still right', async () => {
+    const t = soldAfter();
+    const res = await jsonReq(harness(t).app, '/stock-takes/st-1/post', 'PATCH', { acceptMoved: true });
+    expect(res.status).toBe(200);
+    expect(t.inventory_movements[1]).toMatchObject({ movement_type: 'ADJUSTMENT', qty: 1 });
+  });
+
+  test('the supervisor who approves is asked too, and the count keeps waiting', async () => {
+    const pending = { status: 'PENDING_APPROVAL', submitted_by: OTHER_STAFF };
+    const t = soldAfter({}, pending);
+    const app = harness(t, { perms: ['scm.stock_take.supervise'] }).app;
+    const res = await jsonReq(app, '/stock-takes/st-1/approve', 'PATCH');
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as Row).error).toBe('stock_moved_since_count');
+    expect(t.stock_takes[0].status).toBe('PENDING_APPROVAL');
+    expect(t.inventory_movements).toHaveLength(1);
+    expect((await jsonReq(app, '/stock-takes/st-1/approve', 'PATCH', { acceptMoved: true })).status).toBe(200);
+    expect(t.stock_takes[0].status).toBe('POSTED');
+  });
+
+  test('a movement before the count, of another variant, or in and out again does not stop it', async () => {
+    const before = soldAfter({ created_at: '2026-12-30T01:00:00.000Z' });
+    expect((await jsonReq(harness(before).app, '/stock-takes/st-1/post', 'PATCH')).status).toBe(200);
+    const otherVariant = soldAfter({ variant_key: 'fabric=B' });
+    expect((await jsonReq(harness(otherVariant).app, '/stock-takes/st-1/post', 'PATCH')).status).toBe(200);
+    const undone = soldAfter();
+    undone.inventory_movements.push(move({ id: 'mv-2', movement_type: 'IN' }));
+    expect((await jsonReq(harness(undone).app, '/stock-takes/st-1/post', 'PATCH')).status).toBe(200);
+  });
+
+  test.each(['stock_take_lines', 'inventory_balances', 'inventory_lots', 'inventory_movements'])('%s unreadable: refused, still open, nothing written', async (table) => {
+    const t = soldAfter({ created_at: '2026-12-30T01:00:00.000Z' });
+    UNREADABLE = table;
+    const res = await jsonReq(harness(t).app, '/stock-takes/st-1/post', 'PATCH');
+    expect(res.status).toBe(503);
+    expect(t.stock_takes[0].status).toBe('OPEN');
+    expect(t.inventory_movements).toHaveLength(1);
   });
 });
 

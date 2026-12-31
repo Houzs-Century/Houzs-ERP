@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { ReportSheet } from '../../vendor/scm/lib/report-sheet';
-import { notAsBooked, withEstimateMeta } from './departmentPnlParts';
+import { notAsBooked, ordersFromWords, withEstimateMeta } from './departmentPnlParts';
 
 const rates = (merchandiseBp: number) => ({ gaBp: 800, operationBp: 700, logisticsBp: 300, setupDismantleBp: 100, merchandiseBp });
 const BILLS = "its commission at the month's commission bills (a month with no bill keyed yet at its orders' Event Commission amounts, an estimate)";
@@ -21,6 +21,13 @@ describe('notAsBooked', () => {
     const at = (rateBp: number, above: { sen: number; bp: number } | null) => notAsBooked({ commissionBills: false, rates: rates(0), boothSetup: null, operating: { rateBp, above, accounts: ['900-O001'] } });
     const said = "operating and logistics at the month's rate of sales excluding service in place of their bills";
     expect([at(1600, { sen: 40_000_000, bp: 1400 }), at(1600, null), at(0, { sen: 40_000_000, bp: 1400 }), at(0, null)]).toEqual([said, said, said, '']);
+  });
+});
+
+describe('ordersFromWords', () => {
+  test('the first day whose orders count (owner 2026-12-30); nothing where every one does', () => {
+    expect(ordersFromWords('2026-09-01')).toMatch(/^Only orders sold from 2026\/09\/01, the day the books start, are counted: /);
+    expect(ordersFromWords(null)).toBe('');
   });
 });
 

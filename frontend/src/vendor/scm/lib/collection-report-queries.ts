@@ -11,20 +11,25 @@ import { retryUnlessClientError } from '../../../lib/retryPolicy';
 
 /** One payment; kind: the Cash Flow's Deposit or Balance. chargeSen: what the card money cost; null = card money not
  *  matched yet, 0 = money that costs nothing. orderPaidPct and under (deposits): the order's paid share at the period's
- *  end (null = not read for this payment), and whether it is under the line. */
+ *  end (null = not read for this payment), and whether it is under the line. salesSen: the value of the orders it paid,
+ *  and salesPct its share of that; null for a refund and for money in no total. */
 export type CollectionLine = {
   id: string; docNo: string; paidOn: string; salesperson: string; customer: string | null; kind: 'deposit' | 'balance';
   amountSen: number; chargeSen: number | null; chargePct: number | null; note: string;
   orderPaidPct: number | null; under: boolean;
+  salesSen: number | null; salesPct: number | null;
 };
 /** A salesman, a method, a bank, a plan or a transfer type: its payments added up, then the level under it and its own
  *  payments. amountSen = depositSen + balanceSen. outside: listed in no total (a voucher, a move between orders,
- *  AutoCount money), so the level above leaves it out. under: the orders under the line, each once. */
+ *  AutoCount money), so the level above leaves it out. under: the orders under the line, each once. depositSalesSen /
+ *  balanceSalesSen: the value of the orders the deposits / balances came in on, each once whatever month it was taken in,
+ *  and depositPct / balancePct the money over it (null = no such order). */
 export type CollectionNode = {
   key: string; label: string; outside: boolean;
   payments: number; depositSen: number; balanceSen: number; amountSen: number;
   chargeSen: number; chargePct: number; notMatched: number; notMatchedSen: number;
   under: number;
+  depositSalesSen: number; depositPct: number | null; balanceSalesSen: number; balancePct: number | null;
   children: CollectionNode[]; lines: CollectionLine[];
 };
 /** A view: the groups in its total, the total, and the groups listed but not in it (Deposit and Balance; By salesman

@@ -7,6 +7,7 @@ import { mytDateOf, rangeBoundsMy } from '../lib/my-time';
 import { scopeToCompany, activeCompanyId } from '../lib/companyScope';
 import { stampOrderDeposit } from '../lib/si-list-stamps';
 import { creditNotesOf } from '../lib/si-credit-notes';
+import { LISTING_LINE_COLS, LISTING_ORDER_COLS, LISTING_PAYMENT_COLS, readWholeListing } from '../lib/so-detail-listing-read';
 import { stampSoRefs } from '../lib/so-ref-lookup';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { deriveDisplayBrandingByDoc } from '../lib/so-display-branding';
@@ -61,30 +62,14 @@ reports.get('/sales-order-detail-listing', async (c) => {
 
   const scopeIds = await resolveSalesScopeIds(sb, c.env, c.get('houzsUser')?.id, canViewAllSales(c));
 
-  const { data, error } = await paginateAll((pFrom, pTo) => {
+  const wholeCompany = !scopeIds && !docNo && !itemCode && !debtorCode && sortBy === 'date';
+  const whole = wholeCompany ? await readWholeListing(sb, c) : null;
+  if (whole?.ok === false) return c.json({ error: 'load_failed', reason: whole.reason }, 500);
+
+  const { data, error } = whole?.ok === true ? { data: whole.lines, error: null } : await paginateAll((pFrom, pTo) => {
     let q = sb
       .from('mfg_sales_order_items')
-      .select(`
-        id, doc_no, line_date, debtor_code, debtor_name, agent, item_group, item_code,
-        description, description2, uom, location, qty, unit_price_sen, discount_sen,
-        total_sen, tax_sen, total_inc_sen, venue,
-        branding, remark, cancelled, variants, created_at,
-        unit_cost_sen, line_cost_sen, line_margin_sen,
-        divan_height_inches, leg_height_inches, custom_specials,
-        mfg_sales_orders!inner (
-          doc_no, so_date, debtor_code, debtor_name, agent, branding, venue, ref,
-          phone, address1, address2, address3, address4,
-          currency, status, remark2, remark3, remark4, note,
-          sales_exemption_expiry, approval_code,
-          local_total_sen, deposit_sen,
-          mattress_sofa_sen, bedframe_sen, accessories_sen, others_sen, service_sen,
-          mattress_sofa_cost_sen, bedframe_cost_sen, accessories_cost_sen, others_cost_sen, service_cost_sen,
-          total_cost_sen, total_margin_sen, margin_pct_basis,
-          customer_delivery_date, customer_deliver_by_date, processing_date, target_date,
-          customer_state, customer_country, customer_so_no,
-          hub_name
-        )
-      `);
+      .select(`${LISTING_LINE_COLS}, mfg_sales_orders!inner (${LISTING_ORDER_COLS})`);
     if (docNo)      q = q.ilike('doc_no', `%${docNo}%`);
     if (itemCode)   q = q.ilike('item_code', `%${itemCode}%`);
     if (debtorCode) q = q.eq('debtor_code', debtorCode);
@@ -124,9 +109,9 @@ reports.get('/sales-order-detail-listing', async (c) => {
   const paymentMetaByDoc = new Map<string, PaymentMeta>();
   const approvalCodesByDoc = new Map<string, Array<{ paidAt: string | null; code: string }>>();
   if (docNos.length > 0) {
-    const { data: paymentTotals, error: payErr } = await chunkIn(docNos, (batch, pFrom, pTo) => scopeToCompany(sb
+    const { data: paymentTotals, error: payErr } = whole?.ok === true ? { data: whole.payments, error: null } : await chunkIn(docNos, (batch, pFrom, pTo) => scopeToCompany(sb
       .from('mfg_sales_order_payments')
-      .select('so_doc_no, amount_sen, paid_at, account_sheet, approval_code, collected_by')
+      .select(LISTING_PAYMENT_COLS)
       .in('so_doc_no', batch), c)
       .order('id').range(pFrom, pTo));
     if (payErr) return c.json({ error: 'load_failed', reason: payErr.message }, 500);

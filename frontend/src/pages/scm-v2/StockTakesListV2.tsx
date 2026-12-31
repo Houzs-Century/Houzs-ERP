@@ -21,6 +21,7 @@ import {
   useStockTakes,
   useCancelStockTake,
   useApproveStockTake,
+  type BookStockTake,
   useRejectStockTake,
   type StockTakeRow,
 } from "../../vendor/scm/lib/stock-queries";
@@ -35,6 +36,7 @@ import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { warehouseLabel } from "../../vendor/scm/lib/warehouse-label";
 import { withStatusLabels } from "../../../../shared/src/vendor/scm/lib/status-pill";
 import { stockTakeRowMenu } from "./row-menus";
+import { useAskMovedCount } from "./stock-take-moved";
 
 type StatusTab = "all" | "open" | "pending" | "posted" | "cancelled";
 
@@ -154,6 +156,7 @@ export function StockTakesListV2() {
   const { can } = useAuth();
   const canSupervise = can("scm.stock_take.supervise");
   const approveTake = useApproveStockTake();
+  const askMovedCount = useAskMovedCount();
   const rejectTake = useRejectStockTake();
 
   const status = (params.get("status") ?? "all") as StatusTab;
@@ -254,9 +257,16 @@ export function StockTakesListV2() {
       confirmLabel: "Approve & post",
     });
     if (!proceed) return;
-    approveTake.mutate(r.id, {
+    bookApproved(r.id);
+  };
+  const bookApproved = (take: BookStockTake) => {
+    approveTake.mutate(take, {
       onSuccess: (res) => { void notify({ title: "Approved", body: `${res.movementsWritten ?? 0} adjustment movement${(res.movementsWritten ?? 0) === 1 ? "" : "s"} written.` }); },
-      onError: (err) => { void notify({ title: "Approve failed", body: err instanceof Error ? err.message : "Something went wrong.", tone: "error" }); },
+      onError: async (err) => {
+        const stillRight = await askMovedCount(err);
+        if (stillRight) bookApproved({ id: typeof take === "string" ? take : take.id, acceptMoved: true });
+        if (stillRight === null) void notify({ title: "Approve failed", body: err instanceof Error ? err.message : "Something went wrong.", tone: "error" });
+      },
     });
   };
   const doReject = async (r: StockTakeRow) => {

@@ -13,7 +13,7 @@ import consignmentShapeSrc from '../lib/consignment-order-shape.ts?raw';
 import soEditHeaderSrc from '../lib/so-edit-header.ts?raw';
 import consignmentRoutesSrc from '../routes/consignment-orders.ts?raw';
 import { soRouterSource } from '../../../tests/lib/so-router-source';
-import reportsSrc from '../routes/reports.ts?raw';
+import { LISTING_ORDER_COLS } from '../lib/so-detail-listing-read';
 import orderRulesSrc from './order-rules.ts?raw';
 import orderRulesTestSrc from './order-rules.test.ts?raw';
 import soSaveProblemsTestSrc from './so-save-problems.test.ts?raw';
@@ -35,7 +35,7 @@ const TARGET_DATE_DOORS: readonly (readonly [name: string, src: string, must: st
   ['SO header PATCH maps it', mfgSoSrc, "['targetDate', 'target_date']"],
   ['CO create accepts targetDate', consignmentRoutesSrc, 'target_date: dateOrNull(body.targetDate)'],
   ['CO header PATCH maps it', consignmentRoutesSrc, "['targetDate', 'target_date']"],
-  ['the reports export selects it', reportsSrc, 'target_date'],
+  ['the reports export selects it', LISTING_ORDER_COLS, 'target_date'],
   ['the CO read shape selects it', consignmentShapeSrc, 'target_date'],
 ];
 

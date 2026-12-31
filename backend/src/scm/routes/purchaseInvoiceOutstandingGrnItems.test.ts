@@ -237,6 +237,27 @@ describe('GET /purchase-invoices/outstanding-grn-items', () => {
     expect(body.items).toBeUndefined();
   });
 
+  it('asks for the lines without waiting for the note headers to answer', async () => {
+    const sb = fakeSb(tables([{ n: 1, received: day(1), lines: [{ accepted: 2 }] }, { n: 2, received: day(2), onHold: true, lines: [{ accepted: 2 }] }]), {}, [], [], MAX_ROWS);
+    const order: string[] = [];
+    const watched = { from: (table: string) => {
+      const note = (what: string) => order.push(`${what} ${table}`);
+      const wrap = (q: object): object => new Proxy(q, { get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key === 'then') return (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => {
+          note('ask');
+          return Promise.resolve(target as PromiseLike<unknown>).then((v) => { note('answer'); return v; }).then(ok, no);
+        };
+        return typeof value === 'function' ? (...args: unknown[]) => wrap((value as (...x: unknown[]) => object).apply(target, args)) : value;
+      } });
+      return wrap(sb.from(table) as object);
+    } };
+    const { status, body } = await getPicker(watched as unknown as ReturnType<typeof fakeSb>);
+    expect(status).toBe(200);
+    expect(body.items!.map((i) => i.grnDocNo)).toEqual(['GRN-00001']);
+    expect(order.indexOf('ask grn_items')).toBeLessThan(order.indexOf('answer grns'));
+  });
+
   it('says so when the outstanding-note read stops at its ceiling', async () => {
     const view: Row[] = Array.from({ length: 20_001 }, (_, k) => ({
       id: uuid(0xc, k), status: 'POSTED', is_outstanding: true, company_id: 1, received_at: day(0),

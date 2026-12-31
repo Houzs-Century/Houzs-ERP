@@ -82,7 +82,8 @@ follows the new SLA at once.
   shared, open to all) and AutoCount orders carrying their own or downline's
   name; any other AutoCount order appears only for its whole order or reference
   number, without the phone (`services/assrOrderReach.ts`). `POST
-  /resync-so/:docNo` answers them with the number only.
+  /resync-so/:docNo` answers them with the number only; it works while
+  `AUTOCOUNT_SYNC_DISABLED` is on (that stops only the scheduled pull).
 - `GET /api/assr/lookup-items/:docNo` answers 404 for an order of a company the
   caller is not granted.
 - A case id in the path is digits only; anything else that starts like a number

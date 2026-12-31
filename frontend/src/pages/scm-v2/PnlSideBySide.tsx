@@ -37,6 +37,7 @@ import { statementColumnsTable, type ReportSheet } from '../../vendor/scm/lib/re
 import { useForecast } from '../../vendor/scm/lib/forecast-queries';
 import { usePnlViews, type PnlViewsPayload } from '../../vendor/scm/lib/pnl-views-queries';
 import { ALL_TOTAL } from './departmentPnlAllLines';
+import { ordersFromWords } from './departmentPnlParts';
 import type { PerformanceOn } from './forecastPerformanceView';
 import { keyIn } from './perfVsForecastLines';
 import { usePerfVsForecast } from './usePerfVsForecast';
@@ -246,6 +247,7 @@ export const PnlSideBySideTab = () => {
     : sides.includes('actual') && reads.some((x) => (x.data.estimates?.length ?? 0) > 0);
   const monthsRead = got.filter((x) => x.period !== 'total');
   const noForecast = views.includes('forecast') ? monthsRead.filter((x) => !x.forecast) : [];
+  const ordersFrom = perfReads[0]?.perf.ordersFrom;
   const noForecastText = noForecast.length === monthsRead.length ? period : noForecast.map((x) => x.label).join(', ');
   const error = !enough ? null : perfMode ? pf.error : q.failed > 0 ? q.error : null;
   const loading = enough && error == null && (perfMode ? pf.on !== null && pf.reads == null : !q.complete);
@@ -298,7 +300,7 @@ export const PnlSideBySideTab = () => {
           showPct={showPct}
           showCodes={showCodes}
           finalId="net:net"
-          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${perfMode ? PERF_NOTE[on] : NOTE}${show === 'month' ? MONTH_NOTE : ''}`}
+          note={`${anyEstimate ? `${ESTIMATE_NOTE} ` : ''}${perfMode ? PERF_NOTE[on] : NOTE}${ordersFrom ? ` ${ordersFromWords(ordersFrom)}` : ''}${show === 'month' ? MONTH_NOTE : ''}`}
           drillKey={`${show}|${span.from}|${span.to}|${sides.join(',')}`}
           ariaLabel="All departments, views side by side"
           estimateOf={estimateOf}

@@ -211,7 +211,7 @@ describe('creating a delivery order still deducts, and now lands on Confirmed', 
       const seg = createPath(nth);
       /* A create performs NO transition, so the PATCH handler's copies of these
          never run for it. They must be here, on the create itself. */
-      expect(seg).toContain('syncSoDeliveredFromDo(sb,');
+      expect(seg).toMatch(/syncSosOnDelivery\(sb,|syncSoDeliveredFromDo\(sb,/);
       expect(seg).toContain('maybeSendDeliveryOrderEmail(sb, c.env,');
     },
   );

@@ -47,12 +47,13 @@ export async function loadBoardHead(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm service client
   sb: any,
   source: BoardSource,
-  input: { onlyDocs: string[] | null; band: BandParams; today: string; countDeliveredOnly: boolean; countsOnly: boolean; lap: (name: string) => void },
+  input: { onlyDocs: string[] | null; ownDocs: ReadonlySet<string> | null; band: BandParams; today: string; countDeliveredOnly: boolean; countsOnly: boolean; lap: (name: string) => void },
 ): Promise<{ ok: BoardHeadOut } | { stage: string; err: unknown }> {
-  const { onlyDocs, band, today, countDeliveredOnly, countsOnly, lap } = input;
+  const { onlyDocs, ownDocs, band, today, countDeliveredOnly, countsOnly, lap } = input;
   if (source === 'sql') {
     try {
-      const h = await loadBoardHeadSql(boardSql(c.env), c, { onlyDocs, band, today, countDeliveredOnly, countsOnly }); lap('dp-head-sql');
+      const docs = ownDocs ? (onlyDocs ?? [...ownDocs]).filter((d) => ownDocs.has(d)) : onlyDocs;
+      const h = await loadBoardHeadSql(boardSql(c.env), c, { onlyDocs: docs, band, today, countDeliveredOnly, countsOnly }); lap('dp-head-sql');
       return { ok: { regionCfg: h.regionCfg, whRows: h.warehouses, soRowsRaw: h.soRows, deliveredDoDates: h.deliveredDoDates } };
     } catch (e) { warnSql('head', e); }
   }
@@ -108,7 +109,7 @@ export async function loadBoardMaps(
 ): Promise<{ ok: SoBoardMaps } | { stage: string; err: unknown }> {
   const { docNos, soRows, display, lap } = input;
   let rest = input.rest;
-  if (source === 'sql') {
+  if (source === 'sql' && docNos.length > 0) {
     try {
       const maps = await loadSoBoardMapsSql(boardSql(c.env), c, { docNos, soRows, display }); lap('dp-data-sql');
       return { ok: maps };

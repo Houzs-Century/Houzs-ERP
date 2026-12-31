@@ -15,12 +15,18 @@
 import type { Context } from 'hono';
 import { chunkIn, paginateAll } from './paginate-all';
 import { boardDeliverableByDoc } from './board-deliverable';
-import { scopeToAllowedCompanies } from './companyScope';
+import { companyCodeMap, scopeToAllowedCompanies } from './companyScope';
 import { lorryDosOnly } from './delivery-type';
 import { assrBoardBandSql, assrBoardUnionSql, type AssrBoardUnionRow } from './assr-board-scope';
-import { assrExtraLegsSql, type AssrExtraLegRow } from './assr-extra-legs';
+import { assrExtraLegsSql, synthExtraLegCase, type AssrExtraLegRow } from './assr-extra-legs';
+import { caseIdsOf, ownAssrLegs, ownDpTrips, type OwnJobs } from './delivery-board-own-jobs';
+import { fillDpRowsPostcode } from './postcode-from-address';
+import { eager } from './concurrency';
+import { noteDegradedRead } from './read-failure';
+import { attachDeliveryOrders } from '../../services/assr';
+import { crewNamesOfUser } from '../../services/crewNames';
 import { PROJECT_VENUE_COLS, PROJECT_VENUE_JOIN } from './project-venue-join';
-import { bandDateRanges, type BandNo } from './delivery-board-window';
+import { bandDateRanges, dpBandFilter, type BandNo } from './delivery-board-window';
 import type { ProjectCrewRow } from '../../services/projects';
 import type { DeliveryOrderExecRow } from '../routes/delivery-planning-fields';
 import type { Env, Variables } from '../env';
@@ -184,50 +190,99 @@ export function kickOffSubBoardReads(
   band: BandNo | null,
   today: string,
   display: boolean,
+  own: OwnJobs | null,
 ) {
+  const nobody: ReadonlySet<string> = new Set();
   if (skip) {
     const none = Promise.resolve({ err: SUB_BOARD_SKIPPED } as const);
-    return { assrRowsP: none, assrExtraP: none, dpResP: none, projRowsP: none };
+    return { assrCasesP: none, dpRowsP: none, projRowsP: none, mineP: eager(Promise.resolve({ assrLegs: nobody, dpTripIds: nobody, crewNames: [] as string[] })) };
   }
+  const knownCases = own?.known ? [...caseIdsOf(own.assrLegs)] : null;
+  const onlyKnown = knownCases ? `\n          AND assr_cases.id IN (${knownCases.map(Number).join(', ')})` : '';
+  const noAssr = knownCases?.length === 0;
   const assrRowsP = (async () => {
     try {
-      const { sql, binds } = assrBoardBandSql(assrBoardUnionSql(c, recentClosedSince), band, today);
-      const text = display ? sql : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`;
+      if (noAssr) return { ok: [] as AssrBoardUnionRow[] } as const;
+      const { sql, binds } = assrBoardBandSql(`${assrBoardUnionSql(c, recentClosedSince)}${onlyKnown}`, band, today);
+      const text = display ? `${sql} ORDER BY assr_cases.id` : `SELECT ${ASSR_COUNT_COLS} FROM (${sql}) cases`;
       const stmt = c.env.DB.prepare(text);
-      return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<AssrBoardUnionRow>() } as const;
+      return { ok: (await (binds.length ? stmt.bind(...binds) : stmt).all<AssrBoardUnionRow>()).results } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
   const assrExtraP = (async () => {
     try {
-      return { ok: await c.env.DB.prepare(assrExtraLegsSql(c, recentClosedSince)).all<AssrExtraLegRow>() } as const;
+      if (noAssr) return [];
+      return (await c.env.DB.prepare(`${assrExtraLegsSql(c, recentClosedSince)}${onlyKnown} ORDER BY l.id`).all<AssrExtraLegRow>()).results;
+    } catch (e) { noteDegradedRead('assr_extra_legs', e); return []; }
+  })();
+
+  const assrLegsP = eager(assrRowsP.then(async (r) =>
+    (!own || 'err' in r ? nobody : ownAssrLegs(sb, own, [...r.ok, ...await assrExtraP].flatMap((a) => (a.id == null ? [] : [Number(a.id)]))))));
+
+  const assrCasesP = (async () => {
+    try {
+      const rows = await assrRowsP;
+      if ('err' in rows) return { err: rows.err } as const;
+      const extra = await assrExtraP;
+      const mine = own ? caseIdsOf((await assrLegsP)()) : null;
+      const shown = <T extends { id: number | null }>(all: T[]) => (mine ? all.filter((a) => mine.has(Number(a.id))) : all);
+      const columnRows = shown(rows.ok);
+      const extraRaw = shown(extra);
+      const extraRows = extraRaw.map(synthExtraLegCase);
+      const codeMap = companyCodeMap(c);
+      const cases = [...columnRows, ...extraRows];
+      for (const a of cases) a.company_code = codeMap.get(Number(a.company_id)) ?? null;
+      if (display) await attachDeliveryOrders(c.env, cases);
+      return { ok: { columnRows, extraRows, extraRaw } } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
-  const dpResP = (async () => {
+  const dpReadP = (async () => {
     try {
+      if (own?.known && own.dpTripIds.size === 0) return { ok: [] as Array<Record<string, unknown>> } as const;
       const dpRes = await paginateAll<Record<string, unknown>>((from, to) => scopeToAllowedCompanies(
-        sb.from('dp_orders')
+        dpBandFilter(sb.from('dp_orders')
           .select('id, dp_no, job_type, party_name, contact_name, contact_phone, address1, address2, address3, address4, city, postcode, state, requested_date, status, trip_id, delivery_message_status, time_range, remark, from_name')
           .is('so_doc_no', null).is('assr_case_id', null).is('do_id', null)
           // Keep CANCELLED off the board, but KEEP DELIVERED (owner 2026-10-21: a
           // finished DP job belongs on the Delivered tab, not hidden).
-          .neq('status', 'CANCELLED')
+          .neq('status', 'CANCELLED'), band, today)
           .order('id'),
         c,
       ).range(from, to));
       if (dpRes.error) throw dpRes.error;
-      return { ok: dpRes } as const;
+      return { ok: dpRes.data ?? [] } as const;
+    } catch (e) { return { err: e } as const; }
+  })();
+
+  const dpTripsP = eager(dpReadP.then((r) =>
+    (!own || 'err' in r ? nobody : ownDpTrips(sb, own, r.ok.flatMap((d) => (d.trip_id ? [String(d.trip_id)] : []))))));
+
+  const dpRowsP = (async () => {
+    try {
+      const read = await dpReadP;
+      if ('err' in read) return { err: read.err } as const;
+      const mine = own ? (await dpTripsP)() : null;
+      const rows = mine ? read.ok.filter((d) => mine.has(String(d.trip_id ?? ''))) : read.ok;
+      await fillDpRowsPostcode(sb, rows);
+      return { ok: rows } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
   const projRowsP = (async () => {
     try {
       const { sql, binds } = projectUnionSql(band, today, display);
-      const stmt = c.env.DB.prepare(sql);
+      const stmt = c.env.DB.prepare(display ? `${sql} ORDER BY p.id` : sql);
       return { ok: await (binds.length ? stmt.bind(...binds) : stmt).all<ProjectBoardRow>() } as const;
     } catch (e) { return { err: e } as const; }
   })();
 
-  return { assrRowsP, assrExtraP, dpResP, projRowsP };
+  const crewNamesP = eager(projRowsP.then((r) => {
+    const user = c.get('houzsUser');
+    return !own || 'err' in r || !r.ok.results.length ? [] : crewNamesOfUser(c.env, Number(user?.id), user?.name ?? null);
+  }));
+  const mineP = eager((async () => ({ assrLegs: (await assrLegsP)(), dpTripIds: (await dpTripsP)(), crewNames: (await crewNamesP)() }))());
+
+  return { assrCasesP, dpRowsP, projRowsP, mineP };
 }

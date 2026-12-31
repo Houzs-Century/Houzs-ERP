@@ -47,6 +47,23 @@ describe('findSkuUsage — where a code is already spent', () => {
       .toMatchObject({ ok: true, usage: { where: 'a stock movement' } });
   });
 
+  test('a code only on a consignment order is used, with its doc no', async () => {
+    const sb = fakeSb({ consignment_sales_order_items: [{ item_code: 'CONS-1', doc_no: 'CSO-1' }] });
+    expect(await findSkuUsage(sb, 'CONS-1'))
+      .toEqual({ ok: true, usage: { where: 'a consignment order', doc: 'CSO-1' } });
+  });
+
+  test('a code only counted in a stock take is used', async () => {
+    const sb = fakeSb({ stock_take_lines: [{ item_code: 'COUNT-1' }] });
+    expect(await findSkuUsage(sb, 'COUNT-1'))
+      .toEqual({ ok: true, usage: { where: 'a stock take', doc: null } });
+  });
+
+  test('a failure on a newly checked table refuses too', async () => {
+    const verdict = await findSkuUsage(fakeSb({}, { warehouse_rack_items: { message: 'timeout' } }), 'X-1');
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining('warehouse_rack_items') });
+  });
+
   test('an empty code is not a probe at all', async () => {
     expect(await findSkuUsage(fakeSb({}), '')).toEqual({ ok: true, usage: null });
   });

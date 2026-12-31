@@ -22,6 +22,13 @@ export type DayLoad = 'ready' | 'loading' | 'failed';
 export const loadOf = (read: { data: unknown; isError: boolean }): DayLoad =>
   read.data !== undefined ? 'ready' : read.isError ? 'failed' : 'loading';
 
+export type ListRead = { load: DayLoad; retry: () => void };
+
+export const listReadOf = (read: { data: unknown; isError: boolean; refetch: () => unknown }): ListRead => ({
+  load: loadOf(read),
+  retry: () => void read.refetch(),
+});
+
 /** The day's lorry runs, drops and counts for Last Mile, from the same feeds on the desktop board and on a phone. */
 export function useLastMileDay(date: string, warehouseId: string) {
   const query = useFleetDay({ date, warehouseId: warehouseId || null });
@@ -36,8 +43,10 @@ export function useLastMileDay(date: string, warehouseId: string) {
     if (tripsLoad === 'failed') void query.refetch();
     if (ordersLoad === 'failed') board.refetch();
   };
-  const { data: drivers = [] } = useDrivers();
-  const { data: lorries = [] } = useLorries();
+  const driversQuery = useDrivers();
+  const lorriesQuery = useLorries();
+  const { data: drivers = [] } = driversQuery;
+  const { data: lorries = [] } = lorriesQuery;
   const progressMap = useJobProgressMap(true);
   const clock = useMemo(() => dayClockOf(date, new Date()), [date]);
   const lorryRows = useMemo(() => lorryRowsOf(boardOrders, date), [boardOrders, date]);
@@ -66,7 +75,7 @@ export function useLastMileDay(date: string, warehouseId: string) {
     () => runs.map((r) => (r.lorryId && gpsLeftByLorry.has(r.lorryId) ? { ...r, status: 'ON_THE_WAY' as const } : r)),
     [runs, gpsLeftByLorry],
   );
-  return { query, load, ordersLoad, reload, trips, board, boardOrders, drivers, lorries, progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps };
+  return { query, load, ordersLoad, reload, trips, board, boardOrders, drivers, lorries, driversRead: listReadOf(driversQuery), lorriesRead: listReadOf(lorriesQuery), progressMap, clock, lorryRows, statusByRef, dayDocs, runs, stats, gpsLeftByLorry, runsByGps };
 }
 
 /** Where the day's stops are and each lorry's numbered route through them; asks the server only while enabled. */

@@ -700,6 +700,7 @@ export const settlementUpload = guard(async (c) => {
     acquirerCode,
     rows: decisions.length,
     skippedLines: stmt.skippedLines,
+    chargeLines: stmt.chargeLines,
     /* Lines already on another report of this acquirer, left out of this
        batch, each with the report and line they are on (docs/bugs/0823). */
     alreadyOnReport: dedupe.alreadyOn.length,

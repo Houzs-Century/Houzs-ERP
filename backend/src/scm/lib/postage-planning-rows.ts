@@ -35,7 +35,7 @@ async function boardPass(c: Ctx, onlyDocs: string[] | null, display: boolean) {
   const sb = c.get('supabase');
   const source = boardSourceOf(c) === 'sql' ? 'sql' : 'rest';
   const today = todayMyt();
-  const head = await loadBoardHead(c, sb, source, { onlyDocs, band: null, today, countDeliveredOnly: false, countsOnly: !display, lap: noLap });
+  const head = await loadBoardHead(c, sb, source, { onlyDocs, ownDocs: null, band: null, today, countDeliveredOnly: false, countsOnly: !display, lap: noLap });
   if ('err' in head) return head;
   const houzs = houzsCompanyId(c);
   const soRows = head.ok.soRowsRaw.filter((r: SoHeaderRow) => Number(r.company_id) === houzs

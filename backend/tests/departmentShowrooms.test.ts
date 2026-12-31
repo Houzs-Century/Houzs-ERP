@@ -6,7 +6,8 @@
      • an Exhibition for the fairs, and the showrooms named; a company selling at fairs and one with
        no Showroom project are as they were;
      • Exhibition, the Showroom and G&A add up to what the company made before they were told
-       apart, the showrooms add up to the Showroom, each figure opens to lines adding up to it;
+       apart, the showrooms add up to the Showroom, each figure opens to lines adding up to it,
+       All's too, sales and cost of sales to the orders of the place (owner 2026-12-30);
      • the rent account's showroom: Finance's right, checked, saved whole, read back;
      • operating and logistics at the month's rate of each place's own sales, a second rate for the
        whole of a month above an amount (owner 2026-12-29), in place of their bills;
@@ -28,6 +29,7 @@ import { NO_PURCHASES } from '../src/scm/shared/forecast-pnl';
 import { loadFairSetup } from '../src/scm/lib/forecast-fairs';
 import { readPlaceSales } from '../src/scm/lib/forecast-place-orders';
 import { loadForecastAccounts } from '../src/scm/routes/accounting-forecast';
+import { openAll } from './lib/departmentFigures';
 
 const CO = 2;
 const SHOP_PLAN = { departments: ['showroom', 'ga'], selling: 'showroom', folds: { exhibition: 'showroom', operation: 'showroom', logistics: 'showroom' } };
@@ -232,6 +234,9 @@ describe('Performance, the showrooms told apart', () => {
       expect(own).toHaveLength(3);
       for (const k of FIGURES) expect(own.reduce((a: number, x: any) => a + x[k], 0), `${m.month} ${k}`).toBe(m[k]);
     }
+    const { opened, wrong } = await openAll(h.get, '/lines', all, RANGE);
+    expect(wrong).toEqual([]);
+    expect(opened).toBeGreaterThan(30);
   });
 
   test('every figure opens to its lines: a showroom, several, the Showroom, Exhibition', async () => {
@@ -239,7 +244,7 @@ describe('Performance, the showrooms told apart', () => {
     const shop = await pageOf(h, 'showroom');
     const range = (m: string) => `&from=${m}-01&to=${m === '2026-09' ? '2026-09-30' : '2026-10-31'}`;
     let checked = 0;
-    for (const block of ['otherIncome', 'expenses', 'taxation'] as const) {
+    for (const block of BLOCKS) {
       for (const n of leaves(shop.showrooms.tree[block])) {
         for (const pick of [['10'], ['11'], ['others'], ['10', 'others'], ['10', '11', 'others']]) {
           for (const m of MONTHS) {
@@ -260,7 +265,10 @@ describe('Performance, the showrooms told apart', () => {
         expect((await h.get(`/lines?view=${d === 'ga' ? 'ga' : 'dept'}&d=${d}&block=expenses&keys=${n.key ?? n.code}${RANGE}`)).body.totalSen, `${d} ${n.code}`).toBe(n.amountSen);
       }
     }
-    expect((await h.get(`/lines?view=dept&d=exhibition&block=tradingIncome&keys=order:sofa${RANGE}`)).body.error).toBe('from_orders');
+    const sold = async (q: string) => (await h.get(`/lines?view=dept&${q}&block=tradingIncome&keys=order:sofa,order:bedframe${RANGE}`)).body.lines.map((l: any) => [l.doc, l.dept, l.sen]);
+    expect(await sold('d=exhibition')).toEqual([['SO-F1', 'exhibition', 3_000_000], ['SO-F2', 'exhibition', 500_000]]);
+    expect(await sold('d=showroom&showrooms=10')).toEqual([['SO-E1', 'showroom', 1_000_001], ['SO-E2', 'showroom', 2_000_000]]);
+    expect(await sold('d=showroom&showrooms=11,others')).toEqual([['SO-W1', 'showroom', 750_000], ['SO-X1', 'showroom', 40_000]]);
     expect((await h.get(`/lines?view=dept&d=showroom&showrooms=99&block=expenses&keys=900-A001${RANGE}`)).body.error).toBe('bad_showroom');
   });
 
@@ -273,6 +281,9 @@ describe('Performance, the showrooms told apart', () => {
     expect(cellsOf((await pageOf(h, 'ga')).tree.costOfSales, '601-0009')).toEqual({ '2026-10': 4_600 });
     const { body } = await h.get(`/lines?view=ga&d=ga&block=costOfSales&keys=601-0009${RANGE}`);
     expect([body.totalSen, body.lines.map((l: any) => l.id).sort()]).toEqual([4_600, ['samples', 'samples-east']]);
+    const all = (await h.get(`/all?dbasis=performance${RANGE}`)).body;
+    expect(cellsOf(all.blocks.costOfSales, '601-0009')).toEqual({ ga: 4_600, total: 4_600 });
+    expect((await openAll(h.get, '/lines', all, RANGE)).wrong).toEqual([]);
   });
 
   test("a cost not recorded yet stands at last month's amount where last month's lines were, a fair's while one is on", async () => {
@@ -289,7 +300,9 @@ describe('Performance, the showrooms told apart', () => {
     const over = harness(world(books));
     expect((await pageOf(over, 'exhibition', nov)).estimated).toEqual({});
     expect((await pageOf(over, 'showroom', nov)).showrooms.estimated).toMatchObject({ '900-S100': { 'others|2026-11': 15_000 }, '900-T009': { '11|2026-11': 640, 'others|2026-11': 730 + 5_400 + 111 + 820 } });
-    expect((await h.get(`/all?dbasis=performance${nov}`)).body.totals.total).toEqual((await harness(world(books), projectsDb([])).get(`/all?dbasis=performance${nov}`)).body.totals.total);
+    const all = (await h.get(`/all?dbasis=performance${nov}`)).body;
+    expect(all.totals.total).toEqual((await harness(world(books), projectsDb([])).get(`/all?dbasis=performance${nov}`)).body.totals.total);
+    expect((await openAll(h.get, '/lines', all, nov)).wrong).toEqual([]);
   });
 
   test('merchandise stands in place of the terminal charges in each place, at the rate of its own sales', async () => {
@@ -301,6 +314,7 @@ describe('Performance, the showrooms told apart', () => {
     expect(cellsOf(shop.showrooms.tree.expenses, '900-T009')).toEqual({ '10|2026-09': 20_000, '10|2026-10': 40_000, '11|2026-10': 15_000, 'others|2026-10': 800 });
     const lines = async (q: string) => (await h.get(`/lines?view=dept&${q}&block=expenses&keys=900-T009${RANGE}`)).body.totalSen;
     expect([await lines('d=exhibition'), await lines('d=showroom'), await lines('d=showroom&showrooms=10,others')]).toEqual([70_000, 75_800, 60_800]);
+    expect((await openAll(h.get, '/lines', (await h.get(`/all?dbasis=performance${RANGE}`)).body, RANGE)).wrong).toEqual([]);
   });
 
   test("every read is the company's own", async () => {
@@ -375,6 +389,11 @@ describe("operating and logistics at the month's rate (owner 2026-12-29: 「应�
     for (const q of ['d=showroom', 'd=exhibition', 'd=showroom&showrooms=10']) expect((await lines(`${q}&keys=900-T005`)).lines, q).toEqual([]);
     const ga = (await h.get(`/lines?view=ga&d=ga&block=expenses&keys=900-O001,900-T008${RANGE}`)).body;
     expect(ga.lines.map((l: any) => l.id)).toEqual(['gifts']);
+    const total = (await h.get(`/lines?view=all&d=all&block=expenses&keys=900-O001,900-T005${RANGE}`)).body;
+    expect(total.lines.map((l: any) => [l.id, l.dept, l.sen])).toEqual([
+      ['rate:900-O001:2026-09:showroom', 'showroom', 160_000], ['rate:900-O001:2026-10:exhibition', 'exhibition', 490_000], ['rate:900-O001:2026-10:showroom', 'showroom', 390_600],
+    ]);
+    expect((await openAll(h.get, '/lines', await allOf(h), RANGE)).wrong).toEqual([]);
   });
 
   test('one rate whatever the month sold; at 0% the bills stand as booked, where they are written', async () => {
@@ -488,6 +507,30 @@ describe("the Forecast P&L's Performance by place (owner 2026-12-28: 「performa
     const { '500-0001': _a, '500-0003': _b, '601-0001': _c, '601-0003': _d, ...rest } = d.lines;
     expect(rest).toEqual(expected);
     expect(Object.keys(expected).length).toBeGreaterThan(4);
+  });
+
+  test("each average is a month's part of the lines it opens: an account's, with its products' orders where it is their sales or cost (owner 2026-12-30)", async () => {
+    const h = harness(shop());
+    const d = (await h.get('/forecast/departments')).body.departments;
+    const lines = async (at: string, block: string, key: string): Promise<number> => (await h.get(`/lines?${at}&dbasis=performance&block=${block}&keys=${key}${WINDOW}`)).body.totalSen;
+    const third = (sen: number) => Math.sign(sen) * Math.round(Math.abs(sen) / 3);
+    const columnAt = (key: string) => (['10', '11', 'others'].includes(key) ? `view=dept&d=showroom&showrooms=${key}` : key === 'none' ? 'view=all&d=none' : `view=dept&d=${key}`);
+    const all = (await h.get(`/all?dbasis=performance${WINDOW}`)).body;
+    const blockOf = new Map(BLOCKS.flatMap((b) => leaves(all.blocks[b]).map((n: any) => [n.code, b] as const)));
+    let read = 0;
+    for (const [code, averages] of Object.entries<Record<string, number>>(d.lines)) {
+      const on = Object.entries<{ sales: string; cost: string }>(d.places.groups);
+      const [side, block] = on.some(([, g]) => g.sales === code) ? ['sales', 'tradingIncome'] as const : on.some(([, g]) => g.cost === code) ? ['cost', 'costOfSales'] as const : [null, blockOf.get(code)!] as const;
+      const keys = [code, ...on.filter(([, g]) => side !== null && g[side] === code).map(([group]) => `order:${group}`)];
+      for (const [key, average] of Object.entries(averages)) {
+        const parts = await Promise.all(keys.map((k) => lines(columnAt(key), block, k)));
+        expect(parts.reduce((x, sen) => x + third(sen), 0), `${code} ${key}`).toBe(average);
+        read += 1;
+      }
+      const whole = await lines('view=all&d=all', block, keys.join(','));
+      expect(whole, code).toBe((await Promise.all(d.columns.map((c: any) => lines(columnAt(c.key), block, keys.join(','))))).reduce((x: number, sen: number) => x + sen, 0));
+    }
+    expect(read).toBeGreaterThan(10);
   });
 
   test('every place pays G&A its rate; a cost with no average goes where its account does', async () => {
