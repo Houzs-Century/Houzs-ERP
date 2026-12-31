@@ -27,9 +27,9 @@ import { Button } from '@2990s/design-system';
 import { activeOptions, maintPickerValues } from '@2990s/shared';
 import {
   AMENDMENT_STATUS, APPLICATION_LABEL, REQUEST_STATUS, amendLinesText, mayAmend, useDecideProductRequestAmendment, useProductRequestAmendments, type ProductRequestAmendment, REQUEST_TYPE_LABEL, awaitsPurchaser, emptyRequestLine, lineProductText, lineToInput, linesNeedingModel,
-  mayClose, mayRaisePco, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, requestMatchesSearch, requesterMayChange, specText, totalQty,
+  mayClose, mayRaisePco, mayReopen, needsModel, pcoNewFromRequestPath, poNewFromRequestPath, productText, reopenText, requestMatchesSearch, requesterMayChange, specText, totalQty,
   fetchProductRequestFileBlobUrl, useApproveProductRequest, useBulkApproveProductRequests, useCloseProductRequest, useCreateModelFromRequest, useCreateProductRequest, useDeleteProductRequestFile, useLinkSkuToRequestLine,
-  useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
+  useProductRequest, useProductRequestFiles, useProductRequestSupplierOptions, useProductRequests, useRejectProductRequest, useReopenProductRequest, useUpdateProductRequest, useUploadProductRequestFile, useWithdrawProductRequest,
   type ProductRequest, type ProductRequestApplication, type ProductRequestInput, type ProductRequestLine, type ProductRequestLineInput, type ProductRequestType,
 } from '../../vendor/scm/lib/product-request-queries';
 import { useMfgProducts, useMaintenanceConfig, mfgCategoryLabel } from '../../vendor/scm/lib/mfg-products-queries';
@@ -119,6 +119,7 @@ export const ProductRequests = () => {
   const pickedRows = useMemo(() => visible.filter((r) => picked.has(r.id) && awaitsPurchaser(r)), [visible, picked]);
   const reject = useRejectProductRequest();
   const close = useCloseProductRequest();
+  const reopen = useReopenProductRequest();
 
   const columns = useMemo<Column<ProductRequest>[]>(() => [
     { key: 'no', label: 'No.', render: (r) => <button type="button" onClick={() => setOpenId(r.id)} style={{ ...linkBtn, ...mono }}>{r.request_no}</button>, getValue: (r) => r.request_no },
@@ -213,6 +214,9 @@ export const ProductRequests = () => {
     if (!ok) return;
     close.mutate({ id: r.id });
   };
+  const onReopen = async (r: ProductRequest) => {
+    if (await askConfirm({ title: `Reopen ${r.request_no}?`, body: reopenText(r), confirmLabel: 'Reopen request' })) reopen.mutate({ id: r.id });
+  };
 
   return (
     <div className="space-y-4">
@@ -306,6 +310,9 @@ export const ProductRequests = () => {
               )}
               {approver && mayClose(detail) && (
                 <Button variant="ghost" size="sm" onClick={() => void onClose(detail)} disabled={close.isPending}>Close request</Button>
+              )}
+              {approver && mayReopen(detail) && (
+                <Button variant="secondary" size="sm" onClick={() => void onReopen(detail)} disabled={reopen.isPending}>Reopen request</Button>
               )}
               {detail.pco && (
                 <Link to={`/scm/purchase-consignment-orders/${detail.pco.id}`} style={{ fontSize: 'var(--fs-12)', color: 'var(--c-orange)' }}>Open {detail.pco.pcNumber} →</Link>

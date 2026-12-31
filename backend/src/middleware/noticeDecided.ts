@@ -8,7 +8,7 @@ const DECIDES = [
   /^\/api\/scm\/(mfg-sales-orders|mfg-purchase-orders)\/[^/]+\/cancel-request\/(approve|reject|withdraw)$/,
   /^\/api\/scm\/payment-backdate-requests\/[^/]+\/(approve|reject)$/,
   /^\/api\/scm\/mfg-sales-orders\/[^/]+\/payment-backdate-requests\/[^/]+\/withdraw$/,
-  /^\/api\/scm\/product-requests\/[^/]+(\/(approve|reject|withdraw|close))?$/,
+  /^\/api\/scm\/product-requests\/[^/]+(\/(approve|reject|withdraw|close|reopen))?$/,
   /^\/api\/scm\/payment-vouchers\/[^/]+\/(check|approve|reject|withdraw|post|cancel)$/,
   /^\/api\/attendance\/(ot|punch-fix|leave)\/[^/]+(\/review)?$/,
   /^\/api\/hr\/overtime(\/|$)/,

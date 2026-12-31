@@ -59,7 +59,7 @@ import { notifyProductRequest } from '../../services/productRequestNotify';
 import { activeProductCategories, isMfgProductCategory, type ProductCategory } from '../shared/product-categories';
 import { loadProductCategories } from '../lib/product-category-registry';
 import {
-  PRODUCT_REQUEST_APPLICATIONS, PRODUCT_REQUEST_TYPES, canTransition, defaultSkuCode, linesRefusal, orderFromRequestRefusal, productRefusal, requesterMayChange,
+  PRODUCT_REQUEST_APPLICATIONS, PRODUCT_REQUEST_TYPES, canReopen, canTransition, defaultSkuCode, linesRefusal, orderFromRequestRefusal, productRefusal, reopenedStatus, requesterMayChange,
   type ProductRequestStatus,
 } from '../shared/product-request';
 
@@ -742,6 +742,41 @@ export const closeProductRequestHandler = async (c: any): Promise<Response> => {
   return c.json({ ok: true });
 };
 productRequests.post('/:id/close', closeProductRequestHandler);
+
+export const reopenProductRequestHandler = async (c: any): Promise<Response> => {
+  if (!isApprover(c)) return c.json(NO_PERM, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const found = await loadVisible(c, c.req.param('id'));
+  if ('resp' in found) return found.resp;
+  const r = found.req;
+  if (!canReopen(String(r.status) as ProductRequestStatus)) {
+    return c.json({ error: 'bad_transition', message: `${r.request_no} is ${statusWords(r.status)} — only a closed request is reopened.` }, 409);
+  }
+  const linked = await withLinks(c, co.companyId, [r]);
+  if ('resp' in linked) return linked.resp;
+  const { pco, po } = linked.rows[0];
+  const pcoLive = pco != null && pco.status !== 'CANCELLED';
+  const poLive = po != null && po.status !== 'CANCELLED';
+  const to = reopenedStatus(pcoLive ? 'PCO' : poLive ? 'PO' : null);
+  const sb = c.get('supabase');
+  const pf = await assertAuditWritable(sb, { entityType: 'PRODUCT_REQUEST', entityId: String(r.id), action: 'UPDATE', companyId: co.companyId });
+  if (!pf.ok) return c.json(auditUnavailableBody(), 409);
+  const moved = await moveStatus(c, co.companyId, r, to, { pco_id: pcoLive ? r.pco_id : null, po_id: poLive ? r.po_id : null });
+  if ('resp' in moved) return moved.resp;
+  await recordEntityAudit(sb, {
+    entityType: 'PRODUCT_REQUEST', entityId: String(r.id), entityDocNo: r.request_no, action: 'UPDATE',
+    actor: c.get('houzsUser'), companyId: co.companyId, statusSnapshot: to,
+    fieldChanges: compactChanges([
+      fieldChange('status', 'CLOSED', to),
+      fieldChange('pcoNumber', pco?.pcNumber ?? null, pcoLive ? pco.pcNumber : null),
+      fieldChange('poNumber', po?.poNumber ?? null, poLive ? po.poNumber : null),
+    ]),
+    note: 'Reopened',
+  });
+  return c.json({ ok: true, status: to });
+};
+productRequests.post('/:id/reopen', reopenProductRequestHandler);
 
 export const linkPurchaseOrderHandler = async (c: any): Promise<Response> => {
   if (!isApprover(c)) return c.json(NO_PERM, 403);

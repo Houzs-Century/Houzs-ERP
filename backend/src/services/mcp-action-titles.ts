@@ -843,6 +843,7 @@ export const ACTION_TITLES: Record<string, ActionTitle> = {
   "POST /api/scm/product-requests/:id/lines/:lineId/link-sku": "Link a line to an existing product on product request {x}",
   "POST /api/scm/product-requests/:id/link-po": "Link a PO to product request {x}",
   "POST /api/scm/product-requests/:id/reject": "Reject product request {x}",
+  "POST /api/scm/product-requests/:id/reopen": "Reopen closed product request {x}",
   "POST /api/scm/product-requests/:id/withdraw": "Withdraw product request {x}",
   "POST /api/scm/product-requests/amendments": "Ask for a change to a product request",
   "PATCH /api/scm/product-requests/amendments/:id/approve": "Approve a change to a product request {x}",

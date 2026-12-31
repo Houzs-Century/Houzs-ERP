@@ -448,6 +448,43 @@ describe('product request — the new Models, then the PC Order', () => {
     expect((await loadRequestForPco(sb as never, CO, id)).ok).toBe(true);
   });
 
+  test('a request closed by mistake is reopened by the Purchaser (2990-PDR-2612-003): onto its live order, or APPROVED when that order is gone', async () => {
+    const sb = world();
+    const id = String(((await as(sb, AMY)('/product-requests', 'POST', { ...NEW_SOFA, lines: [LINE_5530] })).body.request as Row).id);
+    const purchaser = as(sb, PURCHASER);
+    const reopen = (who = purchaser) => who(`/product-requests/${id}/reopen`, 'POST', {});
+    expect((await purchaser(`/product-requests/${id}/approve`, 'POST', {})).status).toBe(200);
+    expect((await reopen()).body).toMatchObject({ error: 'bad_transition', message: expect.stringContaining('only a closed request is reopened') });
+
+    await purchaser(`/product-requests/${id}/close`, 'POST', {});
+    expect((await reopen(as(sb, AMY))).status).toBe(403);
+    expect(sb.tables.product_requests[0].status).toBe('CLOSED');
+    expect((await reopen()).body).toEqual({ ok: true, status: 'APPROVED' });
+
+    const pco: Row = { id: 'pco-1', company_id: CO, pc_number: 'HC-PCO-2612-012', status: 'SUBMITTED' };
+    sb.tables.purchase_consignment_orders.push(pco);
+    await markRequestPcoIssued(sb as never, CO, sb.tables.product_requests[0], { id: 'pco-1', pc_number: 'HC-PCO-2612-012' }, null);
+    await purchaser(`/product-requests/${id}/close`, 'POST', {});
+    const back = await reopen();
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect(sb.tables.product_requests[0]).toMatchObject({ status: 'PCO_ISSUED', pco_id: 'pco-1' });
+    expect(pco.status).toBe('SUBMITTED');
+    expect(sb.tables.entity_audit_log.at(-1)).toMatchObject({
+      entity_type: 'PRODUCT_REQUEST', status_snapshot: 'PCO_ISSUED', note: 'Reopened', actor_name_snapshot: PURCHASER.name,
+      field_changes: [{ field: 'status', from: 'CLOSED', to: 'PCO_ISSUED' }],
+    });
+
+    await purchaser(`/product-requests/${id}/close`, 'POST', {});
+    pco.status = 'CANCELLED';
+    expect((await reopen()).body.status).toBe('APPROVED');
+    expect(sb.tables.product_requests[0]).toMatchObject({ status: 'APPROVED', pco_id: null });
+
+    expect((await purchaser(`/product-requests/${id}/link-po`, 'POST', { poId: 'po-1' })).status).toBe(200);
+    await purchaser(`/product-requests/${id}/close`, 'POST', {});
+    expect((await reopen()).body.status).toBe('PO_ISSUED');
+    expect(sb.tables.product_requests[0]).toMatchObject({ status: 'PO_ISSUED', po_id: 'po-1' });
+  });
+
   test('a request in another company is not a request at all', async () => {
     const sb = world();
     sb.tables.product_requests.push({ id: 'pr-x', company_id: 2, request_no: 'OT-PDR-2610-001', status: 'APPROVED', requested_by: AMY.id });
@@ -456,6 +493,9 @@ describe('product request — the new Models, then the PC Order', () => {
     expect(found.ok).toBe(false);
     if (!found.ok) expect(found.status).toBe(404);
     expect((await as(sb, PURCHASER)('/product-requests/pr-x')).status).toBe(404);
+    sb.tables.product_requests[0].status = 'CLOSED';
+    expect((await as(sb, PURCHASER)('/product-requests/pr-x/reopen', 'POST', {})).status).toBe(404);
+    expect(sb.tables.product_requests[0].status).toBe('CLOSED');
   });
 });
 

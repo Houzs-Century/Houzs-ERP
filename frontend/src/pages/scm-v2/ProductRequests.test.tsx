@@ -15,7 +15,7 @@
 
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 type Req = Record<string, unknown>;
 type Line = Record<string, unknown>;
@@ -43,6 +43,7 @@ const rejectMutate = vi.fn();
 const bulkApproveAsync = vi.fn(async (list: Array<{ request_no: string }>) => ({ approved: list.map((r) => r.request_no), failed: [] as Array<{ requestNo: string; message: string }>, pendingModels: 0 }));
 const buildAsync = vi.fn(async (_b: Req) => ({ ok: true, model: { id: 'm1', modelCode: 'AURORA', created: true }, sku: { id: 's1', code: 'AURORA-2S' }, lineId: 'l1', request: base({ status: 'APPROVED', lines: [line({ item_code: 'AURORA-2S' })] }) }));
 const closeMutate = vi.fn();
+const reopenMutate = vi.fn();
 let files: Array<Record<string, unknown>> = [];
 const uploadAsync = vi.fn(async (_b: Req) => ({ ok: true, file: { id: 'f-new' } }));
 const removeFileAsync = vi.fn(async (_b: Req) => ({ ok: true }));
@@ -63,6 +64,7 @@ vi.mock('../../vendor/scm/lib/product-request-queries', async (importOriginal) =
   useBulkApproveProductRequests: () => ({ mutateAsync: bulkApproveAsync, isPending: false }),
   useCreateModelFromRequest: () => ({ mutateAsync: buildAsync, isPending: false }),
   useCloseProductRequest: () => ({ mutate: closeMutate, isPending: false }),
+  useReopenProductRequest: () => ({ mutate: reopenMutate, isPending: false }),
   useProductRequestFiles: (id: string | null) => ({ data: id ? { files } : undefined, isLoading: false }),
   useUploadProductRequestFile: () => ({ mutateAsync: uploadAsync, isPending: false }),
   useDeleteProductRequestFile: () => ({ mutateAsync: removeFileAsync, isPending: false }),
@@ -304,6 +306,44 @@ describe('Product Requests — the Purchaser', () => {
     expect(link.getAttribute('href')).toBe('/scm/product-models/m1');
     expect(within(dialog).queryByRole('link', { name: 'Nimbus (new)' })).toBeNull();
     expect(within(dialog).getAllByText('Nimbus (new)', { exact: false }).length).toBeGreaterThan(0);
+  });
+});
+
+describe('Product Requests — a request closed by mistake (2990-PDR-2612-003)', () => {
+  const pco = { id: 'pco-1', pcNumber: 'HC-PCO-2612-012', status: 'SUBMITTED', expectedAt: null };
+  const closed = (over: Record<string, unknown>) => base({ id: 'r1', request_no: 'HC-PDR-2610-001', status: 'CLOSED', ...over });
+  const phone = () => render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><MobileProductRequests openId="r1" onBack={() => {}} /></MemoryRouter></QueryClientProvider>);
+  beforeEach(() => { confirmFn.mockClear(); reopenMutate.mockClear(); });
+
+  test('the Purchaser reopens it on the desktop, told which order it goes back to; the requester gets no button', async () => {
+    requests = [closed({ pco_id: 'pco-1', pco })];
+    approver = true;
+    const { unmount } = draw();
+    openDetail('HC-PDR-2610-001');
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen request' }));
+    await waitFor(() => expect(reopenMutate).toHaveBeenCalledWith({ id: 'r1' }));
+    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ title: 'Reopen HC-PDR-2610-001?', body: expect.stringContaining('HC-PCO-2612-012') }));
+    expect(screen.queryByRole('button', { name: 'Close request' })).toBeNull();
+    unmount();
+
+    approver = false;
+    draw();
+    openDetail('HC-PDR-2610-001');
+    expect(screen.queryByRole('button', { name: 'Reopen request' })).toBeNull();
+  });
+
+  test('on the phone too, and a cancelled order means it goes back to Approved; an open request has no Reopen', async () => {
+    requests = [closed({ pco_id: 'pco-1', pco: { ...pco, status: 'CANCELLED' } })];
+    approver = true;
+    const { unmount } = phone();
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen request' }));
+    await waitFor(() => expect(reopenMutate).toHaveBeenCalledWith({ id: 'r1' }));
+    expect(confirmFn).toHaveBeenCalledWith(expect.objectContaining({ body: expect.stringContaining('goes back to Approved') }));
+    unmount();
+
+    requests = [closed({ status: 'APPROVED' })];
+    phone();
+    expect(screen.queryByRole('button', { name: 'Reopen request' })).toBeNull();
   });
 });
 
