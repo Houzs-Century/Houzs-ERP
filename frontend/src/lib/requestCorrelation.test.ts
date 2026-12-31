@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { correlateError, requestIdFromError, countAsRequest, correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import { correlateError, requestIdFromError, countAsRequest, correlatedFetch } from "./requestCorrelation";
 import { serverTimeOf } from "./pageSplit";
+import { onRequestStarted } from "./requestMeter";
 import { afterTheScreen } from "./sideRequests";
 
 const ID = "abcdef0123456789";

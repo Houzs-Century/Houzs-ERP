@@ -45,7 +45,7 @@ function settle(): void {
  */
 export function countedDownload<T>(download: Promise<T>): Promise<T> {
   const ended = Promise.resolve().then(() => countAsRequest("code"));
-  return download.finally(() => ended.then((end) => end(null)));
+  return download.finally(() => ended.then((end) => end()));
 }
 
 function drawInThisPass<M>(module: M): Promise<M> {

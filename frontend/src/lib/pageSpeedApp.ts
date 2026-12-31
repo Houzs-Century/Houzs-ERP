@@ -5,7 +5,8 @@ import { companyHeader } from "./activeCompany";
 import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
 import { startPageSpeed, type PageSpeedDeps } from "./pageSpeed";
 import { bootWaits, serverTimeOf, type Wait } from "./pageSplit";
-import { correlatedFetch, endedBeforeTheMeter, onRequestStarted } from "./requestCorrelation";
+import { correlatedFetch } from "./requestCorrelation";
+import { endedBeforeTheMeter, onRequestStarted } from "./requestMeter";
 import type { EarlyScreen } from "./pageSpeedStart";
 
 let speed: ReturnType<typeof startPageSpeed> | null = null;
@@ -38,7 +39,7 @@ function sender(): PageSpeedDeps["send"] {
 }
 
 function waitsSoFar(): Wait[] {
-  const ended = endedBeforeTheMeter().map(({ kind, from, to, timing }): Wait => ({ kind, from, to: to ?? null, serverMs: serverTimeOf(timing) }));
+  const ended = endedBeforeTheMeter().map(({ kind, from, to, timing }): Wait => ({ kind, from, to: to ?? null, serverMs: serverTimeOf(timing ?? null) }));
   try {
     const page = performance.getEntriesByType("navigation").at(0) as PerformanceNavigationTiming | undefined;
     const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];

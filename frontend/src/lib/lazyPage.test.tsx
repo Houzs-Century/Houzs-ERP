@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Suspense, useLayoutEffect, type ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import { lazyPage, preloadElementChunks, whenPageChunksSettled } from "./lazyPage";
-import { onRequestStarted } from "./requestCorrelation";
+import { onRequestStarted } from "./requestMeter";
 
 function deferred<T>() {
   let resolve!: (v: T) => void;

@@ -53,35 +53,23 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
 const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
 const MAX_EARLY = 200;
-type End = (timing: string | null) => void;
-type Listener = (kind: WaitKind, startedAt: number) => End;
-/** `timing` is the answer's Server-Timing header. `to` is missing while no answer came. */
-export type EarlyWait = { kind: WaitKind; from: number; to?: number; timing: string | null };
-let requestStarted: Listener | null = null;
-let beforeTheMeter: (EarlyWait & { end?: End })[] = [];
-
-/** What was over before the meter came. Ask before `onRequestStarted`, which lets go of it. */
-export const endedBeforeTheMeter = (): EarlyWait[] => beforeTheMeter.filter((wait) => wait.to);
-
-/** The page-speed meter's way to learn when a request starts and ends. It loads after the app: what is out by then is handed to it. */
-export function onRequestStarted(listener: Listener): void {
-  requestStarted = listener;
-  for (const wait of beforeTheMeter) if (!wait.to) wait.end = listener(wait.kind, wait.from);
-  beforeTheMeter = [];
-}
+/** Something a screen waits for. `to` and `timing` (the answer's Server-Timing header) come with the answer; `end` is the meter's. */
+export type ScreenWait = { kind: WaitKind; from: number; to?: number; timing?: string | null; end?: () => void };
+/** What the page-speed meter takes over when it loads, after the app (requestMeter.ts). */
+export const meter: { early: ScreenWait[]; hear?: (wait: ScreenWait) => void } = { early: [] };
 
 /** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over, with its Server-Timing header (not for a request sent again after a release: that wait is not the network's). */
-export function countAsRequest(kind: WaitKind): End {
+export function countAsRequest(kind: WaitKind): (timing?: string | null) => void {
   if (isSideRequest()) return () => {};
   const answered = countForTheScreen();
-  const wait: EarlyWait & { end?: End } = { kind, from: performance.now(), timing: null };
-  if (requestStarted) wait.end = requestStarted(kind, wait.from);
-  else if (beforeTheMeter.length < MAX_EARLY) beforeTheMeter.push(wait);
+  const wait: ScreenWait = { kind, from: performance.now() };
+  if (meter.hear) meter.hear(wait);
+  else if (meter.early.length < MAX_EARLY) meter.early.push(wait);
   return (timing) => {
     answered();
     wait.to = performance.now();
     wait.timing = timing;
-    wait.end?.(timing);
+    wait.end?.();
   };
 }
 
@@ -145,11 +133,11 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   const address = String(input instanceof Request ? input.url : input);
   const ended = OWN_REPORT.test(address) ? undefined : countAsRequest("request");
   const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
-  let timing: string | null = null;
-  let timesSent = 0;
+  let timing: string | null | undefined;
+  let sent = 0;
   try {
-    const response = await fetchPastRelease(() => { timesSent += 1; return fetch(input, { ...init, headers }); }, canSendAgain(input, init));
-    if (timesSent === 1) timing = response.headers.get("Server-Timing");
+    const response = await fetchPastRelease(() => { sent += 1; return fetch(input, { ...init, headers }); }, canSendAgain(input, init));
+    if (sent < 2) timing = response.headers.get("Server-Timing");
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
     if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));

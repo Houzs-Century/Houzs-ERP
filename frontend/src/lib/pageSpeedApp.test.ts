@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { phoneScreenName } from "./phoneScreenName";
 import { staffPagePattern, toPatternRequests, toPatternRows } from "./pageSpeedPages";
-import { correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import { correlatedFetch } from "./requestCorrelation";
+import { onRequestStarted } from "./requestMeter";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -141,16 +142,17 @@ test("a slow request is sent under its page's pattern, and one from an unlisted 
 test("requests still out when the meter arrives are handed to it, finished ones are not", async () => {
   vi.resetModules();
   const fresh = await import("./requestCorrelation");
+  const taking = await import("./requestMeter");
   const done = fresh.countAsRequest("request");
   const out = fresh.countAsRequest("code");
   done("app;dur=40");
-  expect(fresh.endedBeforeTheMeter()).toEqual([{ kind: "request", from: expect.any(Number), to: expect.any(Number), timing: "app;dur=40" }]);
+  expect(taking.endedBeforeTheMeter()).toEqual([{ kind: "request", from: expect.any(Number), to: expect.any(Number), timing: "app;dur=40" }]);
   const seen: string[] = [];
-  fresh.onRequestStarted((kind) => { seen.push(`start ${kind}`); return () => seen.push("end"); });
+  taking.onRequestStarted((kind) => { seen.push(`start ${kind}`); return () => seen.push("end"); });
   expect(seen).toEqual(["start code"]);
   out(null);
   expect(seen).toEqual(["start code", "end"]);
-  expect(fresh.endedBeforeTheMeter()).toEqual([]);
+  expect(taking.endedBeforeTheMeter()).toEqual([]);
 });
 
 test("the meter hears every request start and end, except the reports' own", async () => {
