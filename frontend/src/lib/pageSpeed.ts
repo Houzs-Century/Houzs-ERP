@@ -7,7 +7,8 @@ import { createRequestTimes, watchRequestTimes, type RequestEntry, type RequestT
  *
  * A page is open from the moment the address changes (first load: from the start
  * of the page load) until its requests are answered, drawn, and no new one has
- * started for half a second. Requests after that (badges, polls) are not counted,
+ * started for half a second. The first screen also waits for a request that left
+ * before the screen had a name. Requests after that (badges, polls) are not counted,
  * nor are the ones held back until the screen is done (sideRequests.ts).
  */
 export type PageSpeedRow = {
@@ -64,6 +65,7 @@ export function createPageSpeed(deps: PageSpeedDeps) {
   let quietTimer: unknown = null;
   let giveUpTimer: unknown = null;
   let visits: { at: number; page: string | null }[] = [];
+  let beforeFirstPage: Set<{ end?: () => void }> | null = new Set();
 
   const showPage = (page: string | null, at: number) => {
     visits = [{ at, page }, ...visits].slice(0, 20);
@@ -109,6 +111,21 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     }, QUIET_MS);
   };
 
+  const countFor = (mine: Opening): () => void => {
+    mine.busy += 1;
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      deps.afterPaint(() => {
+        mine.busy -= 1;
+        if (opening !== mine) return;
+        mine.doneAt = deps.now();
+        if (mine.busy === 0) waitForQuiet(mine);
+      });
+    };
+  };
+
   return {
     openPage(page: string | null, startedAt: number = deps.now()) {
       if (opening && deps.now() - opening.startedAt > SLOW_MS) finish(deps.now());
@@ -118,6 +135,8 @@ export function createPageSpeed(deps: PageSpeedDeps) {
       if (!page) return;
       const mine: Opening = { page, startedAt, busy: 0, doneAt: startedAt };
       opening = mine;
+      if (startedAt === 0) for (const request of beforeFirstPage ?? []) request.end = countFor(mine);
+      beforeFirstPage = null;
       giveUpTimer = deps.setTimer(() => { if (opening === mine) finish(deps.now()); }, GIVE_UP_MS);
       deps.afterPaint(() => {
         if (opening !== mine) return;
@@ -138,20 +157,12 @@ export function createPageSpeed(deps: PageSpeedDeps) {
     noteRequest: (entry: RequestEntry) => requests.note(entry),
 
     requestStarted(): () => void {
-      const mine = opening;
-      if (!mine) return () => {};
-      mine.busy += 1;
-      let ended = false;
-      return () => {
-        if (ended) return;
-        ended = true;
-        deps.afterPaint(() => {
-          mine.busy -= 1;
-          if (opening !== mine) return;
-          mine.doneAt = deps.now();
-          if (mine.busy === 0) waitForQuiet(mine);
-        });
-      };
+      if (opening) return countFor(opening);
+      const early = beforeFirstPage;
+      if (!early) return () => {};
+      const request: { end?: () => void } = {};
+      early.add(request);
+      return () => { early.delete(request); request.end?.(); };
     },
 
     tabHidden() {
