@@ -39,7 +39,7 @@ function mountSend(onSendBody: (body: { docNos: string[]; excludeDocNos?: string
   return render(
     <QueryClientProvider client={qc}>
       <NotifyProvider>
-        <SendDeliveryMessageModal rows={[bed]} kind="delivery" onClose={vi.fn()} onSent={vi.fn()} />
+        <SendDeliveryMessageModal postageOn rows={[bed]} kind="delivery" onClose={vi.fn()} onSent={vi.fn()} />
       </NotifyProvider>
     </QueryClientProvider>,
   );

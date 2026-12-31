@@ -4,6 +4,8 @@ type Entry = readonly [SendMessageKind, string, string];
 
 const POSTAGE: Entry = ['postage', 'Postage Confirm', 'Confirm the postage address'];
 
+export const oneTimeHint = (postageOn: boolean): string => `Pick one: postpone, driver info, balance, reminders,${postageOn ? '' : ' postage,'} thanks, East Malaysia`;
+
 /** "One Time Send Now" of Delivery Planning. Postage Confirm is here only while postage by SPX is off: when on, it is sent from the Postage Planning tab. */
 export const oneTimeMessages = (postageOn: boolean): readonly Entry[] => [
   ['postpone', 'Postpone', 'Move the date - reads the order reason and new date'],

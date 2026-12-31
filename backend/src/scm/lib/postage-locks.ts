@@ -141,7 +141,7 @@ export async function postageLocks(c: Ctx, companyId: number, salespeople: strin
       soNumber: head.doc_no, version: Number(head.version ?? 1), customerName: head.debtor_name, phone: head.phone,
       lockedAt, lockedDays, overdue: lockedDays !== null && lockedDays > LOCK_DAYS_MAX, stage: stageOf(head),
       deliveryDate: queueDateOf(head), onHold, noProcessingDate: !head.processing_date,
-      firm: !onHold && !!head.processing_date && contactedHoldsStock(companyId, contactStatusOf(head), queueDateOf(head), jumpUntil),
+      firm: !onHold && !!head.processing_date && contactedHoldsStock(companyId, contactStatusOf(head), queueDateOf(head), jumpUntil, true),
       withLorry: lorryUnderWay.has(head.doc_no) || own.some((l) => !isSmallGoods(l)),
       draftParcels: [...new Set(left.flatMap((x) => x.drafts.filter((d) => d.deliveryType === 'POSTAGE').map((d) => d.doNumber)))].sort(), items,
     };

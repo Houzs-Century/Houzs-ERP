@@ -29,7 +29,7 @@
 import postgres from "postgres";
 import { SO_TERMINAL_STATES } from "./lib/so-terminal-states.mjs";
 import { parseProvenanceNote, provenanceNoteSqlPattern } from "./lib/transfer-vocabulary.mjs";
-import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, todayMytPlus } from "./lib/mrp-claim-key.mjs";
+import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, readPostageOn, todayMytPlus } from "./lib/mrp-claim-key.mjs";
 import { doOutReturnedSql, shortOf } from "./lib/do-out-returned-sql.mjs";
 
 const DSN = process.env.DATABASE_URL;
@@ -191,7 +191,8 @@ async function auditCompany(companyId, allWarehouses, allStateMaps, whById) {
     SELECT di.so_item_id FROM scm.delivery_order_items di
       JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
      WHERE d.company_id = ${companyId} AND d.status::text = 'DRAFT' AND di.so_item_id IS NOT NULL`).map((r) => String(r.so_item_id)));
-  const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)));
+  const postageOn = await readPostageOn(sql);
+  const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)), postageOn);
 
   /* deliverable remaining — mrp.ts L568-576 via soDeliverableRemaining
      (delivery-orders-mfg.ts L1896-1905): qty - (delivered on DOs that are

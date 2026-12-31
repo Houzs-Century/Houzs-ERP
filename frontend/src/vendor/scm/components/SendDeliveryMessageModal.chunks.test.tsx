@@ -34,7 +34,7 @@ describe('SendDeliveryMessageModal sends in chunks', () => {
     render(
       <QueryClientProvider client={qc}>
         <NotifyProvider>
-          <SendDeliveryMessageModal rows={rows} kind="delivery" onClose={vi.fn()} onSent={onSent} />
+          <SendDeliveryMessageModal postageOn rows={rows} kind="delivery" onClose={vi.fn()} onSent={onSent} />
         </NotifyProvider>
       </QueryClientProvider>,
     );
@@ -53,7 +53,7 @@ describe('SendDeliveryMessageModal sends in chunks', () => {
       ? { sent: [], failed: [], skipped: [{ docNo: 'HC-SO-000001', reason: 'postage_short', detail: 'short of Pillow x2' }], statusNotMoved: [] }
       : { orders: [], counts: {}, regions: [] }));
     render(
-      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal rows={[row(1)]} kind="postage" onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
+      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal postageOn rows={[row(1)]} kind="postage" onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Send 1 message' }));
     expect(await screen.findByText('Nothing sent')).toBeTruthy();
@@ -61,15 +61,18 @@ describe('SendDeliveryMessageModal sends in chunks', () => {
     cleanup();
   });
 
-  test('Postage Confirm goes to an SO whose accessories have no lorry date; a dated message does not', () => {
+  test('Postage Confirm goes to an SO whose accessories have no lorry date only while postage by SPX is on; a dated message never does', () => {
     const left = { ...row(1), split_part: 'balance', customer_delivery_date: null, effective_delivery_date: null } as PlanningOrder;
-    const show = (kind: 'postage' | 'delivery') => render(
-      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal rows={[left]} kind={kind} onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
+    const show = (kind: 'postage' | 'delivery', postageOn: boolean) => render(
+      <QueryClientProvider client={new QueryClient()}><NotifyProvider><SendDeliveryMessageModal postageOn={postageOn} rows={[left]} kind={kind} onClose={vi.fn()} /></NotifyProvider></QueryClientProvider>,
     );
-    show('postage');
+    show('postage', true);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send 1 message' }).disabled).toBe(false);
     cleanup();
-    show('delivery');
+    show('delivery', true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send 0 messages' }).disabled).toBe(true);
+    cleanup();
+    show('postage', false);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Send 0 messages' }).disabled).toBe(true);
   });
 });

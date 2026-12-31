@@ -70,6 +70,17 @@ describe('the switch of postage by SPX', () => {
     expect(audits).toEqual([]);
   });
 
+  it('turned off, it takes back the "To Send Postage" the system set, and leaves the one staff set', async () => {
+    const mark = (docNo: string, source: string) => ({ id: docNo, company_id: 1, so_doc_no: docNo, source, created_at: '2026-12-30T00:00:00Z', field_changes: [{ field: 'deliveryMessageStatus', from: null, to: 'To Send Postage' }] });
+    tables = {
+      app_config: [{ ...POSTAGE_ON }], delivery_orders: [], wa_message_log: [],
+      mfg_sales_orders: ['SO-1', 'SO-2'].map((doc_no) => ({ doc_no, company_id: 1, status: 'CONFIRMED', version: 1, delivery_message_status: 'To Send Postage' })),
+      mfg_so_audit_log: [mark('SO-1', 'auto-allocation'), mark('SO-2', 'delivery-planning')],
+    };
+    expect((await put(false)).json).toMatchObject({ on: false });
+    expect(tables.mfg_sales_orders!.map((r) => r.delivery_message_status)).toEqual([null, 'To Send Postage']);
+  });
+
   it.each(['yes', null, 1])('refuses %s', async (on) => {
     expect((await put(on)).status).toBe(400);
     expect(tables.app_config).toEqual([]);

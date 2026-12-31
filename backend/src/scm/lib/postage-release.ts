@@ -25,7 +25,7 @@ const CHANGED = 'was changed after this list was loaded. Refresh the page and ch
  */
 export function statusAfterRelease(companyId: number, status: string | null, withLorry: boolean): string | null {
   if (status === DONE_POSTAGE) return null;
-  return withLorry || !customerMessaged(companyId, status) ? status : null;
+  return withLorry || !customerMessaged(companyId, status, true) ? status : null;
 }
 
 function patchOf(companyId: number, head: LockedHead, lock: PostageLock): { patch: Record<string, unknown>; changes: FieldChange[] } {

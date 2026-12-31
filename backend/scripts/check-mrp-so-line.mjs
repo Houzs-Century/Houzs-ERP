@@ -31,7 +31,7 @@
 //
 // Usage: SO_DOC=HC-SO-013043 node scripts/check-mrp-so-line.mjs
 import postgres from "postgres";
-import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, todayMytPlus } from "./lib/mrp-claim-key.mjs";
+import { DELIVERY_DATE_JUMP_DAYS, contactedClaimKey, readPostageOn, todayMytPlus } from "./lib/mrp-claim-key.mjs";
 
 const DSN = process.env.DATABASE_URL;
 if (!DSN) { console.error("DATABASE_URL missing"); process.exit(1); }
@@ -286,7 +286,8 @@ async function main() {
       SELECT di.so_item_id FROM scm.delivery_order_items di
         JOIN scm.delivery_orders d ON d.id = di.delivery_order_id
        WHERE di.so_item_id IN ${sql(ids)} AND d.status::text = 'DRAFT'`).map((r) => String(r.so_item_id)));
-    const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)));
+    const postageOn = await readPostageOn(sql);
+    const claimKeyOf = (r) => contactedClaimKey(companyId, r, jumpUntil, draftDoLines.has(String(r.id)), postageOn);
     active.sort((a, x) => {
       const byDate = byDateAsc(claimKeyOf(a), claimKeyOf(x));
       return byDate !== 0 ? byDate : String(a.doc_no).localeCompare(String(x.doc_no));

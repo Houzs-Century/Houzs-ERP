@@ -110,6 +110,8 @@ import { freeStockNeedsDs, isBoundLineForCompany, isOwnPoOnlyLine, DINING_BOUND_
 import { takeBoundFromSofaStock, withholdPooledHolds } from '../lib/c2-order-bound';
 import { coverUnownedFromStockPos, loadSliceClaimedPoLines, type IncomingCover, type StockPoSupply } from '../lib/unowned-incoming-cover';
 import { contactedClaimKey, contactedHoldsStock, contactStatusOf, queueDateOf } from '../lib/contacted-orders';
+import { TO_SEND_POSTAGE } from '../lib/message-status-values';
+import { postageIsOn } from '../lib/postage-switch';
 import { isDsBatch, damagedDsLots, loadDsSetKeys } from '../lib/dead-stock-tags';
 import { concreteDsFor, isDsSetBatch, virtualizeDsLots } from '../lib/ds-sofa-sets';
 
@@ -475,7 +477,6 @@ export async function computeMrp(
   const { catFilter, whFilter, includeUndated, companyId, leadBuffers } = opts;
   const jumpUntil = todayMyt(DELIVERY_DATE_JUMP_DAYS);
   const draftDoLines = await loadDraftDoLineIds(sb, companyId != null ? [companyId] : []);
-  const claimKeyOf = (r: DemandRow): string | null => (r.so ? contactedClaimKey(companyId ?? null, r.so, jumpUntil, draftDoLines.has(String(r.id))) : null);
 
   const shared = <T>(input: string, read: () => Promise<T>): Promise<T> => {
     const reads = opts.sharedReads;
@@ -631,7 +632,9 @@ export async function computeMrp(
      (soDeliverableRemaining's number), the same need the stored allocator
      uses, for both companies. */
   const returned = await returnedBySoItemForMrp(sb, scoped, new Set(demandActive.map((d) => String(d.id))));
-  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, contactStatusOf(r.so), queueDateOf(r.so), jumpUntil);
+  const postageOn = demandActive.some((r) => contactStatusOf(r.so)?.trim() === TO_SEND_POSTAGE) && await postageIsOn(sb);
+  const claimKeyOf = (r: DemandRow): string | null => (r.so ? contactedClaimKey(companyId ?? null, r.so, jumpUntil, draftDoLines.has(String(r.id)), postageOn) : null);
+  const contactedLine = (r: DemandRow): boolean => contactedHoldsStock(companyId ?? null, contactStatusOf(r.so), queueDateOf(r.so), jumpUntil, postageOn);
   const effQtyOf = (r: DemandRow): number => Math.max(0, r.qty - deliveredOf(r.id) + (returned.get(String(r.id)) ?? 0));
   const demand = demandActive.filter((r) => effQtyOf(r) > 0);
 

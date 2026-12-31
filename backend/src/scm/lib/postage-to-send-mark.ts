@@ -120,7 +120,7 @@ export async function syncToSendPostage(sb: Sb, ready: readonly string[]): Promi
   const [before, sent] = await Promise.all([statusBeforeSystemMark(sb, lost.map((h) => h.doc_no)), postageConfirmSent(sb, [...lost, ...found].map((h) => h.doc_no))]);
   const backTo = (docNo: string): string | null => {
     const earlier = before.get(docNo) ?? null;
-    return customerMessaged(HOUZS, earlier) ? null : earlier;
+    return customerMessaged(HOUZS, earlier, true) ? null : earlier;
   };
   const changes: Change[] = [
     ...lost.filter((h) => before.has(h.doc_no)).map((head) => ({ head, to: backTo(head.doc_no) })),

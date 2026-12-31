@@ -723,7 +723,7 @@ export const deliveryPlanningBoardHandler = async (c: Context<{ Bindings: Env; V
   const scopedOrders = allOrders.filter((o) => scopedBase.has(o) || !!ownExtra?.has(o.so_doc_no));
 
   if (scope.mode === 'all') {
-    const entering = docsEnteringPendingSchedule(allOrders);
+    const entering = docsEnteringPendingSchedule(allOrders, postageOn);
     if (!band) await stampPendingScheduleAfterResponse(c, sb, entering);
     const stamped = new Set(entering);
     for (const o of allOrders) if (stamped.has(o.so_doc_no) && o.row_type === 'so') o.delivery_state_override = 'PENDING_SCHEDULE';

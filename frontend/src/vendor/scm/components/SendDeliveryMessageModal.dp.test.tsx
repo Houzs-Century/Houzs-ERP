@@ -31,7 +31,7 @@ function mount(rows: PlanningOrder[], reply?: Record<string, unknown>) {
   const onSent = vi.fn();
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
-      <NotifyProvider><SendDeliveryMessageModal rows={rows} kind="delivery" onClose={vi.fn()} onSent={onSent} /></NotifyProvider>
+      <NotifyProvider><SendDeliveryMessageModal postageOn rows={rows} kind="delivery" onClose={vi.fn()} onSent={onSent} /></NotifyProvider>
     </QueryClientProvider>,
   );
   return onSent;

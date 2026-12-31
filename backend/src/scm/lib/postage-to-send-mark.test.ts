@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeSb, POSTAGE_ON, type Row } from './fake-postgrest';
+import { todayMyt } from './my-time';
 import { canMarkOver, syncToSendPostage } from './postage-to-send-mark';
 import { recomputeSoStockAllocation } from './so-stock-allocation';
 
@@ -48,6 +49,18 @@ it('while postage by SPX is off the system marks nothing, takes its own marks ba
   tables.app_config = [];
   await sweep();
   expect(['SO-1', 'SO-2', 'SO-3'].map(statusOf)).toEqual([null, 'To Send Postage', null]);
+});
+
+it.each<[string, string, string]>([['on', 'PENDING', 'READY'], ['off', 'READY', 'PENDING']])('while postage by SPX is %s, an SO staff set to "To Send Postage" is %s against one due 3 days earlier', async (sw, marked, earlier) => {
+  tables.app_config = sw === 'on' ? [POSTAGE_ON] : [];
+  tables.inventory_balances = [];
+  stock('accessory-1', 1);
+  so('SO-1', { delivery_message_status: 'To Send Postage', customer_delivery_date: todayMyt(10) });
+  item('a', 'SO-1');
+  so('SO-2', { customer_delivery_date: todayMyt(7) });
+  item('b', 'SO-2');
+  await sweep();
+  expect(['a', 'b'].map((id) => tables.mfg_sales_order_items!.find((l) => l.id === id)!.stock_status)).toEqual([marked, earlier]);
 });
 
 describe('a stock allocation puts "To Send Postage" on the SOs ready for Postage Confirm', () => {

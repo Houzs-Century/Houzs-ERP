@@ -4,6 +4,7 @@ import type { Env, Variables } from '../env';
 import { houzsCompanyId } from '../lib/companyScope';
 import { requireHouzsPerm } from '../lib/houzs-perms';
 import { postageStillOpen } from '../lib/postage-still-open';
+import { syncToSendPostage } from '../lib/postage-to-send-mark';
 import { POSTAGE_SWITCH_KEY, readPostageSwitch, savePostageSwitch } from '../lib/postage-switch';
 import { supabaseAuth } from '../middleware/auth';
 
@@ -44,6 +45,7 @@ export async function setPostageSwitchHandler(c: Ctx) {
       summary: `Postage by SPX was turned ${on ? 'on' : 'off'} for both companies`, meta: { on },
       actorId: user?.id ?? null, actorEmail: user?.email ?? null,
     });
+    if (!on) await syncToSendPostage(sb, []).catch((e: unknown) => console.error('[postage-switch] To Send Postage marks not taken back, the next stock allocation does it:', e));
     return c.json(saved);
   } catch (e) {
     return failed(c, 'The change was not saved.', e);

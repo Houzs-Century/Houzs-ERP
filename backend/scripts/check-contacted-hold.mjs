@@ -20,12 +20,12 @@
 // transaction; exits 0 for every answer, 1 only when a read fails.
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { customerMessaged, readPostageOn } from "./lib/mrp-claim-key.mjs";
 import { computeVariantKey, canonicalVariantKey } from "../src/scm/shared/variant-key.ts";
 
 const url = process.env.DATABASE_URL;
 if (!url) { console.error("REFUSED: DATABASE_URL not set."); process.exit(2); }
 const CO = 1;
-const NOT_YET_CONTACTED = ["To Send Delivery Date", "Not Sent (D)", "Not Sent (A)", "Invalid Data", "To Send Postage"];
 const notice = (m) => console.log(process.env.GITHUB_ACTIONS ? `::notice::${m}` : m);
 const sql = postgres(url, { ssl: "require", prepare: false, max: 1 });
 const day = (v) => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
@@ -34,6 +34,7 @@ const daysBetween = (a, b) => (a && b ? Math.round((Date.parse(b) - Date.parse(a
 try {
   const r = await sql.begin("READ ONLY", async (tx) => {
     const today = (await tx`SELECT (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date::text AS d`)[0].d;
+    const postageOn = await readPostageOn(tx);
     const lines = await tx`
       SELECT s.id, s.doc_no, s.item_code, s.item_group, s.variants, s.qty::float8 AS qty,
              coalesce(s.warehouse_id, so.warehouse_id)::text AS wh_id, w.code AS wh,
@@ -50,7 +51,7 @@ try {
         AND so.processing_date IS NOT NULL AND coalesce(so.on_hold, false) = false
         AND upper(coalesce(so.status::text, '')) NOT IN ('CANCELLED', 'CLOSED', 'SHIPPED', 'DELIVERED', 'INVOICED', 'DRAFT')
       ORDER BY s.doc_no, s.id`;
-    const contactedDocs = [...new Set(lines.filter((l) => l.msg_status !== "" && !NOT_YET_CONTACTED.includes(l.msg_status)).map((l) => l.doc_no))];
+    const contactedDocs = [...new Set(lines.filter((l) => customerMessaged(CO, l.msg_status, postageOn)).map((l) => l.doc_no))];
     const firstSent = contactedDocs.length === 0 ? [] : await tx`
       SELECT doc_no, min(created_at) AT TIME ZONE 'Asia/Kuala_Lumpur' AS at
       FROM scm.wa_message_log WHERE doc_no = ANY(${contactedDocs}) AND success = true
@@ -74,7 +75,7 @@ try {
         WHERE so_doc_no = ANY(${contactedDocs}) AND field_changes::text ILIKE '%amend%date%'
         ORDER BY created_at`;
     } catch { amends = []; }
-    return { today, lines, contactedDocs, firstSent, flips, flipErr, amends };
+    return { today, postageOn, lines, contactedDocs, firstSent, flips, flipErr, amends };
   });
 
   const contacted = new Set(r.contactedDocs);
@@ -96,7 +97,7 @@ try {
   const statusCount = new Map();
   for (const l of open) statusCount.set(l.msg_status || "(blank)", (statusCount.get(l.msg_status || "(blank)") ?? 0) + 1);
   console.log("\nLINES BY DELIVERY STATUS\tstatus\tcontacted\tlines");
-  for (const [s, n] of [...statusCount].sort((a, b) => b[1] - a[1])) console.log(["", s, s !== "(blank)" && !NOT_YET_CONTACTED.includes(s), n].join("\t"));
+  for (const [s, n] of [...statusCount].sort((a, b) => b[1] - a[1])) console.log(["", s, s !== "(blank)" && customerMessaged(CO, s, r.postageOn), n].join("\t"));
 
   const a = open.filter((l) => contacted.has(l.doc_no) && l.stock_status !== "READY" && holdersByBucket.has(l.bucket));
   notice(`A. contacted lines NOT READY while an uncontacted line of the same item+variant+warehouse holds stock: ${a.length}`);
