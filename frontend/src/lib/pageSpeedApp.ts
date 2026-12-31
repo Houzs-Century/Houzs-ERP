@@ -4,7 +4,7 @@ import { isMobileViewportNow } from "../mobile/useIsMobile";
 import { companyHeader } from "./activeCompany";
 import { readAuthToken, subscribeAuthTokenChange } from "./authToken";
 import { startPageSpeed, type PageSpeedDeps } from "./pageSpeed";
-import { bootWaits, type Wait } from "./pageSplit";
+import { bootWaits, serverTimeOf, type Wait } from "./pageSplit";
 import { correlatedFetch, endedBeforeTheMeter, onRequestStarted } from "./requestCorrelation";
 import type { EarlyScreen } from "./pageSpeedStart";
 
@@ -38,7 +38,7 @@ function sender(): PageSpeedDeps["send"] {
 }
 
 function waitsSoFar(): Wait[] {
-  const ended = endedBeforeTheMeter();
+  const ended = endedBeforeTheMeter().map(({ kind, from, to, timing }): Wait => ({ kind, from, to: to ?? null, serverMs: serverTimeOf(timing) }));
   try {
     const page = performance.getEntriesByType("navigation").at(0) as PerformanceNavigationTiming | undefined;
     const files = performance.getEntriesByType("resource") as PerformanceResourceTiming[];
@@ -73,7 +73,11 @@ export function startMeter(o: { phoneShell: () => boolean; signedInAtBoot: boole
     if (!opened.first) firstPhoneScreenIsTheLoad = false;
     openPhoneScreen(opened.name, opened.at);
   }
-  onRequestStarted(speed.requestStarted);
+  const { requestStarted } = speed;
+  onRequestStarted((kind, startedAt) => {
+    const answered = requestStarted(kind, startedAt);
+    return (timing) => answered(serverTimeOf(timing));
+  });
 }
 
 /**

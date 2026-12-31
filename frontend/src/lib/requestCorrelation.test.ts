@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { correlateError, requestIdFromError, countAsRequest, correlatedFetch, onRequestStarted, serverTimeOf } from "./requestCorrelation";
+import { correlateError, requestIdFromError, countAsRequest, correlatedFetch, onRequestStarted } from "./requestCorrelation";
+import { serverTimeOf } from "./pageSplit";
 import { afterTheScreen } from "./sideRequests";
 
 const ID = "abcdef0123456789";
@@ -55,15 +56,15 @@ describe("how long our server took", () => {
   const answer = (timing?: string) => new Response("{}", { headers: timing ? { "Server-Timing": timing } : {} });
 
   it("takes the whole time behind the API address, else the backend's own count, else nothing", () => {
-    expect(serverTimeOf(answer('app;dur=9, s-db-sql;dur=9;desc="1x", edge;dur=61'))).toBe(61);
-    expect(serverTimeOf(answer('app;dur=9, s-app;dur=700;desc="1x"'))).toBe(9);
-    expect(serverTimeOf(answer("cfExtPri"))).toBeNull();
-    expect(serverTimeOf(answer())).toBeNull();
+    expect(serverTimeOf('app;dur=9, s-db-sql;dur=9;desc="1x", edge;dur=61')).toBe(61);
+    expect(serverTimeOf('app;dur=9, s-app;dur=700;desc="1x"')).toBe(9);
+    expect(serverTimeOf("cfExtPri")).toBeNull();
+    expect(serverTimeOf(null)).toBeNull();
   });
 
   it("is handed to the page timer with the answer, and a failed request has none", async () => {
-    const heard: (number | null)[] = [];
-    onRequestStarted(() => (serverMs) => heard.push(serverMs));
+    const heard: (string | null)[] = [];
+    onRequestStarted(() => (timing) => heard.push(timing));
     vi.stubGlobal("fetch", async (url: string) => {
       if (url.endsWith("/fails")) throw new Error("offline");
       return answer("app;dur=12");
@@ -71,12 +72,12 @@ describe("how long our server took", () => {
     await correlatedFetch("/api/assr");
     await expect(correlatedFetch("/api/fails")).rejects.toThrow("offline");
     vi.unstubAllGlobals();
-    expect(heard).toEqual([12, null]);
+    expect(heard).toEqual(["app;dur=12", null]);
   });
 
   it("is not told for a request sent again after a release, so that wait is not called the network's", async () => {
-    const heard: (number | null)[] = [];
-    onRequestStarted(() => (serverMs) => heard.push(serverMs));
+    const heard: (string | null)[] = [];
+    onRequestStarted(() => (timing) => heard.push(timing));
     let asked = 0;
     vi.stubGlobal("fetch", async () => {
       asked += 1;

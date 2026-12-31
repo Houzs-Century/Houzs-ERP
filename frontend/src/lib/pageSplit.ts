@@ -43,6 +43,13 @@ export function splitOpening(waits: readonly Wait[], from: number, to: number): 
   };
 }
 
+/** How long our side worked on an answer: `edge` holds the whole time behind the API address, `app` is the backend's own count. */
+export function serverTimeOf(timing: string | null): number | null {
+  const found = /(?:^|,)\s*edge;dur=([\d.]+)/.exec(timing ?? "") ?? /(?:^|,)\s*app;dur=([\d.]+)/.exec(timing ?? "");
+  const ms = Number(found?.[1] ?? NaN);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 type LoadEntry = { name: string; startTime: number; requestStart: number; responseEnd: number };
 
 /** The page itself and the program files a first screen loaded before the meter ran. The browser kept their times. */

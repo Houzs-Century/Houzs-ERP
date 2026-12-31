@@ -45,12 +45,13 @@ describe("openPhoneScreen", () => {
     localStorage.setItem("auth:token", "test-token");
     const openPage = vi.fn();
     const flush = vi.fn();
-    vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => () => {} }) }));
+    const heard: (number | null)[] = [];
+    vi.doMock("./pageSpeed", () => ({ startPageSpeed: () => ({ openPage, flush, requestStarted: () => (serverMs: number | null) => heard.push(serverMs) }) }));
     const { installPageSpeed, openPhoneScreen } = await import("./pageSpeedStart");
     const ready = installPageSpeed({ phoneShell: () => phoneShell });
     for (const name of before) openPhoneScreen(name);
     await ready;
-    return { openPhoneScreen, openPage, flush };
+    return { openPhoneScreen, openPage, flush, heard };
   }
 
   afterEach(() => {
@@ -59,6 +60,14 @@ describe("openPhoneScreen", () => {
     vi.restoreAllMocks();
     vi.resetModules();
     localStorage.clear();
+  });
+
+  test("the server's time is read from the answer's header", async () => {
+    const { heard } = await boot(true);
+    const fresh = await import("./requestCorrelation");
+    vi.stubGlobal("fetch", async () => new Response("{}", { headers: { "Server-Timing": "app;dur=9, edge;dur=61" } }));
+    await fresh.correlatedFetch("/api/assr");
+    expect(heard).toEqual([61]);
   });
 
   test("the first screen counts from the page load, later ones from when they open", async () => {
@@ -134,13 +143,13 @@ test("requests still out when the meter arrives are handed to it, finished ones 
   const fresh = await import("./requestCorrelation");
   const done = fresh.countAsRequest("request");
   const out = fresh.countAsRequest("code");
-  done(40);
+  done("app;dur=40");
+  expect(fresh.endedBeforeTheMeter()).toEqual([{ kind: "request", from: expect.any(Number), to: expect.any(Number), timing: "app;dur=40" }]);
   const seen: string[] = [];
   fresh.onRequestStarted((kind) => { seen.push(`start ${kind}`); return () => seen.push("end"); });
   expect(seen).toEqual(["start code"]);
   out(null);
   expect(seen).toEqual(["start code", "end"]);
-  expect(fresh.endedBeforeTheMeter()).toEqual([{ kind: "request", from: expect.any(Number), to: expect.any(Number), serverMs: 40 }]);
   expect(fresh.endedBeforeTheMeter()).toEqual([]);
 });
 
