@@ -117,6 +117,7 @@ export const PurchaseConsignmentReturnNew = () => {
   const [returnDate, setReturnDate]   = useState<string>(() => todayMyt());
   const [reason, setReason]           = useState<string>('');
   const [notes, setNotes]             = useState<string>('');
+  const [supplierReplaces, setSupplierReplaces] = useState<boolean>(false);
   const [lines, setLines]             = useState<DraftLine[]>([]);
 
   useEffect(() => {
@@ -254,6 +255,7 @@ export const PurchaseConsignmentReturnNew = () => {
         returnDate,
         reason: reason || undefined,
         notes: notes || undefined,
+        supplierReplaces,
         items: validLines.map((l) => ({
           grnItemId:      l.grnItemId,
           pcReceiveItemId: l.grnItemId,
@@ -337,6 +339,13 @@ export const PurchaseConsignmentReturnNew = () => {
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Reason</span>
               <input type="text" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. defective, wrong colour, over-supply" className={styles.fieldInput} />
+            </label>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>Supplier sends a replacement? *</span>
+              <select value={supplierReplaces ? 'yes' : 'no'} onChange={(e) => setSupplierReplaces(e.target.value === 'yes')} className={styles.fieldInput}>
+                <option value="no">No — sold or display change, the PC Order stays received</option>
+                <option value="yes">Yes — the PC Order re-opens for the replacement</option>
+              </select>
             </label>
             <label className={styles.field}>
               <span className={styles.fieldLabel}>Notes</span>

@@ -342,7 +342,7 @@
       "catches": 0
     },
     "backend/src/scm/routes/purchase-consignment-returns.ts": {
-      "reads": 21,
+      "reads": 20,
       "catches": 0
     },
     "backend/src/scm/routes/purchase-invoices.ts": {

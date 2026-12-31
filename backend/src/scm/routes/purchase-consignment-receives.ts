@@ -18,6 +18,7 @@ import { withReversalRefs } from '../lib/reversal-pairing';
 import { loadKnownPurchaseCostSen, normalizeMaterialCode } from '../lib/zero-cost-receipt-guard';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
 import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { grnLineNetReceived } from '../lib/po-net-received';
 import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { mintMonthlyDocNo } from '../lib/doc-no';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
@@ -320,9 +321,9 @@ export async function recomputePcoReceived(
 
   try {
     const { data: rlines } = await sb.from('purchase_consignment_receive_items')
-      .select('pc_order_item_id, qty_accepted, returned_qty, pc_receive_id')
+      .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
       .in('pc_order_item_id', ids);
-    const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number; returned_qty: number; pc_receive_id: string }>;
+    const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number; returned_qty: number; returned_closed_qty: number; pc_receive_id: string }>;
     const receiveIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
     const cancelled = new Set<string>();
     if (receiveIds.length > 0) {
@@ -334,8 +335,7 @@ export async function recomputePcoReceived(
     const recvByPcoi = new Map<string, number>(ids.map((id) => [id, 0]));
     for (const r of rows) {
       if (cancelled.has(r.pc_receive_id)) continue;
-      const net = Number(r.qty_accepted ?? 0) - Number(r.returned_qty ?? 0);
-      recvByPcoi.set(r.pc_order_item_id, (recvByPcoi.get(r.pc_order_item_id) ?? 0) + Math.max(0, net));
+      recvByPcoi.set(r.pc_order_item_id, (recvByPcoi.get(r.pc_order_item_id) ?? 0) + grnLineNetReceived(r));
     }
     const itemWrites = await Promise.all([...recvByPcoi.entries()].map(([pcoiId, recv]) =>
       sb.from('purchase_consignment_order_items').update({ received_qty: recv }).eq('id', pcoiId),
@@ -1237,10 +1237,10 @@ async function livePcoNetReceived(
   pcoItemIds: string[],
 ): Promise<{ ok: true; byId: Map<string, number> } | { ok: false; reason: string }> {
   const { data: rlines, error } = await sb.from('purchase_consignment_receive_items')
-    .select('pc_order_item_id, qty_accepted, returned_qty, pc_receive_id')
+    .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
     .in('pc_order_item_id', pcoItemIds);
   if (error) return { ok: false, reason: error.message };
-  const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number | null; returned_qty: number | null; pc_receive_id: string }>;
+  const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number | null; returned_qty: number | null; returned_closed_qty: number | null; pc_receive_id: string }>;
   const receiveIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
   const cancelled = new Set<string>();
   if (receiveIds.length > 0) {
@@ -1253,8 +1253,7 @@ async function livePcoNetReceived(
   const byId = new Map<string, number>(pcoItemIds.map((id) => [id, 0]));
   for (const r of rows) {
     if (cancelled.has(r.pc_receive_id)) continue;
-    const net = Math.max(0, Number(r.qty_accepted ?? 0) - Number(r.returned_qty ?? 0));
-    byId.set(r.pc_order_item_id, (byId.get(r.pc_order_item_id) ?? 0) + net);
+    byId.set(r.pc_order_item_id, (byId.get(r.pc_order_item_id) ?? 0) + grnLineNetReceived(r));
   }
   return { ok: true, byId };
 }
