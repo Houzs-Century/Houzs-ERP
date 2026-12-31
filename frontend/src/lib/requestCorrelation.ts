@@ -81,7 +81,7 @@ export function serverTimeOf(response: Response): number | null {
   return Number.isFinite(ms) ? ms : null;
 }
 
-/** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over, with our server's time when it is known. */
+/** Counts something a screen waits for: a request, or the download of its code. Call the answer when it is over, with our server's time when it is known (not for a request sent again after a release: that wait is not the network's). */
 export function countAsRequest(kind: WaitKind): End {
   if (isSideRequest()) return () => {};
   const answered = countForTheScreen();
@@ -149,9 +149,10 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   const ended = OWN_REPORT.test(address) ? undefined : countAsRequest("request");
   const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
   let serverMs: number | null = null;
+  let timesSent = 0;
   try {
-    const response = await fetchPastRelease(() => fetch(input, { ...init, headers }), canSendAgain(input, init));
-    serverMs = serverTimeOf(response);
+    const response = await fetchPastRelease(() => { timesSent += 1; return fetch(input, { ...init, headers }); }, canSendAgain(input, init));
+    if (timesSent === 1) serverMs = serverTimeOf(response);
     responseClientIds.set(response, clientRequestId);
     absorbSessionPass(response);
     if (response.status === 401) await endIfRefused(response, headers.get("Authorization"));

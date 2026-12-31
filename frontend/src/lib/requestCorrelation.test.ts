@@ -73,4 +73,17 @@ describe("how long our server took", () => {
     vi.unstubAllGlobals();
     expect(heard).toEqual([12, null]);
   });
+
+  it("is not told for a request sent again after a release, so that wait is not called the network's", async () => {
+    const heard: (number | null)[] = [];
+    onRequestStarted(() => (serverMs) => heard.push(serverMs));
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => {
+      asked += 1;
+      return asked === 1 ? new Response("Deployment Not Found", { status: 404, headers: { "Content-Type": "text/html" } }) : answer("edge;dur=50");
+    });
+    await correlatedFetch("/api/assr");
+    vi.unstubAllGlobals();
+    expect([asked, heard]).toEqual([2, [null]]);
+  });
 });
