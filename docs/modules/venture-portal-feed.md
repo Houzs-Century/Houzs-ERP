@@ -255,9 +255,28 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
 ## Retail price push (2990 only)
 
 `scm.vp_build_retail` → `/retail-prices`, on the `*/5` cron when its digest moved
-(`scm.venture_portal_retail_state`; `GET /status` → `retail`). Selling columns only,
-each named one by one: never a cost, never another company (NULL). Sofa sets come
-from `scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
+(`scm.venture_portal_retail_state`; `GET /status` → `retail`). Sofa sets come from
+`scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
+
+- **Selling columns only**, each named one by one: never a cost, never another company
+  (NULL). `venturePortalRetailNoCost.test.ts` stops a merge that reads a cost.
+- **Keys are only added.** The portal's 2990 Sales page reads the old ones.
+- **A level with no row is not for sale there**; no other level stands in. `PRICE_HTL` is
+  the POS's Price 4 and `PRICE_4` its Price 5. `fabrics[].sofaAddOn` A / B is tier
+  `PRICE_2` / `PRICE_3` of `fabric`, where the code names the Add-on, not the level. With a
+  CNR the `sofa with` amount replaces the normal one; a row at 0 means free on purpose.
+- `combos[].pickOrder`: when several sets fit a sofa the POS takes the smallest. It must
+  stay `rankComboMatches`' own order. `includes`: cushions the price covers and needs.
+- `promotions`: only the ones switched on, with Models that are not on the POS left out. `pwp`
+  without a PWP price cannot be used; `promo` without one is free. `delivery.rules`: the fee
+  replaces the base fee, the highest wins. `orderAddOns` `floor_item`: the first
+  `freeFloors` are free. Never a customer, an order, a voucher code or a staff name; home
+  vouchers are not in this database.
+- **A 200 is a delivery only when the answer says the new parts were kept**
+  (`VP_RETAIL_COUNTS`): a receiver older than the list drops what it does not know.
+  Otherwise `retry`, and the list goes again every five minutes.
+- *Send price list again* on the feed page (`POST /retail/send`, the manage keys) sends it
+  also when unchanged or refused.
 
 ## Delivery photo push (2990 sofas only)
 

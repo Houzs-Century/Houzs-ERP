@@ -42,6 +42,7 @@ const status = (over: Partial<VpStatus> = {}): VpStatus => ({
     lastError: null,
     oldestPending: null,
   },
+  retail: { urlProblem: null, companies: [] },
   canManage: true,
   ...over,
 });

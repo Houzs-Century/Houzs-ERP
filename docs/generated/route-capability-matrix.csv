@@ -2132,6 +2132,7 @@ PUT,/api/scm/venture-portal-feed/delivery-photos/switch,AUTHENTICATED_MIDDLEWARE
 POST,/api/scm/venture-portal-feed/drain,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/probe,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/queue-undelivered,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
+POST,/api/scm/venture-portal-feed/retail/send,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 GET,/api/scm/venture-portal-feed/rows,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/rows/:id/requeue,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 PUT,/api/scm/venture-portal-feed/scope,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts

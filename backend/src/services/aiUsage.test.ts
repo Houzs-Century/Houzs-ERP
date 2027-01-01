@@ -15,7 +15,7 @@ import {
 import { USD_TO_MYR_EST } from "./agent-console";
 import type { Env } from "../types";
 
-const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 };
 const tag = { feature: "scan_so", model: "claude-sonnet-4-6", companyId: 1, userId: 7 };
 
 describe("AI usage cost maths", () => {
@@ -24,6 +24,17 @@ describe("AI usage cost maths", () => {
     expect(costUsd("claude-sonnet-4-6", { ...zero, outputTokens: 1_000_000 })).toBe(15);
     expect(costUsd("claude-sonnet-4-6", { ...zero, cacheReadTokens: 1_000_000 })).toBeCloseTo(0.3);
     expect(costUsd("claude-sonnet-4-6", { ...zero, cacheWriteTokens: 1_000_000 })).toBe(3.75);
+  });
+
+  it("prices a 1-hour cache write at twice input, and only that part of the writes", () => {
+    const m = 1_000_000;
+    expect(costUsd("claude-sonnet-5-5", { ...zero, cacheWriteTokens: m, cacheWrite1hTokens: m })).toBe(4);
+    expect(costUsd("claude-sonnet-5-5", { ...zero, cacheWriteTokens: 2 * m, cacheWrite1hTokens: m })).toBe(6.5);
+    expect(costUsd("claude-sonnet-5-5", { ...zero, cacheReadTokens: m })).toBeCloseTo(0.1);
+  });
+
+  it("prices a dated Haiku answer as Haiku, not as the default model", () => {
+    expect(costUsd("claude-haiku-4-5-20251001", { ...zero, inputTokens: 1_000_000, outputTokens: 1_000_000 })).toBe(6);
   });
 
   it("prices an unknown model at the default model's rates", () => {
@@ -40,11 +51,12 @@ describe("aiUsageRow", () => {
     const body = JSON.stringify({
       model: "claude-sonnet-4-6",
       content: [],
-      usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40 },
+      usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 40,
+        cache_creation: { ephemeral_5m_input_tokens: 15, ephemeral_1h_input_tokens: 25 } },
     });
     expect(aiUsageRow(tag, 200, body)).toEqual({
       feature: "scan_so", company_id: 1, user_id: 7, model: "claude-sonnet-4-6",
-      input_tokens: 10, output_tokens: 20, cache_read_tokens: 30, cache_write_tokens: 40,
+      input_tokens: 10, output_tokens: 20, cache_read_tokens: 30, cache_write_tokens: 40, cache_write_1h_tokens: 25,
       ok: true, error: null, http_status: 200,
     });
   });
@@ -111,7 +123,7 @@ describe("recordAi", () => {
     expect(await out.json()).toMatchObject({ usage: { input_tokens: 5 } });
     expect(prepare).toHaveBeenCalledTimes(1);
     expect(prepare.mock.calls[0][0]).toMatch(/INSERT INTO public\.ai_usage_events/);
-    expect(bind).toHaveBeenCalledWith("scan_so", 1, 7, "claude-sonnet-4-6", 5, 7, 0, 0, true, null, 200);
+    expect(bind).toHaveBeenCalledWith("scan_so", 1, 7, "claude-sonnet-4-6", 5, 7, 0, 0, 0, true, null, 200);
   });
 
   it("rethrows a failed fetch after recording it once", async () => {
@@ -119,7 +131,7 @@ describe("recordAi", () => {
     const boom = new TypeError("network down");
     await expect(recordAi({ env, ...tag, waitUntil: null }, Promise.reject(boom))).rejects.toBe(boom);
     expect(prepare).toHaveBeenCalledTimes(1);
-    expect(bind.mock.calls[0]).toEqual(["scan_so", 1, 7, "claude-sonnet-4-6", 0, 0, 0, 0, false, "TypeError: network down", null]);
+    expect(bind.mock.calls[0]).toEqual(["scan_so", 1, 7, "claude-sonnet-4-6", 0, 0, 0, 0, 0, false, "TypeError: network down", null]);
   });
 
   it("a failed insert is swallowed, not thrown", async () => {
@@ -164,7 +176,7 @@ describe("buildAiUsageReport", () => {
     expect(aug.partial).toBe(true);
     expect(aug.note).toMatch(/Only agents/);
     expect(aug.features).toEqual([
-      { feature: "agent:delivery", calls: 3, failures: 0, rm: 14.1, inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { feature: "agent:delivery", calls: 3, failures: 0, rm: 14.1, inputTokens: 1_000_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 },
     ]);
     expect(aug.totalRm).toBe(14.1);
     expect(sep.features[0].feature).toBe("agent:pms");
