@@ -5,7 +5,7 @@ type PaymentRow = { payment_source: string; payment_id: string };
 export type AskedPayments = { source: string; ids: string[] } | null;
 
 /** The rows a small table of taken payments holds for these payments. By id that is one request per 200 payments
-    (2026-12-31: 3,413 requests in ten hours to two tables of 22 and 28 rows), so a list that needs several requests
+    (2026-12-31: 3,320 such requests in ten hours to two tables of 22 and 28 rows), so a list that needs several requests
     reads the company's rows in one first, and asks by id only when they fill a page. The rows and their order (source,
     batch of ids, row id) are the same either way: acc/money-at-company hands out swipes in that order.
     `read` must filter on the company, on `only` when it is given, order by id and take the range. */
