@@ -33,6 +33,7 @@ import {
   type VpTone,
 } from "../lib/venturePortalFeed";
 import { VpRetailCard } from "./VpRetailCard";
+import { VpDeliveryPhotosCard } from "./VpDeliveryPhotosCard";
 
 const BANNER_TONE: Record<VpTone, string> = {
   good: "border-synced/40 bg-synced/5 text-synced",
@@ -348,6 +349,7 @@ export function VenturePortalFeed() {
           </div>
 
           <VpRetailCard status={s} onChanged={refresh} />
+          <VpDeliveryPhotosCard />
 
           <Card
             title="Waiting list"

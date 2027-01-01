@@ -369,7 +369,9 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
   digest, state, marks and sender; executed by `vpCommission.pg.test.ts`.
 - `backend/src/db/migrations-pg/*_scm_vp_delivery_photos.sql`, `backend/src/scm/lib/venture-portal-delivery-photos.ts`,
   `vp-delivery-sofas.ts`, `strip-photo-metadata.ts` and `routes/venture-portal-delivery-photos.ts` — the
-  delivery photos; the SQL is executed by `vpDeliveryPhotos.pg.test.ts`.
+  delivery photos; the SQL is executed by `vpDeliveryPhotos.pg.test.ts`. The card:
+  `frontend/src/lib/venturePortalDeliveryPhotos.ts`, `pages/VpDeliveryPhotosCard.tsx`,
+  `mobile/MobileVpDeliveryPhotosCard.tsx`.
 - `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
   middleware; the catalogue, Sales Attending and commission steps ride the same task.
