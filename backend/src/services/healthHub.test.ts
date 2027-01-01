@@ -15,6 +15,7 @@ const {
   buildHealthReport,
   crashCheck,
   databaseCheck,
+  databaseMemoryCheck,
   databaseSizeCheck,
   emailCheck,
   loginsCheck,
@@ -241,6 +242,26 @@ describe("databaseSizeCheck", () => {
   });
 });
 
+describe("databaseMemoryCheck", () => {
+  const now = { ok: true as const, at: "2026-11-08T09:57:00.000Z", verdict: "ok" as const, leftPercent: 42, swapUsedPercent: 12, load1: 0.4, connections: 31 };
+  it("gives the figures, and a warning says the server is short of memory", () => {
+    expect(databaseMemoryCheck(now)).toEqual({
+      key: "db_memory", label: "Database memory", value: "42% free", status: "ok",
+      summary: "42% of the memory is free, and 12% of the overflow space on disk (swap) is used",
+      detail: "Server load 0.4; 31 connections; measured 2026-11-08 17:57 MYT",
+    });
+    expect(databaseMemoryCheck({ ...now, verdict: "warning", leftPercent: 8, swapUsedPercent: 83 })).toMatchObject({
+      status: "warning", value: "8% free",
+      summary: "The database server is short of memory: 8% of the memory is free, and 83% of the overflow space on disk (swap) is used",
+    });
+  });
+  it("says not measured instead of green", () => {
+    expect(databaseMemoryCheck({ ok: false, error: "Nothing has been recorded yet" })).toMatchObject({
+      status: "warning", value: "Not measured", summary: "The database memory is not measured. Nothing has been recorded yet.",
+    });
+  });
+});
+
 describe("servicesCheck", () => {
   const row = (over: Partial<Parameters<typeof servicesCheck>[0][number]>) => ({
     key: "whatsapp", name: "WhatsApp (Seampify)", status: "ok" as const, ok: true, note: null,
@@ -329,7 +350,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 10 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 11 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -344,6 +365,7 @@ describe("sendHealthReportToHub", () => {
       "logins:warning",
       "db_load:warning",
       "db_size:warning",
+      "db_memory:warning",
       "services:warning",
       "traffic:warning",
     ]);

@@ -57,6 +57,7 @@ import { QUESTION_RETENTION_DAYS } from "./services/mcp-wrong-answer";
 import meetings, { publicMeetings } from "./routes/meetings";
 import { MEETINGS_DIRECTORY_JOB, pushMeetingsDirectory } from "./services/meetingsDirectory";
 import { sendAiUsageToHub } from "./services/aiUsageHub";
+import { recordDatabaseMemory } from "./services/databaseMemory";
 import { HEALTH_HUB_JOB, sendHealthReportToHub } from "./services/healthHub";
 import { runPushFleetReminders } from "./services/pushFleetReminders";
 import presence from "./routes/presence";
@@ -597,6 +598,10 @@ export default {
             if (!r.skipped && (r.stored ?? 0) > 0) console.log(`[cron itrack] ${JSON.stringify(r)}`);
           })
           .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
+      );
+      ctx.waitUntil(
+        recordDatabaseMemory(env, event.scheduledTime)
+          .catch((e) => console.error("[cron database-memory]", e instanceof Error ? e.message : e))
       );
       return;
     }

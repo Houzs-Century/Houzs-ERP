@@ -7,6 +7,7 @@ import { hubTarget } from "./itHub";
 import { IS_SCREEN_CRASH } from "./clientErrors";
 import { failedLoginsSummary, type LoginsVerdict } from "./failedLogins";
 import { readDatabaseLoad } from "../routes/systemHealthDatabase";
+import { readMemoryNow, type MemoryNow } from "./databaseMemory";
 import { readServices, type ServiceRow } from "../routes/systemHealthServices";
 
 export const HEALTH_HUB_JOB = "health-hub";
@@ -244,6 +245,26 @@ export function databaseSizeCheck(size: { ok: true; value: number } | { ok: fals
   return { ...base, value: gb, status: "ok", summary: `The database holds ${gb}` };
 }
 
+/** Pure: the database memory card. Not measured is a warning, never a pass. */
+export function databaseMemoryCheck(now: MemoryNow): HealthCheck {
+  const base = { key: "db_memory", label: "Database memory" };
+  if (!now.ok) return { ...base, value: "Not measured", status: "warning", summary: `The database memory is not measured. ${now.error}.` };
+  const swap = now.swapUsedPercent === null ? "" : `, and ${now.swapUsedPercent}% of the overflow space on disk (swap) is used`;
+  const figures = `${now.leftPercent}% of the memory is free${swap}`;
+  const detail = [
+    ...(now.load1 === null ? [] : [`Server load ${now.load1}`]),
+    ...(now.connections === null ? [] : [plural(now.connections, "connection")]),
+    `measured ${mytMinute(now.at)} MYT`,
+  ].join("; ");
+  return {
+    ...base,
+    value: `${now.leftPercent}% free`,
+    status: now.verdict,
+    summary: now.verdict === "ok" ? figures : `The database server is short of memory: ${figures}`,
+    detail,
+  };
+}
+
 /** Pure: the outside services card. Email and AI have their own cards. Critical
  *  only when every one of several attempts failed; a single bad send is a warning. */
 export function servicesCheck(rows: ServiceRow[]): HealthCheck {
@@ -455,6 +476,12 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   } catch {
     console.error("[health-hub] database load could not be read");
     checks.push(unchecked("db_load", "Database load", "warning"), databaseSizeCheck({ ok: false }));
+  }
+  try {
+    checks.push(databaseMemoryCheck(await readMemoryNow(env, nowMs)));
+  } catch {
+    console.error("[health-hub] database memory could not be read");
+    checks.push(databaseMemoryCheck({ ok: false, error: "The record could not be read" }));
   }
   try {
     if (!db) throw new Error("no database");

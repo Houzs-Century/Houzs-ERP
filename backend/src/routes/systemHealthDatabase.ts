@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { sql, type SQL } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
+import { readMemoryHour, readMemoryNow } from "../services/databaseMemory";
 
 
 export const POOLER_CONNECTION_CAP = 60;
@@ -249,6 +250,15 @@ app.get("/database", async (c) => {
     return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 503);
   }
   return c.json(await readDatabaseLoad(db));
+});
+
+app.get("/database/memory", async (c) => {
+  const hour = c.req.query("hour");
+  if (hour !== undefined && !/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(hour)) return c.json({ error: "hour must look like 2026-12-28T04" }, 400);
+  return c.json({
+    now: await readMemoryNow(c.env, Date.now()),
+    samples: hour === undefined ? [] : await readMemoryHour(c.env, hour),
+  });
 });
 
 export default app;
