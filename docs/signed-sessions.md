@@ -8,9 +8,9 @@ the user out. Measured 2026-08-18: the same tiny request came back in 0.36s, the
 7s, then 13.6s, then 2s — wild swings, nothing to do with how much data there is.
 
 The fix is what large ERPs do: **check the permissions ONCE at login, put them
-in a signed "staff pass", and let each request check the pass locally without
-touching the database.** A "cancelled-passes board" makes stopping someone's
-access instant, so we don't lose the ability to revoke.
+in a signed "staff pass", and let each request check the pass with one tiny
+database read instead of the full rights read.** That read makes stopping
+someone's access instant, so we don't lose the ability to revoke.
 
 ---
 
@@ -21,10 +21,12 @@ so this shipped in stages, each one independently reversible:
 
 1. **The pass machine** — sign and verify a pass. Wired into nothing.
 2. **Issue at login** — every login mints a pass beside the existing token.
-3. **Verify on each request** — a valid pass authorizes with no database read;
-   any doubt falls back to the old database check.
+3. **Verify on each request** — a valid pass authorizes with one indexed read;
+   any doubt falls back to the full database check.
 4. **The cancelled-passes board** — logout voids that one device's pass; a role
-   change or a disable voids all of that person's passes. Instant.
+   change or a disable voids all of that person's passes. Instant. The database
+   decides (`sessions`, `users`, `session_revocations`); the copy in the key
+   store (KV) is asked only when the database gives no answer in 0.3 s.
 5. **Everything sends the pass** — desktop and the SCM screens (the slow ones).
 
 **What the pass carries, and its version.** The whole authorization envelope:
@@ -78,22 +80,20 @@ on their own after 8 hours. There is no data migration to undo.
 
 ## The trade, stated plainly
 
-- A pass lasts **8 hours** (one working day). Within that window a request does
-  not re-check the database, which is the whole speed win.
+- A pass lasts **8 hours** (one working day). Within that window a request makes
+  one small read instead of the full rights read.
 - **Stopping someone is still instant**, not delayed 8 hours: disabling a user or
-  changing their role writes to the cancelled-passes board, and their next
-  request is refused the fast path and re-checked. Logout voids just that device.
-- If the cache that holds the board has a blip, passes are honoured (the database
-  check is still the safety net) rather than locking everyone out — the same
-  fail-open posture the session fallback uses.
+  changing their role is seen by their next request, which is refused the fast
+  path and re-checked. Logout voids just that device.
+- If the database gives no answer, the key-store copy of the board decides, so a
+  database blip signs nobody out by itself. If that copy cannot be read either,
+  the pass is set aside and the full database check decides.
 
 ## How to confirm it is working
 
-After setting the secret and logging in fresh, the per-request database reads for
-auth should drop to near zero (visible in `wrangler tail` or System Health as
-fewer `getUserBySession` reads), and the 7–13s latency spikes on list pages
-should disappear. The random logouts stop because a database blip no longer
-fails an authenticated request — the pass carries it.
+The `Server-Timing` header names the step on every signed-in call:
+`s-auth-pass-db` is the pass check, `s-auth-pass-kv` appears only when the
+database gave no answer, and `s-auth-session` is the full rights read.
 
 ---
 
@@ -103,7 +103,7 @@ fails an authenticated request — the pass carries it.
 |---|---|
 | sign / verify primitive | `backend/src/services/session-token.ts` |
 | envelope ↔ AuthUser, `mintSessionPass`, `tryPassAuth` | `backend/src/services/session-pass.ts` |
-| cancelled-passes board (KV) | `backend/src/services/session-revocation.ts` |
+| pass check in the database, and the KV copy | `backend/src/services/session-revocation.ts` |
 | request gate (verify before DB) | `backend/src/middleware/auth.ts` |
 | revoke on logout / role change | `deleteSession` (auth.ts), `bustUserSessions` (sessionCache.ts) |
 | store + send the pass | `frontend/src/lib/authToken.ts`, `api/client.ts`, `vendor/scm/lib/authed-fetch.ts` |
