@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import postgres, { type Sql } from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { GUARD_COUNT_SQL, SEAT_COUNTS_SQL } from '../scripts/lib/retail-price-sentinel.mjs';
+import { GUARD_ROWS_SQL, SEAT_COUNTS_SQL } from '../scripts/lib/retail-price-sentinel.mjs';
 import { posComboToEngine, type PosComboRow } from '../src/scm/lib/pos-sofa-combos';
 import { SOFA_PRICE_TIERS, comboAtPwpPrices, computeSofaSellingAtTier, sofaModulePriceBookFromSkus, type Cell, type MfgSeatHeightPrice, type SofaPriceTier } from '../src/scm/shared';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
@@ -144,7 +144,7 @@ describePg('2990\'s usual sofa prices move from Price 1 to Price 2', () => {
     ]);
     const [seat] = await admin.unsafe(SEAT_COUNTS_SQL, [2]);
     expect(seat).toMatchObject({ expected_slots: '7', live_slots: '7', missing: '0', disagreeing: '0', unaudited: '0' });
-    expect((await admin.unsafe(GUARD_COUNT_SQL, [2]))[0]!.rows).toBe('0');
+    expect(await admin.unsafe(GUARD_ROWS_SQL, [2])).toHaveLength(0);
   });
 
   test('every version of every combo, under its own id, with the row it was kept in the audit', async () => {

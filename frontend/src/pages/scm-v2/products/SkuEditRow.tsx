@@ -1,11 +1,11 @@
 import { memo, useMemo, useState } from 'react';
 import { Truck } from 'lucide-react';
 import { fmtSen } from '@2990s/shared';
-import { mfgCategoryLabel, type MfgProductRow, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
+import { mfgCategoryLabel, type MfgProductRow, type PricesSeen, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
 import styles from '../Products.module.css';
 import { modelLabelOf } from './modelLabel';
 import { fmtCostPct, parseCostPct } from '../../../vendor/scm/lib/cost-pct';
-import { blockerGroupOf, blockerLinksOf, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
+import { blockerGroupOf, blockerLinksOf, priceClashesOf, type PriceClash, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
 
 type Tier = SofaPriceTier;
 
@@ -55,7 +55,37 @@ export type ProductEditPatch = {
   basePriceSen?: number | null;
   price1Sen?: number | null;
   costPctBp?: number | null;
+  /** What each typed price was on screen before. */
+  was?: PricesSeen;
 };
+
+const pricesShown = (row: MfgProductRow): PricesSeen => ({
+  basePriceSen: row.base_price_sen,
+  price1Sen: row.price1_sen,
+  costPctBp: row.cost_pct_bp ?? null,
+  seatHeightPrices: row.seat_height_prices ?? null,
+});
+
+/** For each price typed so far, what the row showed when it was typed. A typed cost clears the
+ *  cost %, so the % counts as typed with it. */
+function pricesSeen(edit: ProductEditPatch, row: MfgProductRow, before: PricesSeen | undefined): PricesSeen {
+  const typedCost = 'basePriceSen' in edit || 'price1Sen' in edit;
+  return Object.fromEntries(Object.entries({ ...pricesShown(row), ...before })
+    .filter(([field]) => field in edit || (field === 'costPctBp' && typedCost)));
+}
+
+/** The typed prices stay, now as a change to what somebody else saved meanwhile. */
+export function ontoCurrentPrices(edit: ProductEditPatch, clashes: readonly PriceClash[]): ProductEditPatch {
+  const was: PricesSeen = { ...edit.was };
+  for (const { field, current, height, tier, part } of clashes) {
+    if (current === undefined) continue;
+    if (field === 'basePriceSen' || field === 'price1Sen' || field === 'costPctBp') was[field] = current;
+    if (field === 'seatHeightPrices' && part === 'priceSen' && height !== undefined) {
+      was.seatHeightPrices = upsertHeightTier(was.seatHeightPrices, height, (tier ?? 'PRICE_2') as Tier, current);
+    }
+  }
+  return { ...edit, was };
+}
 
 const seatKey = (arr: SeatHeightPrice[] | null | undefined): string =>
   JSON.stringify((arr ?? [])
@@ -83,6 +113,10 @@ export function stageRowEdit(
     if ('costPctBp' in next && (next.costPctBp ?? null) === (row.cost_pct_bp ?? null)) delete next.costPctBp;
     if (next.seatHeightPrices && seatKey(next.seatHeightPrices) === seatKey(row.seat_height_prices)) delete next.seatHeightPrices;
   }
+  if (row) {
+    next.was = pricesSeen(next, row, prev[id]?.was);
+    if (Object.keys(next.was).length === 0) delete next.was;
+  }
   const out = { ...prev };
   if (Object.keys(next).length === 0) delete out[id];
   else out[id] = next;
@@ -105,6 +139,7 @@ export async function saveStagedEdits(
         message: e instanceof Error ? e.message : 'Something went wrong.',
         links: blockerLinksOf(e),
         group: blockerGroupOf(e),
+        clashes: priceClashesOf(e),
         newCode: patch.code ?? null,
       });
     }

@@ -4,13 +4,17 @@ export type BlockerLink = { href: string; label: string };
 /** Failures with the same `key` share one explanation (`summary`) in a bulk save. */
 export type BlockerGroup = { key: string; summary: string };
 
-export type SaveBlocker = { message: string; links: BlockerLink[]; group: BlockerGroup | null };
+/** A price somebody else changed while this one was typed, and what it is now. */
+export type PriceClash = { field: string; current?: number | null; height?: string; tier?: string; part?: string };
+
+export type SaveBlocker = { message: string; links: BlockerLink[]; group: BlockerGroup | null; clashes?: PriceClash[] };
 
 type Body = {
   error?: unknown;
   reason?: unknown;
   conflicts?: Array<{ supplierId?: unknown; supplierName?: unknown }>;
   existingSku?: { id?: unknown; code?: unknown };
+  clashes?: PriceClash[];
 };
 
 /** Reads a refused SKU save (ticket HC-0298): the backend's plain reason, plus a
@@ -50,6 +54,15 @@ export function skuSaveBlocker(body: string): SaveBlocker | null {
       group: null,
     };
   }
+  if (j.error === 'price_changed' && reason) {
+    return {
+      message: `${reason} Press Save again to use your price instead, or Cancel to keep this one.`,
+      links: [],
+      group: null,
+      clashes: j.clashes ?? [],
+    };
+  }
+  if (j.error === 'product_busy' && reason) return { message: reason, links: [], group: null };
   if (j.error === 'rename_code_taken' && reason) return { message: reason, links: [], group: null };
   return null;
 }
@@ -58,11 +71,13 @@ export function skuSaveBlocker(body: string): SaveBlocker | null {
 export class SaveFailedError extends Error {
   readonly links: BlockerLink[];
   readonly group: BlockerGroup | null;
-  constructor(message: string, links: BlockerLink[], group: BlockerGroup | null) {
+  readonly clashes: PriceClash[];
+  constructor(message: string, links: BlockerLink[], group: BlockerGroup | null, clashes: PriceClash[]) {
     super(message);
     this.name = 'SaveFailedError';
     this.links = links;
     this.group = group;
+    this.clashes = clashes;
   }
 }
 
@@ -74,8 +89,12 @@ export function blockerGroupOf(e: unknown): BlockerGroup | null {
   return e instanceof SaveFailedError ? e.group : null;
 }
 
+export function priceClashesOf(e: unknown): PriceClash[] {
+  return e instanceof SaveFailedError ? e.clashes : [];
+}
+
 /** One row of a bulk save that did not save. */
-export type SaveFailure = { id: string; message: string; links: BlockerLink[]; group: BlockerGroup | null; newCode: string | null };
+export type SaveFailure = { id: string; message: string; links: BlockerLink[]; group: BlockerGroup | null; clashes?: PriceClash[]; newCode: string | null };
 
 /** One explanation in the bulk-save message and the SKUs it covers. */
 export type FailureGroup = { text: string; skus: Array<{ code: string; newCode: string | null }>; links: BlockerLink[] };

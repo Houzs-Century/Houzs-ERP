@@ -28,11 +28,11 @@ import {
   DERIVE_FLAG_SQL,
   FLAT_COUNTS_SQL,
   FLAT_OFFENDERS_SQL,
-  GUARD_COUNT_SQL,
   GUARD_LOG_SQL,
   GUARD_ROWS_SQL,
   SEAT_COUNTS_SQL,
   SEAT_OFFENDERS_SQL,
+  judgePutBacks,
   verdict,
 } from './lib/retail-price-sentinel.mjs';
 
@@ -75,12 +75,9 @@ try {
     const flat = await tx.unsafe(FLAT_COUNTS_SQL, [COMPANY_ID]);
     const flatOffenders = await tx.unsafe(FLAT_OFFENDERS_SQL, [COMPANY_ID]);
     const [{ present }] = await tx.unsafe(GUARD_LOG_SQL);
-    const guard = present
-      ? { present, ...(await tx.unsafe(GUARD_COUNT_SQL, [COMPANY_ID]))[0] }
-      : { present, rows: 0, newest: null };
-    const guardRows = present ? await tx.unsafe(GUARD_ROWS_SQL, [COMPANY_ID]) : [];
+    const guard = { present, rows: present ? await tx.unsafe(GUARD_ROWS_SQL, [COMPANY_ID]) : [] };
     const flags = await tx.unsafe(DERIVE_FLAG_SQL);
-    return { seat, seatOffenders, flat, flatOffenders, guard, guardRows, flags };
+    return { seat, seatOffenders, flat, flatOffenders, guard, flags };
   });
 
   const { ok, alarms, notes } = verdict({
@@ -113,13 +110,14 @@ try {
   }
   if (out.flatOffenders.length > HEAD) say(`  … ${out.flatOffenders.length - HEAD} more`);
 
+  const newPutBacks = new Set(judgePutBacks(out.guard.rows).fresh);
   say(
     out.guard.present
-      ? `retail_price_guard_log: ${out.guard.rows} intervention(s)${out.guard.newest ? `, newest ${out.guard.newest}` : ''}`
+      ? `retail_price_guard_log: ${newPutBacks.size} new put-back(s), ${out.guard.rows.length - newPutBacks.size} known`
       : 'retail_price_guard_log: not present on this database',
   );
-  for (const r of out.guardRows.slice(0, HEAD)) {
-    say(`  ${r.at} ${r.item_code}: carried ${r.slots_carried_forward}, re-added ${r.slots_readded}`);
+  for (const r of out.guard.rows.slice(0, HEAD)) {
+    say(`  ${newPutBacks.has(r) ? 'new  ' : 'known'} ${new Date(r.at).toISOString()} ${r.item_code}: carried ${r.slots_carried_forward}, re-added ${r.slots_readded}`);
   }
 
   say(
@@ -133,7 +131,7 @@ try {
   for (const a of alarms) bad(a);
 
   if (ok) {
-    note(`2990 retail prices: clean. Every audited value is on the row, and nothing has had to be put back.`);
+    note(`2990 retail prices: clean. Every audited value is on the row, and nothing new has had to be put back.`);
     process.exit(0);
   }
   say();
