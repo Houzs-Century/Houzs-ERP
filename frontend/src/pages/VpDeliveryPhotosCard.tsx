@@ -12,7 +12,7 @@ const INK: Record<VpTone, string> = {
 
 /** 2990's delivery photos on the Venture Portal Feed page: the switch, where it stands, and what did not go through. */
 export function VpDeliveryPhotosCard() {
-  const { data, problem, reload, busy, asking, setAsking, note, turn, resend } = useVpPhotos();
+  const { data, sending, problem, reload, busy, asking, setAsking, note, turn, resend } = useVpPhotos();
   const state = data ? vpPhotosState(data) : null;
   const saving = busy === "switch";
 
@@ -58,7 +58,7 @@ export function VpDeliveryPhotosCard() {
                 </Button>
               ) : null}
             </div>
-            <p className="mt-1 break-words text-xs text-ink-secondary">{vpPhotosProblemLine(p)}</p>
+            <p className="mt-1 break-words text-xs text-ink-secondary">{vpPhotosProblemLine(p, sending)}</p>
           </div>
         ))}
       </div>

@@ -12,7 +12,7 @@ const SMALL = { fontSize: 12, lineHeight: 1.45, color: "var(--hz-c-ink)" };
 
 /** 2990's delivery photos on the phone's Venture Portal Feed screen. */
 export function MobileVpDeliveryPhotosCard() {
-  const { data, problem, reload, busy, asking, setAsking, note, turn, resend } = useVpPhotos();
+  const { data, sending, problem, reload, busy, asking, setAsking, note, turn, resend } = useVpPhotos();
   const state = data ? vpPhotosState(data) : null;
   const saving = busy === "switch";
 
@@ -48,7 +48,7 @@ export function MobileVpDeliveryPhotosCard() {
       {data?.summary.notes.map((p) => (
         <div key={p.deliveryId} style={{ marginTop: 10, paddingTop: 10, borderTop: "1px solid var(--hz-c-border)" }}>
           <div style={{ fontFamily: "ui-monospace, monospace", fontSize: 12.5, fontWeight: 700, color: p.outcome === "failed" ? INK.bad : undefined }}>{p.doNo}</div>
-          <div style={{ ...SMALL, marginTop: 3, wordBreak: "break-word" }}>{vpPhotosProblemLine(p)}</div>
+          <div style={{ ...SMALL, marginTop: 3, wordBreak: "break-word" }}>{vpPhotosProblemLine(p, sending)}</div>
           {data.canManage && p.outcome !== "retry" ? (
             <button className="btn" style={{ ...QUIET, marginTop: 8, padding: 10, fontSize: 13 }} disabled={busy === `row:${p.deliveryId}`} onClick={() => void resend(p)}>
               {busy === `row:${p.deliveryId}` ? "Saving" : "Send again"}

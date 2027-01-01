@@ -19,7 +19,7 @@ beforeEach(() => {
 
 const photos = (over: Partial<Omit<VpPhotosStatus, "summary">> & { summary?: Partial<VpPhotosStatus["summary"]> } = {}): VpPhotosStatus => ({
   on: false, feedOn: true, url: "https://portal.example/api/erp/v1/delivery-photos", urlProblem: null, canManage: true, ...over,
-  summary: { sentDeliveries: 0, sentPhotos: 0, waitingDeliveries: 76, waitingPhotos: 134, lastSentAt: null, notes: [], ...over.summary },
+  summary: { sentDeliveries: 0, sentPhotos: 0, waitingDeliveries: 76, waitingPhotos: 134, refusedDeliveries: 0, lastSentAt: null, notes: [], ...over.summary },
 });
 const notes: VpPhotosStatus["summary"]["notes"] = [
   { deliveryId: "do-1", doNo: "2990-DO-9999-001", outcome: "failed", note: "http 422", at: "2099-01-05T07:00:00Z" },
@@ -35,7 +35,8 @@ describe("where the delivery photos stand", () => {
     ["on with none found", photos({ on: true, summary: { waitingDeliveries: 0, waitingPhotos: 0 } }), "wait", "On. No delivered 2990 sofa with a photo was found"],
     ["on while the feed itself is off", photos({ on: true, feedOn: false }), "bad", "On, but the feed above is off for 2990"],
     ["on with nowhere to send", photos({ on: true, url: null }), "bad", "On, but there is no address to send to"],
-    ["one refused", photos({ on: true, summary: { notes } }), "bad", "1 delivery was refused by the portal"],
+    ["some refused, more than the page lists", photos({ on: true, summary: { refusedDeliveries: 61, notes } }), "bad", "61 deliveries were refused by the portal"],
+    ["one to take back, which has no photo", photos({ on: true, summary: { waitingDeliveries: 1, waitingPhotos: 0 } }), "wait", "1 delivery waiting to be sent"],
   ] as const)("%s", (_name, s, tone, headline) => {
     expect(vpPhotosState(s)).toMatchObject({ tone, headline });
   });
@@ -67,10 +68,19 @@ describe.each([["desktop", VpDeliveryPhotosCard], ["phone", MobileVpDeliveryPhot
     expect((await screen.findByRole("status")).textContent).toContain("within five minutes");
   });
 
-  it("turns off at once", async () => {
+  it("turns off without a question, and says when sending stops", async () => {
     const user = show(photos({ on: true }));
     await user.click(await screen.findByRole("button", { name: "Turn off" }));
     expect(apiPut).toHaveBeenCalledWith(`${VP_PHOTOS_PATH}/switch`, { on: false });
+    expect((await screen.findByRole("status")).textContent).toContain("within half a minute");
+  });
+
+  it("promises nothing while the feed above is off", async () => {
+    const user = show(photos({ feedOn: false, summary: { notes } }));
+    expect(await screen.findByText(/^Not finished: photo 1.*once sending is on\.$/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Turn on" }));
+    await user.click(screen.getByRole("button", { name: "Yes, turn on" }));
+    expect((await screen.findByRole("status")).textContent).toBe("On. Nothing leaves until the feed above is on for 2990.");
   });
 
   it("lists what did not go through, and sends one again", async () => {
@@ -85,7 +95,7 @@ describe.each([["desktop", VpDeliveryPhotosCard], ["phone", MobileVpDeliveryPhot
     expect((await screen.findByRole("status")).textContent).toContain("within five minutes");
     cleanup();
     await show(photos({ summary: { notes } })).click((await screen.findAllByRole("button", { name: "Send again" }))[0]!);
-    expect((await screen.findByRole("status")).textContent).toContain("once this is turned on");
+    expect((await screen.findByRole("status")).textContent).toContain("once sending is on");
   });
 
   it("shows a refused save, and offers another try when it cannot be read", async () => {
