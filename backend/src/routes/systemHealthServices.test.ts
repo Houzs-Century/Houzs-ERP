@@ -24,9 +24,9 @@ describe("no lorry position for 4 working hours", () => {
 
 describe("a service without its settings", () => {
   const NOW = at("2027-01-02T20:00:00+08:00");
-  const read = async (last: { success: string | null; failure: string | null }, env: Parameters<typeof readServices>[1]) => {
+  const read = async (last: { success: string | null; failure: string | null }, env: Parameters<typeof readServices>[1], position: string | null = null) => {
     const row = { last_success_at: last.success, last_failure_at: last.failure, last_error: null, attempts_24h: 0, failures_24h: 0 };
-    const db = { get: async () => row, execute: async () => [] } as unknown as DB;
+    const db = { get: async () => row, execute: async () => (position ? [{ recorded_at: position }] : []) } as unknown as DB;
     return Object.fromEntries((await readServices(db, env, NOW)).map((r) => [r.key, r]));
   };
   const APNS = { APNS_TEAM_ID: "a", APNS_KEY_ID: "b", APNS_PRIVATE_KEY: "c" };
@@ -39,6 +39,12 @@ describe("a service without its settings", () => {
     expect((await read({ success: null, failure: null }, { APNS_TEAM_ID: "a" })).push).toMatchObject({ status: "warning", failures_24h: null });
     expect((await read({ success: "2026-12-01T00:00:00Z", failure: null }, {})).push).toMatchObject({ status: "warning", note: "It worked before, but its settings are now missing" });
     expect((await read({ success: null, failure: null }, APNS)).push).toMatchObject({ status: "ok", note: "idle" });
+  });
+
+  it("lorry GPS that sent positions before and lost its settings is a warning, not Not set up", async () => {
+    const lost = await read({ success: null, failure: null }, {}, "2026-12-20T04:00:00Z");
+    expect(lost.gps_velocity).toMatchObject({ status: "warning", note: "It worked before, but its settings are now missing" });
+    expect(lost.gps_itrack).toMatchObject({ status: "warning" });
   });
 
   it("is not red for a failure from before the lights, and is for a newer one", async () => {

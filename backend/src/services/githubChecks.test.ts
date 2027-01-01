@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 import {
   AMENDMENTS_KEY, AMENDMENTS_STEP, BACKUP_FILE, BACKUP_NOT_SET_UP_STEP, BACKUP_PARTLY_SET_UP_STEP, BACKUP_UPLOAD_STEP, GITHUB_CHECKS, READING_MAX_AGE_MS,
-  githubCheckRows, readGithubChecks, storedGithubReading,
+  amendmentsRun, githubCheckRows, readGithubChecks, storedGithubReading,
 } from "./githubChecks";
 
 const NOW = Date.parse("2027-01-02T04:00:00Z");
@@ -46,6 +46,12 @@ describe("the nightly copy of the database", () => {
 
   it("is only partly set up: a warning", async () => {
     expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] })).toMatchObject({ verdict: "warning" });
+  });
+
+  it("stored copies before and has lost some of its settings: critical", async () => {
+    const env = envWith();
+    await backupAfter({ conclusion: "success", uploadStep: "success" }, env);
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] }, env)).toMatchObject({ verdict: "critical" });
   });
 
   it("is set up and failed or stored nothing: critical", async () => {
@@ -92,6 +98,14 @@ describe("the other checks", () => {
     expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "ok" });
     await readGithubChecks(env, NOW, githubAnswers({ uploadStep: null, steps: [AMENDMENTS_STEP], runs: () => [{ id: 9, conclusion: "failure", created_at: ago(1) }] }));
     expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "warning" });
+  });
+
+  it("a run that broke off early does not turn the 2990 order changes into Not set up", () => {
+    const compare = (conclusion: string) => ({ name: AMENDMENTS_STEP, conclusion });
+    expect(amendmentsRun([{ name: "Install", conclusion: "failure" }, compare("skipped")], "failure")).toBeNull();
+    expect(amendmentsRun([], "failure")).toBeNull();
+    expect(amendmentsRun([{ name: "Install", conclusion: "success" }, compare("skipped")], "failure")).toBe("none");
+    expect(amendmentsRun([{ name: "Install", conclusion: "success" }, compare("success")], "failure")).toBe("all");
   });
 
   it("read as not measured when GitHub did not answer or the reading is old", async () => {

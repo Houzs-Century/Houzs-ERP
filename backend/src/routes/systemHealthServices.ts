@@ -101,6 +101,7 @@ async function measure(
 type GpsVendor = "velocity" | "itrack";
 const GPS_NAMES: Record<GpsVendor, string> = { velocity: "Lorry GPS (Velocity)", itrack: "Lorry GPS (iTrack)" };
 export const GPS_QUIET_HOURS = 4;
+const GPS_WORKED_BEFORE_DAYS = 90;
 
 /** Pure: no lorry of this vendor has sent a position for 4 working hours. Nights, weekends and public holidays are not judged. */
 export function gpsQuiet(newestIso: string | null, day: WorkingDay, nowMs: number): boolean {
@@ -109,21 +110,20 @@ export function gpsQuiet(newestIso: string | null, day: WorkingDay, nowMs: numbe
   return newestIso === null || Date.parse(newestIso) < quietSince;
 }
 
-/** The newest position per GPS vendor, read from the time index and never past the last 7 days. */
-export function gpsNewestQuery(vendor: GpsVendor): SQL {
+/** The newest position per GPS vendor, read from the time index and never past `days`. */
+export function gpsNewestQuery(vendor: GpsVendor, days: number): SQL {
   const mine = vendor === "itrack" ? sql`device_id LIKE 'itrack:%'` : sql`device_id NOT LIKE 'itrack:%'`;
   // company-scope: system-wide IT health, one time and no lorry
   return sql`SELECT recorded_at FROM scm.lorry_positions
-      WHERE recorded_at > now() - interval '7 days' AND ${mine}
+      WHERE recorded_at > now() - make_interval(days => ${days}::int) AND ${mine}
       ORDER BY recorded_at DESC LIMIT 1`;
 }
 
 async function gpsRow(db: DB, vendor: GpsVendor, setUp: SetUp, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
   const row = empty(`gps_${vendor}`, GPS_NAMES[vendor]);
-  if (setUp === "none") return { ...row, status: "not_set_up", note: "Not set up" };
   try {
     const day = workingDay(nowMs, await holiday());
-    const [newest] = await db.execute<{ recorded_at: unknown }>(gpsNewestQuery(vendor));
+    const [newest] = await db.execute<{ recorded_at: unknown }>(gpsNewestQuery(vendor, setUp === "none" ? GPS_WORKED_BEFORE_DAYS : 7));
     row.last_success_at = iso((newest as { recorded_at: unknown } | undefined)?.recorded_at);
     const quiet = gpsQuiet(row.last_success_at, day, nowMs);
     row.status = quiet ? "warning" : "ok";

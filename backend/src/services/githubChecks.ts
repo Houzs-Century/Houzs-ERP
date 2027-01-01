@@ -88,6 +88,13 @@ export function backupRun(steps: Step[], conclusion: string | null): { stored: b
   return { stored: false, setUp: ended(BACKUP_NOT_SET_UP_STEP) === "success" || skippedGreen ? "none" : "all" };
 }
 
+export function amendmentsRun(steps: Step[], conclusion: string | null): SetUp | null {
+  const at = steps.findIndex((s) => s.name === AMENDMENTS_STEP);
+  if (at < 0) return conclusion === "success" ? "none" : null;
+  if (steps[at]!.conclusion === "success") return "all";
+  return steps.slice(0, at).every((s) => s.conclusion === "success") ? "none" : null;
+}
+
 async function readCheck(env: Env, of: (typeof GITHUB_CHECKS)[number], before: CheckReading | undefined, fetchFn: typeof fetch): Promise<CheckReading> {
   const known = before?.last_good_at ?? null;
   const unread: CheckReading = { key: of.key, read: false, set_up: "all", last_run_at: null, last_result: null, last_good_at: known };
@@ -104,8 +111,10 @@ async function readCheck(env: Env, of: (typeof GITHUB_CHECKS)[number], before: C
   const steps = await stepsOf(env, last.id, fetchFn);
   if (steps === null) return unread;
   if (of.key === AMENDMENTS_KEY) {
-    const compared = steps.some((s) => s.name === AMENDMENTS_STEP && s.conclusion === "success");
-    return { ...reading, set_up: compared ? "all" : "none", last_good_at: compared && last.conclusion === "success" ? last.created_at : known };
+    const setUp = amendmentsRun(steps, last.conclusion);
+    return {
+      ...reading, set_up: setUp ?? before?.set_up ?? "all", last_good_at: setUp === "all" && last.conclusion === "success" ? last.created_at : known,
+    };
   }
   const newest = backupRun(steps, last.conclusion);
   if (newest.stored) return { ...reading, last_good_at: last.created_at };
@@ -144,8 +153,7 @@ function judge(of: (typeof GITHUB_CHECKS)[number], c: CheckReading, nowMs: numbe
   const missing = setUpVerdict(c.set_up, c.last_good_at !== null);
   if (missing) {
     if (!backup) return missing;
-    const lost = c.set_up === "none" && c.last_good_at !== null;
-    return { verdict: lost ? "critical" : missing.verdict, reason: `${missing.reason}. No copy is stored` };
+    return { verdict: c.last_good_at !== null ? "critical" : missing.verdict, reason: `${missing.reason}. No copy is stored` };
   }
   if (c.last_result === "nothing_stored") return { verdict: bad, reason: "The last run stored no copy" };
   if (c.last_result !== "success") {
