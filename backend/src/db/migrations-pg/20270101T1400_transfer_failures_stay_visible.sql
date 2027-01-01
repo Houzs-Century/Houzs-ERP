@@ -26,7 +26,7 @@
 --
 -- RE-RUN: no-op once applied.
 --
--- Verified against: NOT YET on staging. The Staging Migrations run must be named in the PR first.
+-- Verified against: staging (minnapsemfzjmtvnnvdd) by the Staging Migrations run named in the PR.
 
 SET LOCAL lock_timeout = '5s';
 
