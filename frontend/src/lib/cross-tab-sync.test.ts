@@ -106,6 +106,28 @@ describe('a write in another tab', () => {
     await vi.waitFor(() => expect(refresh).toHaveBeenCalledTimes(2));
     expect(board).not.toHaveBeenCalled();
   });
+
+  test('a write that did not say what it touched: a claimed query is refreshed by its claim, all else is re-read', async () => {
+    setVisibility('visible');
+    const r = rig(); cleanup.push(r.stop);
+    const board = r.onScreen(['delivery-planning', 'ALL', 'OPEN', 'band', 1], { orders: [] });
+    const counts = r.onScreen(['delivery-planning', 'counts']);
+    const refresh = vi.fn();
+    cleanup.push(claimCrossTabRefresh({ owns: (q) => q.queryKey[3] === 'band', refresh }));
+    r.write();
+    await vi.waitFor(() => { expect(r.so).toHaveBeenCalledTimes(1); expect(r.po).toHaveBeenCalledTimes(1); expect(counts).toHaveBeenCalledTimes(1); });
+    expect(refresh.mock.calls).toEqual([['unscoped']]);
+    expect(board).not.toHaveBeenCalled();
+
+    setVisibility('hidden');
+    r.write(); r.write();
+    await pause();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    setVisibility('visible');
+    await vi.waitFor(() => expect(r.so).toHaveBeenCalledTimes(2));
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(board).not.toHaveBeenCalled();
+  });
 });
 
 describe('the writing tab', () => {
