@@ -141,7 +141,8 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
       const first = cursor == null;
       const ch = await d.feed.read(cursor);
       cursor = ch.cursor;
-      if (first || ch.full || ch.others) spreadFull(); else d.feed.rows(ch);
+      if (!first && !ch.full) d.feed.rows(ch);
+      if (first || ch.full || ch.others) spreadFull();
     } catch {
       spreadFull();
     } finally {

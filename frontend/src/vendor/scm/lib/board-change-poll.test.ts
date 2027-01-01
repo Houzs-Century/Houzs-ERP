@@ -289,6 +289,22 @@ describe('another tab wrote something the board shows', () => {
     t.r.stop();
   });
 
+  it('orders changed together with a trip show at once, not after the random wait of the full re-read', async () => {
+    vi.useFakeTimers();
+    const t = rig({ spreadMs: 40_000 });
+    t.r.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const ch = { cursor: 900, docs: ['SO-7'], others: true, full: false };
+    t.fetchChanges.mockResolvedValueOnce(ch);
+    t.r.nudge('unscoped');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.rows).toHaveBeenCalledWith(ch);
+    expect(t.fullReread).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
+    t.r.stop();
+  });
+
   it('a screen without the 30 s feed polls nothing, re-reads in full on the first write, by rows after', async () => {
     vi.useFakeTimers();
     const t = rig({ poll: false });
