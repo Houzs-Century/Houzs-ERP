@@ -50,6 +50,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "gps-velocity": 5,
   "ac-relink-sweep": 5,
   "health-hub": 5,
+  "it-hub-watch": 5,
   "ac-delivery-dates": 5,
   "so-allocation": 5,
   "upgrade-prices": 5,

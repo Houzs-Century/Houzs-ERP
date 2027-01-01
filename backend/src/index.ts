@@ -59,6 +59,8 @@ import { MEETINGS_DIRECTORY_JOB, pushMeetingsDirectory } from "./services/meetin
 import { sendAiUsageToHub } from "./services/aiUsageHub";
 import { recordDatabaseMemory } from "./services/databaseMemory";
 import { HEALTH_HUB_JOB, sendHealthReportToHub } from "./services/healthHub";
+import { refreshHealthKept } from "./services/healthKept";
+import { watchItHub } from "./services/itHubWatch";
 import { runPushFleetReminders } from "./services/pushFleetReminders";
 import presence from "./routes/presence";
 import projects from "./routes/projects";
@@ -693,6 +695,11 @@ export default {
         track("health-hub", () => sendHealthReportToHub(env, event.scheduledTime))
           .then((r) => { if (r.sent && !r.ok) console.log(`[cron ${HEALTH_HUB_JOB}] sent, health is not ok`); })
           .catch((e) => console.error(`[cron ${HEALTH_HUB_JOB}]`, e))
+          .then(() => refreshHealthKept(env, event.scheduledTime))
+          .catch((e) => console.error("[cron health-kept]", e))
+      );
+      ctx.waitUntil(
+        track("it-hub-watch", () => watchItHub(env)).catch((e) => console.error("[cron it-hub-watch]", e))
       );
       ctx.waitUntil(
         track("gps-velocity", () => pollVelocity(env))

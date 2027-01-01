@@ -11,6 +11,8 @@ import { readMemoryNow, type MemoryNow } from "./databaseMemory";
 import { readServices, type ServiceRow } from "../routes/systemHealthServices";
 import { BACKUP_FILE, githubCheckRows, storedGithubReading, type GithubCheckRow } from "./githubChecks";
 import { largestTablesDue, sendHealthDetails } from "./healthDetails";
+import { insideCard, readInside, readPeopleCounts, type Inside, type Probe } from "./healthInside";
+import { countsOf, readHealthKept, stockCard, type HealthKept } from "./healthKept";
 import { readHolidayToday, workingDay, type WorkingDay } from "./workingDay";
 
 export const HEALTH_HUB_JOB = "health-hub";
@@ -37,7 +39,8 @@ export interface HubHealthReport {
   ok: boolean;
   time: string;
   db: { ok: boolean; latency_ms: number; error?: string };
-  counts: Record<string, number>;
+  r2?: Probe;
+  counts: Record<string, number | string | null>;
   checks: HealthCheck[];
   problems: HealthProblem[];
 }
@@ -359,12 +362,14 @@ export function buildHealthReport(m: {
   db: HubHealthReport["db"];
   checks: HealthCheck[];
   problems: HealthProblem[];
-  counts: Record<string, number>;
+  counts: HubHealthReport["counts"];
+  r2?: Probe;
 }): HubHealthReport {
   return {
-    ok: m.db.ok && !m.checks.some((c) => c.status === "critical"),
+    ok: m.db.ok && !(m.r2?.bound && !m.r2.ok) && !m.checks.some((c) => c.status === "critical"),
     time: new Date(m.nowMs).toISOString(),
     db: m.db,
+    ...(m.r2 ? { r2: m.r2 } : {}),
     counts: m.counts,
     checks: m.checks,
     problems: m.problems,
@@ -444,11 +449,13 @@ export interface HealthReadings {
   load: DatabaseLoad | null;
   memory: MemoryNow | null;
   services: ServiceRow[] | null;
+  inside: Inside | null;
+  kept: HealthKept | null;
 }
 
 /** Measures with whatever still works: a failed part becomes a red card. Never throws. */
 export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ report: HubHealthReport; readings: HealthReadings }> {
-  const readings: HealthReadings = { jobs: null, queues: null, github: null, logins: null, load: null, memory: null, services: null };
+  const readings: HealthReadings = { jobs: null, queues: null, github: null, logins: null, load: null, memory: null, services: null, inside: null, kept: null };
   let db: DB | null = null;
   try {
     db = getDb(env);
@@ -471,7 +478,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ re
   let queues: QueueRow[] = [];
   let ai: Awaited<ReturnType<typeof readAi>> | null = null;
   const checks: HealthCheck[] = [];
-  const counts: Record<string, number> = {};
+  const counts: HubHealthReport["counts"] = {};
 
   try {
     if (!db) throw new Error("no database");
@@ -566,7 +573,25 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ re
     checks.push(unchecked("traffic", "Documents (24 h)", "warning"));
   }
 
-  return { report: buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts }), readings };
+  try {
+    readings.inside = await readInside(env);
+    checks.push(insideCard(readings.inside));
+  } catch {
+    console.error("[health-hub] the inside connections could not be read");
+    checks.push(unchecked("connections", "Inside connections", "warning"));
+  }
+  readings.kept = await readHealthKept(env);
+  checks.push(stockCard(readings.kept.stock, nowMs));
+  Object.assign(counts, countsOf(readings.kept.counts, nowMs));
+  try {
+    if (!db) throw new Error("no database");
+    Object.assign(counts, await readPeopleCounts(db));
+  } catch {
+    console.error("[health-hub] the people counts could not be read");
+  }
+
+  const r2 = readings.inside?.storage;
+  return { report: buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts, ...(r2 ? { r2 } : {}) }), readings };
 }
 
 /** The 5-minute cron job. Not set up => { sent: false }, nothing measured, nothing
