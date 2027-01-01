@@ -77,7 +77,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/lib/hr-attendance-transactions.ts` | 0 | 75 |
 | `backend/src/routes/lib/hr-attendance-view.ts` | 0 | 340 |
 | `backend/src/routes/lib/hr-confirmer-scope.ts` | 0 | 9 |
-| `backend/src/routes/lib/hr-hris-push.ts` | 0 | 185 |
+| `backend/src/routes/lib/hr-hris-push.ts` | 0 | 187 |
 | `backend/src/routes/lib/hr-labor-cost.ts` | 0 | 99 |
 | `backend/src/routes/lib/hr-labor-store.ts` | 0 | 323 |
 | `backend/src/routes/lib/hr-late-days.ts` | 0 | 43 |
@@ -486,7 +486,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6925 files, 1300604 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6925 files, 1300629 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
