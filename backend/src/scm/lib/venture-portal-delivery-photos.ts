@@ -208,7 +208,7 @@ export async function pushVenturePortalDeliveryPhotos(env: Env, fetchImpl: typeo
       if (result.photos >= VP_PHOTOS_PER_RUN) break;
       if (!(await readDeliveryPhotosOn(sb)) || !inScope(await readFeedScope(sb), companyId)) break;
 
-      const unrecorded = await record(sb, companyId, d, { sent_digest: null, last_outcome: 'retry', last_error: 'not finished', attempts: d.tries });
+      const unrecorded = await record(sb, companyId, d, { sent_digest: null, last_outcome: 'retry', last_error: 'the last run stopped before it was done', attempts: d.tries });
       if (unrecorded) {
         result.action = 'build_failed';
         result.note = `${d.doNo}: nothing sent, the attempt could not be recorded: ${unrecorded}`;

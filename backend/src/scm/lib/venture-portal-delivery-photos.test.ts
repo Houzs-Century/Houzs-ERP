@@ -223,6 +223,13 @@ describe('a send that does not go through', () => {
     expect(state('do-a')).toMatchObject({ sent_digest: null, last_error: 'the portal did not say which photos it wants' });
   });
 
+  test('a run cut off half way leaves the delivery to be sent again, and says so', async () => {
+    const env = world();
+    env.POD_BUCKET.get = async () => { throw new Error('the run was stopped'); };
+    await expect(pushVenturePortalDeliveryPhotos(env, portal().fetchImpl)).rejects.toThrow('the run was stopped');
+    expect(state('do-a')).toMatchObject({ sent_digest: null, last_outcome: 'retry', last_error: 'the last run stopped before it was done' });
+  });
+
   test('one run carries its share of photos and leaves the rest for the next', async () => {
     const many = ['a', 'b', 'c'].map((id) => delivery(id, Array.from({ length: VP_PHOTOS_PER_RUN / 2 }, (_, i) => photo(i + 1, id))));
     const env = world({ deliveries: many });
