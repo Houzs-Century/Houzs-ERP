@@ -75,13 +75,13 @@ const MIN_SECRET_LEN = 32;
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
-function denyRead(c: Ctx) {
+export function denyRead(c: Ctx) {
   return READ_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: READ_KEYS }, 403);
 }
 
-function denyManage(c: Ctx) {
+export function denyManage(c: Ctx) {
   return MANAGE_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: MANAGE_KEYS }, 403);

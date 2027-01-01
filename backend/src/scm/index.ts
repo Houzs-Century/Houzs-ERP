@@ -62,6 +62,7 @@ import { FINANCE_AUDIT_ENTITY_TYPES } from "./lib/entity-audit";
 import { changeLog } from "./routes/change-log";
 import { autocountOutbox } from "./routes/autocount-outbox";
 import { venturePortalFeed } from "./routes/venture-portal-feed";
+import { venturePortalDeliveryPhotos } from "./routes/venture-portal-delivery-photos";
 import { currencies } from "./routes/currencies";
 import { mfgSalesOrders } from "./routes/mfg-sales-orders";
 import { mfgSalesOrdersListEnrichment } from "./routes/mfg-sales-orders-list-enrichment";
@@ -546,6 +547,7 @@ scm.route("/entity-audit-log", entityAuditLog);
 scm.route("/change-log", changeLog);
 scm.route("/autocount-outbox", autocountOutbox);
 scm.route("/venture-portal-feed", venturePortalFeed);
+scm.route("/venture-portal-feed", venturePortalDeliveryPhotos);
 scm.route("/currencies", currencies);
 // 申请付款 (owner 2026-09-30) — NO area guard: a sales PIC asking Finance to pay
 // an event's rental holds no SCM area, only the flat scm.payment_request.create,

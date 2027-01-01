@@ -140,6 +140,7 @@ import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
+import { pushVenturePortalDeliveryPhotos } from "./scm/lib/venture-portal-delivery-photos";
 import { vpPushOrThrow } from "./scm/lib/vp-push-verdict";
 import { retryConnectSignals } from "./services/connectSignalRetry";
 import { readGithubChecks } from "./services/githubChecks";
@@ -741,6 +742,9 @@ export default {
           .then(() => track("vp-retail", () => pushVenturePortalRetail(env).then(vpPushOrThrow)))
           .then(vpPushed("vp-retail"))
           .catch((e) => console.error("[cron vp-retail] FAILED", e))
+          .then(() => track("vp-delivery-photos", () => pushVenturePortalDeliveryPhotos(env).then(vpPushOrThrow)))
+          .then(vpPushed("vp-delivery-photos"))
+          .catch((e) => console.error("[cron vp-delivery-photos] FAILED", e))
       );
       /* SO allocation projection sweep.
 
