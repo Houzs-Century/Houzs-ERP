@@ -19,6 +19,7 @@ import {
   type VpRowStatus,
   type VpTone,
 } from "../lib/venturePortalFeed";
+import { MobileVpRetailCard } from "./MobileVpRetailCard";
 import "./mobile.css";
 
 const TONE_BG: Record<VpTone, string> = {
@@ -397,6 +398,8 @@ export function MobileVenturePortalFeed({ onBack }: { onBack: () => void }) {
                 </>
               ) : null}
             </div>
+
+            <MobileVpRetailCard status={s} onChanged={refresh} />
 
             {canManage ? (
               <div className="card" style={{ padding: 13, marginBottom: 12 }}>

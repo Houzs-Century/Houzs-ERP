@@ -60,7 +60,7 @@ import {
 } from '../lib/venture-portal-catalogue';
 import { VP_ATTENDANCE_URL_PROBLEM, vpAttendanceUrl } from '../lib/venture-portal-attendance';
 import { VP_COMMISSION_URL_PROBLEM, vpCommissionUrl } from '../lib/venture-portal-commission';
-import { VP_RETAIL_URL_PROBLEM, vpRetailUrl } from '../lib/venture-portal-retail';
+import { VP_RETAIL_URL_PROBLEM, resendVenturePortalRetail, vpRetailUrl } from '../lib/venture-portal-retail';
 import { writeAudit } from '../../services/audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
 
@@ -459,6 +459,12 @@ venturePortalFeed.post('/catalogue/send', async (c) => {
   if (denied) return denied;
   const result = await pushVenturePortalCatalogue(c.env, { force: true });
   return c.json(result);
+});
+
+venturePortalFeed.post('/retail/send', async (c) => {
+  const denied = denyManage(c);
+  if (denied) return denied;
+  return c.json(await resendVenturePortalRetail(c.env));
 });
 
 venturePortalFeed.post('/rows/:id/requeue', async (c) => {
