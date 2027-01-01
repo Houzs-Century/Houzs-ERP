@@ -12,7 +12,6 @@
     "backend/src/routes/announcements.ts :: DELETE /:id :: announcements",
     "backend/src/routes/announcements.ts :: GET / :: announcements",
     "backend/src/routes/announcements.ts :: PATCH /:id :: announcements",
-    "backend/src/routes/assrFormIntake.ts :: GET /status-export :: assr_cases",
     "backend/src/routes/assrFormIntake.ts :: POST /attachments-by-so :: assr_cases",
     "backend/src/routes/assrFormIntake.ts :: POST /delivery-dates :: assr_cases",
     "backend/src/routes/clientErrors.ts :: GET /summary :: client_errors",
@@ -32,12 +31,10 @@
     "backend/src/routes/survey.ts :: GET /:token :: assr_cases",
     "backend/src/routes/survey.ts :: POST /:token :: assr_cases",
     "backend/src/routes/users.ts :: DELETE /:id :: project_activity",
-    "backend/src/routes/users.ts :: GET /:id/companies :: user_companies",
     "backend/src/scm/routes/delivery-planning.ts :: PATCH /:type/:id/schedule :: assr_cases",
     "backend/src/scm/routes/dp-orders.ts :: (module scope) :: assr_cases",
     "backend/src/scm/routes/dp-orders.ts :: (module scope) :: projects",
     "backend/src/scm/routes/reports.ts :: GET /delivery-return-detail-listing :: projects",
-    "backend/src/scm/routes/scan-so.ts :: (module scope) :: project_venues",
-    "backend/src/scm/routes/venues.ts :: POST / :: project_venues"
+    "backend/src/scm/routes/scan-so.ts :: (module scope) :: project_venues"
   ]
 }
