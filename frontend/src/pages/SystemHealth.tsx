@@ -203,7 +203,12 @@ export function SystemHealth() {
   const isOwner = can("*");
 
   const live = useQuery<LivePayload>("/api/admin/health/live", () => api.get("/api/admin/health/live"));
-  const ledger = useQuery<LedgerPayload>("/api/admin/health/ledger", () => api.get("/api/admin/health/ledger"));
+  const ledger = useQuery<LedgerPayload>(
+    "/api/admin/health/ledger",
+    () => api.get("/api/admin/health/ledger"),
+    [],
+    { enabled: isOwner }
+  );
   const clientErrors = useQuery<ClientErrorsSummary>(
     "/api/client-errors/summary?days=7",
     () => api.get("/api/client-errors/summary?days=7"),
@@ -264,8 +269,10 @@ export function SystemHealth() {
               onClick={() => {
                 live.reload();
                 feed.reload();
-                ledger.reload();
-                if (isOwner) clientErrors.reload();
+                if (isOwner) {
+                  ledger.reload();
+                  clientErrors.reload();
+                }
               }}
             >
               Refresh
@@ -315,33 +322,35 @@ export function SystemHealth() {
                 sub={`${d.counts.audit_7d} in 7d`}
                 tone={d.counts.sensitive_24h > 0 ? "warning" : "neutral"}
               />
-              <StatCard
-                icon={<ClipboardCheck size={14} />}
-                label="Ledger integrity"
-                value={
-                  ledger.loading && !ledger.data
-                    ? "…"
-                    : !ledger.data || ledger.data.status === "unknown"
-                      ? "—"
-                      : ledger.data.issueCount
-                }
-                sub={
-                  !ledger.data
-                    ? ledger.error || "Checking…"
-                    : ledger.data.status === "unknown"
-                      ? ledger.data.error || "Not set up"
-                      : ledger.data.issueCount === 0
-                        ? "No silent stock writes"
-                        : `${ledger.data.issueCount} doc${ledger.data.issueCount === 1 ? "" : "s"} moved stock on paper only`
-                }
-                tone={
-                  !ledger.data || ledger.data.status === "unknown"
-                    ? "neutral"
-                    : ledger.data.issueCount > 0
-                      ? "error"
-                      : "accent"
-                }
-              />
+              {isOwner && (
+                <StatCard
+                  icon={<ClipboardCheck size={14} />}
+                  label="Ledger integrity"
+                  value={
+                    ledger.loading && !ledger.data
+                      ? "…"
+                      : !ledger.data || ledger.data.status === "unknown"
+                        ? "—"
+                        : ledger.data.issueCount
+                  }
+                  sub={
+                    !ledger.data
+                      ? ledger.error || "Checking…"
+                      : ledger.data.status === "unknown"
+                        ? ledger.data.error || "Not set up"
+                        : ledger.data.issueCount === 0
+                          ? "No silent stock writes"
+                          : `${ledger.data.issueCount} doc${ledger.data.issueCount === 1 ? "" : "s"} moved stock on paper only`
+                  }
+                  tone={
+                    !ledger.data || ledger.data.status === "unknown"
+                      ? "neutral"
+                      : ledger.data.issueCount > 0
+                        ? "error"
+                        : "accent"
+                  }
+                />
+              )}
               <StatCard
                 icon={<Boxes size={14} />}
                 label="SCM stack"

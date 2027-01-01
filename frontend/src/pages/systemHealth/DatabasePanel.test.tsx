@@ -23,6 +23,7 @@ const PAYLOAD: DatabaseHealth = {
   checkedAt: "2026-10-05T02:00:00Z",
   limitedVisibility: true,
   visibilityNote: "May not look inside 3 other session(s).",
+  server: { ok: true, value: 12, limit: null, threshold: "restart", verdict: "ok", startedAt: "2026-10-01T00:00:00Z" },
   longTransactions: {
     ok: true,
     value: 1,
@@ -60,6 +61,13 @@ describe("DatabasePanel", () => {
     expect(screen.getByText(/3 other session/)).toBeTruthy();
     expect(screen.getByText("UPDATE orders SET x = 1")).toBeTruthy();
     expect(apiGet).toHaveBeenCalledWith("/api/admin/health/database");
+  });
+
+  it("shows the answer time and the last restart", async () => {
+    apiGet.mockResolvedValue(PAYLOAD);
+    render(<DatabasePanel />);
+    expect(await screen.findByText("12 ms")).toBeTruthy();
+    expect(screen.getByText(/Last database restart/)).toBeTruthy();
   });
 
   it("formats bytes", () => {
