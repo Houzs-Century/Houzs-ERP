@@ -273,7 +273,7 @@ describe('another tab wrote something the board shows', () => {
     t.r.start();
     await vi.waitFor(() => expect(t.fetchChanges).toHaveBeenCalledTimes(1));
     t.fetchChanges.mockResolvedValueOnce({ cursor: 900, docs: ['SO-7'], others: false, full: false });
-    t.r.nudge();
+    t.r.nudge('covered');
     await vi.waitFor(() => expect(t.rows).toHaveBeenCalledWith({ cursor: 900, docs: ['SO-7'], others: false, full: false }));
     expect(t.fullReread).not.toHaveBeenCalled();
     t.r.stop();
@@ -284,7 +284,7 @@ describe('another tab wrote something the board shows', () => {
     t.r.start();
     await vi.waitFor(() => expect(t.fetchChanges).toHaveBeenCalledTimes(1));
     t.fetchChanges.mockResolvedValueOnce({ cursor: 900, docs: [], others: true, full: false });
-    t.r.nudge();
+    t.r.nudge('covered');
     await vi.waitFor(() => expect(t.fullReread).toHaveBeenCalledTimes(1));
     t.r.stop();
   });
@@ -295,14 +295,43 @@ describe('another tab wrote something the board shows', () => {
     t.r.start();
     await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS * 3);
     expect(t.fetchChanges).not.toHaveBeenCalled();
-    t.r.nudge();
+    t.r.nudge('covered');
     await vi.advanceTimersByTimeAsync(0);
     expect(t.fullReread).toHaveBeenCalledTimes(1);
     t.fetchChanges.mockResolvedValueOnce({ cursor: 5000, docs: ['SO-9'], others: false, full: false });
-    t.r.nudge();
+    t.r.nudge('covered');
     await vi.advanceTimersByTimeAsync(0);
     expect(t.rows).toHaveBeenCalledTimes(1);
     expect(t.fullReread).toHaveBeenCalledTimes(1);
+    t.r.stop();
+  });
+
+  it('a write that did not say what it touched reads the changed orders at once, and every band once OTHERS_REREAD_MS has passed', async () => {
+    vi.useFakeTimers();
+    const t = rig();
+    t.r.start();
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    t.fetchChanges.mockResolvedValueOnce({ cursor: 2000, docs: ['SO-7'], others: false, full: false });
+    t.r.nudge('unscoped');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.rows).toHaveBeenLastCalledWith({ cursor: 2000, docs: ['SO-7'], others: false, full: false });
+    for (let i = 0; i < 20; i += 1) t.r.nudge('unscoped');
+    await vi.advanceTimersByTimeAsync(OTHERS_REREAD_MS - 2 * CHANGE_POLL_MS);
+    expect(t.fullReread).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(CHANGE_POLL_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(OTHERS_REREAD_MS);
+    expect(t.fullReread).toHaveBeenCalledTimes(1);
+    t.r.stop();
+  });
+
+  it('an unscoped write still re-reads every band at once after a service / DP / project change', async () => {
+    const t = rig();
+    t.r.start();
+    await vi.waitFor(() => expect(t.fetchChanges).toHaveBeenCalledTimes(1));
+    t.fetchChanges.mockResolvedValueOnce({ cursor: 900, docs: [], others: true, full: false });
+    t.r.nudge('unscoped');
+    await vi.waitFor(() => expect(t.fullReread).toHaveBeenCalledTimes(1));
     t.r.stop();
   });
 });
