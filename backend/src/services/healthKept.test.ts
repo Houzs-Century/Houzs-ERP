@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 import type { MemorySample } from "./databaseMemory";
+import { resetDemoCompanyCache } from "./demoCompany";
 
 const reconcile = vi.fn();
 const asked: string[] = [];
@@ -44,6 +45,8 @@ afterEach(() => {
 });
 
 describe("the stock check", () => {
+  beforeEach(resetDemoCompanyCache);
+
   it("runs at night only, once after a good run and about once an hour after a bad one", () => {
     expect(stockCheckDue(null, NIGHT)).toBe(true);
     expect(stockCheckDue(null, DAY)).toBe(false);
@@ -69,6 +72,12 @@ describe("the stock check", () => {
     reconcile.mockResolvedValue({ asOf: AT, issueCount: 2, issues: [issue(1), issue(2, 5)] });
     await refreshHealthKept(env, NIGHT);
     expect((await readHealthKept(env)).stock).toMatchObject({ count: 1, issues: [{ name: "GRN GRN-TEST-1" }] });
+  });
+
+  it("nothing is kept when the demo company cannot be looked up", async () => {
+    const { env } = withKv({ STORE_REVIEW_COMPANY_CODE: "DEMO" });
+    await refreshHealthKept(env, NIGHT);
+    expect((await readHealthKept(env)).stock).toMatchObject({ read_at: null, count: 0 });
   });
 
   it("a run that fails keeps the last good figures and waits before the next try", async () => {

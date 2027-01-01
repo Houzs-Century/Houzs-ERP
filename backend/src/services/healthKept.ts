@@ -162,6 +162,7 @@ async function refreshStock(env: Env, kept: StockCheck | null, nowMs: number): P
   const found = await within(reconcileLedger(getSupabaseService(env), null), STOCK_LIMIT_MS);
   if (found.truncated) throw new Error("the lists are too long to read whole");
   const demo = await demoCompanyId(env);
+  if (demo === "unknown") throw new Error("the demo company could not be looked up");
   const real = found.issues.filter((i) => i.companyId === null || i.companyId !== demo);
   const issues = real.slice(0, ISSUES_KEPT).map((i) => ({ name: `${i.docType} ${i.docNo}`, status: i.status }));
   await keep(env, STOCK_KEY, { tried_at, read_at: tried_at, count: real.length, issues } satisfies StockCheck);
