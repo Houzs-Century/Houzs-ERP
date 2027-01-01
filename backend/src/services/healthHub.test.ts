@@ -38,6 +38,7 @@ const job = (over: Partial<JobRow>): JobRow => ({
   cadence_min: 5,
   last_start: "2026-11-08T09:58:00.000Z",
   last_status: "ok",
+  last_good_at: null,
   last_error: null,
   duration_ms: 100,
   runs_24h: 288,
