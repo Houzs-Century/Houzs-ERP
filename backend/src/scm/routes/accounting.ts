@@ -82,6 +82,7 @@ import { forecastBoughtHandler, forecastKeptHandler } from './accounting-forecas
 import { forecastTypedGetHandler, forecastTypedPutHandler } from './accounting-forecast-performance';
 import { pnlViewsReport } from './accounting-pnl-views';
 import { dashboardChartHandler, dashboardForecastMonthHandler, dashboardHandler } from './accounting-dashboard';
+import { connectPaymentEnteredHandler, connectPaymentSlipHandler, connectPaymentUndoHandler } from './accounting-connect-payments';
 import { financeTodoHandler, financeTodoCountHandler } from './accounting-todo';
 import {
   todoPeopleHandler, todoSettingsGetHandler, todoSettingsPutHandler, todoGroupAddHandler,
@@ -278,6 +279,9 @@ accounting.get('/dashboard/chart', dashboardChartHandler);
    the books raise, and their count for the sidebar badge (routes/accounting-todo.ts). */
 accounting.get('/todo', financeTodoHandler);
 accounting.get('/todo/count', financeTodoCountHandler);
+accounting.post('/todo/connect-payments/:id/entered', connectPaymentEnteredHandler);
+accounting.post('/todo/connect-payments/:id/undo', connectPaymentUndoHandler);
+accounting.get('/todo/connect-payments/:id/slip', connectPaymentSlipHandler);
 accounting.get('/todo/people', todoPeopleHandler);
 accounting.get('/todo/settings', todoSettingsGetHandler);
 accounting.put('/todo/settings', todoSettingsPutHandler);

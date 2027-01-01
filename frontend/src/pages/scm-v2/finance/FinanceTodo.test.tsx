@@ -31,6 +31,7 @@ const PAGE: FinanceTodo = {
   problems: [],
   groups: [],
   viewer: { id: 7, name: 'Mei Ling' },
+  payments: null,
 };
 
 const renderPage = () => render(

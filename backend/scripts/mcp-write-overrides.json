@@ -13,6 +13,9 @@
   "POST /api/content-reports/assistant": { "tier": "never", "reason": "reporting an AI answer is the person's own act, not the AI's" },
   "POST /api/content-reports/:id/done": { "tier": "never", "reason": "a manager decides a staff report on the Staff reports page" },
   "POST /api/admin/health/queues/:name/close": { "tier": "never", "reason": "a person says they have checked what was not delivered, on the System Health page" },
+  "POST /api/scm/accounting/todo/connect-payments/:id/entered": { "tier": "never", "reason": "a person says they have checked the order and the slip, in Finance > To do" },
+  "POST /api/scm/accounting/todo/connect-payments/:id/undo": { "tier": "never", "reason": "it takes back a person's own word in Finance > To do" },
+  "POST /api/hr/attendance/hr-refused/:id/done": { "tier": "never", "reason": "HR says they have checked the record, on the Attendance page" },
   "PATCH /api/scm/mfg-sales-orders/:docNo": {
    "body": [
     "address1",

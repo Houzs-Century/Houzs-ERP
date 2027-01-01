@@ -17,6 +17,7 @@ import {
 import { loadDailyBankBoard } from './accounting-daily-bank';
 import { readCustomRuleItems, readTodoTaskFacts, type TodoTaskFacts } from './accounting-todo-tasks';
 import { latestSelfCheck } from './accounting-self-check';
+import { connectPaymentsDoneToday, countConnectPayments, mayCloseConnectPayments, readConnectPayments, type ConnectPaymentsTodo } from './accounting-connect-payments';
 import { REFUND_APPROVE_KEY } from '../lib/payment-request';
 import { CONFIG_CACHE_TTL_SECONDS, configCacheKeyUrl, configCacheMatch, configCachePut } from '../../services/configCache';
 
@@ -479,7 +480,18 @@ export const financeTodoHandler = async (c: any): Promise<Response> => {
   const today = todayMyt();
   const facts = await readFinanceTodoFacts(c.get('supabase'), co.companyId, today, 'page');
   const viewer = await readViewer(c, co.companyId, facts.problems);
-  return c.json(buildFinanceTodo(facts, viewer));
+  const tell = (what: string) => (e: unknown) => {
+    facts.problems.push(`${what} (${e instanceof Error ? e.message : String(e)})`);
+    return null;
+  };
+  const [payments, entered] = await Promise.all([
+    mayCloseConnectPayments(c)
+      ? readConnectPayments(c, co.companyId).catch(tell('customer payments from Houzs Connect'))
+      : Promise.resolve<ConnectPaymentsTodo | null>(null),
+    connectPaymentsDoneToday(c, co.companyId, today).catch(tell('customer payments entered today')),
+  ]);
+  const page = buildFinanceTodo(facts, viewer);
+  return c.json({ ...page, done: [...(entered ?? []), ...page.done].sort((a, b) => b.at.localeCompare(a.at)), payments });
 };
 
 /** GET /accounting/todo/count — how many jobs wait on the viewer (the sidebar badge).
@@ -499,5 +511,6 @@ export const financeTodoCountHandler = async (c: any): Promise<Response> => {
     await configCachePut(key, JSON.stringify(facts), CONFIG_CACHE_TTL_SECONDS.financetodo);
   }
   const viewer = await readViewer(c, co.companyId, facts.problems);
-  return c.json({ count: raiseJobs(facts, viewer).mine.length });
+  const payments = mayCloseConnectPayments(c) ? await countConnectPayments(c.get('supabase'), co.companyId) : 0;
+  return c.json({ count: raiseJobs(facts, viewer).mine.length + payments });
 };

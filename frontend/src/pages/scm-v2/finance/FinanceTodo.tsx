@@ -21,8 +21,9 @@ import styles from './FinanceTodo.module.css';
 import { AddTaskDrawer, TaskDrawer } from './TaskDrawers';
 import { RequestsDrawer } from './RequestsDrawer';
 import { TodoCalendar } from './TodoCalendar';
+import { ConnectPaymentsCard } from './ConnectPaymentsCard';
 import {
-  useFinanceTodo, useMarkTask,
+  useFinanceTodo, useMarkConnectPayment, useMarkTask,
   type FinanceTodo, type TodoCheck, type TodoGroup, type TodoIcon, type TodoJob, type TodoTone,
 } from './finance-todo-queries';
 
@@ -197,6 +198,7 @@ const monthName = (ym: string): string =>
 export function FinanceTodoPage() {
   const q = useFinanceTodo();
   const mark = useMarkTask();
+  const markPayment = useMarkConnectPayment();
   const navigate = useNavigate();
   const [adding, setAdding] = useState(false);
   const [params, setParams] = useSearchParams();
@@ -215,9 +217,14 @@ export function FinanceTodoPage() {
   };
   const data = q.data;
   const doneCount = data?.done.length ?? 0;
-  const jobCount = doneCount + (data?.mine.length ?? 0);
+  const payments = data?.payments ?? null;
+  const waiting = (data?.mine.length ?? 0) + (payments?.rows.length ?? 0);
+  const jobCount = doneCount + waiting;
   const pct = jobCount > 0 ? Math.round((doneCount / jobCount) * 100) : 0;
-  const carried = data ? data.mine.filter((j) => (j.task ? j.task.due : j.since ?? data.today) < data.today).length : 0;
+  const carried = data
+    ? data.mine.filter((j) => (j.task ? j.task.due : j.since ?? data.today) < data.today).length
+      + (payments?.rows.filter((p) => p.since < data.today).length ?? 0)
+    : 0;
 
   const h: RowHandlers = {
     onOpenTask: (j) => { if (j.task) setOpenTask({ id: j.task.id, occursOn: j.task.occursOn, due: j.task.due }); },
@@ -260,10 +267,13 @@ export function FinanceTodoPage() {
             <section aria-label="Waiting on you">
               <div className={styles.sectionHead}>
                 <span className={styles.sectionTitle}>Waiting on you</span>
-                <span className={styles.sectionCount}>{data.mine.length}</span>
+                <span className={styles.sectionCount}>{waiting}</span>
                 {carried > 0 && <span className={styles.carried}>· {carried} from earlier days</span>}
               </div>
-              <Groups data={data} h={h} />
+              <div className={styles.groups}>
+                {payments && <ConnectPaymentsCard payments={payments} today={data.today} />}
+                {(data.mine.length > 0 || !payments?.rows.length) && <Groups data={data} h={h} />}
+              </div>
             </section>
 
             {data.others.length > 0 && (
@@ -294,6 +304,12 @@ export function FinanceTodoPage() {
                       <button type="button" className={styles.reopen} disabled={mark.isPending}
                         onClick={() => { const t = d.task; if (t) mark.mutate({ id: t.id, kind: 'reopen', occursOn: t.occursOn }); }}>
                         Reopen
+                      </button>
+                    )}
+                    {d.connectPaymentId && (
+                      <button type="button" className={styles.reopen} disabled={markPayment.isPending}
+                        onClick={() => { if (d.connectPaymentId) markPayment.mutate({ id: d.connectPaymentId, kind: 'undo' }); }}>
+                        Undo
                       </button>
                     )}
                     <span className={styles.time}>{d.at}</span>

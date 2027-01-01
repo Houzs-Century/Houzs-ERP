@@ -85,7 +85,7 @@ export type TodoJob = {
 };
 
 /** `task` is set for a task or routine done today — the page can reopen it. */
-export type TodoDone = { key: string; text: string; je: string | null; at: string; task?: { id: string; occursOn: string } | null };
+export type TodoDone = { key: string; text: string; je: string | null; at: string; task?: { id: string; occursOn: string } | null; connectPaymentId?: string };
 /** `detail` is the line's explanation, shown on hover ("Debits equal credits"). */
 export type TodoCheck = { key: string; label: string; value: string; state: 'ok' | 'open' | 'late'; to: string | null; detail?: string };
 
