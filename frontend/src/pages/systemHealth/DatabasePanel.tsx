@@ -159,7 +159,7 @@ function MemoryHistory() {
                   )}
                 </>
               ) : (
-                <div className="text-ink-muted">The open connections could not be read</div>
+                <div className="text-ink-muted">The open connections were not recorded at this time</div>
               )}
             </li>
           ))}

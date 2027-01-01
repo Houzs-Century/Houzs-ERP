@@ -93,6 +93,7 @@ describe("statementShape", () => {
 
   it("drops a value that was cut off half way", () => {
     expect(statementShape("SELECT 1 FROM t WHERE name = 'Zz Te")).toBe("SELECT ? FROM t WHERE name = ?");
+    expect(statementShape("SELECT 1 FROM t WHERE name = E'O\\'Zz Te\\")).toBe("SELECT ? FROM t WHERE name = ?");
     expect(statementShape("SELECT 1 FROM t WHERE name = $a$Zz Te")).toBe("SELECT ? FROM t WHERE name = ?");
   });
 });

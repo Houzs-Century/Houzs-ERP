@@ -109,7 +109,7 @@ const SKIPPED_OR_VALUE = new RegExp(
   [
     String.raw`(?<comment>--[^\n]*|/\*[\s\S]*?(?:\*/|$))`,
     String.raw`(?<name>"(?:[^"]|"")*(?:"|$)|\$\d+)`,
-    String.raw`\b[eE]'(?:\\[\s\S]|''|[^'\\])*(?:'|$)`,
+    String.raw`\b[eE]'(?:\\[\s\S]|''|[^'\\])*(?:'|\\?$)`,
     String.raw`'(?:''|[^'])*(?:'|$)`,
     String.raw`(?<tag>\$(?:[A-Za-z_]\w*)?\$)[\s\S]*?(?:\k<tag>|$)`,
     String.raw`\b\d[\w.]*`,

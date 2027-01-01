@@ -81,12 +81,13 @@ describe("DatabasePanel memory", () => {
         at: "2026-12-28T04:37:00Z", tight: true,
         memory: { ok: true, totalBytes: 2 * 1024 ** 3, availableBytes: 1024 ** 3, swapTotalBytes: 1024 ** 3, swapUsedBytes: 1024 ** 3, load1: 6, connections: 41 },
         sessions: { groups: [{ account: "postgres", app: "Hyperdrive", state: "active", count: 5 }], longest: { seconds: 12, account: "postgres", app: "Hyperdrive", shape: "SELECT * FROM t WHERE id = ?" } },
-      }],
+      }, { at: "2026-12-28T04:38:00Z", tight: true, memory: { ok: false, error: "no answer" }, sessions: null }],
     });
     render(<DatabasePanel />);
     fireEvent.click(await screen.findByText("Show the records of the last 4 days"));
     expect(await screen.findByText("postgres via Hyperdrive, active: 5")).toBeTruthy();
     expect(screen.getByText("SELECT * FROM t WHERE id = ?")).toBeTruthy();
+    expect(screen.getByText("The open connections were not recorded at this time")).toBeTruthy();
     expect(screen.getByText(/1\.0 GB of 2\.0 GB memory free, 1\.0 GB of 1\.0 GB swap used, load 6, 41 connections/)).toBeTruthy();
     expect(apiGet).toHaveBeenCalledWith("/api/admin/health/database/memory?hour=2026-12-28T04");
     fireEvent.click(screen.getByText("Earlier hour"));
