@@ -35,6 +35,7 @@ import { useQuery } from "../hooks/useQuery";
    13/09/2026 15:40" is a sentence, and every sentence on this page lives here.
    backend/scripts/check-date-formatting.mjs gates the rule. */
 import { fmtDateTime } from "../../../shared/src/vendor/shared/format";
+import type { VpRetailStatus } from "./venturePortalRetail";
 
 export const VP_STATUS_PATH = "/api/scm/venture-portal-feed/status";
 export const VP_ROWS_PATH = "/api/scm/venture-portal-feed/rows";
@@ -89,6 +90,7 @@ export interface VpStatus {
     lastError: { doc_no: string; last_error: string; attempts: number; updated_at: string } | null;
     oldestPending: { doc_no: string; created_at: string; attempts: number; last_error: string | null } | null;
   };
+  retail: VpRetailStatus;
   canManage: boolean;
 }
 

@@ -33,6 +33,40 @@ export type VpRetailCompanyResult = {
 
 export type VpRetailSummary = { skipped?: string; companies: VpRetailCompanyResult[] };
 
+const objects = (v: unknown): Record<string, unknown>[] =>
+  (Array.isArray(v) ? v : v !== null && typeof v === 'object' ? Object.values(v) : [])
+    .filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object');
+
+/** The parts of a price list newer than its first receiver, counted the way the
+ *  portal's answer counts them (owner 2027-01-01). */
+const VP_RETAIL_COUNTS: Readonly<Record<string, (body: Record<string, unknown>) => number>> = {
+  levelPrices: (b) => objects(b.products).reduce((n, p) => n + objects(p.levelPrices).length, 0),
+  comboLevelPrices: (b) => objects(b.combos).reduce((n, c) => n + objects(c.levelPricesSen).reduce((m, at) => m + Object.keys(at).length, 0), 0),
+  fabrics: (b) => objects(b.fabrics).length,
+  promotions: (b) => objects(b.promotions).length,
+  deliveryRules: (b) => objects((b.delivery as Record<string, unknown> | null | undefined)?.rules).length,
+  orderAddOns: (b) => objects(b.orderAddOns).length,
+};
+
+/**
+ * What the portal's answer to one price list means. A receiver older than the
+ * list drops the parts it does not know and still answers 200, and an accepted
+ * list is not sent again until it changes. So a 200 that does not say it kept a
+ * part that was sent is not a delivery: the list goes again on the next run.
+ */
+export function vpRetailVerdict(status: number, body: Record<string, unknown>, answer: unknown): ReturnType<typeof vpCatalogueVerdict> {
+  const verdict = vpCatalogueVerdict([status], 1);
+  if (verdict.outcome !== 'sent') return verdict;
+  const kept = (part: string): number => Number((answer as Record<string, unknown> | null)?.[part]) || 0;
+  const sent = Object.entries(VP_RETAIL_COUNTS).map(([part, count]) => ({ part, n: count(body) }));
+  const lost = sent.filter(({ part, n }) => n > 0 && kept(part) === 0).map(({ part }) => part);
+  if (lost.length > 0) {
+    return { outcome: 'retry', delivered: 'clear', note: `the portal answered ${status} but did not keep ${lost.join(', ')}; the list goes again on the next run` };
+  }
+  const short = sent.filter(({ part, n }) => kept(part) < n).map(({ part, n }) => `${kept(part)} of ${n} ${part}`);
+  return { ...verdict, note: short.length > 0 ? `the portal kept ${short.join(', ')}` : '' };
+}
+
 /**
  * Send 2990's Home's retail price list if it changed since the portal last
  * accepted it. The SQL decides who has one: vp_retail_digest answers NULL for
@@ -40,7 +74,14 @@ export type VpRetailSummary = { skipped?: string; companies: VpRetailCompanyResu
  *
  * Never throws for a delivery problem; a failed read aborts before anything is sent.
  */
-export async function pushVenturePortalRetail(env: Env, fetchImpl: typeof fetch = fetch): Promise<VpRetailSummary> {
+export const pushVenturePortalRetail = (env: Env, fetchImpl: typeof fetch = fetch): Promise<VpRetailSummary> =>
+  sendRetail(env, { force: false }, fetchImpl);
+
+/** Send the list now, also when the portal already holds it or has refused it. */
+export const resendVenturePortalRetail = (env: Env, fetchImpl: typeof fetch = fetch): Promise<VpRetailSummary> =>
+  sendRetail(env, { force: true }, fetchImpl);
+
+async function sendRetail(env: Env, opts: { force: boolean }, fetchImpl: typeof fetch): Promise<VpRetailSummary> {
   const sb = getSupabaseService(env);
   const scope = await readFeedScope(sb);
   if (scope === 'off') return { skipped: 'feed_off', companies: [] };
@@ -80,7 +121,7 @@ export async function pushVenturePortalRetail(env: Env, fetchImpl: typeof fetch 
       result.note = `the retail price digest could not be computed: ${error?.message ?? 'no answer'}`;
       continue;
     }
-    const decision = vpCatalogueDecision(digest, stateByCompany.get(companyId) ?? null, false);
+    const decision = vpCatalogueDecision(digest, stateByCompany.get(companyId) ?? null, opts.force);
     if (decision !== 'send') {
       result.action = decision;
       continue;
@@ -95,15 +136,16 @@ export async function pushVenturePortalRetail(env: Env, fetchImpl: typeof fetch 
 
     const body = JSON.stringify(snapshot.body);
     const res = await postPart(url, cfg.secret, body, fetchImpl);
-    const verdict = vpCatalogueVerdict([res.status], 1);
+    const answer = portalAnswer(res.text);
+    const verdict = vpRetailVerdict(res.status, snapshot.body as Record<string, unknown>, answer);
     const failureText = res.status >= 200 && res.status <= 299 ? '' : res.transportError ?? res.text.slice(0, 300);
     result.action = verdict.outcome;
     result.httpStatus = res.status;
-    result.note = verdict.outcome === 'sent' ? null : `${verdict.note}${failureText ? ` — ${failureText}` : ''}`;
+    result.note = `${verdict.note}${failureText ? ` — ${failureText}` : ''}` || null;
 
     const row = vpPushStateRow({
       companyId, digest: snapshot.digest, verdict, httpStatus: res.status, note: result.note,
-      bytes: new TextEncoder().encode(body).length, parts: null, portalResult: portalAnswer(res.text), now: new Date().toISOString(),
+      bytes: new TextEncoder().encode(body).length, parts: null, portalResult: answer, now: new Date().toISOString(),
     });
     const { error: writeErr } = await sb.from('venture_portal_retail_state').upsert(row, { onConflict: 'company_id' });
     if (writeErr) {

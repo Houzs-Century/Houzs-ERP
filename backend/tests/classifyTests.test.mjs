@@ -247,6 +247,8 @@ const MUST_GATE_MERGE = [
   "tests/migrationNumbers.test.ts",
   /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
   "tests/storeReviewLock.test.ts",
+  /* 2990's price list goes to another system and to an AI that talks to customers: a cost read into it must stop the merge (owner 2027-01-01). */
+  "tests/venturePortalRetailNoCost.test.ts",
   "tests/storeReviewSetup.test.mjs",
   /* The store-review copy is signed into by strangers: a setting, outside call or database login that reaches past the copy must stop the merge. */
   "tests/reviewWorker.test.ts",
