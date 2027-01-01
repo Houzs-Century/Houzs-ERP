@@ -371,7 +371,8 @@ export async function readQueues(db: DB, env: QueueEnv): Promise<QueueRow[]> {
         const older = r.older ?? 0;
         const judged = classifyQueue({ oldestWaitingMin, failed, refused, forAPerson });
         const stoppedOnPurpose = name === "sync_command" && env.HOUZS_OWNS_2990 === "true";
-        const missing = setUp && setUpVerdict(setUp(env), r.last_success_at !== null && !stoppedOnPurpose);
+        const there = setUp?.(env) ?? "all";
+        const missing = setUpVerdict(stoppedOnPurpose && there === "part" ? "none" : there, r.last_success_at !== null && !stoppedOnPurpose);
         return {
           name,
           label,
