@@ -148,12 +148,16 @@ jobs:
           export DUMP_FILE="backup/houzs-erp-$stamp.dump"
           psql "$DATABASE_URL" -X -q -At -F "$(printf '\t')" -v ON_ERROR_STOP=1 <<'SQL'
           begin isolation level repeatable read, read only;
+          set local idle_in_transaction_session_timeout = 0;
           select pg_export_snapshot() as snap \gset
           \setenv DUMP_SNAPSHOT :snap
           \! pg_dump "$DATABASE_URL" --snapshot="$DUMP_SNAPSHOT" --format=custom --compress=6 --schema=public --schema=scm --schema=connect --no-owner --no-privileges --file="$DUMP_FILE" && touch backup/dumped
           \o backup/manifest.tsv
-          select format('select %L, %L, count(*) from %I.%I', schemaname, tablename, schemaname, tablename)
-            from pg_tables where schemaname in ('public', 'scm', 'connect') order by 1 \gexec
+          select format('select %L, %L, count(*) from %I.%I', n.nspname, c.relname, n.nspname, c.relname)
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where c.relkind in ('r', 'p') and n.nspname in ('public', 'scm', 'connect')
+             and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+           order by n.nspname, c.relname \gexec
           \o
           commit;
           SQL

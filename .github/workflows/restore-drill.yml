@@ -94,15 +94,14 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/locked"
-          n=0
-          for key in $(aws s3api list-objects-v2 --bucket "$R2_BUCKET" --prefix "houzs-erp/${night}/" \
-              --endpoint-url "$endpoint" --query 'Contents[].Key' --output text); do
+          newest=$(aws s3api list-objects-v2 --bucket "$R2_BUCKET" --prefix "houzs-erp/${night}/" \
+            --endpoint-url "$endpoint" --query 'Contents[].Key' --output text | tr '\t' '\n' | grep '\.tgz\.enc$' | sort | tail -1)
+          [ -n "$newest" ] || { echo "::error::no encrypted copy under houzs-erp/${night}/"; exit 1; }
+          for key in "$newest" "${newest%.tgz.enc}.key.enc"; do
             aws s3api get-object --bucket "$R2_BUCKET" --key "$key" --endpoint-url "$endpoint" \
               "$RUNNER_TEMP/locked/$(basename "$key")" > /dev/null
-            n=$((n + 1))
           done
-          [ "$n" -eq 2 ] || { echo "::error::expected 2 encrypted files for $night, found $n"; exit 1; }
-          echo "fetched the copy of $night ($n encrypted files)"
+          echo "fetched the copy of $night (2 encrypted files)"
 
       - name: Unlock it with the private key
         env:
