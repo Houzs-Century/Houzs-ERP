@@ -18,10 +18,10 @@ const envWith = (store = new Map<string, string>()) => ({
 }) as unknown as Env;
 
 type Run = { id: number; conclusion: string; created_at: string };
-function githubAnswers(of: { runs: (file: string) => Run[] | null; uploadStep: string | null; steps?: string[] }) {
+function githubAnswers(of: { runs: (file: string) => Run[] | null; uploadStep: string | null; steps?: string[]; stepsEnd?: string }) {
   return vi.fn(async (url: string) => {
     if (url.includes("/jobs")) {
-      const done = (of.steps ?? []).map((name) => ({ name, conclusion: "success" }));
+      const done = (of.steps ?? []).map((name) => ({ name, conclusion: of.stepsEnd ?? "success" }));
       return Response.json({ jobs: [{ steps: done }, { steps: of.uploadStep ? [{ name: BACKUP_UPLOAD_STEP, conclusion: of.uploadStep }] : [] }] });
     }
     const file = /workflows\/([^/]+)\/runs/.exec(url)![1]!;
@@ -33,19 +33,22 @@ const good: Run[] = [{ id: 1, conclusion: "success", created_at: ago(5) }];
 const rowsAfter = async (env: Env) => Object.fromEntries(githubCheckRows(await storedGithubReading(env), true, NOW).map((r) => [r.key, r]));
 
 describe("the nightly copy of the database", () => {
-  const backupAfter = async (of: { conclusion: string; uploadStep: string | null; steps?: string[] }, env = envWith()) => {
-    await readGithubChecks(env, NOW, githubAnswers({ runs: () => [{ id: 1, conclusion: of.conclusion, created_at: ago(5) }], uploadStep: of.uploadStep, steps: of.steps }));
+  const backupAfter = async (of: { conclusion: string; uploadStep: string | null; steps?: string[]; stepsEnd?: string }, env = envWith()) => {
+    await readGithubChecks(env, NOW, githubAnswers({ runs: () => [{ id: 1, conclusion: of.conclusion, created_at: ago(5) }], uploadStep: of.uploadStep, steps: of.steps, stepsEnd: of.stepsEnd }));
     return (await rowsAfter(env))[BACKUP_FILE];
   };
 
-  it("was never set up: neutral, both for the new run and for a run from before this release", async () => {
-    const neutral = { verdict: "off", reason: "Not set up. No copy is stored", last_good_at: null };
-    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP] })).toMatchObject(neutral);
-    expect(await backupAfter({ conclusion: "success", uploadStep: "skipped" })).toMatchObject(neutral);
+  it("was never set up: critical, for the nightly run that fails, a run by hand, and a run from before this release", async () => {
+    const alarm = { verdict: "critical", reason: "Not set up. No copy is stored", last_good_at: null };
+    expect(await backupAfter({ conclusion: "failure", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP], stepsEnd: "failure" })).toMatchObject(alarm);
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP] })).toMatchObject(alarm);
+    expect(await backupAfter({ conclusion: "success", uploadStep: "skipped" })).toMatchObject(alarm);
   });
 
-  it("is only partly set up: a warning", async () => {
-    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] })).toMatchObject({ verdict: "warning" });
+  it("is only partly set up: critical, whether that run failed or was started by hand", async () => {
+    const alarm = { verdict: "critical", reason: "Only partly set up: some settings are missing. No copy is stored" };
+    expect(await backupAfter({ conclusion: "failure", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP], stepsEnd: "failure" })).toMatchObject(alarm);
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] })).toMatchObject(alarm);
   });
 
   it("stored copies before and has lost some of its settings: critical", async () => {

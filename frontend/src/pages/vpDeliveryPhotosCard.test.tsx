@@ -33,7 +33,7 @@ describe("where the delivery photos stand", () => {
     ["on and sending", photos({ on: true }), "wait", "76 deliveries with 134 photos waiting to be sent"],
     ["on with none waiting", photos({ on: true, summary: { sentDeliveries: 76, sentPhotos: 134, waitingDeliveries: 0, waitingPhotos: 0 } }), "good", "On. No delivery is waiting"],
     ["on with none found", photos({ on: true, summary: { waitingDeliveries: 0, waitingPhotos: 0 } }), "wait", "On. No delivered 2990 sofa with a photo was found"],
-    ["on while the feed itself is off", photos({ on: true, feedOn: false }), "bad", "On, but the feed above is off for 2990"],
+    ["on while the feed itself is off", photos({ on: true, feedOn: false }), "bad", "On, but the whole feed is off for 2990"],
     ["on with nowhere to send", photos({ on: true, url: null }), "bad", "On, but there is no address to send to"],
     ["some refused, more than the page lists", photos({ on: true, summary: { refusedDeliveries: 61, notes } }), "bad", "61 deliveries were refused by the portal"],
     ["one to take back, which has no photo", photos({ on: true, summary: { waitingDeliveries: 1, waitingPhotos: 0 } }), "wait", "1 delivery waiting to be sent"],
@@ -75,12 +75,12 @@ describe.each([["desktop", VpDeliveryPhotosCard], ["phone", MobileVpDeliveryPhot
     expect((await screen.findByRole("status")).textContent).toContain("within half a minute");
   });
 
-  it("promises nothing while the feed above is off", async () => {
+  it("promises nothing while the whole feed is off", async () => {
     const user = show(photos({ feedOn: false, summary: { notes } }));
     expect(await screen.findByText(/^Not finished: photo 1.*once sending is on\.$/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     await user.click(screen.getByRole("button", { name: "Yes, turn on" }));
-    expect((await screen.findByRole("status")).textContent).toBe("On. Nothing leaves until the feed above is on for 2990.");
+    expect((await screen.findByRole("status")).textContent).toBe("On. Nothing leaves until the whole feed is on for 2990.");
   });
 
   it("lists what did not go through, and sends one again", async () => {

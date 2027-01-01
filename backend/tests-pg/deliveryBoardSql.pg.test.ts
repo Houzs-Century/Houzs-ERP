@@ -24,7 +24,7 @@ vi.mock('../src/db/pg', async (orig) => ({ ...(await orig<typeof import('../src/
 let client: Sql;
 
 import before from '../src/scm/routes/__fixtures__/dp-board-before.json';
-import { BOARD_DATA_SQL, BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST } from '../src/scm/lib/delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, DELIVERED_KEEP, SO_LIST, openItems } from '../src/scm/lib/delivery-board-sql';
 import { fromArrays } from '../src/scm/lib/list-sql';
 import { deliveryPlanningBoardHandler } from '../src/scm/routes/delivery-planning';
 import { FIXED_NOW, fixtureTables, runBoard, type Caller } from '../src/scm/routes/delivery-planning.bands.fixture';
@@ -332,7 +332,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
      whole point: BAND_BYTES is what the five reads together are allowed to pull. BAND_BODY
      is the sha256 of each band's answer as it stood before the cut, so a byte saved that
      changes one field of the board fails here instead of reaching the board. */
-  const BAND_BYTES = 5_700_000;
+  const BAND_BYTES = 3_950_000;
   const BAND_BODY: Record<number, string> = {
     1: '6546ad1b8a44a58193f85242630653c5b3c670a9d7678f719a16045d80bff6e6', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
     2: 'ddc2de9a0e799ea8544f34aca17c57c32c273464fe4b3f35f968aa9f9ac08b7a', // owner 2026-12-22: one row per delivery order, plus Balance, undated until its own date is set
@@ -421,10 +421,11 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     const world = deliveryBoardWorld();
     const soLines = new Map(world.mfg_sales_order_items!.filter((i) => !i.cancelled).map((i) => [i.id, i]));
     const statusOf = new Map(world.delivery_orders!.map((d) => [d.id, d.status]));
+    const returned = new Set(world.delivery_return_items!.map((r) => r.do_item_id));
     const wanted = world.delivery_order_items!.filter((l) => soLines.has(l.so_item_id))
-      .map((l) => [l.id, l.so_item_id, l.qty, statusOf.get(l.delivery_order_id) ?? null, statusOf.has(l.delivery_order_id)]);
+      .map((l) => [returned.has(l.id) ? l.id : null, l.so_item_id, l.qty, statusOf.get(l.delivery_order_id) ?? null, statusOf.has(l.delivery_order_id)]);
     const args = (display: boolean) => [JSON.stringify(world.mfg_sales_orders!.map((o) => o.doc_no)), display, 'open', null, '[]', '[]', null] as never[];
-    const byId = (rows: unknown[][]) => [...rows].sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+    const sorted = (rows: unknown[][]) => rows.map((r) => JSON.stringify(r)).sort();
 
     beforeAll(async () => {
       await seed(client, {});
@@ -434,14 +435,24 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     }, 120_000);
 
     test('the whole board and the counts name the same SO line for every DO line', async () => {
-      const read = async (display: boolean) => (await client.unsafe(BOARD_DATA_SQL, args(display)))[0] as { items: unknown[][]; linked: unknown[][] };
-      const whole = await read(true);
-      const counts = await read(false);
+      type Wire = { items: unknown[][]; linked: unknown[][]; item_codes: string[]; warehouse_ids: string[] };
+      const ids = (await client<Array<{ id: string }>>`SELECT id FROM scm.mfg_sales_order_items WHERE cancelled = false ORDER BY doc_no, line_no ASC NULLS LAST, created_at, id`).map((r) => r.id);
+      const docs = JSON.parse(args(true)[0]!) as string[];
       expect(wanted.length).toBeGreaterThan(1000);
-      expect(byId(whole.linked)).toEqual(byId(wanted));
-      const uuidOf = new Map(counts.items.map((row, i) => [row[0], whole.items[i]![0]]));
-      expect(uuidOf.size).toBe(whole.items.length);
-      expect(byId(counts.linked.map(([id, line, ...rest]) => [id, uuidOf.get(line), ...rest]))).toEqual(byId(wanted));
+      for (const display of [true, false]) {
+        const wire = (await client.unsafe(BOARD_DATA_SQL, args(display)))[0] as Wire;
+        expect(wire.items).toHaveLength(ids.length);
+        const idOf = new Map(wire.items.map((row, i) => [String(row[0]), ids[i]!]));
+        expect(idOf.size).toBe(ids.length);
+        expect(sorted(wire.linked.map(([id, line, ...rest]) => [id, idOf.get(String(line)), ...rest])), `display ${display}`).toEqual(sorted(wanted));
+        const lines = openItems(fromArrays(['n', 'doc_at', 'item_group', 'code_at', 'stock_status', 'qty', 'warehouse_at', 'branding'], wire.items), docs, wire.item_codes, wire.warehouse_ids);
+        expect(lines).toHaveLength(soLines.size);
+        for (const l of lines) {
+          const w = soLines.get(idOf.get(l.id)!)!;
+          const shown = display ? { warehouse_id: w.warehouse_id ?? null, branding: w.branding ?? null } : { warehouse_id: null, branding: null };
+          expect(l).toEqual({ id: l.id, doc_no: w.doc_no, item_group: w.item_group ?? null, item_code: w.item_code ?? null, stock_status: w.stock_status ?? null, qty: w.qty, ...shown });
+        }
+      }
     });
 
     test('neither reads the SO lines again for each DO line', async () => {
@@ -456,7 +467,7 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     });
   });
 
-  test('counts_only on a production-size board: the same counts as the board, from at most 831 kB of query results', async () => {
+  test('counts_only on a production-size board: the same counts as the board, from at most 680 kB of query results', async () => {
     await seed(client, {});
     await client.unsafe(WORLD_DB_DDL);
     await insertWorld(client, { ...PG_TABLE, ...WORLD_DB_TABLES }, deliveryBoardWorld());
@@ -476,12 +487,12 @@ describePg('Delivery Planning board, SQL path on real Postgres', () => {
     expect(r.status).toBe(200);
     expect(warnings).toEqual([]);
     const byRegion = (r.body as Body).counts_by_region!;
-    /* 831: the service-case leg rule needs sub_status to count a pickup (PR #6941). */
+    /* The service-case leg rule needs sub_status to count a pickup (PR #6941). */
     expect(byRegion.ALL).toEqual({ ALL: 4062, PENDING_DELIVERY: 360, PENDING_SCHEDULE: 1069, OVERDUE: 161, DELIVERED: 2472 }); // #6649: a Service Case leg is never Overdue; #6655: confirmed fairs only, from the week before; 301 more rows from one row per delivery order, 133 undated Balance rows in Pending Schedule (owner 2026-12-22)
     for (const region of Object.keys(byRegion)) {
       const full = await runBoard(deliveryPlanningBoardHandler, 'office', region === 'ALL' ? '' : `?region=${region}`, 'sql', deliveryBoardWorld(), undefined, db);
       expect([region, byRegion[region]]).toEqual([region, (full.body as Body).counts]);
     }
-    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(831_000);
+    expect(bytes.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(680_000);
   }, 120_000);
 });

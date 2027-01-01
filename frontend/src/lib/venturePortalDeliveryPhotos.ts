@@ -50,7 +50,7 @@ export function vpPhotosState(s: VpPhotosStatus): { tone: VpTone; headline: stri
   const last = lastSentAt ? `${held} Last sent ${fmtDateTime(lastSentAt)}.` : null;
   const ready = waitingDeliveries ? `${amount(waitingDeliveries, waitingPhotos)} would be sent.` : null;
   if (!s.on) return { tone: "off", headline: "Off. Nothing is sent", detail: [ready, last].filter(Boolean).join(" ") || null };
-  if (!s.feedOn) return { tone: "bad", headline: "On, but the feed above is off for 2990", detail: "Nothing is sent until that feed is on again." };
+  if (!s.feedOn) return { tone: "bad", headline: "On, but the whole feed is off for 2990", detail: "Nothing is sent until the feed is on again, at the top of this page." };
   if (!s.url) return { tone: "bad", headline: "On, but there is no address to send to", detail: s.urlProblem ?? "The receiver address is still empty." };
   if (refusedDeliveries) return { tone: "bad", headline: `${many(refusedDeliveries, "delivery was", "deliveries were")} refused by the portal`, detail: last };
   if (waitingDeliveries) return { tone: "wait", headline: `${amount(waitingDeliveries, waitingPhotos)} waiting to be sent`, detail: last };
@@ -95,7 +95,7 @@ export function useVpPhotos() {
     ? { tone: "off", text: "Off. Sending stops within half a minute. What the portal already holds stays there." }
     : feedOn
       ? { tone: "good", text: "On. The first deliveries leave within five minutes." }
-      : { tone: "wait", text: "On. Nothing leaves until the feed above is on for 2990." }), [run, feedOn]);
+      : { tone: "wait", text: "On. Nothing leaves until the whole feed is on for 2990." }), [run, feedOn]);
 
   const resend = useCallback((p: VpPhotosProblem) => run(`row:${p.deliveryId}`, () => api.post(`${VP_PHOTOS_PATH}/${p.deliveryId}/resend`, {}), sending
     ? { tone: "good", text: `${p.doNo} will be sent again within five minutes.` }

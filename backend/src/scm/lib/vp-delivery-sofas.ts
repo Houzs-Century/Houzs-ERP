@@ -1,5 +1,6 @@
 import {
   normalizeCompartmentCode,
+  orderSofaCellsForNewLines,
   orderSofaCellsLeftToRight,
   parseCompartmentStructure,
   sofaModuleHand,
@@ -74,8 +75,8 @@ function leftToRight(lines: VpDeliveryLine[]): Placed[] {
     line,
   })).sort((a, b) => (a.line.cellIndex ?? Infinity) - (b.line.cellIndex ?? Infinity) || Number(a.id) - Number(b.id));
   const seat = /\d+/.exec(text(lines[0]?.seatSize))?.[0] ?? '24';
-  const walked = orderSofaCellsLeftToRight(cells, seat) as Placed[];
-  return (['LHF', 'MID', 'RHF'] as const).flatMap((hand) => walked.filter((c) => sofaModuleHand(c.moduleId) === hand));
+  const alongThePlan = orderSofaCellsLeftToRight(cells, seat);
+  return orderSofaCellsForNewLines(alongThePlan.map((c) => ({ ...c, x: NaN, y: NaN })), seat) as Placed[];
 }
 
 type Group = { model: string; key: string; loose: boolean; lines: VpDeliveryLine[] };
@@ -115,9 +116,10 @@ function eachSofa(lines: VpDeliveryLine[]): VpDeliveryLine[][] {
  * sold whole (2S, 3S) is a sofa by itself and the other parts of one model and fabric are one sofa, as the commission
  * count reads them; they go to the only sofa of their model when there is just one they can belong to. Quantity counts.
  *
- * Parts read from the left end to the right end of the plan, LHF before the middle before RHF, at the sofa's own seat
- * size. A part keeps only the words the ERP knows, because a one-off code carries the salesperson's remark. Values
- * that differ within a sofa join as `28/24`.
+ * Parts read from the left end to the right end of the plan at the sofa's own seat size, then by the ERP's rule for
+ * hands (LHF first, RHF last), which is given no plan so that it keeps that order within a hand. A part keeps only
+ * the words the ERP knows, because a one-off code carries the salesperson's remark. Values that differ within a
+ * sofa join as `28/24`.
  */
 export function sofasOf(lines: VpDeliveryLine[]): VpDeliverySofa[] {
   return bySofa(lines).flatMap(eachSofa).map((own) => {
