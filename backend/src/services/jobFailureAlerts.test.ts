@@ -9,7 +9,7 @@ import {
 const NOW = Date.parse("2026-11-10T10:00:00Z");
 const H = 3600_000;
 const job = (name: string, verdict: JobRow["verdict"], reason = "Last run failed"): JobRow => ({
-  job: name, cadence_min: 5, last_start: null, last_status: verdict === "critical" ? "error" : "ok", last_error: null,
+  job: name, cadence_min: 5, last_start: null, last_status: verdict === "critical" ? "error" : "ok", last_good_at: null, last_error: null,
   duration_ms: null, runs_24h: 0, failures_24h: 0, verdict, reason,
 });
 

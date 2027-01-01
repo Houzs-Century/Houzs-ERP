@@ -172,18 +172,20 @@ async function connections(db: DB) {
   };
 }
 
-async function databaseSize(db: DB) {
-  const row = await readRow<{ bytes: number; largest: string }>(
-    db,
-    sql`SELECT pg_database_size(current_database())::float8 AS bytes,
-          (SELECT coalesce(json_agg(t), '[]'::json)::text FROM (
+async function databaseSize(db: DB, withTables: boolean) {
+  const largest = withTables
+    ? sql`(SELECT coalesce(json_agg(t), '[]'::json)::text FROM (
             SELECT n.nspname || '.' || c.relname AS name, pg_total_relation_size(c.oid)::float8 AS bytes
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE c.relkind IN ('r', 'm')
               AND n.nspname NOT IN ('pg_catalog', 'information_schema')
               AND n.nspname NOT LIKE 'pg_toast%'
             ORDER BY bytes DESC LIMIT 5
-          ) t) AS largest`,
+          ) t)`
+    : sql`'[]'`;
+  const row = await readRow<{ bytes: number; largest: string }>(
+    db,
+    sql`SELECT pg_database_size(current_database())::float8 AS bytes, ${largest} AS largest`,
   );
   return {
     value: row.bytes,
@@ -212,12 +214,12 @@ async function tempFiles(db: DB) {
 }
 
 /** Every database load metric, each measured on its own, as GET /database returns them. */
-export async function readDatabaseLoad(db: DB) {
+export async function readDatabaseLoad(db: DB, withTables: boolean) {
   const srv = await measure(() => server(db));
   const longTx = await measure(() => longTransactions(db));
   const locks = await measure(() => lockWaits(db));
   const conns = await measure(() => connections(db));
-  const size = await measure(() => databaseSize(db));
+  const size = await measure(() => databaseSize(db, withTables));
   const temp = await measure(() => tempFiles(db));
 
   const hidden = Math.max(longTx.ok ? longTx.hiddenSessions : 0, conns.ok ? conns.hiddenSessions : 0);
@@ -240,6 +242,8 @@ export async function readDatabaseLoad(db: DB) {
   };
 }
 
+export type DatabaseLoad = Awaited<ReturnType<typeof readDatabaseLoad>>;
+
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/database", async (c) => {
@@ -249,7 +253,7 @@ app.get("/database", async (c) => {
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : String(err) }, 503);
   }
-  return c.json(await readDatabaseLoad(db));
+  return c.json(await readDatabaseLoad(db, true));
 });
 
 app.get("/database/memory", async (c) => {
