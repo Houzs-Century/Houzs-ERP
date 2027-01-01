@@ -72,6 +72,13 @@ describe("the stock check", () => {
     expect(reconcile).toHaveBeenCalledTimes(1);
   });
 
+  it("a list that was cut short is not counted", async () => {
+    const { env } = withKv();
+    reconcile.mockResolvedValue({ asOf: AT, issueCount: 0, issues: [], truncated: true });
+    await refreshHealthKept(env, NIGHT);
+    expect(stockCard((await readHealthKept(env)).stock, NIGHT)).toMatchObject({ value: "Not measured", status: "warning" });
+  });
+
   it("is never green when it was not read or is old", () => {
     expect(stockCard(null, DAY)).toMatchObject({ value: "Not measured", status: "off" });
     const old = { tried_at: "2026-11-01T18:00:00Z", read_at: "2026-11-01T18:00:00Z", count: 0, issues: [] };

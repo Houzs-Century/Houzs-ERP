@@ -89,12 +89,15 @@ describe("what is hidden before it leaves", () => {
 describe("sections", () => {
   it("transfers name who handles them, and only IT's own can be closed from the hub", () => {
     const names = ["email_outbox", "connect_payment_pushes", "hris_clock", "autocount_outbox"];
-    const section = transfersSection([...names.map((name) => queue({ name, closable: name !== "autocount_outbox" })), { name: "scan_jobs", label: "Scans", ok: false, error: "secret detail" }], AT, 3);
+    const section = transfersSection([...names.map((name) => queue({ name, closable: name !== "autocount_outbox", ...(name === "connect_payment_pushes" ? { refused: 1 } : {}) })), { name: "scan_jobs", label: "Scans", ok: false, error: "secret detail" }], AT, 3);
     expect(section.rows.map((r) => [r.key, r.handled_by, r.can_close])).toEqual([
       ["email_outbox", "IT", true], ["connect_payment_pushes", "Finance", false], ["hris_clock", "HR", false], ["autocount_outbox", "IT", false], ["scan_jobs", "IT", false],
     ]);
     expect(section.rows[0]).toMatchObject({ open: 143, status: "warning" });
     expect(JSON.stringify(section)).not.toContain("secret detail");
+    const payments = (failed: number, refused: number) => transfersSection([queue({ name: "connect_payment_pushes", failed, refused })], AT, 0).rows[0];
+    expect(payments(2, 0)).toMatchObject({ handled_by: "IT", note: expect.stringContaining("sent again by Houzs Connect") });
+    expect(payments(2, 1)).toMatchObject({ handled_by: "Finance" });
     expect(transfersSection([queue({ name: "scan_jobs" })], AT, 3).rows[0].note).toContain("Order slips that could not be read, last 7 days: 3");
   });
 

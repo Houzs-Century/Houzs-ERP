@@ -35,7 +35,8 @@ const CLOSED_FROM_HUB = "system_health.closed_from_hub";
 
 export const HUB_CLOSABLE = ["email_outbox", "venture_portal_outbox", "sync_command", "scan_jobs", "connect_signals", "mail_inbox"];
 const HANDLED_BY: Record<string, string> = { connect_payment_pushes: "Finance", hris_clock: "HR" };
-const handledBy = (queue: string) => HANDLED_BY[queue] ?? "IT";
+const PAYMENTS = "connect_payment_pushes";
+const handledBy = (q: QueueRow) => (q.name === PAYMENTS && q.ok && q.failed > 0 && q.refused === 0 ? "IT" : HANDLED_BY[q.name] ?? "IT");
 
 const RANKS: Record<DetailStatus, number> = { off: 0, ok: 1, not_measured: 2, warning: 3, critical: 4 };
 const worst = (all: DetailStatus[]): DetailStatus => all.reduce((a, b) => (RANKS[b] > RANKS[a] ? b : a), "off");
@@ -83,12 +84,12 @@ export function transfersSection(queues: QueueRow[] | null, readAt: string, unre
   if (!queues) return unread("The transfers could not be read");
   const slips = unreadSlips === null ? "Order slips that could not be read: not counted now" : `Order slips that could not be read, last 7 days: ${unreadSlips}`;
   const rows = queues.map((q): Row & { status: DetailStatus } => {
-    const base = { key: q.name, label: q.label, handled_by: handledBy(q.name) };
+    const base = { key: q.name, label: q.label, handled_by: handledBy(q) };
     if (!q.ok) return { ...base, status: "not_measured", note: "Could not be read", can_close: false, open: null };
     return {
       ...base,
       status: q.verdict,
-      note: [q.reason, q.older ? `${q.older} older, counted but not warned about` : "", q.name === "scan_jobs" ? slips : ""].filter(Boolean).join(". "),
+      note: [q.reason, q.older ? `${q.older} older, counted but not warned about` : "", q.name === "scan_jobs" ? slips : "", q.name === PAYMENTS && q.failed ? "A failed one is sent again by Houzs Connect, by itself" : ""].filter(Boolean).join(". "),
       can_close: q.closable && HUB_CLOSABLE.includes(q.name),
       open: openOf(q),
       waiting: q.waiting,
