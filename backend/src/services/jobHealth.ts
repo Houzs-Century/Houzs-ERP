@@ -28,6 +28,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "mcp-brief": 15,
   "vp-reconcile": 30,
   "mcp-alerts": 30,
+  "mcp-owner-alerts": DAY,
   "forecast-kept": 30,
   "connect-sync": 30,
   "hr-auto-clockout": 30,

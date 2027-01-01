@@ -51,6 +51,7 @@ import mcpWrongAnswers from "./routes/mcpWrongAnswers";
 import mcpRecordReads from "./routes/mcpRecordReads";
 import { mcpBriefPublic } from "./routes/mcpBrief";
 import { runAlerts, runBriefs } from "./services/mcp-proactive-run";
+import { runOwnerAlerts } from "./services/mcp-alerts-run";
 import { purgeOldQuestions } from "./services/mcp-store";
 import { QUESTION_RETENTION_DAYS } from "./services/mcp-wrong-answer";
 import meetings, { publicMeetings } from "./routes/meetings";
@@ -836,6 +837,9 @@ export default {
         track("mcp-alerts", () => runAlerts(env, ctx, event.scheduledTime))
           .then((r) => { if (r.sent || r.failed) console.log(`[cron mcp-alerts] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-alerts]", e))
+          .then(() => runOwnerAlerts(env, ctx, event.scheduledTime, { dryRun: false, anyHour: false, record: (send) => track("mcp-owner-alerts", send) }))
+          .then((r) => { if (r.done || r.problems.length) console.log(`[cron mcp-owner-alerts] ${JSON.stringify(r)}`); })
+          .catch((e) => console.error("[cron mcp-owner-alerts]", e))
       );
       ctx.waitUntil(purgeOldQuestions(env.DB, QUESTION_RETENTION_DAYS, event.scheduledTime));
       ctx.waitUntil(
