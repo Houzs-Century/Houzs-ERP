@@ -23,9 +23,25 @@ describe('triggerDeployWatchdog', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  const workflow = (file: string) => readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), 'utf8');
+
   test('the workflow can be started from outside and keeps its own schedule', () => {
-    const yml = readFileSync(new URL('../../.github/workflows/deploy-watchdog.yml', import.meta.url), 'utf8');
+    const yml = workflow('deploy-watchdog.yml');
     expect(yml).toMatch(/^ {2}workflow_dispatch:/m);
     expect(yml).toMatch(/- cron: "\*\/15 \* \* \* \*"/);
+  });
+
+  test('the release it asks for publishes the server, though main has not changed since the last one', () => {
+    expect(workflow('deploy-watchdog.yml')).toContain('gh workflow run deploy.yml --ref main -f republish_server=true');
+    const deploy = workflow('deploy.yml');
+    expect(deploy).toMatch(/^ {6}republish_server:\n.*\n {8}type: boolean\n {8}default: false$/m);
+    expect(deploy).toContain("backend: ${{ inputs.republish_server && 'true' || steps.filter.outputs.backend }}");
+  });
+
+  test('a release under way is looked for with one question, so a run between two jobs is not missed', () => {
+    const asks = workflow('deploy-watchdog.yml').match(/gh run list .*/g) ?? [];
+    expect(asks.filter((l) => !l.includes('--status completed'))).toEqual([
+      expect.stringContaining('map(select(.status != "completed")) | length'),
+    ]);
   });
 });

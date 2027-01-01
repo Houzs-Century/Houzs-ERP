@@ -99,9 +99,10 @@ jobs:
           fi
 
           # A legitimate release may already be on its way to fixing this.
-          ACTIVE=$(gh run list --workflow deploy.yml --branch main --status in_progress --json databaseId --jq 'length')
-          QUEUED=$(gh run list --workflow deploy.yml --branch main --status queued --json databaseId --jq 'length')
-          if [ "$ACTIVE" != "0" ] || [ "$QUEUED" != "0" ]; then
+          # One question, not one per status: between two jobs a run goes from
+          # queued to in_progress, and two calls missed it (2026-12-15).
+          UNFINISHED=$(gh run list --workflow deploy.yml --branch main --limit 20 --json status --jq 'map(select(.status != "completed")) | length')
+          if [ "$UNFINISHED" != "0" ]; then
             echo "a Deploy run is already queued/in progress — letting it land"
             exit 0
           fi
@@ -115,5 +116,6 @@ jobs:
           fi
 
           echo "::error::prod Worker (stamp $LIVE) does not match main ($TIP) — dispatching redeploy"
-          gh workflow run deploy.yml --ref main
+          # Without the flag Deploy skips the server: main has not changed since its last release.
+          gh workflow run deploy.yml --ref main -f republish_server=true
           exit 1
