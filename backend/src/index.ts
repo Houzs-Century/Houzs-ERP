@@ -186,6 +186,7 @@ import { backfillOutboundMessageIds } from "./lib/mail-threading";
 import { DELIVERY_REFRESH_LIMIT, refreshOutboundDelivery } from "./lib/mail-delivery";
 import { pollVelocity } from "./scm/lib/velocity-poll";
 import { pollItrack } from "./scm/lib/itrack-poll";
+import { triggerDeployWatchdog } from "./lib/github-workflow";
 import { triggerMailSync } from "./lib/mail-sync-trigger";
 import { alertStaleMailSync } from "./lib/mail-sync-state";
 import { runMailAckEscalation } from "./lib/mail-acks";
@@ -827,6 +828,10 @@ export default {
         track("mcp-brief", () => runBriefs(env, ctx, event.scheduledTime))
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-brief]", e))
+      );
+      ctx.waitUntil(
+        track("deploy-watchdog", () => triggerDeployWatchdog(env))
+          .catch((e) => console.error("[cron deploy-watchdog]", e instanceof Error ? e.message : e))
       );
     } else if (event.cron === "3,33 * * * *") {
       // Each month's forecast kept (owner 2026-12-22, his A): the running month as the

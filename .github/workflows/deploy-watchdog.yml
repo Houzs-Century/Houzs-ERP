@@ -8,7 +8,10 @@
 #
 # CI deploys stamp the Worker with the commit they were built from
 # (deploy.yml: `wrangler deploy --var GIT_SHA:<sha>`, surfaced at GET /health).
-# A bare local deploy carries no stamp. Every 15 minutes this workflow:
+# A bare local deploy carries no stamp. The Worker's own */15 cron starts this
+# workflow (backend/src/lib/github-workflow.ts). The schedule below is the second
+# chance: GitHub starts it hours late, but it still runs when the Worker that
+# replaced ours is too old to ask for it. Every run:
 #   · stamp == main tip                          → healthy, green exit
 #   · stamp's backend/ tree == tip's backend/    → frontend-only drift, green
 #     (backend deploys are path-filtered, so the Worker legitimately lags main
