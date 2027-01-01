@@ -55,7 +55,6 @@ export type ProductEditPatch = {
   basePriceSen?: number | null;
   price1Sen?: number | null;
   costPctBp?: number | null;
-  /** What each typed price was on screen before. */
   was?: PricesSeen;
 };
 
@@ -66,12 +65,10 @@ const pricesShown = (row: MfgProductRow): PricesSeen => ({
   seatHeightPrices: row.seat_height_prices ?? null,
 });
 
-/** For each price typed so far, what the row showed when it was typed. A typed cost clears the
- *  cost %, so the % counts as typed with it. */
-function pricesSeen(edit: ProductEditPatch, row: MfgProductRow, before: PricesSeen | undefined): PricesSeen {
-  const typedCost = 'basePriceSen' in edit || 'price1Sen' in edit;
-  return Object.fromEntries(Object.entries({ ...pricesShown(row), ...before })
-    .filter(([field]) => field in edit || (field === 'costPctBp' && typedCost)));
+function pricesSeen(edit: ProductEditPatch, row: MfgProductRow): PricesSeen {
+  const costTypedSoPercentCleared = 'basePriceSen' in edit || 'price1Sen' in edit;
+  return Object.fromEntries(Object.entries({ ...pricesShown(row), ...edit.was })
+    .filter(([field]) => field in edit || (field === 'costPctBp' && costTypedSoPercentCleared)));
 }
 
 /** The typed prices stay, now as a change to what somebody else saved meanwhile. */
@@ -112,9 +109,7 @@ export function stageRowEdit(
     if ('price1Sen' in next && (next.price1Sen ?? null) === row.price1_sen) delete next.price1Sen;
     if ('costPctBp' in next && (next.costPctBp ?? null) === (row.cost_pct_bp ?? null)) delete next.costPctBp;
     if (next.seatHeightPrices && seatKey(next.seatHeightPrices) === seatKey(row.seat_height_prices)) delete next.seatHeightPrices;
-  }
-  if (row) {
-    next.was = pricesSeen(next, row, prev[id]?.was);
+    next.was = pricesSeen(next, row);
     if (Object.keys(next.was).length === 0) delete next.was;
   }
   const out = { ...prev };

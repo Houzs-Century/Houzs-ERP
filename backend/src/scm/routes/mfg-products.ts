@@ -604,8 +604,6 @@ mfgProducts.get('/:id', async (c) => {
 });
 
 type ProductPatch = {
-    /** What the person had on screen. A price that differs from it in the save is what they
-     *  changed; one somebody else changed meanwhile is kept, and refused when it is the same one. */
     was?: PricesSeen;
     basePriceSen?: number | null;
     price1Sen?: number | null;

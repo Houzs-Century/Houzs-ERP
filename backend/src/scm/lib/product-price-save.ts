@@ -1,7 +1,7 @@
 import { ORDINARY_SOFA_TIER, SOFA_PRICE_TIERS, fmtSen, type PosTierPrices, type SofaPriceTier } from '../shared';
 import type { PosTierPriceChange } from './pos-tier-prices';
 
-type Sb = { from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any
+type Sb = { from: (t: string) => any }; // eslint-disable-line @typescript-eslint/no-explicit-any -- the supabase client here is untyped, as in every SCM helper
 
 export type SeatSlot = { height: string; priceSen?: number | null; tier?: SofaPriceTier; sellingPriceSen?: number | null };
 type SeatPart = 'priceSen' | 'sellingPriceSen';
