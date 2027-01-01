@@ -8,11 +8,11 @@ const cron = rawCron.replace(/\r\n/g, '\n');
 const wrangler = rawWrangler.replace(/\r\n/g, '\n');
 
 describe('iTrack positions are pulled every minute (owner 2026-12-16)', () => {
-  test('production has the every-minute trigger; staging and the review copy have none', () => {
+  test('production has the every-minute trigger; staging has only its own timer for kept answers, and the review copy has none', () => {
     const lists = [...wrangler.matchAll(/^crons = \[([^\]]*)\]/gm)].map((m) => m[1] ?? '');
     expect(lists).toHaveLength(3);
     expect(lists[0]).toContain('"* * * * *"');
-    expect(lists.slice(1).map((l) => l.trim())).toEqual(['', '']);
+    expect(lists.slice(1).map((l) => l.trim())).toEqual(['"*/2 * * * *"', '']);
   });
 
   test('the minute slot runs the iTrack poll and the database memory recorder only, and the 5-minute slot neither', () => {

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { apiWorking } from "./api";
+import { MaintenanceStrip } from "./MaintenanceStrip";
 import { registerPwa } from "./pwa";
 import { pendingSummary } from "./salesStore";
 import { syncStatus } from "./sync";
@@ -14,4 +15,4 @@ registerPwa({
 });
 
 const root = document.getElementById("root");
-if (root) createRoot(root).render(<StrictMode><App /></StrictMode>);
+if (root) createRoot(root).render(<StrictMode><MaintenanceStrip /><App /></StrictMode>);

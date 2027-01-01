@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { authedFetch } = vi.hoisted(() => ({ authedFetch: vi.fn() }));
+vi.mock("../components/keptAnswers/KeptAnswersPanel", () => ({ KeptAnswersPanel: () => null }));
 vi.mock("../vendor/scm/lib/authed-fetch", async (orig) => ({
   ...(await orig<typeof import("../vendor/scm/lib/authed-fetch")>()),
   authedFetch,

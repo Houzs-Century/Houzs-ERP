@@ -15,6 +15,7 @@ export interface ChatTapInput {
   reason: string | null;
   note: string | null;
   property?: PropertyAnswers | null;
+  arrivedAt: string | null;
 }
 
 export interface ChatTapResult {
@@ -38,7 +39,7 @@ type AnySchemaClient = SupabaseClient<any, any, any, any, any>;
 
 /** Write the tap's log row once per callback id. The row is the record; the caller moves its own document after it. */
 export async function logChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<{ id: string | null; duplicate: boolean }> {
-  const { companyId, docNo, customerRef, callbackId, event, phone, requestedDate, reason, note } = input;
+  const { companyId, docNo, customerRef, callbackId, event, phone, requestedDate, reason, note, arrivedAt } = input;
 
   if (callbackId) {
     let dupeQuery = sb
@@ -79,6 +80,7 @@ export async function logChatTap(sb: AnySchemaClient, input: ChatTapInput): Prom
       error: null,
       source: "chat-callback",
       created_by: null,
+      ...(arrivedAt ? { created_at: arrivedAt } : {}),
     })
     .select("id")
     .limit(1);
@@ -88,10 +90,15 @@ export async function logChatTap(sb: AnySchemaClient, input: ChatTapInput): Prom
 }
 
 export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult> {
-  const { companyId, docNo, callbackId, event, requestedDate, reason, property } = input;
+  const { docNo } = input;
   const { id, duplicate } = await logChatTap(sb, input);
   if (duplicate) return { docNo, id, duplicate, so_request: { written: false, reason: "duplicate" } };
+  return { docNo, id, duplicate, so_request: await writeChatRequest(sb, input) };
+}
 
+/** Write what the customer answered onto the Sales Order, and its history line. Never throws: says why it was not written. */
+export async function writeChatRequest(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult["so_request"]> {
+  const { companyId, docNo, callbackId, event, requestedDate, reason, property } = input;
   const requestPatch = chatRequestPatch(event, requestedDate, reason, property);
   let soRequest: ChatTapResult["so_request"] = { written: false, reason: "nothing_to_write" };
   if (Object.keys(requestPatch).length > 0) {
@@ -128,5 +135,5 @@ export async function recordChatTap(sb: AnySchemaClient, input: ChatTapInput): P
     }
   }
 
-  return { docNo, id, duplicate: false, so_request: soRequest };
+  return soRequest;
 }

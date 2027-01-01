@@ -99,7 +99,7 @@ export async function showroomMonthRows(
           WHERE (project_id IN (${marks})${atVenue.map((v) => ` OR ${v.sql}`).join("")}) AND status <> 'CANCELLED'${companyId != null ? " AND company_id = ?" : ""}`,
       ).bind(...ids, ...atVenue.flatMap((v) => v.binds), ...(companyId != null ? [companyId] : [])).all<Record<string, unknown>>(),
       env.DB.prepare(
-        `SELECT id, project_id, kind, category, amount, auto_source, occurred_at, created_at
+        `SELECT id, project_id, kind, category, CAST(amount AS DOUBLE PRECISION) AS amount, auto_source, occurred_at, created_at
            FROM project_finance_lines WHERE archived_at IS NULL AND project_id IN (${marks})`,
       ).bind(...ids).all<Line>(),
       env.DB.prepare(

@@ -95,6 +95,7 @@ import { soExemptionExpiryOf } from "../../lib/so-exemption-expiry";
 import { formatPhone } from "@2990s/shared/phone";
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { soListBalanceSen, soListPaidSen } from "../../vendor/scm/lib/so-list-balance";
+import { KeptAnswersPanel } from "../../components/keptAnswers/KeptAnswersPanel";
 import { myStateLabel } from "../../vendor/scm/lib/canonical-state";
 
 
@@ -1439,6 +1440,7 @@ export function MfgSalesOrdersListV2() {
           selected ? "md:pr-[540px]" : ""
         )}
       >
+      <KeptAnswersPanel kind="orders" className="mb-3" />
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
           <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">

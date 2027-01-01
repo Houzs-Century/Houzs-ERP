@@ -12,6 +12,7 @@ import { deviceApi, erpReachable } from "./api";
 import { encryptBackup, tokenHash, writeBackupToFolder, type BackupFile } from "./backup";
 import { idb, storageEstimate } from "./db";
 import { loadDeviceState, platformName, refreshBundle, saveDeviceState, saveLastSync, stateFromBundle } from "./deviceStore";
+import { erpUnderMaintenance } from "./maintenance";
 import { lostTerminal, requestRefused, type LostTerminal } from "./reconnectRules";
 import { APP_VERSION } from "./pwa";
 import type { SaleRecord } from "./sale";
@@ -83,7 +84,7 @@ export function syncNow(reason: string): Promise<void> {
     if (!state) return;
     set({ phase: "syncing", last_attempt_at: new Date().toISOString() });
     try {
-      if (!(await erpReachable())) { set({ online: false, last_error: "ERP not reachable" }); return; }
+      if (!(await erpReachable())) { set({ online: false, last_error: erpUnderMaintenance() ? "ERP is under maintenance; the bills are sent after it opens" : "ERP not reachable" }); return; }
       set({ online: true });
       const queue = await pendingSales();
       let accepted = 0; let duplicates = 0; let rejected = 0; let lastError: string | null = null;

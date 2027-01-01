@@ -4,7 +4,7 @@ import { getDb } from "../db/client";
 import { costUsd, type TokenCounts } from "./aiUsage";
 import { hubTarget } from "./itHub";
 
-const DAYS = 7;
+const HUB_WINDOW_DAYS = 40;
 const HUB_TIMEOUT_MS = 20_000;
 
 /** One grouped row of ai_usage_events (UTC day, company, feature, model). */
@@ -57,7 +57,7 @@ export async function sendAiUsageToHub(env: Env, now: Date): Promise<{ days: num
   if (!target) return null;
   const { base, key } = target;
 
-  const days = lastUtcDays(now, DAYS);
+  const days = lastUtcDays(now, HUB_WINDOW_DAYS);
   // company-scope: IT-wide by design, like the AI Usage report; the output is per company.
   const rows = await getDb(env).execute<Record<string, unknown>>(sql`
     SELECT to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
@@ -66,7 +66,8 @@ export async function sendAiUsageToHub(env: Env, now: Date): Promise<{ days: num
            coalesce(sum(e.input_tokens), 0) AS input_tokens,
            coalesce(sum(e.output_tokens), 0) AS output_tokens,
            coalesce(sum(e.cache_read_tokens), 0) AS cache_read_tokens,
-           coalesce(sum(e.cache_write_tokens), 0) AS cache_write_tokens
+           coalesce(sum(e.cache_write_tokens), 0) AS cache_write_tokens,
+           coalesce(sum(e.cache_write_1h_tokens), 0) AS cache_write_1h_tokens
       FROM public.ai_usage_events e
       LEFT JOIN public.companies co ON co.id = e.company_id
      WHERE e.created_at >= ${`${days[0]}T00:00:00Z`}::timestamptz
@@ -84,6 +85,7 @@ export async function sendAiUsageToHub(env: Env, now: Date): Promise<{ days: num
       outputTokens: num(r.output_tokens),
       cacheReadTokens: num(r.cache_read_tokens),
       cacheWriteTokens: num(r.cache_write_tokens),
+      cacheWrite1hTokens: num(r.cache_write_1h_tokens),
     })),
   );
   const res = await fetch(`${base}/api/v1/sys/ai-usage`, {

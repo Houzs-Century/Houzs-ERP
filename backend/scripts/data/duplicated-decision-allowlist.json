@@ -217,8 +217,8 @@
     },
     {
       "check": "D1",
-      "key": "APR,AUG,DEC,FEB,JAN,JUL,JUN,MAR,MAY,NOV,OCT,SEP|backend/src/routes/finance.ts backend/src/routes/projects_print.ts backend/src/scm/lib/logistics-pnl.ts backend/src/scm/lib/po.ts frontend/src/pages/Projects.tsx",
-      "why": "A CALENDAR/LOCALE vocabulary (months, weekdays, languages) — fixed by the world, not by this business, and it cannot drift into a wrong answer. 5 homes: MONTH_LABELS, MONTHS, month, mon, and the Logistics P&L reading the month a bill line names (\"SEP'26\")."
+      "key": "APR,AUG,DEC,FEB,JAN,JUL,JUN,MAR,MAY,NOV,OCT,SEP|backend/src/routes/finance.ts backend/src/routes/projects_print.ts backend/src/scm/lib/logistics-pnl.ts frontend/src/components/systemUpgrade/upgradeWords.ts",
+      "why": "A CALENDAR/LOCALE vocabulary (months, weekdays, languages) — fixed by the world, not by this business, and it cannot drift into a wrong answer. 5 homes: MONTH_LABELS, MONTHS, month, mon, and the Logistics P&L reading the month a bill line names (\"SEP'26\"). The line and the cover staff see before maintenance (upgradeWords.ts, '9 Jan') are one more home."
     },
     {
       "check": "D1",
@@ -332,8 +332,8 @@
     },
     {
       "check": "D1",
-      "key": "FRI,MON,SAT,SUN,THU,TUE,WED|frontend/src/lib/meetings.ts frontend/src/mobile/MobileCalendar.tsx frontend/src/pages/ServiceCases.tsx frontend/src/pages/projects/ProjectsCalendarView.tsx shared/src/lib/ai-approval-words.ts",
-      "why": "A CALENDAR/LOCALE vocabulary (months, weekdays, languages) — fixed by the world, not by this business, and it cannot drift into a wrong answer. 3 homes: WEEKDAYS."
+      "key": "FRI,MON,SAT,SUN,THU,TUE,WED|frontend/src/components/systemUpgrade/upgradeWords.ts frontend/src/lib/meetings.ts frontend/src/mobile/MobileCalendar.tsx frontend/src/pages/ServiceCases.tsx frontend/src/pages/projects/ProjectsCalendarView.tsx shared/src/lib/ai-approval-words.ts",
+      "why": "A CALENDAR/LOCALE vocabulary (months, weekdays, languages) — fixed by the world, not by this business, and it cannot drift into a wrong answer. 3 homes: WEEKDAYS. The line and the cover staff see before maintenance (upgradeWords.ts, 'Sat') are one more home."
     },
     {
       "check": "D1",

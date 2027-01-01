@@ -66,7 +66,7 @@ export async function checkRateLimit(
   max = 10,
   windowSec = 900,
 ): Promise<Response | null> {
-  if (!key) return null;
+  if (!key || c.env.KEPT_ARRIVED_AT) return null;
   try {
     const verdict = await reserveAuthAttempt(c.env.DB, keyFor(bucket, key), { max, windowSec }, Math.floor(Date.now() / 1000));
     if (verdict.allowed) return null;

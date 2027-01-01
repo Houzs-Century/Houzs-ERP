@@ -21,11 +21,12 @@ type BoardCtx = Context<{ Bindings: Env; Variables: Variables }>;
 
 export const SO_LIST = ['doc_no', 'company_id', 'debtor_code', 'debtor_name', 'phone', 'status', 'delivery_state', 'agent', 'salesperson_id', 'venue', 'customer_state', 'customer_country', 'customer_delivery_date', 'sales_exemption_expiry', 'amend_date_from_customer', 'amended_delivery_date', 'amend_reason', 'amend_reason_from_customer', 'processing_date', 'so_date', 'address1', 'address2', 'city', 'postcode', 'building_type', 'local_total_sen', 'balance_sen', 'possession_date', 'house_type', 'replacement_disposal', 'referral', 'ref', 'customer_so_no', 'delivery_message_status', 'disposal_request', 'dp_remark', 'linked_ac_docno', 'customer_deliver_by_date', 'note'] as const;
 const DO_LIST = ['id', 'do_number', 'so_doc_no', 'status', 'driver_id', 'driver_name', 'vehicle', 'do_date', 'delivered_at', 'pod_r2_key', 'pod_lat', 'time_range', 'time_confirmed', 'arrival_at', 'departure_at', 'shipout_date', 'amended_delivery_date', 'customer_delivered_date', 'eta_arriving_port', 'delivery_substatus', 'arrives_em_warehouse_date', 'em_delivery_status', 'consignment_no', 'vessel_voyage', 'etd_port_klang', 'bs_delivery_date', 'esb_remarks', 'bs_remarks', 'ctn', 'em_delivered_date'] as const;
-const ITEM_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'warehouse_id', 'branding', 'qty'] as const;
-const ITEM_COUNT_LIST = ['id', 'doc_no', 'item_group', 'item_code', 'stock_status', 'qty'] as const;
+const ITEM_COUNT_LIST = ['n', 'doc_at', 'item_group', 'code_at', 'stock_status', 'qty'] as const;
+const ITEM_LIST = [...ITEM_COUNT_LIST, 'warehouse_at', 'branding'] as const;
 const DO_COUNT_LIST = ['id', 'so_doc_no', 'status', 'amended_delivery_date', 'do_date', 'delivered_at'] as const;
 const LINKED_LIST = ['id', 'so_item_id', 'qty', 'parent_status', 'has_parent'] as const;
-const PO_NOS_LIST = ['cid', 'doc_no', 'po_id', 'po_number', 'status'] as const;
+const PO_NOS_LIST = ['cid', 'doc_no', 'po_number', 'status'] as const;
+const BALANCE_LIST = ['doc_no', 'balance_sen_live'] as const;
 const CREW_LIST = ['do_id', 'driver_1_id', 'driver_2_id', 'helper_1_id', 'helper_2_id', 'driver_1_name', 'driver_1_ic', 'driver_1_contact', 'driver_2_name', 'helper_1_name', 'helper_2_name', 'lorry_plate'] as const;
 export const DELIVERED_KEEP = new Set(['doc_no', 'company_id', 'status', 'customer_state', 'customer_country', 'customer_delivery_date', 'amended_delivery_date', 'processing_date']);
 /** The header columns counts_only reads: company and doc (the dining lookup), state, region, dates and the AutoCount link. */
@@ -67,21 +68,23 @@ SELECT
       GROUP BY so_doc_no HAVING count(*) > 1 OR bool_or(amended_delivery_date IS NOT NULL)) x) AS delivered_dos`;
 
 export const BOARD_DATA_SQL = `
-WITH docs AS (SELECT DISTINCT d AS doc_no FROM jsonb_array_elements_text($1::text::jsonb) d),
+WITH docs AS (SELECT d AS doc_no, min(at) AS doc_at FROM jsonb_array_elements_text($1::text::jsonb) WITH ORDINALITY AS a(d, at) GROUP BY d),
 -- kickOffBoardReads itemRowsReadP + soDeliverableRemaining's lines: non-cancelled lines.
--- id only joins a line to linked.so_item_id, so counts_only ($2 false) sends a short number instead of the uuid.
-items AS (
-  SELECT id AS line_id, CASE WHEN $2::boolean THEN id::text ELSE (row_number() OVER (ORDER BY id))::text END AS id,
-         doc_no, item_group, item_code, stock_status, cancelled, warehouse_id, branding, created_at, line_no, qty
-    FROM scm.mfg_sales_order_items
-   WHERE doc_no IN (SELECT doc_no FROM docs) AND cancelled = false
+-- n only joins a line to linked.so_item_id; doc_at, code_at and warehouse_at are places (from 1) in $1, item_codes and warehouse_ids.
+items AS MATERIALIZED (
+  SELECT i.id AS line_id, row_number() OVER () AS n, docs.doc_at,
+         i.doc_no, i.item_group, i.item_code, i.stock_status, i.warehouse_id, i.branding, i.created_at, i.line_no, i.qty
+    FROM scm.mfg_sales_order_items i JOIN docs ON docs.doc_no = i.doc_no
+   WHERE i.cancelled = false
 ),
+codes AS MATERIALIZED (SELECT item_code, row_number() OVER () AS at FROM (SELECT DISTINCT item_code FROM items WHERE item_code IS NOT NULL) d),
+warehouses AS MATERIALIZED (SELECT warehouse_id, row_number() OVER () AS at FROM (SELECT DISTINCT warehouse_id FROM items WHERE $2::boolean AND warehouse_id IS NOT NULL) d),
 -- kickOffBoardReads doRowsReadP; also loadUnlinkedDoCoverage's DO headers.
 dos AS (SELECT ${DO_COLS} FROM scm.delivery_orders WHERE so_doc_no IN (SELECT doc_no FROM docs)),
 live_dos AS (SELECT id FROM dos WHERE $2::boolean AND upper(coalesce(status::text, '')) <> 'CANCELLED' AND coalesce(so_doc_no, '') <> ''),
 -- netDeliveredBySoItem: DO lines linked by so_item_id, with the parent DO status.
 linked AS (
-  SELECT l.id, i.id AS so_item_id, l.qty, d.status AS parent_status, (d.id IS NOT NULL) AS has_parent
+  SELECT l.id AS line_id, i.n AS so_item_id, l.qty, d.status AS parent_status, (d.id IS NOT NULL) AS has_parent
     FROM items i JOIN scm.delivery_order_items l ON l.so_item_id = i.line_id
     LEFT JOIN scm.delivery_orders d ON d.id = l.delivery_order_id
 ),
@@ -94,7 +97,7 @@ unlinked AS (
 rets AS (
   SELECT ri.do_item_id, ri.qty_returned, r.status AS parent_status, (r.id IS NOT NULL) AS has_parent
     FROM scm.delivery_return_items ri LEFT JOIN scm.delivery_returns r ON r.id = ri.delivery_return_id
-   WHERE ri.do_item_id IN (SELECT id FROM linked UNION SELECT id FROM unlinked)
+   WHERE ri.do_item_id IN (SELECT line_id FROM linked UNION SELECT id FROM unlinked)
 ),
 stops AS (SELECT dp_no, do_id, trip_id, stop_no, eta_offset_s FROM scm.trip_stops WHERE do_id IN (SELECT id FROM live_dos)),
 -- soPoLockedMany: every line (cancelled too) -> PO line -> PO.
@@ -108,7 +111,7 @@ po_lock AS (
 -- planningPoNosByDoc -> soConvertedPos: per company, company_id on all three tables.
 pairs AS (SELECT p->>0 AS doc_no, (p->>1)::bigint AS cid FROM jsonb_array_elements($5::text::jsonb) p),
 po_nos AS (
-  SELECT pairs.cid, i.doc_no, po.id AS po_id, po.po_number, po.status
+  SELECT DISTINCT pairs.cid, i.doc_no, po.po_number, po.status
     FROM pairs
     JOIN scm.mfg_sales_order_items i ON i.doc_no = pairs.doc_no AND i.company_id = pairs.cid
     JOIN scm.purchase_order_items pi ON pi.so_item_id = i.id AND pi.purchase_order_id IS NOT NULL AND pi.company_id = pairs.cid
@@ -116,7 +119,10 @@ po_nos AS (
    WHERE $2::boolean
 )
 SELECT
-  (SELECT coalesce(json_agg(CASE WHEN $2::boolean THEN ${asArray(ITEM_LIST, 't')} ELSE ${asArray(ITEM_COUNT_LIST, 't')} END ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.line_id), '[]'::json) FROM items t) AS items,
+  (SELECT coalesce(json_agg(CASE WHEN $2::boolean THEN ${asArray(ITEM_LIST, 't')} ELSE ${asArray(ITEM_COUNT_LIST, 't')} END ORDER BY t.doc_no, t.line_no ASC NULLS LAST, t.created_at, t.line_id), '[]'::json) FROM (
+     SELECT i.*, c.at AS code_at, w.at AS warehouse_at FROM items i LEFT JOIN codes c ON c.item_code = i.item_code LEFT JOIN warehouses w ON w.warehouse_id = i.warehouse_id) t) AS items,
+  (SELECT coalesce(json_agg(item_code ORDER BY at), '[]'::json) FROM codes) AS item_codes,
+  (SELECT coalesce(json_agg(warehouse_id ORDER BY at), '[]'::json) FROM warehouses) AS warehouse_ids,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT code, category, branding FROM scm.mfg_products
       WHERE code IN (SELECT item_code FROM items WHERE item_code IS NOT NULL)
@@ -126,7 +132,8 @@ SELECT
   (SELECT coalesce(json_agg(t), '[]'::json) FROM (
      SELECT d.so_doc_no, sum(l.qty) AS qty FROM scm.delivery_order_items l JOIN dos d ON d.id = l.delivery_order_id
       WHERE upper(d.status::text) = 'DRAFT' GROUP BY d.so_doc_no) t) AS drafted,
-  (SELECT coalesce(json_agg(${asArray(LINKED_LIST, 't')}), '[]'::json) FROM linked t) AS linked,
+  (SELECT coalesce(json_agg(${asArray(LINKED_LIST, 't')}), '[]'::json) FROM (
+     SELECT CASE WHEN line_id IN (SELECT do_item_id FROM rets) THEN line_id END AS id, so_item_id, qty, parent_status, has_parent FROM linked) t) AS linked,
   (SELECT coalesce(json_agg(t ORDER BY t.id), '[]'::json) FROM unlinked t) AS unlinked,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM rets t) AS rets,
   (SELECT coalesce(json_agg(t ORDER BY t.do_id), '[]'::json) FROM stops t) AS stops,
@@ -134,7 +141,7 @@ SELECT
   (SELECT coalesce(json_agg(${asArray(CREW_LIST, 't')}), '[]'::json) FROM (
      SELECT ${CREW_LIST.join(', ')}
        FROM scm.delivery_order_crew WHERE do_id IN (SELECT id FROM live_dos)) t) AS crew,
-  (SELECT coalesce(json_agg(t), '[]'::json) FROM (
+  (SELECT coalesce(json_agg(${asArray(BALANCE_LIST, 't')}), '[]'::json) FROM (
      SELECT doc_no, balance_sen_live FROM scm.mfg_sales_orders_with_payment_totals WHERE $2::boolean AND doc_no IN (SELECT doc_no FROM docs)) t) AS balances,
   (SELECT coalesce(json_agg(t), '[]'::json) FROM po_lock t) AS po_lock,
   (SELECT coalesce(json_agg(${asArray(PO_NOS_LIST, 't')}), '[]'::json) FROM po_nos t) AS po_nos,
@@ -178,7 +185,7 @@ type DataRow = {
   products: BoardProductRow[];
   dos: DeliveryOrderExecRow[];
   drafted: Array<{ so_doc_no: string | null; qty: number | string | null }>;
-  linked: Array<{ id: string; so_item_id: string | null; qty: number | null; parent_status: string | null; has_parent: boolean }>;
+  linked: Array<{ id: string | null; so_item_id: string | null; qty: number | null; parent_status: string | null; has_parent: boolean }>;
   unlinked: Array<{ id: string; delivery_order_id: string; item_code: string | null; qty: number | null }>;
   rets: Array<{ do_item_id: string | null; qty_returned: number | null; parent_status: string | null; has_parent: boolean }>;
   stops: BoardStopRow[];
@@ -186,10 +193,23 @@ type DataRow = {
   crew: BoardCrewRow[];
   balances: Array<{ doc_no: string | null; balance_sen_live: number | null }>;
   po_lock: Array<{ doc_no: string | null; status: string | null }>;
-  po_nos: Array<{ cid: number; doc_no: string; po_id: string; po_number: string | null; status: string | null }>;
+  po_nos: Array<{ cid: number; doc_no: string; po_number: string | null; status: string | null }>;
   ac: Array<{ doc_no: string | null; expiry_date: string | null }>;
 };
-type ArrayKeys = 'items' | 'dos' | 'linked' | 'crew' | 'po_nos';
+type ArrayKeys = 'items' | 'dos' | 'linked' | 'crew' | 'po_nos' | 'balances';
+type ItemWire = { n: number; doc_at: number; item_group: string | null; code_at: number | null; stock_status: string | null; qty: number | null; warehouse_at?: number | null; branding?: string | null };
+
+/** The item rows with their order, item code and warehouse put back from the lists they point into (places count from 1). */
+export function openItems(rows: ItemWire[], docNos: readonly string[], codes: readonly string[], warehouses: readonly string[]): DataRow['items'] {
+  const at = (list: readonly string[], place: number): string => {
+    if (place < 1 || place > list.length) throw new Error(`board data: place ${place} of ${list.length}`);
+    return list[place - 1]!;
+  };
+  return rows.map((r) => ({
+    id: String(r.n), doc_no: at(docNos, r.doc_at), item_group: r.item_group, item_code: r.code_at == null ? null : at(codes, r.code_at),
+    stock_status: r.stock_status, qty: r.qty, warehouse_id: r.warehouse_at == null ? null : at(warehouses, r.warehouse_at), branding: r.branding ?? null,
+  }));
+}
 
 export function chunkRank(values: readonly string[]): Map<string, number> {
   const size = chunkSizeForUrl(values);
@@ -218,7 +238,7 @@ export function foldDeliverable(d: DeliverableRows) {
   for (const l of d.linked) {
     if (!l.so_item_id || !l.has_parent) continue;
     if (!doCountsAsDelivered(l.parent_status)) continue;
-    doLineToSoItem.set(l.id, l.so_item_id);
+    if (l.id) doLineToSoItem.set(l.id, l.so_item_id);
     deliveredBySoItem.set(l.so_item_id, (deliveredBySoItem.get(l.so_item_id) ?? 0) + Number(l.qty ?? 0));
   }
   const docByDoId = new Map<string, string>();
@@ -257,18 +277,15 @@ export function foldDeliverable(d: DeliverableRows) {
 export function foldPoNos(rows: DataRow['po_nos'], companyOrder: number[]): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const cid of companyOrder) {
-    const byDoc = new Map<string, Map<string, string>>();
+    const byDoc = new Map<string, Set<string>>();
     for (const r of rows) {
       if (Number(r.cid) !== cid) continue;
       if ((r.status ?? '').toUpperCase() === 'CANCELLED' || !r.po_number) continue;
-      const m = byDoc.get(r.doc_no) ?? new Map<string, string>();
-      m.set(r.po_id, r.po_number);
-      byDoc.set(r.doc_no, m);
+      const nos = byDoc.get(r.doc_no) ?? new Set<string>();
+      nos.add(r.po_number);
+      byDoc.set(r.doc_no, nos);
     }
-    for (const [doc, m] of byDoc) {
-      const sorted = [...m.values()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-      out.set(doc, [...new Set(sorted)]);
-    }
+    for (const [doc, nos] of byDoc) out.set(doc, [...nos].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
   }
   return out;
 }
@@ -297,15 +314,16 @@ export async function loadSoBoardMapsSql(
   const docsJson = JSON.stringify(docNos);
   const pairsJson = JSON.stringify(pairs);
   const acDocsJson = JSON.stringify([...new Set(linkedAc.values())]);
-  const rows = await packedRows<Omit<DataRow, ArrayKeys> & Record<ArrayKeys, unknown[][]>>(sql, BOARD_DATA_SQL, [
+  const rows = await packedRows<Omit<DataRow, ArrayKeys> & Record<ArrayKeys, unknown[][]> & { item_codes: string[]; warehouse_ids: string[] }>(sql, BOARD_DATA_SQL, [
     docsJson, display, catalogScope, active ?? null, pairsJson, acDocsJson, jsonOrNull(allowed ?? null),
   ], isPackingOn(c.env));
   const wire = rows.at(0);
   if (!wire) throw new Error('board data query returned no row');
   const row: DataRow = {
     ...wire,
-    items: fromArrays(display ? ITEM_LIST : ITEM_COUNT_LIST, wire.items), dos: fromArrays(display ? DO_LIST : DO_COUNT_LIST, wire.dos), linked: fromArrays(LINKED_LIST, wire.linked),
-    crew: fromArrays(CREW_LIST, wire.crew), po_nos: fromArrays(PO_NOS_LIST, wire.po_nos),
+    items: openItems(fromArrays(display ? ITEM_LIST : ITEM_COUNT_LIST, wire.items), docNos, wire.item_codes, wire.warehouse_ids),
+    dos: fromArrays(display ? DO_LIST : DO_COUNT_LIST, wire.dos), linked: fromArrays<DataRow['linked'][number]>(LINKED_LIST, wire.linked).map((l) => ({ ...l, so_item_id: String(l.so_item_id) })),
+    crew: fromArrays(CREW_LIST, wire.crew), po_nos: fromArrays(PO_NOS_LIST, wire.po_nos), balances: fromArrays(BALANCE_LIST, wire.balances),
   };
 
   const liveBalanceByDoc = new Map<string, number>();
