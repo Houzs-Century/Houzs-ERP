@@ -6,6 +6,7 @@ import { reconcileLedger } from "../scm/lib/reconcile-ledger";
 import type { Env } from "../types";
 import { readMemoryHour, memoryNow, type MemorySample } from "./databaseMemory";
 import type { DetailSection } from "./healthDetails";
+import { readErrorList, type ErrorList } from "./healthErrors";
 import type { HealthCheck } from "./healthHub";
 import { SENSITIVE_ACTIONS } from "./own-history";
 import { scrubError } from "./serviceHealth";
@@ -16,6 +17,8 @@ const CALLS_KEY = "health:server-calls";
 const STOCK_KEY = "health:stock-check";
 const MEMORY_KEY = "health:memory-hours";
 const COUNTS_KEY = "health:change-counts";
+const ERRORS_KEY = "health:week-errors";
+const KEPT_READ_MS = 5_000;
 const KEPT_SECONDS = 7 * 86_400;
 const AGAIN_MS = 55 * 60_000;
 const CALLS_STALE_MS = 3 * HOUR_MS;
@@ -32,14 +35,14 @@ export type StockCheck = { tried_at: string; read_at: string | null; count: numb
 type KeptCalls = { tried_at: string; section: DetailSection | null };
 export type MemoryHour = { from: string; free: number | null; swap: number | null; load: number | null; connections: number | null; tight: boolean; note: string };
 export type ChangeCounts = { at: string; audit_24h: number; audit_7d: number; sensitive_24h: number };
-export type HealthKept = { calls: KeptCalls | null; stock: StockCheck | null; memory: MemoryHour[]; counts: ChangeCounts | null };
+export type HealthKept = { calls: KeptCalls | null; stock: StockCheck | null; memory: MemoryHour[]; counts: ChangeCounts | null; errors: ErrorList | null };
 
 const since = (at: string | null | undefined, nowMs: number) => (at ? nowMs - Date.parse(at) : Infinity);
 const words = (e: unknown) => scrubError(e instanceof Error ? e.message : e);
 
 async function readKept<T>(env: Env, key: string): Promise<T | null> {
   try {
-    return (await env.SESSION_CACHE?.get<T>(key, "json")) ?? null;
+    return env.SESSION_CACHE ? await within(env.SESSION_CACHE.get<T>(key, "json"), KEPT_READ_MS) : null;
   } catch (e) {
     console.error(`[health-hub] ${key}: ${words(e)}`);
     return null;
@@ -49,10 +52,11 @@ async function readKept<T>(env: Env, key: string): Promise<T | null> {
 const keep = (env: Env, key: string, value: unknown) => env.SESSION_CACHE?.put(key, JSON.stringify(value), { expirationTtl: KEPT_SECONDS });
 
 export async function readHealthKept(env: Env): Promise<HealthKept> {
-  const [calls, stock, memory, counts] = await Promise.all([
+  const [calls, stock, memory, counts, errors] = await Promise.all([
     readKept<KeptCalls>(env, CALLS_KEY), readKept<StockCheck>(env, STOCK_KEY), readKept<MemoryHour[]>(env, MEMORY_KEY), readKept<ChangeCounts>(env, COUNTS_KEY),
+    readKept<ErrorList>(env, ERRORS_KEY),
   ]);
-  return { calls, stock, memory: memory ?? [], counts };
+  return { calls, stock, memory: memory ?? [], counts, errors };
 }
 
 export function callsSection(env: Env, kept: KeptCalls | null, nowMs: number): DetailSection {
@@ -193,6 +197,16 @@ async function refreshCounts(env: Env, kept: ChangeCounts | null, nowMs: number)
   await keep(env, COUNTS_KEY, { at: new Date(nowMs).toISOString(), ...r! } satisfies ChangeCounts);
 }
 
+async function refreshErrors(env: Env, kept: ErrorList | null, nowMs: number): Promise<void> {
+  const db = getDb(env);
+  if (since(kept?.at, nowMs) < AGAIN_MS || !(await isCalm(db))) return;
+  const week = await db.transaction(async (tx) => {
+    await tx.execute(sql`SET LOCAL statement_timeout = '2s'`);
+    return readErrorList(tx as unknown as DB, 7, nowMs);
+  });
+  await keep(env, ERRORS_KEY, week);
+}
+
 /** Runs after the report has gone, never with it: what is read once an hour or once a night waits in the key store for the next report. */
 export async function refreshHealthKept(env: Env, nowMs: number): Promise<void> {
   if (!env.SESSION_CACHE) return;
@@ -201,6 +215,7 @@ export async function refreshHealthKept(env: Env, nowMs: number): Promise<void> 
     ["memory hours", () => refreshMemory(env, kept.memory, nowMs)],
     ["server calls", () => refreshCalls(env, kept.calls, nowMs)],
     ["change counts", () => refreshCounts(env, kept.counts, nowMs)],
+    ["errors of 7 days", () => refreshErrors(env, kept.errors, nowMs)],
     ["stock check", () => refreshStock(env, kept.stock, nowMs)],
   ];
   for (const [what, run] of steps) {
