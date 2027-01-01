@@ -9,6 +9,10 @@ on:
         description: "Publish the screens even if the server release fails (urgent screen fix only)"
         type: boolean
         default: false
+      republish_server:
+        description: "Publish the server again even if nothing changed since its last release (the watchdog sends this after an overwrite)"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -44,7 +48,7 @@ jobs:
     outputs:
       backend_proved: ${{ steps.proved.outputs.backend_proved }}
       frontend_proved: ${{ steps.proved.outputs.frontend_proved }}
-      backend: ${{ steps.filter.outputs.backend }}
+      backend: ${{ inputs.republish_server && 'true' || steps.filter.outputs.backend }}
       frontend: ${{ steps.filter.outputs.frontend }}
       last_backend_sha: ${{ steps.released.outputs.sha }}
       frontend_release: ${{ steps.frontend_release.outputs.release }}

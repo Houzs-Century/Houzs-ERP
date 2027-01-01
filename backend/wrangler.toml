@@ -333,6 +333,7 @@ dataset = "houzs_erp_metrics"
 #            2026-08-19) — so the MRP page opens instantly from a fresh plan
 #            At :15 and :45 in office hours (Mon-Sat 07:45-19:45 MYT), :45
 #            otherwise; the Procurement Overview at :00 (scm/lib/cron-cadence.ts)
+#            + starts the deploy watchdog workflow (lib/github-workflow.ts)
 #   3,33   → (minutes 3 and 33, so it does not start in the same second as
 #            the */5 and */15 groups and slow the staff's own reads)
 #            ASSR per-stage alert scan + scheduled lead-time activations

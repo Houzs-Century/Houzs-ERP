@@ -53,6 +53,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
   "so-allocation": 5,
   "upgrade-prices": 5,
   "mcp-brief": 15,
+  "deploy-watchdog": 15,
   "vp-reconcile": 30,
   "connect-signals": 30,
   "github-checks": 30,
