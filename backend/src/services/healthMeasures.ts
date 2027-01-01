@@ -405,7 +405,6 @@ export async function closeQueueFailures(db: DB, name: string, throughIso: strin
 export const FAILURES_PAGE = 100;
 export type FailureItem = { what: string; reason: string | null; at: string | null; older: boolean };
 
-/** The reason as listed: the senders write some with an amount or an email address in them. */
 const listedReason = (reason: string | null) =>
   scrubError(reason)?.replace(/\bRM\s*-?[\d,]+(\.\d+)?/g, "RM [hidden]").replace(/[^\s<>"'(]+@[^\s<>"'),]+/g, "[email address]") ?? null;
 
