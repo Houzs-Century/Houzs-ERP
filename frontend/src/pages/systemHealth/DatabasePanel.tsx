@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Database } from "lucide-react";
+import { Button } from "../../components/Button";
 import { ListSkeleton } from "../../components/Skeleton";
 import { useQuery } from "../../hooks/useQuery";
 import { api } from "../../api/client";
 import { cn } from "../../lib/utils";
-import { fmtDate, fmtDateTime } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtDateTime, fmtTime } from "../../../../shared/src/vendor/shared/format";
 
 
 type Verdict = "ok" | "warning" | "critical";
@@ -26,6 +27,23 @@ export type DatabaseHealth = {
   connections: Metric<{ poolerCap: number; accounts?: Array<{ account: string; used: number }> }>;
   databaseSize: Metric<{ largestTables: Array<{ name: string; bytes: number }> }>;
   tempFiles: Metric<{ tempFiles: number; statsReset: string | null }>;
+};
+
+type MemoryFigures = { totalBytes: number; availableBytes: number; swapTotalBytes: number; swapUsedBytes: number; load1: number | null; connections: number | null };
+
+export type DatabaseMemory = {
+  now:
+    | { ok: true; at: string; verdict: "ok" | "warning"; leftPercent: number; swapUsedPercent: number | null; load1: number | null; connections: number | null }
+    | { ok: false; error: string };
+  samples: Array<{
+    at: string;
+    tight: boolean;
+    memory: ({ ok: true } & MemoryFigures) | { ok: false; error: string };
+    sessions: {
+      groups: Array<{ account: string; app: string; state: string; count: number }>;
+      longest: { seconds: number; account: string; app: string; shape: string } | null;
+    } | null;
+  }>;
 };
 
 const PILL: Record<Verdict, { label: string; cls: string }> = {
@@ -92,6 +110,105 @@ function Row({
 }
 
 const PATH = "/api/admin/health/database";
+const MEMORY_PATH = "/api/admin/health/database/memory";
+const HOUR_MS = 3_600_000;
+const KEPT_HOURS = 4 * 24;
+
+function memoryLine(m: DatabaseMemory["samples"][number]["memory"]): string {
+  if (!m.ok) return `not measured: ${m.error}`;
+  const parts = [`${formatBytes(m.availableBytes)} of ${formatBytes(m.totalBytes)} memory free`];
+  if (m.swapTotalBytes > 0) parts.push(`${formatBytes(m.swapUsedBytes)} of ${formatBytes(m.swapTotalBytes)} swap used`);
+  if (m.load1 !== null) parts.push(`load ${m.load1}`);
+  if (m.connections !== null) parts.push(`${m.connections} connections`);
+  return parts.join(", ");
+}
+
+function MemoryHistory() {
+  const [hoursAgo, setHoursAgo] = useState(0);
+  const from = new Date(Math.floor(Date.now() / HOUR_MS - hoursAgo) * HOUR_MS);
+  const hour = from.toISOString().slice(0, 13);
+  const q = useQuery<DatabaseMemory>(MEMORY_PATH, () => api.get(`${MEMORY_PATH}?hour=${hour}`), [hour]);
+
+  return (
+    <div className="mt-2">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-secondary">
+        <Button variant="secondary" disabled={hoursAgo >= KEPT_HOURS} onClick={() => setHoursAgo(hoursAgo + 1)}>Earlier hour</Button>
+        <span>From {fmtDateTime(from)}</span>
+        <Button variant="secondary" disabled={hoursAgo === 0} onClick={() => setHoursAgo(hoursAgo - 1)}>Later hour</Button>
+      </div>
+      {q.error ? (
+        <div className="mt-2 text-[11px] text-err">Could not load the records: {q.error}</div>
+      ) : !q.data ? (
+        <div className="mt-2"><ListSkeleton rows={3} /></div>
+      ) : q.data.samples.length === 0 ? (
+        <div className="mt-2 text-[11px] text-ink-muted">Nothing was recorded in this hour.</div>
+      ) : (
+        <ul className="mt-2 space-y-2">
+          {q.data.samples.map((s) => (
+            <li key={s.at} className="text-[11px] text-ink-secondary">
+              <div className={cn(s.tight && "text-amber-800 dark:text-amber-300")}>
+                <span className="font-semibold">{fmtTime(s.at)}</span> {memoryLine(s.memory)}
+              </div>
+              {s.sessions ? (
+                <>
+                  <div className="text-ink-muted">{s.sessions.groups.map((g) => `${g.account} via ${g.app}, ${g.state}: ${g.count}`).join("; ")}</div>
+                  {s.sessions.longest && (
+                    <div className="break-words text-ink-muted">
+                      Longest running, {seconds(s.sessions.longest.seconds)}: <span className="font-mono text-[10.5px]">{s.sessions.longest.shape}</span>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="text-ink-muted">The open connections could not be read</div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function MemoryRow() {
+  const [open, setOpen] = useState(false);
+  const q = useQuery<DatabaseMemory>(`${MEMORY_PATH}#now`, () => api.get(MEMORY_PATH));
+  const now = q.data?.now;
+  if (!now && !q.error) return null;
+  const why = q.error ?? (now && !now.ok ? now.error : null);
+
+  return (
+    <div className="flex flex-wrap items-start gap-3 border-b border-border py-3">
+      <div className="w-44 shrink-0 text-[12.5px] font-semibold text-ink">Memory</div>
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold",
+          now?.ok ? PILL[now.verdict].cls : "border-border text-ink-muted",
+        )}
+      >
+        {now?.ok ? PILL[now.verdict].label : "Not measured"}
+      </span>
+      <div className="min-w-0 flex-1">
+        {now?.ok ? (
+          <>
+            <div className="font-display text-[15px] font-extrabold tracking-tight text-ink">{now.leftPercent}% free</div>
+            {now.verdict === "warning" && <div className="mt-0.5 text-[11.5px] text-ink">The database server is short of memory.</div>}
+            <div className="mt-1 text-[11px] text-ink-secondary">
+              {now.swapUsedPercent !== null && `Overflow space on disk (swap) ${now.swapUsedPercent}% used. `}
+              Measured {fmtDateTime(now.at)}
+            </div>
+          </>
+        ) : (
+          <div className="text-[12px] text-ink-muted">{why}</div>
+        )}
+        <div className="mt-0.5 text-[11px] text-ink-muted">Warning below 10% free, or above 70% of the swap used</div>
+        <button type="button" className="mt-1 text-[11px] font-semibold text-accent" onClick={() => setOpen(!open)}>
+          {open ? "Hide the records" : "Show the records of the last 4 days"}
+        </button>
+        {open && <MemoryHistory />}
+      </div>
+    </div>
+  );
+}
 
 export function DatabasePanel() {
   const q = useQuery<DatabaseHealth>(PATH, () => api.get(PATH));
@@ -106,6 +223,7 @@ export function DatabasePanel() {
         {d?.checkedAt && <span className="text-[10.5px] text-ink-muted">Checked {fmtDateTime(d.checkedAt)}</span>}
       </div>
 
+      <MemoryRow />
       {q.loading && !d ? (
         <ListSkeleton rows={5} />
       ) : q.error || !d || !d.ok ? (
