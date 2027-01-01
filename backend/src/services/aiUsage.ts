@@ -27,15 +27,13 @@ export interface TokenCounts {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
-  /** Every cache write, 5-minute and 1-hour together. */
   cacheWriteTokens: number;
-  /** The 1-hour part of cacheWriteTokens. */
   cacheWrite1hTokens: number;
 }
 
-/** Anthropic answers with the dated name (claude-haiku-4-5-20251001), priced as the plain one. */
 function priceOf(model: string): ModelPrice {
-  return AI_PRICES_USD_PER_MTOK[model.replace(/-\d{8}$/, "")] ?? AI_PRICES_USD_PER_MTOK[DEFAULT_PRICE_MODEL];
+  const undatedName = model.replace(/-\d{8}$/, "");
+  return AI_PRICES_USD_PER_MTOK[undatedName] ?? AI_PRICES_USD_PER_MTOK[DEFAULT_PRICE_MODEL];
 }
 
 /** Anthropic reports input, cache-read and cache-write tokens as DISJOINT

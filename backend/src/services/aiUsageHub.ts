@@ -4,8 +4,7 @@ import { getDb } from "../db/client";
 import { costUsd, type TokenCounts } from "./aiUsage";
 import { hubTarget } from "./itHub";
 
-/** The hub accepts 40 days and re-reads 40 days of Anthropic cost, so a corrected price reaches both the same way. */
-const DAYS = 40;
+const HUB_WINDOW_DAYS = 40;
 const HUB_TIMEOUT_MS = 20_000;
 
 /** One grouped row of ai_usage_events (UTC day, company, feature, model). */
@@ -58,7 +57,7 @@ export async function sendAiUsageToHub(env: Env, now: Date): Promise<{ days: num
   if (!target) return null;
   const { base, key } = target;
 
-  const days = lastUtcDays(now, DAYS);
+  const days = lastUtcDays(now, HUB_WINDOW_DAYS);
   // company-scope: IT-wide by design, like the AI Usage report; the output is per company.
   const rows = await getDb(env).execute<Record<string, unknown>>(sql`
     SELECT to_char(e.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
