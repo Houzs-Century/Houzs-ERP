@@ -3,7 +3,7 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import postgres, { type TransactionSql } from 'postgres';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { whatsappServiceQuery } from '../src/services/healthMeasures';
+import { connectServiceQuery } from '../src/services/healthMeasures';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
 const url = process.env.TEST_DATABASE_URL ?? '';
@@ -69,7 +69,7 @@ describePg('System Health WhatsApp row', () => {
         await tx`INSERT INTO scm.wa_message_log (batch_id, doc_no, phone, payload, success, http_code, error, created_at)
                  VALUES (gen_random_uuid(), 'SO-1', '0', '{}', ${s.success}, ${s.http_code}, ${s.error}, ${s.at})`;
       }
-      [now] = await run(tx, whatsappServiceQuery(CUTOFF), '') as unknown as Health[];
+      [now] = await run(tx, connectServiceQuery('messages', CUTOFF), '') as unknown as Health[];
       [before] = await tx.unsafe(WHOLE_TABLE_READ, [CUTOFF]) as unknown as Health[];
     });
     expect(now).toEqual(before);
@@ -120,7 +120,7 @@ describePg('System Health WhatsApp row', () => {
                       ${CUTOFF}::timestamptz + interval '1 hour' - make_interval(mins => n)
                  FROM generate_series(1, 5000) n`;
       await tx.unsafe('ANALYZE scm.wa_message_log');
-      const rows = await run(tx, whatsappServiceQuery(CUTOFF), 'EXPLAIN ');
+      const rows = await run(tx, connectServiceQuery('messages', CUTOFF), 'EXPLAIN ');
       plan = rows.map((r) => r['QUERY PLAN']).join('\n');
     });
     expect(plan).toContain('idx_wa_log_failed');

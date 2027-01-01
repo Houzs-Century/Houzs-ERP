@@ -18,6 +18,7 @@ vi.mock("../hooks/useQuery", () => ({
 vi.mock("../components/Layout", () => ({ PageHeader: () => null }));
 vi.mock("./systemHealth/JobsPanel", () => ({ JobsPanel: () => null }));
 vi.mock("./systemHealth/QueuesPanel", () => ({ QueuesPanel: () => null }));
+vi.mock("./systemHealth/GithubChecksPanel", () => ({ GithubChecksPanel: () => null }));
 vi.mock("./systemHealth/ServicesPanel", () => ({ ServicesPanel: () => null }));
 vi.mock("./systemHealth/DatabasePanel", () => ({ DatabasePanel: () => null }));
 vi.mock("./systemHealth/LoginsPanel", () => ({ LoginsPanel: () => null }));

@@ -483,13 +483,14 @@ const VP_UNANSWERED = /^http (0|5\d\d)\b/;
 /**
  * Put back in the queue the deliveries parked because the portal did not answer
  * (timeout or 5xx), unless a later row already carries the order. A refusal
- * (400 / 422) stays parked for a person. Returns rows released.
+ * (400 / 422), or one a person marked as dealt with, stays parked. Returns rows released.
  */
 export async function releaseParkedVpRows(sb: ScmClient, nowMs: number): Promise<number> {
   const { data, error } = await sb
     .from('venture_portal_outbox')
     .select('id, doc_no, last_error, updated_at')
     .eq('status', 'failed')
+    .is('closed_at', null)
     .lt('updated_at', new Date(nowMs - VP_PARKED_RETRY_MS).toISOString())
     .order('updated_at', { ascending: false })
     .limit(500);
@@ -516,7 +517,7 @@ export async function releaseParkedVpRows(sb: ScmClient, nowMs: number): Promise
     queued.add(row.doc_no);
     const { error: updErr } = await sb
       .from('venture_portal_outbox')
-      .update({ status: 'pending', op: VP_RECONCILE_OP, attempts: 0, updated_at: new Date(nowMs).toISOString() })
+      .update({ status: 'pending', op: VP_RECONCILE_OP, attempts: 0, updated_at: new Date(nowMs).toISOString(), queued_at: new Date(nowMs).toISOString() })
       .eq('id', row.id)
       .eq('status', 'failed');
     if (!updErr) released += 1;

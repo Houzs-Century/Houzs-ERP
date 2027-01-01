@@ -18,23 +18,41 @@ function accountKey(account: string): string {
   return account.trim().toLowerCase().slice(0, 320);
 }
 
-/** When the given mailbox account last finished a pull, or null if it never has. */
+type FailedMail = { key: string; at: string; closed_at?: string; closed_by?: number };
+const FAILED_MAIL_KEY = /^[^|]{1,200}\|\d{1,20}\|\d{1,12}$/;
+export const FAILED_MAIL_MAX = 200;
+
+const parseFailed = (stored: string | null | undefined): FailedMail[] => (stored ? JSON.parse(stored) as FailedMail[] : []);
+
+/** The stored list after a pull. A key is `<folder>|<mailbox version>|<number in that folder>`, never an address
+ *  or subject. What it still could not save keeps its first date and whether a person closed it; what it saved is gone. */
+export function mergeFailedMail(stored: string | null, reported: unknown[], nowIso: string): string {
+  const before = new Map(parseFailed(stored).map((m) => [m.key, m]));
+  const keys = [...new Set(reported.filter((k): k is string => typeof k === "string" && FAILED_MAIL_KEY.test(k)))];
+  return JSON.stringify(keys.slice(0, FAILED_MAIL_MAX).map((key) => before.get(key) ?? { key, at: nowIso }));
+}
+
+/** When the given mailbox account last finished a pull, or null if it never has, and the mails to try again however old. */
 export async function readMailSyncState(
   db: D1Database,
   account: string,
-): Promise<{ lastSuccessAt: string | null }> {
+): Promise<{ lastSuccessAt: string | null; retry: string[] }> {
   // company-scope: sync state is per Google account, not per company; the caller is the secret-guarded sync job, not a session.
   const row = await db
-    .prepare(`SELECT last_success_at FROM mail_sync_state WHERE account = ? LIMIT 1`)
+    .prepare(`SELECT last_success_at, failed_messages FROM mail_sync_state WHERE account = ? LIMIT 1`)
     .bind(accountKey(account))
-    .first<{ last_success_at: string | null }>();
-  return { lastSuccessAt: row?.last_success_at ?? null };
+    .first<{ last_success_at: string | null; failed_messages: string | null }>();
+  return {
+    lastSuccessAt: row?.last_success_at ?? null,
+    retry: parseFailed(row?.failed_messages).filter((m) => !m.closed_at).map((m) => m.key),
+  };
 }
 
-/** Records one account's pull result. A success clears the stored error. */
+/** Records one account's pull result. A success clears the stored error. `failed` = the mails this pull could not save; null
+ *  when the pull did not finish or the job does not send the list, and the stored list then stays. */
 export async function reportMailSync(
   db: D1Database,
-  report: { account: string; ok: boolean; error: string | null },
+  report: { account: string; ok: boolean; error: string | null; failed: unknown[] | null },
   now: Date,
 ): Promise<void> {
   const key = accountKey(report.account);
@@ -53,6 +71,15 @@ export async function reportMailSync(
     )
     .bind(key, iso, report.ok ? iso : null, error, iso)
     .run();
+  if (!report.ok || !report.failed) return;
+  // company-scope: sync state is per Google account, not per company; the caller is the secret-guarded sync job, not a session.
+  const row = await db.prepare(`SELECT failed_messages FROM mail_sync_state WHERE account = ? LIMIT 1`).bind(key)
+    .first<{ failed_messages: string | null }>();
+  const stored = row?.failed_messages ?? null;
+  const next = mergeFailedMail(stored, report.failed, iso);
+  if (next === (stored ?? "[]")) return;
+  // company-scope: sync state is per Google account, not per company; the caller is the secret-guarded sync job, not a session.
+  await db.prepare(`UPDATE mail_sync_state SET failed_messages = ? WHERE account = ?`).bind(next, key).run();
 }
 
 /** Accounts with no finished pull for MAIL_SYNC_STALE_MINUTES that nobody has been told about yet. */

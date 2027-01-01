@@ -92,3 +92,23 @@ export function notYetSeen(heads, seenIds) {
   }
   return keep;
 }
+
+/** The name of one mail for the retry list: its folder, the folder's version, and its number there. No address, no subject. */
+export function failedKey(folder, version, uid) {
+  return `${folder}|${version}|${uid}`;
+}
+
+/** What is still not saved: the mails that failed now, and the earlier ones this pull could not find again (moved, deleted,
+ *  or renumbered by Gmail). Those stay on the list for a person. */
+export function stillFailed(failedNow, retryKeys, reached) {
+  return [...new Set([...retryKeys.filter((k) => !reached.has(k)), ...failedNow])];
+}
+
+/** Numbers to fetch again in this folder, however old the mail is. A folder Gmail has renumbered gives none. */
+export function retryUids(keys, folder, version) {
+  const prefix = `${folder}|${version}|`;
+  return keys
+    .filter((k) => typeof k === "string" && k.startsWith(prefix))
+    .map((k) => Number(k.slice(prefix.length)))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}
