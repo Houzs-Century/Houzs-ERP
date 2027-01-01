@@ -31,7 +31,8 @@ vi.mock("./healthMeasures", async (original) => ({
   readQueues: () => readQueuesAgain(),
 }));
 
-const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, errorKind, fitMessage, hidePersonal, jobsSection, largestTablesDue, readAsked, sendHealthDetails, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
+const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, fitMessage, jobsSection, largestTablesDue, readAsked, sendHealthDetails, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
+const { errorKind, hidePersonal } = await import("./healthErrors");
 const { QUEUES } = await import("./healthMeasures");
 
 const NOW = Date.parse("2026-11-08T10:00:00Z");
@@ -151,7 +152,7 @@ describe("buildHealthDetails", () => {
   });
 
   it("reads lists only for a transfer with something open, each under a time limit", async () => {
-    answers.push((text) => (text.includes("client_errors") ? [{ message: "[route-crash] broke", route: "/orders/SO-1", n: 2, people: 1, last_at: AT, crash: true, build: "abcdef123456", total: 250, today: 9 }] : undefined));
+    answers.push((text) => (text.includes("client_errors") ? [{ message: "[route-crash] broke", route: "/orders/SO-1", n: 2, people: 1, last_at: AT, crash: true, build: "abcdef123456", total: 250, hash: "h" }] : undefined));
     answers.push((text) => (text.includes("last_error AS reason") ? [{ what: "Email: notice", reason: "no such box a@b.example", at: AT, older: false }] : undefined));
     const details = await buildHealthDetails({} as Env, db as unknown as DB, report, readings({ queues: [queue({}), queue({ name: "sync_command", failed: 0, older: 0 })] }), NOW);
     expect(details.sections.transfer_items.rows).toEqual([{ transfer: "email_outbox", what: "Email: notice", status: "Failed", reason: "no such box [email address]", at: AT }]);

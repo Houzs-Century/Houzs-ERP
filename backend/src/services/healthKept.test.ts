@@ -7,6 +7,7 @@ const asked: string[] = [];
 const db = {
   execute: async (query: unknown) => {
     asked.push(JSON.stringify(query));
+    if (JSON.stringify(query).includes("client_errors")) return [{ hash: "h1", message: "boom for a@b.example", route: "/orders/SO-1", n: 3, people: 1, last_at: AT, crash: false, build: null, total: 1 }];
     return JSON.stringify(query).includes("audit_events") ? [{ audit_24h: 4, audit_7d: 30, sensitive_24h: 1 }] : [{ x: 1 }];
   },
   transaction: async (work: (tx: unknown) => unknown) => work(db),
@@ -145,5 +146,27 @@ describe("change counts", () => {
     expect(countsOf(counts, DAY)).toEqual({ audit_24h: 4, audit_7d: 30, sensitive_24h: 1 });
     expect(countsOf(counts, DAY + 4 * 3_600_000)).toEqual({});
     expect(asked.filter((text) => text.includes("audit_events"))).toHaveLength(1);
+  });
+});
+
+describe("errors of 7 days", () => {
+  it("are read once an hour and kept without personal data", async () => {
+    const { env, store } = withKv();
+    await refreshHealthKept(env, DAY);
+    await refreshHealthKept(env, DAY + 300_000);
+    expect(asked.filter((text) => text.includes("client_errors"))).toHaveLength(1);
+    expect((await readHealthKept(env)).errors).toMatchObject({ at: AT, total: 1, rows: [{ place: "/orders/:id", message: "boom for [email address]" }] });
+    expect(store.get("health:week-errors")).not.toContain("b.example");
+  });
+});
+
+describe("a key store that does not answer", () => {
+  it("does not hold up the report", async () => {
+    const limit = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(limit.signal);
+    const env = { SESSION_CACHE: { get: () => new Promise(() => {}) } } as unknown as Env;
+    const reading = readHealthKept(env);
+    limit.abort();
+    expect(await reading).toEqual({ calls: null, stock: null, memory: [], counts: null, errors: null });
   });
 });

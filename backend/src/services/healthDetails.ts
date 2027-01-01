@@ -4,13 +4,13 @@ import { SLOW_ANSWER_MS, type DatabaseLoad } from "../routes/systemHealthDatabas
 import type { ServiceRow } from "../routes/systemHealthServices";
 import type { Env } from "../types";
 import { writeAudit } from "./audit";
-import { IS_SCREEN_CRASH } from "./clientErrors";
 import { statementShape, type MemoryNow } from "./databaseMemory";
 import type { GithubCheckRow } from "./githubChecks";
+import { errorsSection, hidePersonal, readErrorList } from "./healthErrors";
 import { insideRows, type Inside } from "./healthInside";
 import { callsSection, memorySection, NIGHT_HOURS_UTC, stockRows } from "./healthKept";
 import type { HealthReadings, HealthStatus, HubHealthReport } from "./healthHub";
-import { closeQueueFailures, listedReason, readOpenTransferItems, readQueueFailures, readQueues, type JobRow, type QueueRow } from "./healthMeasures";
+import { closeQueueFailures, readOpenTransferItems, readQueueFailures, readQueues, type JobRow, type QueueRow } from "./healthMeasures";
 import { scrubError } from "./serviceHealth";
 
 type DetailStatus = HealthStatus | "not_measured";
@@ -41,12 +41,6 @@ const handledBy = (q: QueueRow) => (q.name === PAYMENTS && q.ok && q.failed > 0 
 const RANKS: Record<DetailStatus, number> = { off: 0, ok: 1, not_measured: 2, warning: 3, critical: 4 };
 const worst = (all: DetailStatus[]): DetailStatus => all.reduce((a, b) => (RANKS[b] > RANKS[a] ? b : a), "off");
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-export function hidePersonal(text: string | null): string {
-  return (listedReason(text) ?? "")
-    .replace(/\/(?!v\d+\b)[^\s/?"']*\d[^\s/?"']*/g, "/:id")
-    .replace(/(?<![\w-])\+?\d(?:[ -]?\d){8,}(?![\w-])/g, "[number]");
-}
 
 export function shortAddress(ip: string): string {
   return ip.includes(":") ? `${ip.split(":").slice(0, 3).join(":")}:*` : ip.replace(/\.\d+$/, ".*");
@@ -227,40 +221,6 @@ async function limited<T>(db: DB, read: (tx: DB) => Promise<T>): Promise<T> {
   });
 }
 
-export function errorKind(message: string, crash: boolean): string {
-  if (crash) return "Page stopped";
-  return /^\[[^\]]*\] (GET|POST|PUT|PATCH|DELETE) /.test(message) ? "Request failed" : "Error on the page";
-}
-
-async function readErrors(db: DB, weekIso: string, dayIso: string, status: DetailStatus, readAt: string): Promise<DetailSection> {
-  const found = [...await db.execute<{ message: string; route: string; n: number; people: number; last_at: string; crash: boolean; build: string; total: number; today: number }>(sql`
-    -- company-scope: IT health list across companies: page address, message and counts, no name
-    WITH g AS (
-      SELECT max(message) AS message, max(route) AS route, sum(count)::int AS n, count(DISTINCT user_id)::int AS people,
-             max(last_seen_at) AS last_at, bool_or(${sql.raw(IS_SCREEN_CRASH)}) AS crash,
-             (array_agg(build_id ORDER BY last_seen_at DESC))[1] AS build
-        FROM public.client_errors WHERE last_seen_at >= ${weekIso} AND message NOT LIKE '[slow %' GROUP BY dedup_hash
-    )
-    SELECT left(message, 300) AS message, route, n, people, last_at, crash, build, count(*) OVER ()::int AS total,
-           count(*) FILTER (WHERE last_at >= ${dayIso}) OVER ()::int AS today
-      FROM g ORDER BY (last_at >= ${dayIso}) DESC, crash DESC, n DESC LIMIT ${ROWS_MAX}`)];
-  const total = found[0]?.total ?? 0;
-  return {
-    status,
-    summary: total ? `${count(total, "kind of error", "kinds of error")} in 7 days, ${found[0]!.today} of them in the last 24 hours` : "No error in 7 days",
-    read_at: readAt,
-    total,
-    rows: found.map((r) => ({
-      kind: errorKind(r.message, r.crash),
-      place: `${hidePersonal(r.route) || "unknown page"}${r.build ? ` (version ${r.build.slice(0, 7)})` : ""}`,
-      message: hidePersonal(r.message.replace(/^\[([^\]]*)\]\s*/, r.crash ? "" : "$1: ")),
-      count: r.n,
-      people: r.people,
-      last_at: r.last_at,
-    })),
-  };
-}
-
 async function readItems(db: DB, queues: QueueRow[], readAt: string): Promise<DetailSection> {
   const rows: Row[] = [];
   const withOpen = queues.filter((q): q is Extract<QueueRow, { ok: true }> => q.ok && openOf(q) > 0);
@@ -336,7 +296,7 @@ export async function buildHealthDetails(env: Env, db: DB, report: HubHealthRepo
   };
   const t0 = Date.now();
   const items = await extra("transfer items", () => readItems(db, readings.queues ?? [], readAt), unread(why));
-  const errors = await extra("errors", () => limited(db, (tx) => readErrors(tx, new Date(nowMs - 7 * 86_400_000).toISOString(), new Date(nowMs - 86_400_000).toISOString(), crashes, readAt)), unread(why));
+  const errors = await extra("errors", async () => errorsSection(await limited(db, (tx) => readErrorList(tx, 1, nowMs)), readings.kept?.errors ?? null, crashes, nowMs), unread(why));
   const staffNumbers = await extra("staff numbers", () => limited(db, (tx) => readStaffNumbers(tx, readings.logins)), new Map<number, string>());
   const unreadSlips = await extra("order slips", () => limited(db, countUnreadSlips), null);
   console.log(`[health-hub] added reads took ${Date.now() - t0} ms`);
