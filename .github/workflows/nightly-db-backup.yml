@@ -13,8 +13,11 @@ name: Nightly database backup (encrypted, to private R2)
 #   - scripts/check-workflow-dump-artifacts.mjs fails CI if a bucket upload in
 #     a job that dumps a database has no encryption step before it.
 #
-# NOT CONFIGURED = NO-OP. Until every secret below is set, each run logs one
-# notice naming what is missing and exits green. Nothing is read.
+# NOT SET UP = NOTHING TO DO. While none of the BACKUP_ secrets below is set, the
+# `backup` job is skipped and the run summary says "Not set up, nothing stored".
+# With only some of them set it is skipped with a warning. With all of them set,
+# a run that does not store a copy fails. System Health reads the step names
+# (backend/src/services/githubChecks.ts), so change them in both places.
 #   DATABASE_URL                 existing, the production connection string
 #   BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint host)
 #   BACKUP_R2_ACCESS_KEY_ID      R2 API token, Object Read & Write, this bucket only
@@ -27,8 +30,7 @@ name: Nightly database backup (encrypted, to private R2)
 # The last step warns if an object older than 35 days is still there, which
 # means the rule is missing.
 #
-# Schema scope: public + scm, the same scope local-dev-snapshot.yml dumps
-# (its run 38923168411 dumped 209,540,992 bytes on 2026-10-16). Supabase's own
+# Schema scope: public + scm + connect (Houzs Connect keeps its own data there). Supabase's own
 # schemas (auth, storage) are managed by Supabase and not part of this app.
 
 on:
@@ -44,11 +46,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  backup:
+  settings:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 5
+    outputs:
+      state: ${{ steps.cfg.outputs.state }}
     steps:
-      - name: Check the backup is configured
+      - name: Look which settings are there
         id: cfg
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -62,18 +66,33 @@ jobs:
           for v in DATABASE_URL BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PUBKEY; do
             if [ -z "${!v}" ]; then missing+=("$v"); fi
           done
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::notice::backup not configured: ${missing[*]} missing"
-            echo "configured=false" >> "$GITHUB_OUTPUT"
+          if [ "${#missing[@]}" -eq 0 ]; then
+            state=ready
+          elif [ -z "$BACKUP_R2_ACCOUNT_ID$BACKUP_R2_ACCESS_KEY_ID$BACKUP_R2_SECRET_ACCESS_KEY$BACKUP_R2_BUCKET$BACKUP_PUBKEY" ]; then
+            state=none
           else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            state=part
+            echo "::warning::the backup is only partly set up, nothing stored: ${missing[*]} missing"
           fi
+          echo "state=$state" >> "$GITHUB_OUTPUT"
 
+      - name: Not set up, nothing stored
+        if: steps.cfg.outputs.state == 'none'
+        run: echo "Not set up, nothing stored. To set it up, follow docs/db-restore-runbook.md." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Only partly set up, nothing stored
+        if: steps.cfg.outputs.state == 'part'
+        run: echo "Only partly set up, nothing stored. The warning on this run names the missing settings." | tee -a "$GITHUB_STEP_SUMMARY"
+
+  backup:
+    needs: settings
+    if: needs.settings.outputs.state == 'ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
       - uses: actions/checkout@v4
-        if: steps.cfg.outputs.configured == 'true'
 
       - name: Check the owner's public key before reading the database
-        if: steps.cfg.outputs.configured == 'true'
         uses: ./.github/actions/seal-artifact
         with:
           mode: check
@@ -82,7 +101,6 @@ jobs:
       # Production is Postgres 17 and pg_dump refuses a newer server than
       # itself; the runner image ships 16. Same install as local-dev-snapshot.
       - name: Install PostgreSQL 17 client
-        if: steps.cfg.outputs.configured == 'true'
         run: |
           sudo install -d /usr/share/postgresql-common/pgdg
           sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
@@ -98,7 +116,6 @@ jobs:
       # pg_dump leaves extensions out, so their names go in beside the dump for
       # the restore to create first.
       - name: Dump the database (read-only)
-        if: steps.cfg.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
@@ -110,12 +127,11 @@ jobs:
             join pg_namespace n on n.oid = e.extnamespace where e.extname <> 'plpgsql' order by 1" \
             > backup/extensions.txt
           pg_dump "$DATABASE_URL" --format=custom --compress=6 \
-            --schema=public --schema=scm --no-owner --no-privileges \
+            --schema=public --schema=scm --schema=connect --no-owner --no-privileges \
             --file="backup/houzs-erp-$stamp.dump"
           echo "dump size: $(stat -c%s "backup/houzs-erp-$stamp.dump") bytes, extensions: $(wc -l < backup/extensions.txt)"
 
       - name: Encrypt the dump to the owner's key
-        if: steps.cfg.outputs.configured == 'true'
         uses: ./.github/actions/seal-artifact
         with:
           mode: seal
@@ -127,7 +143,6 @@ jobs:
       # past R2's 5 GiB single-upload limit still goes up. The two checksum
       # settings are Cloudflare's documented setting for aws-cli with R2.
       - name: Upload the encrypted files to R2
-        if: steps.cfg.outputs.configured == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
@@ -164,7 +179,6 @@ jobs:
           echo "::notice::backup stored: ${prefix}/ ($n encrypted files)"
 
       - name: Check retention (the lifecycle rule should keep 30 days)
-        if: steps.cfg.outputs.configured == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}

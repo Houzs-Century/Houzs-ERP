@@ -9,6 +9,8 @@ import { failedLoginsSummary, type LoginsVerdict } from "./failedLogins";
 import { readDatabaseLoad } from "../routes/systemHealthDatabase";
 import { readMemoryNow, type MemoryNow } from "./databaseMemory";
 import { readServices, type ServiceRow } from "../routes/systemHealthServices";
+import { BACKUP_FILE, githubCheckRows, storedGithubReading, type GithubCheckRow } from "./githubChecks";
+import { readHolidayToday, workingDay, type WorkingDay } from "./workingDay";
 
 export const HEALTH_HUB_JOB = "health-hub";
 
@@ -87,8 +89,8 @@ export function emailCheck(outbox: QueueRow | undefined, hasKey: boolean): Healt
   if (!hasKey) return { ...base, value: "No key", status: "critical", summary: "RESEND_API_KEY is not set, so no email goes out." };
   if (!outbox) return { ...base, value: "—", status: "critical", summary: "Could not be checked." };
   if (!outbox.ok) return { ...base, value: "—", status: "critical", summary: "Could not be checked.", detail: scrubError(outbox.error) ?? undefined };
-  const waiting = `${outbox.waiting} waiting, ${outbox.failed} failed in 24h`;
-  if (outbox.verdict === "ok") return { ...base, value: "OK", status: "ok", summary: waiting };
+  const waiting = `${outbox.waiting} waiting, ${outbox.failed} failed for good${outbox.older ? `, ${outbox.older} older` : ""}`;
+  if (outbox.verdict === "ok" || outbox.verdict === "off") return { ...base, value: "OK", status: "ok", summary: waiting };
   return { ...base, value: String(outbox.waiting + outbox.failed), status: outbox.verdict, summary: outbox.reason, detail: waiting };
 }
 
@@ -112,13 +114,41 @@ export function jobsCheck(jobs: JobRow[]): HealthCheck {
   };
 }
 
+/** Pure: two cards from what GitHub told us. The database copy has its own, and is good only when a copy was really stored.
+ *  What was never set up is "off" and counts towards nothing. */
+export function githubCheckCards(rows: GithubCheckRow[]): HealthCheck[] {
+  const copy = rows.find((r) => r.key === BACKUP_FILE);
+  const others = rows.filter((r) => r.key !== BACKUP_FILE && r.verdict !== "off");
+  const off = copy?.verdict === "off";
+  const offValue = rows.some((r) => r.reason.startsWith("Not set up")) ? "Not set up" : "Not measured";
+  const backup: HealthCheck = {
+    key: "backup",
+    label: "Database copy",
+    value: off ? offValue : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Stored" : "No copy",
+    status: copy?.verdict ?? "warning",
+    summary: off ? copy.reason : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Last night's copy of the database was stored" : copy.reason,
+    detail: copy?.last_good_at ? `Last good copy ${mytMinute(copy.last_good_at)} MYT` : "No good copy on record",
+  };
+  const base = { key: "github_checks", label: "Checks on GitHub" };
+  if (!others.length) return [backup, { ...base, value: offValue, status: "off", summary: rows[0]?.reason ?? "Not set up" }];
+  const unmeasured = others.filter((r) => !r.measured);
+  const bad = others.filter((r) => r.measured && r.verdict !== "ok");
+  const all = [
+    ...bad.map((r) => `${r.label}: ${r.reason}`),
+    ...(unmeasured.length ? [`${plural(unmeasured.length, "check")} not measured`] : []),
+  ];
+  if (!all.length) return [backup, { ...base, value: "OK", status: "ok", summary: `${plural(others.length, "check")} passed on time` }];
+  const value = bad.length ? String(bad.length) : "Not measured";
+  return [backup, { ...base, value, status: "warning", summary: all[0]!, ...lines(all) }];
+}
+
 /** Pure: every other waiting queue (the email outbox has its own card). */
 export function queuesCheck(queues: QueueRow[]): HealthCheck {
   const base = { key: "queues", label: "Waiting queues" };
   const others = queues.filter((q) => q.name !== "email_outbox");
   const unreadable = others.filter((q): q is Extract<QueueRow, { ok: false }> => !q.ok);
   const read = others.filter((q): q is Extract<QueueRow, { ok: true }> => q.ok);
-  const bad = read.filter((q) => q.verdict !== "ok");
+  const bad = read.filter((q) => q.verdict === "warning" || q.verdict === "critical");
   const all = [
     ...bad.filter((q) => q.verdict === "critical").map((q) => `${q.label}: ${q.reason}`),
     ...bad.filter((q) => q.verdict === "warning").map((q) => `${q.label}: ${q.reason}`),
@@ -272,28 +302,38 @@ export function servicesCheck(rows: ServiceRow[]): HealthCheck {
   const watched = rows.filter((r) => !OWN_CARD_SERVICES.includes(r.key));
   const down = watched.filter((r) => (r.attempts_24h ?? 0) >= DOWN_MIN_ATTEMPTS && r.failures_24h === r.attempts_24h);
   const shaky = watched.filter(
-    (r) => !down.includes(r) && (!r.ok || ((r.failures_24h ?? 0) > 0 && (r.status === "warning" || r.status === "critical"))),
+    (r) => !down.includes(r) && (!r.ok || ((r.failures_24h === null || r.failures_24h > 0) && (r.status === "warning" || r.status === "critical"))),
   );
   const all = [
     ...down.map((r) => `${r.name}: all ${r.attempts_24h} attempts failed in 24h`),
-    ...shaky.map((r) => (r.ok ? `${r.name}: ${r.failures_24h} of ${r.attempts_24h} attempts failed in 24h` : `${r.name}: could not be checked`)),
+    ...shaky.map((r) => {
+      if (!r.ok) return `${r.name}: could not be checked`;
+      return r.failures_24h === null ? `${r.name}: ${r.note ?? "needs a look"}` : `${r.name}: ${r.failures_24h} of ${r.attempts_24h} attempts failed in 24h`;
+    }),
   ];
   if (!all.length) return { ...base, value: "OK", status: "ok", summary: "No outside service is failing" };
   return { ...base, value: String(all.length), status: down.length ? "critical" : "warning", summary: all[0]!, ...lines(all) };
 }
 
-/** Pure: how busy the system is, the hub's Load signal. Volume is not a fault,
- *  except none at all on a Malaysia weekday: intake may be broken. */
-export function trafficCheck(documents: number, nowMs: number): HealthCheck {
-  const base = { key: "traffic", label: "Documents (24 h)" };
-  const day = new Date(nowMs + MYT_OFFSET_MS).getUTCDay();
-  const silent = documents === 0 && day >= 1 && day <= 5;
+/** Nothing written in the first hours of a working day is normal. */
+export const QUIET_START_HOURS = 3;
+
+/** Pure: how busy the system is, the hub's Load signal. Volume is not a fault, except none at all in the working hours of a
+ *  working day: intake may be broken. Nights, weekends and public holidays are not judged. */
+export function trafficCheck(documents: { in24h: number; sinceOpen: number }, day: WorkingDay, nowMs: number): HealthCheck {
+  const base = {
+    key: "traffic",
+    label: "Documents (24 h)",
+    value: String(documents.in24h),
+    detail: "Sales orders, delivery orders and purchase orders created, both companies",
+  };
+  const silent = day.working && documents.sinceOpen === 0 && nowMs >= day.openMs + QUIET_START_HOURS * 3_600_000;
+  if (!silent) return { ...base, status: "ok", summary: `${plural(documents.in24h, "document")} written in 24 h` };
+  const wholeDay = nowMs >= day.closeMs;
   return {
     ...base,
-    value: String(documents),
-    status: silent ? "critical" : "ok",
-    summary: silent ? "No documents written in 24 h on a working day" : `${plural(documents, "document")} written in 24 h`,
-    detail: "Sales orders, delivery orders and purchase orders created, both companies",
+    status: wholeDay ? "critical" : "warning",
+    summary: wholeDay ? "No documents written in the whole working day" : "No documents written since 9:00 on a working day",
   };
 }
 
@@ -385,14 +425,14 @@ async function readCrashes(db: DB, cutoffIso: string) {
   return { users: Number(r.users), pages: Number(r.pages), top: r.top || null };
 }
 
-async function readDocumentsWritten(db: DB, cutoffIso: string) {
-  const r = await db.get<{ documents: number }>(sql`
+async function readDocumentsWritten(db: DB, cutoffIso: string, openIso: string) {
+  const table = (name: string) => sql`(SELECT created_at FROM ${sql.raw(name)} WHERE created_at >= ${cutoffIso})`;
+  const r = await db.get<{ in_24h: number; since_open: number }>(sql`
     -- company-scope: deliberately cross-company. An ops load figure for the IT hub
-    -- (is anything being written at all), one count and no row data.
-    SELECT ((SELECT count(*) FROM scm.mfg_sales_orders WHERE created_at >= ${cutoffIso})
-          + (SELECT count(*) FROM scm.delivery_orders WHERE created_at >= ${cutoffIso})
-          + (SELECT count(*) FROM scm.purchase_orders WHERE created_at >= ${cutoffIso}))::int AS documents`);
-  return Number(r.documents);
+    -- (is anything being written at all), two counts and no row data.
+    SELECT count(*)::int AS in_24h, (count(*) FILTER (WHERE created_at >= ${openIso}))::int AS since_open
+      FROM (${table("scm.mfg_sales_orders")} UNION ALL ${table("scm.delivery_orders")} UNION ALL ${table("scm.purchase_orders")}) d`);
+  return { in24h: Number(r.in_24h), sinceOpen: Number(r.since_open) };
 }
 
 /** Measures with whatever still works: a failed part becomes a red card. Never throws. */
@@ -423,7 +463,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
 
   try {
     if (!db) throw new Error("no database");
-    queues = await readQueues(db);
+    queues = await readQueues(db, env);
     const outbox = queues.find((q) => q.name === "email_outbox");
     if (outbox?.ok) counts.email_waiting = outbox.waiting;
     checks.push(emailCheck(outbox, !!env.RESEND_API_KEY));
@@ -440,6 +480,12 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   } catch {
     console.error("[health-hub] job runs could not be read");
     checks.push(unchecked("jobs", "Background jobs"));
+  }
+  try {
+    checks.push(...githubCheckCards(githubCheckRows(await storedGithubReading(env), !!env.GITHUB_TOKEN, nowMs)));
+  } catch {
+    console.error("[health-hub] the GitHub checks could not be read");
+    checks.push(unchecked("backup", "Database copy", "warning"), unchecked("github_checks", "Checks on GitHub", "warning"));
   }
   try {
     if (!db) throw new Error("no database");
@@ -485,16 +531,17 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   }
   try {
     if (!db) throw new Error("no database");
-    checks.push(servicesCheck(await readServices(db)));
+    checks.push(servicesCheck(await readServices(db, env, nowMs)));
   } catch {
     console.error("[health-hub] outside services could not be read");
     checks.push(unchecked("services", "Outside services", "warning"));
   }
   try {
     if (!db) throw new Error("no database");
-    const documents = await readDocumentsWritten(db, new Date(nowMs - DAY_MS).toISOString());
-    checks.push(trafficCheck(documents, nowMs));
-    counts.documents_24h = documents;
+    const day = workingDay(nowMs, await readHolidayToday(db, nowMs));
+    const documents = await readDocumentsWritten(db, new Date(nowMs - DAY_MS).toISOString(), new Date(day.openMs).toISOString());
+    checks.push(trafficCheck(documents, day, nowMs));
+    counts.documents_24h = documents.in24h;
   } catch {
     console.error("[health-hub] documents written could not be read");
     checks.push(unchecked("traffic", "Documents (24 h)", "warning"));

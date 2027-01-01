@@ -97,13 +97,18 @@ app.post("/sync-state", async (c) => {
 app.post("/sync-report", async (c) => {
   const refused = await refuseUnlessSyncJob(c);
   if (refused) return refused;
-  const read = await readJsonBody<{ account?: unknown; ok?: unknown; error?: unknown }>(c, MAX_CONTROL_BYTES);
+  const read = await readJsonBody<{ account?: unknown; ok?: unknown; error?: unknown; failed?: unknown }>(c, MAX_CONTROL_BYTES);
   if ("refusal" in read) return read.refusal;
   const account = typeof read.body.account === "string" ? read.body.account : "";
   if (!account.trim()) return c.json({ error: "account is required" }, 400);
   await reportMailSync(
     c.env.DB,
-    { account, ok: read.body.ok === true, error: typeof read.body.error === "string" ? read.body.error : null },
+    {
+      account,
+      ok: read.body.ok === true,
+      error: typeof read.body.error === "string" ? read.body.error : null,
+      failed: Array.isArray(read.body.failed) ? read.body.failed : null,
+    },
     new Date(),
   );
   return c.json({ ok: true });
