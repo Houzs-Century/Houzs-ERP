@@ -263,7 +263,7 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
 - **A level with no row is not for sale there**; no other level stands in. `PRICE_HTL` is
   the POS's Price 4 and `PRICE_4` its Price 5. `fabrics[].sofaAddOn` A / B is tier
   `PRICE_2` / `PRICE_3` of `fabric`, where the code names the Add-on, not the level. With a
-  CNR the `sofa with` amount replaces the normal one.
+  CNR the `sofa with` amount replaces the normal one; a row at 0 means free on purpose.
 - `combos[].pickOrder`: when several sets fit a sofa the POS takes the smallest. It must
   stay `rankComboMatches`' own order. `includes`: cushions the price covers and needs.
 - `promotions`: only the ones switched on, with Models that are not on the POS left out. `pwp`

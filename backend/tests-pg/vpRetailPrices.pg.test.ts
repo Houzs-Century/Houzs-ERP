@@ -315,6 +315,17 @@ describePg('2990`s retail prices for the Venture Portal', () => {
     ]);
   });
 
+  test('an Add-on made free for one product or compartment says so; one left to the normal amount does not', async () => {
+    const was = list(await build(CO), 'fabric');
+    await sql`INSERT INTO scm.model_fabric_tier_overrides VALUES (${model(4)}, 2, 0, NULL)`;
+    await sql`INSERT INTO scm.compartment_fabric_tier_overrides VALUES ('STOOL', 2, NULL, 0)`;
+    const added = list(await build(CO), 'fabric').filter((f) => !was.some((w) => JSON.stringify(w) === JSON.stringify(f)));
+    expect(added).toEqual([{ on: 'model', ref: 'SOFA ONE', tier: 'PRICE_2', priceSen: 0 }, { on: 'sofa with', ref: 'STOOL', tier: 'PRICE_3', priceSen: 0 }]);
+    expect(list(await build(CO), 'fabric')).toHaveLength(was.length + 2);
+    await sql`DELETE FROM scm.model_fabric_tier_overrides WHERE model_id = ${model(4)}`;
+    await sql`DELETE FROM scm.compartment_fabric_tier_overrides WHERE compartment_id = 'STOOL'`;
+  });
+
   test('a rule switched off, or a product taken off the POS, leaves with the next list', async () => {
     const d = await digest(CO);
     await sql`UPDATE scm.pwp_rules SET active = false WHERE id = ${model(21)}`;

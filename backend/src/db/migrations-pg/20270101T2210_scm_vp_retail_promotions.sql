@@ -1,4 +1,4 @@
--- 20270101T2200_scm_vp_retail_promotions.sql
+-- 20270101T2210_scm_vp_retail_promotions.sql
 --
 -- ERP -> Venture Portal, 2990's retail price list (20261224T0100, *_scm_vp_retail_levels):
 -- the promotions running now, the delivery fees and the order add-ons. The portal's Lead
@@ -17,6 +17,9 @@
 --     goes with an earlier one of another category.
 --   orderAddOns  [{id, name, about, priceSen, per, freeFloors}], the ones switched on. per
 --     floor_item: (floor - freeFloors) x items x priceSen (computeAddonServiceLines).
+--   fabric  a product or a compartment whose Add-on amount is set to 0 on purpose has a row
+--     now, with priceSen 0: it is free there (resolveFabricTierOverride). Without the row the
+--     normal amount would be read.
 -- No customer, order, voucher code or staff name is read. Home vouchers live in 2990's own
 -- database and are not sent.
 --
@@ -208,7 +211,7 @@ AS $fn$
                        LEFT JOIN scm.product_models m ON m.id::text = o.model_id::text
                       CROSS JOIN LATERAL (VALUES ('PRICE_2', o.tier2_delta), ('PRICE_3', o.tier3_delta)) AS v(tier, myr)
                       WHERE o.company_id = c.id) f
-              WHERE f.myr > 0), '[]'::jsonb),
+              WHERE f.myr > 0 OR (f.myr = 0 AND f.ref IS NOT NULL)), '[]'::jsonb),
            'extras', COALESCE((
              SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                       'group', e.grp, 'label', e.label, 'when', e.cond, 'priceSen', e.sen))
