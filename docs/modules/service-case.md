@@ -35,7 +35,7 @@ supersedes #6516's AI-only survey suppression). The `/survey/:token` portal stil
 exists but is no longer linked from any completion email.
 
 A crew POD on the delivery run (scm/routes/delivery-job-progress.ts) attaches its photos as `completion`, stamps that leg's actual date (`assrLegDoneSql`: Delivered on the board, "Delivered <date>" on the case, `leg_delivered` on the timeline) and makes one move, only from the leg's own step: pickup -> Pending Supplier Pickup, inspection -> QC Issue Result, delivery (Delivery stage) -> completed (via `transitionStage`, shared with the manual close; no email). The board's first-trip delivery leg marked Delivered closes the case the same way (`writeAssrLegStatus`, G5 owner 2026-12-10: completed when still `pending_delivery_service`); every other board leg-mark (other legs, other statuses, other stages, extra trips) stays leg-only.
-Houzs Connect stage signals (`services/assrConnectSignals.ts`, no customer message): every leg marked done (crew POD or the board, trips 2..N included) fires `Service Leg Completed`; `transitionStage` into `completed` or `voided` fires `Service Case Closed`. Best-effort, phone required, silent without Connect.
+Houzs Connect stage signals (`services/assrConnectSignals.ts`, no customer message): every leg marked done (crew POD or the board, trips 2..N included) fires `Service Leg Completed`; `transitionStage` into `completed` or `voided` fires `Service Case Closed`. Recorded and tried again when Connect does not answer (see system-health.md); phone required, silent without Connect.
 
 Sub-statuses exist inside two stages only: Under Verification
 (`pending_inspection` / `qc_issue_result`); Pickup/Return has **three** legs —

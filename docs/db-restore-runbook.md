@@ -1,7 +1,8 @@
 # Nightly database backup: setup and restore
 
 **What this is.** Every night at 03:00 Malaysia time a GitHub job copies the
-whole Houzs ERP database (every sales order, delivery, stock and money record),
+whole Houzs ERP database (every sales order, delivery, stock and money record,
+and the Houzs Connect data kept beside it),
 locks it with a key only the owner holds, and puts the locked copy in a private
 Cloudflare R2 storage bucket that is used for nothing else. Thirty nights are
 kept. If the database is ever lost or damaged, last night's copy can be put
@@ -15,8 +16,11 @@ GitHub machine before it is sent anywhere. Someone who stole the R2 password
 would get only scrambled bytes; opening a copy needs the owner's private key,
 which never leaves the owner.
 
-**Until setup is done, the job does nothing.** It logs one line,
-`backup not configured: <names> missing`, and finishes green. Nothing is read.
+**Until setup is done, there is no backup.** While none of the settings of
+Part 1 is there, the job copies nothing and its run summary says "Not set up,
+nothing stored". System Health shows "Nightly copy of the database" as "Not set
+up", without an alarm. With only some of the settings there, it is a warning.
+Once all are there, a night that fails or stores nothing is red.
 
 The job: `.github/workflows/nightly-db-backup.yml`. The check that stops
 anyone removing the lock: `scripts/check-workflow-dump-artifacts.mjs`.

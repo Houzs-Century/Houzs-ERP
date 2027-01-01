@@ -29,10 +29,15 @@
 // ---------------------------------------------------------------------------
 
 import type { Env } from "../types";
+import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
+import { demoCompanyCheck } from "./demoCompany";
+import { connectOutcome, openTransferItem, settleTransferItem, type SendOutcome } from "./transferItems";
 import { normalizePhone } from "../scm/shared/phone";
 import { attachDeliveryOrders } from "./assr";
 import { orderDoNumbers } from "./assrOrderDos";
 import { buildServiceCaseReceived, isConnectConfigured, postConnectContact } from "./connect";
+
+const MAY_HAVE_GONE_OUT = "No clear answer. The customer may or may not have got it: check the chat before sending again";
 
 /** The case fields the DO gate + the ack need. company_code (HOUZS/2990) steers
  *  the resolver; ref_no matches the AutoCount DO-mirror; delivery_order is any
@@ -68,7 +73,8 @@ export async function caseHasDeliveryOrder(env: Env, c: AssrAckCase): Promise<bo
 
 /** Fire the one-off customer acknowledgement for a newly-created case. Sends
  *  nothing when Connect is off, the phone is unusable, or — owner 2026-11-11 —
- *  the case has no DO. Returns nothing and swallows every failure, so it is safe
+ *  the case has no DO. It is recorded and never sent a second time by itself: the customer
+ *  could get the message twice. Returns nothing and swallows every failure, so it is safe
  *  to await in the create path. */
 export async function sendServiceCaseReceivedAck(env: Env, c: AssrAckCase): Promise<void> {
   if (!isConnectConfigured(env)) return;
@@ -76,12 +82,26 @@ export async function sendServiceCaseReceivedAck(env: Env, c: AssrAckCase): Prom
   if (!phone) return;
   // No DO on the case -> no customer message (owner 2026-11-11).
   if (!(await caseHasDeliveryOrder(env, c))) return;
+  if (await demoCompanyCheck(env, c.companyCode) === "demo") return;
+  const sb = isSupabaseConfigured(env) ? getSupabaseService(env) : null;
+  const key = c.assrNo;
+  const stamp = sb && await openTransferItem(sb, {
+    transfer: "connect_case_received", key, companyId: null, params: {}, status: "failed", reason: MAY_HAVE_GONE_OUT,
+  }, Date.now());
+  const settle = async (o: SendOutcome) => {
+    if (!sb || !stamp) return;
+    const to = o.result === "unclear"
+      ? { status: "failed" as const, reason: `${MAY_HAVE_GONE_OUT} (${o.reason})` }
+      : { status: o.result, reason: o.reason };
+    await settleTransferItem(sb, { transfer: "connect_case_received", key, stamp }, to, Date.now());
+  };
   try {
     const res = await postConnectContact(
       env,
       buildServiceCaseReceived(phone, String(c.customerName ?? ""), String(c.soNo ?? ""), c.assrNo),
       c.companyCode,
     );
+    await settle(connectOutcome(res));
     if (!res.ok) {
       console.error(`[assr.create] Connect ack failed (${c.assrNo}): ${res.error}`);
     }
