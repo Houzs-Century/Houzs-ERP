@@ -1,11 +1,11 @@
 import { memo, useMemo, useState } from 'react';
 import { Truck } from 'lucide-react';
 import { fmtSen } from '@2990s/shared';
-import { mfgCategoryLabel, type MfgProductRow, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
+import { mfgCategoryLabel, type MfgProductRow, type PricesSeen, type SeatHeightPrice, type SofaPriceTier } from '../../../vendor/scm/lib/mfg-products-queries';
 import styles from '../Products.module.css';
 import { modelLabelOf } from './modelLabel';
 import { fmtCostPct, parseCostPct } from '../../../vendor/scm/lib/cost-pct';
-import { blockerGroupOf, blockerLinksOf, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
+import { blockerGroupOf, blockerLinksOf, priceClashesOf, type PriceClash, type SaveFailure } from '../../../vendor/scm/lib/save-blocker';
 
 type Tier = SofaPriceTier;
 
@@ -55,7 +55,34 @@ export type ProductEditPatch = {
   basePriceSen?: number | null;
   price1Sen?: number | null;
   costPctBp?: number | null;
+  was?: PricesSeen;
 };
+
+const pricesShown = (row: MfgProductRow): PricesSeen => ({
+  basePriceSen: row.base_price_sen,
+  price1Sen: row.price1_sen,
+  costPctBp: row.cost_pct_bp ?? null,
+  seatHeightPrices: row.seat_height_prices ?? null,
+});
+
+function pricesSeen(edit: ProductEditPatch, row: MfgProductRow): PricesSeen {
+  const costTypedSoPercentCleared = 'basePriceSen' in edit || 'price1Sen' in edit;
+  return Object.fromEntries(Object.entries({ ...pricesShown(row), ...edit.was })
+    .filter(([field]) => field in edit || (field === 'costPctBp' && costTypedSoPercentCleared)));
+}
+
+/** The typed prices stay, now as a change to what somebody else saved meanwhile. */
+export function ontoCurrentPrices(edit: ProductEditPatch, clashes: readonly PriceClash[]): ProductEditPatch {
+  const was: PricesSeen = { ...edit.was };
+  for (const { field, current, height, tier, part } of clashes) {
+    if (current === undefined) continue;
+    if (field === 'basePriceSen' || field === 'price1Sen' || field === 'costPctBp') was[field] = current;
+    if (field === 'seatHeightPrices' && part === 'priceSen' && height !== undefined) {
+      was.seatHeightPrices = upsertHeightTier(was.seatHeightPrices, height, (tier ?? 'PRICE_2') as Tier, current);
+    }
+  }
+  return { ...edit, was };
+}
 
 const seatKey = (arr: SeatHeightPrice[] | null | undefined): string =>
   JSON.stringify((arr ?? [])
@@ -82,6 +109,8 @@ export function stageRowEdit(
     if ('price1Sen' in next && (next.price1Sen ?? null) === row.price1_sen) delete next.price1Sen;
     if ('costPctBp' in next && (next.costPctBp ?? null) === (row.cost_pct_bp ?? null)) delete next.costPctBp;
     if (next.seatHeightPrices && seatKey(next.seatHeightPrices) === seatKey(row.seat_height_prices)) delete next.seatHeightPrices;
+    next.was = pricesSeen(next, row);
+    if (Object.keys(next.was).length === 0) delete next.was;
   }
   const out = { ...prev };
   if (Object.keys(next).length === 0) delete out[id];
@@ -105,6 +134,7 @@ export async function saveStagedEdits(
         message: e instanceof Error ? e.message : 'Something went wrong.',
         links: blockerLinksOf(e),
         group: blockerGroupOf(e),
+        clashes: priceClashesOf(e),
         newCode: patch.code ?? null,
       });
     }
@@ -260,7 +290,7 @@ export const ProductRow = memo(({
               <td key={s} className={sen ? styles.price : styles.priceEmpty}>
                 {editMode ? (
                   <PriceInput
-                    key={tier}
+                    key={`${tier}-${sen ?? ''}`}
                     valueSen={sen}
                     baselineSen={baselineSen}
                     onCommit={(v) => updateSofaCell(s, v)}
@@ -291,6 +321,7 @@ export const ProductRow = memo(({
           <td className={baseSen ? styles.price : styles.priceEmpty}>
             {editMode ? (
               <PriceInput
+                key={`base-${baseSen ?? ''}`}
                 valueSen={baseSen}
                 onCommit={(v) => onStage(row.id, { basePriceSen: v })}
               />

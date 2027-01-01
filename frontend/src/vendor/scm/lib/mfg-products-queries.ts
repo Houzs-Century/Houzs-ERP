@@ -361,6 +361,15 @@ export const useSkuCategoryByCode = (itemCode: string | undefined) =>
   });
 
 
+/** The prices on screen when the person started typing. The server changes only what
+ *  differs from them, and refuses a price somebody else changed meanwhile. */
+export type PricesSeen = {
+  basePriceSen?: number | null;
+  price1Sen?: number | null;
+  costPctBp?: number | null;
+  seatHeightPrices?: SeatHeightPrice[] | null;
+};
+
 export function useUpdateMfgProductPrices() {
   const qc = useQueryClient();
   return useMutation({
@@ -371,6 +380,7 @@ export function useUpdateMfgProductPrices() {
       costPriceSen?: number | null;
       costPctBp?: number | null;
       seatHeightPrices?: SeatHeightPrice[];
+      was?: PricesSeen;
       branding?: string | null;
       barcode?: string | null;
       subAssemblies?: string[];
@@ -415,7 +425,7 @@ export function useUpdateMfgProductPrices() {
       }
       if (!result.ok) {
         const blocker = result.reason === 'http' ? skuSaveBlocker(result.body) : null;
-        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links, blocker.group);
+        if (blocker) throw new SaveFailedError(`Change not saved — ${blocker.message}`, blocker.links, blocker.group, blocker.clashes ?? []);
         throw new Error(message(result));
       }
       return { ok: true as const, changed: 1 };

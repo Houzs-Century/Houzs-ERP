@@ -27,7 +27,7 @@
 //                This is the 2026-09-16 shape exactly. ALARM.
 //   disagreeing  the row holds a different number than the last audited one.
 //                Either an unaudited edit or a partial overwrite. ALARM.
-//   guard rows   `scm.retail_price_guard_log` is non-empty: the trigger had to
+//   guard rows   `scm.retail_price_guard_log` has a row OLD_PUT_BACK_RULE does not know: the trigger had to
 //                intervene, so some writer is STILL rewriting retail prices and
 //                only the database is stopping it. ALARM — the writer should be
 //                found and fixed, not left leaning on the guard.
@@ -54,7 +54,7 @@
 // detect anything.
 // ---------------------------------------------------------------------------
 
-import { growthAlarm, knownLines } from './known-allowed.mjs';
+import { growthAlarm, judgeKnown, knownLines } from './known-allowed.mjs';
 
 /** The retail fields that live in flat columns, and the column each one names. */
 export const FLAT_FIELDS = [
@@ -68,6 +68,19 @@ export const SKU_DELETED_RULE = {
   where: 'backend/src/scm/routes/mfg-products.ts deleteMfgProductHandler: a SKU can be deleted only while nothing uses it',
   limit: 1,
 };
+
+export const OLD_PUT_BACK_RULE = {
+  key: 'put_back_before_overlap_fix',
+  label: 'selling price put-back(s) up to 16 Dec 2026, when two overlapping saves of one product could still undo each other',
+  where: 'backend/src/scm/lib/product-price-save.ts: a save now lands only on the prices it read, so any later put-back is new',
+  limit: 6,
+  reviewedUntilMs: Date.parse('2026-12-16T16:00:00Z'),
+};
+
+/** Put-backs from before overlapping saves were made safe, apart from any later one. */
+export const judgePutBacks = (rows) => judgeKnown({
+  rows, rules: [OLD_PUT_BACK_RULE], classify: () => OLD_PUT_BACK_RULE.key, writtenAt: (r) => r.at,
+});
 
 const SKU_DELETED_SQL = `(
   NOT EXISTS (SELECT 1 FROM scm.mfg_products p WHERE p.company_id = $1 AND p.code = n.item_code)
@@ -233,12 +246,6 @@ SELECT at, item_code, slots_carried_forward, slots_readded
  ORDER BY at DESC
 `;
 
-export const GUARD_COUNT_SQL = `
-SELECT count(*) AS rows, max(at) AS newest
-  FROM scm.retail_price_guard_log
- WHERE company_id = $1
-`;
-
 /* Which companies have the cost auto-derive switched on. The flag is per
    company (it was read WITHOUT a company predicate until 2026-09-20, which is
    how one company's decision reached another's catalogue). */
@@ -311,11 +318,16 @@ export function verdict({ companyId, seat, flat, guard, flags }) {
       'scm.retail_price_guard_log is not present, so the trigger leg was not checked — ' +
         'migration 20260920T1300 has not been applied to this database.',
     );
-  } else if (Number(guard.rows) > 0) {
-    alarms.push(
-      `scm.retail_price_guard_log has ${guard.rows} row(s) (newest ${guard.newest}): the database had to put a retail ` +
-        'price back. Some writer is still rewriting them and is only being stopped by the guard.',
-    );
+  } else {
+    const { fresh, known, grew } = judgePutBacks(guard.rows);
+    if (guard.rows.length > fresh.length) notes.push(...knownLines(known).map((l) => l.trim()));
+    alarms.push(...grew.map(growthAlarm));
+    if (fresh.length > 0) {
+      alarms.push(
+        `${fresh.length} new row(s) in scm.retail_price_guard_log: the database had to put a retail price back. ` +
+          'Some writer is still rewriting them and is only being stopped by the guard.',
+      );
+    }
   }
 
   // Auto-derive being on is no longer an alarm (owner 2026-09-25: both companies
