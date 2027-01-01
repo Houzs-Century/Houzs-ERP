@@ -15,9 +15,9 @@ export const MIRROR_FILE = "mirror-sentinel.yml";
 export const AMENDMENTS_KEY = "2990-amendments";
 export const AMENDMENTS_STEP = "Compare the 2990 order changes";
 
-/** The daily and hourly checks that run on GitHub. lateAfterH allows for GitHub starting scheduled work hours late. */
 const ownFile = (file: string, label: string, lateAfterH: number) => ({ key: file, file, label, lateAfterH });
 
+/** The daily and hourly checks that run on GitHub. lateAfterH allows for GitHub starting scheduled work hours late. */
 export const GITHUB_CHECKS: ReadonlyArray<{ key: string; file: string; label: string; lateAfterH: number }> = [
   ownFile(BACKUP_FILE, "Nightly copy of the database", 36),
   ownFile(MIRROR_FILE, "2990 orders match between the two systems", 24),
