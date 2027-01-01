@@ -75,6 +75,8 @@ describe("what is hidden before it leaves", () => {
     const database = databaseSection(load(), null, null, AT);
     expect(JSON.stringify(database)).not.toContain("ZZTEST Person");
     expect(database.rows.slice(0, 2).map((r) => [r.name, r.status, r.value])).toEqual([["Answer time", "ok", "20 ms"], ["Last restart", "ok", "08 Nov 2026, 18:00"]]);
+    const partly = { ...load()!, longTransactions: { ok: true, verdict: "ok", value: 0, sessions: [], hiddenSessions: 2 } } as unknown as HealthReadings["load"];
+    expect(databaseSection(partly, null, null, AT).rows.find((r) => r.name === "Questions open over 30 seconds")).toMatchObject({ value: "0", note: "2 connections could not be looked into, so there may be more" });
     const logins = { verdict: "ok", failed_24h: 5, rate_limited_24h: 0, top_emails_24h: [{ email: "a@b.example", user_id: 7, failures: 4, last_attempt_at: AT }, { email: "c@d.example", user_id: null, failures: 1, last_attempt_at: AT }], top_ips_24h: [{ ip: "203.0.113.77", failures: 5, last_attempt_at: AT }] } as unknown as HealthReadings["logins"];
     const section = signInsSection(logins, new Map([[7, "T-014"]]), AT);
     expect(section.rows.map((r) => r.who)).toEqual(["Staff number T-014", "Unknown account", "203.0.113.*"]);
@@ -149,6 +151,19 @@ describe("buildHealthDetails", () => {
     expect(details.sections.transfer_items.rows).toEqual([{ transfer: "email_outbox", what: "Email: notice", status: "Failed", reason: "no such box [email address]", at: AT }]);
     expect(details.sections.errors).toMatchObject({ status: "warning", total: 250, rows: [{ kind: "Page stopped", place: "/orders/:id", message: "broke" }] });
     expect(asked.filter((text) => text.includes("statement_timeout"))).toHaveLength(3);
+  });
+});
+
+describe("when every transfer is failing at once", () => {
+  it("the signals, which have no other list, are not the ones cut off", async () => {
+    answers.push((text) => (text.includes("scm.transfer_log") ? [{ transfer: "connect_signal", item_key: "balance_paid:SO-1:x", status: "failed", reason: "no answer", updated_at: AT }] : undefined));
+    answers.push((text) => (text.includes("AS reason") ? Array(101).fill({ what: "Email: notice", reason: "x", at: AT, older: false }) : undefined));
+    const names = ["email_outbox", "venture_portal_outbox", "sync_command", "scan_jobs", "connect_payment_pushes"];
+    const queues = [...names.map((name) => queue({ name })), queue({ name: "connect_signals", listed: false })];
+    const { transfer_items: items } = (await buildHealthDetails({} as Env, db as unknown as DB, report, readings({ queues }), NOW)).sections;
+    expect(items.rows).toHaveLength(500);
+    expect(items.rows.filter((r) => r.transfer === "connect_signals")).toHaveLength(1);
+    for (const name of names.slice(0, 4)) expect(items.rows.filter((r) => r.transfer === name), name).toHaveLength(100);
   });
 });
 

@@ -24,7 +24,7 @@ export interface DetailSection {
 const SEND_TIMEOUT_MS = 15_000;
 const READ_TIMEOUT = "2s";
 const ROWS_MAX = 100;
-const ITEMS_MAX = 400;
+const ITEMS_MAX = 500;
 const TABLES_KEY = "health:largest-tables";
 const TABLES_KEPT_SECONDS = 7 * 86_400;
 const TABLES_AGAIN_MS = 12 * 3_600_000;
@@ -140,7 +140,7 @@ export function databaseSection(load: DatabaseLoad | null, memory: MemoryNow | n
   );
   add("Connections in use", connections, () => (connections?.ok ? `${connections.value} of ${connections.maxConnections}` : ""));
   add("Waiting for each other", locks, () => String(locks?.ok ? locks.value : ""));
-  add("Questions open over 30 seconds", long, () => String(long?.ok ? long.value : ""));
+  add("Questions open over 30 seconds", long, () => String(long?.ok ? long.value : ""), long?.ok && long.hiddenSessions ? `${count(long.hiddenSessions, "connection", "connections")} could not be looked into, so there may be more` : "");
   for (const s of long?.ok ? long.sessions : []) {
     rows.push({ name: "Long question", status: "warning", value: `${Math.round(s.seconds)} s`, note: statementShape(s.query ?? "").slice(0, 200), read_at: readAt });
   }
@@ -236,12 +236,12 @@ async function readErrors(db: DB, cutoffIso: string, status: DetailStatus, readA
 async function readItems(db: DB, queues: QueueRow[], readAt: string): Promise<DetailSection> {
   const rows: Row[] = [];
   const withOpen = queues.filter((q): q is Extract<QueueRow, { ok: true }> => q.ok && openOf(q) > 0);
+  if (withOpen.some((q) => q.name === "connect_signals" || q.name === "hris_clock")) {
+    for (const r of await limited(db, readOpenTransferItems)) rows.push({ transfer: r.queue, what: r.what, status: r.status === "refused" ? "Refused" : "Failed", reason: hidePersonal(r.reason), at: r.at });
+  }
   for (const q of withOpen.filter((w) => w.listed)) {
     const page = await limited(db, (tx) => readQueueFailures(tx, q.name, 0));
     for (const r of page?.rows ?? []) rows.push({ transfer: q.name, what: r.what, status: r.older ? "Failed before we counted" : "Failed", reason: hidePersonal(r.reason), at: r.at });
-  }
-  if (withOpen.some((q) => q.name === "connect_signals" || q.name === "hris_clock")) {
-    for (const r of await limited(db, readOpenTransferItems)) rows.push({ transfer: r.queue, what: r.what, status: r.status === "refused" ? "Refused" : "Failed", reason: hidePersonal(r.reason), at: r.at });
   }
   return { status: rows.length ? "warning" : "ok", summary: `${rows.length} not sent`, read_at: readAt, total: withOpen.reduce((a, q) => a + openOf(q), 0), rows: rows.slice(0, ITEMS_MAX) };
 }
