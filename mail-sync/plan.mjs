@@ -92,3 +92,17 @@ export function notYetSeen(heads, seenIds) {
   }
   return keep;
 }
+
+/** The name of one mail for the retry list: its folder, the folder's version, and its number there. No address, no subject. */
+export function failedKey(folder, version, uid) {
+  return `${folder}|${version}|${uid}`;
+}
+
+/** Numbers to fetch again in this folder, however old the mail is. A folder Gmail has renumbered gives none. */
+export function retryUids(keys, folder, version) {
+  const prefix = `${folder}|${version}|`;
+  return keys
+    .filter((k) => typeof k === "string" && k.startsWith(prefix))
+    .map((k) => Number(k.slice(prefix.length)))
+    .filter((n) => Number.isInteger(n) && n > 0);
+}

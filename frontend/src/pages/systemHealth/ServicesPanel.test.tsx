@@ -23,7 +23,7 @@ describe("ServicesPanel", () => {
       services: [
         row({ key: "email", name: "Email (Resend)", status: "critical", note: "last attempt failed", last_error: "resend 401", attempts_24h: 9, failures_24h: 3 }),
         row({ key: "ai", name: "AI (Anthropic)", status: "not_tracked_yet", attempts_24h: null, failures_24h: null }),
-        row({ key: "wa", name: "WhatsApp (Seampify)", status: "unknown", ok: false, error: "timeout" }),
+        row({ key: "wa", name: "WhatsApp to customers (Houzs Connect)", status: "unknown", ok: false, error: "timeout" }),
       ],
     };
     render(<ServicesPanel />);

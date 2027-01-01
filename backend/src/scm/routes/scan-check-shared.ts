@@ -184,7 +184,7 @@ export async function handleRetry(c: CheckContext, documentType: CheckDocType): 
   const svc = svcOf(c.env);
   const row = (await ownRows<unknown>(svc, c, documentType, [c.req.param('id') as string]))[0] as CheckRow<unknown> | undefined;
   if (!row || row.status !== 'error') return c.json({ error: 'not_retryable', reason: 'Only a scan that could not be read can be read again.' }, 409);
-  const { error } = await svc.from('scan_jobs').update({ status: 'queued', retry_count: 0, error: null, review_state: 'reading', updated_at: new Date().toISOString() })
+  const { error } = await svc.from('scan_jobs').update({ status: 'queued', retry_count: 0, error: null, closed_at: null, closed_by: null, review_state: 'reading', updated_at: new Date().toISOString() })
     .eq('id', row.id).eq('company_id', activeCompanyId(c)).eq('status', 'error');
   if (error) return c.json({ error: 'retry_failed', reason: 'Could not start the scan again. Please try again.' }, 500);
   if (c.env.SCAN_QUEUE) await c.env.SCAN_QUEUE.send({ jobId: row.id });

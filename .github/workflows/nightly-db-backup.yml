@@ -13,8 +13,9 @@ name: Nightly database backup (encrypted, to private R2)
 #   - scripts/check-workflow-dump-artifacts.mjs fails CI if a bucket upload in
 #     a job that dumps a database has no encryption step before it.
 #
-# NOT CONFIGURED = NO-OP. Until every secret below is set, each run logs one
-# notice naming what is missing and exits green. Nothing is read.
+# NOT CONFIGURED = RED. Until every secret below is set, each run names what is
+# missing and fails: no copy is stored, so the run must not look like one that
+# stored it. Nothing is read.
 #   DATABASE_URL                 existing, the production connection string
 #   BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint host)
 #   BACKUP_R2_ACCESS_KEY_ID      R2 API token, Object Read & Write, this bucket only
@@ -27,8 +28,7 @@ name: Nightly database backup (encrypted, to private R2)
 # The last step warns if an object older than 35 days is still there, which
 # means the rule is missing.
 #
-# Schema scope: public + scm, the same scope local-dev-snapshot.yml dumps
-# (its run 38923168411 dumped 209,540,992 bytes on 2026-10-16). Supabase's own
+# Schema scope: public + scm + connect (Houzs Connect keeps its own data there). Supabase's own
 # schemas (auth, storage) are managed by Supabase and not part of this app.
 
 on:
@@ -63,8 +63,9 @@ jobs:
             if [ -z "${!v}" ]; then missing+=("$v"); fi
           done
           if [ "${#missing[@]}" -gt 0 ]; then
-            echo "::notice::backup not configured: ${missing[*]} missing"
+            echo "::error::no backup was stored: ${missing[*]} missing"
             echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 1
           else
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
@@ -110,7 +111,7 @@ jobs:
             join pg_namespace n on n.oid = e.extnamespace where e.extname <> 'plpgsql' order by 1" \
             > backup/extensions.txt
           pg_dump "$DATABASE_URL" --format=custom --compress=6 \
-            --schema=public --schema=scm --no-owner --no-privileges \
+            --schema=public --schema=scm --schema=connect --no-owner --no-privileges \
             --file="backup/houzs-erp-$stamp.dump"
           echo "dump size: $(stat -c%s "backup/houzs-erp-$stamp.dump") bytes, extensions: $(wc -l < backup/extensions.txt)"
 

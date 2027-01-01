@@ -48,7 +48,7 @@ Reply-all precedence: an explicit `to` from the caller always wins; otherwise To
 - `canSendFrom()` — a non-admin may send only from a mailbox in their own scope, or their own alias (`users.email_alias`); admins may send from any mailbox.
 - `purpose` / `isChannelEnabled()` gates delivery at both send time and drain time — a channel switched off after a message is enqueued stops its retry. The switches are one list (`EMAIL_CHANNELS` in `services/email.ts`, shown under Settings, Email); a purpose outside it (other than `generic`) is off.
 - `isMailAdmin` grants mailbox management rights only — it must never widen the company scope on outbox reads.
-- `/api/mail-center/inbound` is pre-auth: wrong secrets are rate-limited per IP (20 / 15 min), bodies over 25 MB are refused (413). The right secret is not throttled; mail-sync re-posts the last 3 days every run.
+- `/api/mail-center/inbound` is pre-auth: wrong secrets are rate-limited per IP (20 / 15 min), bodies over 25 MB are refused (413). The right secret is not throttled; mail-sync re-posts the last 3 days every run. A mail it could not save is reported as `folder|mailbox version|number` in `/sync-report` `failed`, kept in `mail_sync_state.failed_messages`, and fetched again every run however old it is, until it is saved or a person closes it on System Health.
 
 ## Rules that must not break
 

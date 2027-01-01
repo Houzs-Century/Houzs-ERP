@@ -91,10 +91,10 @@ const ALL = {
   BACKUP_R2_SECRET_ACCESS_KEY: "x", BACKUP_R2_BUCKET: "x", BACKUP_PUBKEY: "x",
 };
 
-test("no secrets set: one notice naming what is missing, exit 0, every later step skipped", { skip: process.platform === "win32" }, () => {
+test("no secrets set: the run fails and names what is missing, every later step skipped", { skip: process.platform === "win32" }, () => {
   const r = runConfigStep({ DATABASE_URL: "x" });
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout.trim(), "::notice::backup not configured: BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PUBKEY missing");
+  assert.equal(r.status, 1);
+  assert.equal(r.stdout.trim(), "::error::no backup was stored: BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PUBKEY missing");
   assert.equal(r.output.trim(), "configured=false");
   const later = backupWf.split("\n      - ").slice(2);
   assert.ok(later.length >= 6);

@@ -58,6 +58,8 @@ import { simpleParser } from "mailparser";
 import { maskAddress, redactAddresses, attachmentLabel } from "./log-safe.mjs";
 import {
   addrList,
+  failedKey,
+  retryUids,
   recipientsOf,
   sinceDaysFor,
   uidsToDownload,
@@ -248,11 +250,19 @@ function toPayload(parsed, sourceMailbox) {
   };
 }
 
-async function syncFolder(client, folder, imapUser, query, seenIds) {
-  const counts = { total: 0, added: 0, deduped: 0, failed: 0 };
+async function syncFolder(client, folder, imapUser, query, seenIds, retryKeys) {
+  const counts = { total: 0, added: 0, deduped: 0, failed: 0, failedKeys: [] };
   const lock = await client.getMailboxLock(folder, { readOnly: true });
   try {
-    const uids = (await client.search(query, { uid: true })) || [];
+    const version = String(client.mailbox.uidValidity);
+    const again = retryUids(retryKeys, folder, version);
+    const found = (await client.search(query, { uid: true })) || [];
+    const still = again.length ? (await client.search({ uid: again.join(",") }, { uid: true })) || [] : [];
+    const uids = [...new Set([...found, ...still])];
+    const fail = (uid) => {
+      counts.failed++;
+      counts.failedKeys.push(failedKey(folder, version, uid));
+    };
     const all = [];
     if (uids.length) {
       for await (const msg of client.fetch(uids, { uid: true, headers: true }, { uid: true })) {
@@ -272,20 +282,20 @@ async function syncFolder(client, folder, imapUser, query, seenIds) {
       for await (const msg of client.fetch(todo, { source: true }, { uid: true })) {
         try {
           if (!msg.source) {
-            counts.failed++;
+            fail(msg.uid);
             continue;
           }
           const parsed = await simpleParser(msg.source);
           const payload = toPayload(parsed, imapUser);
           if (!payload.from) {
-            counts.failed++;
+            fail(msg.uid);
             continue;
           }
           const r = await postToErp(payload);
           if (r && r.deduped) counts.deduped++;
           else counts.added++;
         } catch (e) {
-          counts.failed++;
+          fail(msg.uid);
           console.error(`  msg fail:`, redactAddresses((e && e.message) || e));
         }
       }
@@ -307,7 +317,8 @@ async function syncMailbox(account) {
     auth: { user: imapUser, pass: imapPassword },
     logger: false,
   });
-  const sum = { total: 0, added: 0, deduped: 0, failed: 0 };
+  const retryKeys = state && Array.isArray(state.retry) ? state.retry : [];
+  const sum = { total: 0, added: 0, deduped: 0, failed: 0, failedKeys: [] };
   let folders = [IMAP_MAILBOX];
   await client.connect();
   try {
@@ -318,7 +329,8 @@ async function syncMailbox(account) {
     const query = BACKFILL ? { all: true } : { since: new Date(Date.now() - sinceDays * 86_400_000) };
     const seenIds = new Set();
     for (const folder of folders) {
-      const c = await syncFolder(client, folder, imapUser, query, seenIds);
+      const c = await syncFolder(client, folder, imapUser, query, seenIds, retryKeys);
+      sum.failedKeys.push(...c.failedKeys);
       sum.total += c.total;
       sum.added += c.added;
       sum.deduped += c.deduped;
@@ -330,6 +342,7 @@ async function syncMailbox(account) {
   console.log(
     `${maskAddress(imapUser)}: ${sum.total} seen, ${sum.added} new, ${sum.deduped} already stored, ${sum.failed} failed (window ${BACKFILL ? "all" : `${sinceDays}d`}, ${folders.length} folder${folders.length === 1 ? "" : "s"})`,
   );
+  return sum.failedKeys;
 }
 
 let anyHardFail = false;
@@ -338,9 +351,10 @@ console.log(
 );
 for (const account of ACCOUNTS) {
   let lastError = null;
+  let failed = null;
   for (let attempt = 1; attempt <= ATTEMPTS_PER_MAILBOX; attempt++) {
     try {
-      await syncMailbox(account);
+      failed = await syncMailbox(account);
       lastError = null;
       break;
     } catch (e) {
@@ -349,7 +363,7 @@ for (const account of ACCOUNTS) {
     }
   }
   if (lastError) anyHardFail = true;
-  await erpControl("sync-report", { account: account.user, ok: !lastError, error: lastError });
+  await erpControl("sync-report", { account: account.user, ok: !lastError, error: lastError, failed });
 }
 console.log(
   `Done. mode=${BACKFILL ? "BACKFILL(all)" : `incremental(${SINCE_DAYS}d)`} -> ${MAIL_INBOUND_URL}`,

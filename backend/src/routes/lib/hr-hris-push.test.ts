@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import type { Env } from "../../types";
 import { HRIS_LEAVE_TYPES_URL, fetchHrisLeaveSettings } from "./hr-leave-settings";
-import { HRIS_ATTENDANCE_URL, buildHrisRecords, hrisWindowStart, runHrisAttendancePush, type HrisSourceRow } from "./hr-hris-push";
+import { HRIS_ATTENDANCE_URL, buildHrisRecords, clockKey, hrisWindowStart, refusedClocks, runHrisAttendancePush, settleRefused, type HrisSourceRow } from "./hr-hris-push";
 
 const mark = (at: string) => ({ at, source: "PHONE", lat: null, lng: null, accuracyM: null, geo: null, siteId: null, distanceM: null, photoKey: null });
 const row = (over: Partial<HrisSourceRow>): HrisSourceRow => ({ company_id: 1, emp_no: "ZZ0001", clock_in_at: null, clock_out_at: null, segments: null, ...over });
@@ -79,5 +79,28 @@ describe("where the HR system is called", () => {
     };
     expect(await asked({})).toEqual([HRIS_LEAVE_TYPES_URL]);
     expect(await asked({ HRIS_SETTINGS_URL: " https://zztest.invalid/leave " })).toEqual(["https://zztest.invalid/leave"]);
+  });
+});
+
+describe("the clock records HR refuses", () => {
+  const batch = [
+    { employee_no: "ZZ0001", clock_in: "2026-12-30T01:00:00.000Z" },
+    { employee_no: "ZZ0002", clock_in: "2026-12-30T01:05:00.000Z" },
+  ];
+
+  test("each one is kept with the staff number, the clock-in and the reason", () => {
+    expect(refusedClocks(batch, [{ index: 1, employee_no: "ZZ0002", reason: "no such employee" }])).toEqual([
+      { key: "ZZ0002|2026-12-30T01:05:00.000Z", reason: "no such employee" },
+    ]);
+    expect(refusedClocks(batch, undefined)).toEqual([]);
+  });
+
+  test("one that is taken later, or whose clock time was corrected, is settled; an older one waits for a person", () => {
+    const [a, b] = batch.map(clockKey) as [string, string];
+    const corrected = "ZZ0003|2026-12-30T02:00:00.000Z";
+    const old = "ZZ0004|2026-12-20T02:00:00.000Z";
+    expect(settleRefused([a, b, corrected, old, "ZZ0005"], {
+      sentKeys: new Set([a, b]), refusedKeys: new Set([b]), coveredFrom: "2026-12-29T16:00:00.000Z",
+    })).toEqual({ taken: [a], gone: [corrected, "ZZ0005"] });
   });
 });

@@ -23,9 +23,12 @@ const {
   healthProblems,
   jobsCheck,
   queuesCheck,
+  githubCheckCards,
   sendHealthReportToHub,
 } = await import("./healthHub");
 const { hubTarget } = await import("./itHub");
+const { GITHUB_CHECKS, githubCheckRows } = await import("./githubChecks");
+const { workingDay } = await import("./workingDay");
 
 const NOW = Date.parse("2026-11-08T10:00:00Z");
 
@@ -49,7 +52,10 @@ const queue = (over: Partial<Extract<QueueRow, { ok: true }>>): QueueRow => ({
   ok: true,
   waiting: 0,
   failed: 0,
+  refused: 0,
   oldest_waiting_min: null,
+  last_success_at: null,
+  closable: true,
   verdict: "ok",
   reason: "",
   ...over,
@@ -79,7 +85,7 @@ describe("emailCheck", () => {
   });
 
   it("uses the Waiting queues verdict for the backlog", () => {
-    expect(emailCheck(outbox({ waiting: 2 }), true)).toMatchObject({ status: "ok", value: "OK", summary: "2 waiting, 0 failed in 24h" });
+    expect(emailCheck(outbox({ waiting: 2 }), true)).toMatchObject({ status: "ok", value: "OK", summary: "2 waiting, 0 failed for good" });
     expect(
       emailCheck(outbox({ waiting: 7, oldest_waiting_min: 45, verdict: "warning", reason: "Oldest waiting item is 45 min old" }), true),
     ).toMatchObject({ status: "warning", value: "7", summary: "Oldest waiting item is 45 min old" });
@@ -116,7 +122,7 @@ describe("queuesCheck", () => {
   });
 
   it("turns red for a critical or unreadable queue", () => {
-    expect(queuesCheck([queue({ verdict: "warning", reason: "2 failed or dead" })])).toMatchObject({ status: "warning", summary: "AutoCount write-back: 2 failed or dead" });
+    expect(queuesCheck([queue({ verdict: "warning", reason: "2 failed for good" })])).toMatchObject({ status: "warning", summary: "AutoCount write-back: 2 failed for good" });
     expect(queuesCheck([{ name: "scan_jobs", label: "Document scans (OCR)", ok: false, error: "x" }])).toMatchObject({ status: "critical", summary: "Document scans (OCR): could not be checked" });
   });
 });
@@ -243,14 +249,14 @@ describe("databaseSizeCheck", () => {
 
 describe("servicesCheck", () => {
   const row = (over: Partial<Parameters<typeof servicesCheck>[0][number]>) => ({
-    key: "whatsapp", name: "WhatsApp (Seampify)", status: "ok" as const, ok: true, note: null,
+    key: "whatsapp", name: "WhatsApp to customers (Houzs Connect)", status: "ok" as const, ok: true, note: null,
     last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: 10, failures_24h: 0, ...over,
   });
   it("warns for one bad send and pages only when everything fails", () => {
     expect(servicesCheck([row({})])).toMatchObject({ key: "services", status: "ok" });
     expect(servicesCheck([row({ status: "critical", failures_24h: 1 })])).toMatchObject({ status: "warning" });
     expect(servicesCheck([row({ status: "critical", attempts_24h: 3, failures_24h: 3 })])).toMatchObject({
-      status: "critical", summary: "WhatsApp (Seampify): all 3 attempts failed in 24h",
+      status: "critical", summary: "WhatsApp to customers (Houzs Connect): all 3 attempts failed in 24h",
     });
   });
   it("leaves email and AI to their own cards and ignores an old failure on an idle service", () => {
@@ -260,23 +266,68 @@ describe("servicesCheck", () => {
       row({ status: "critical", attempts_24h: 0 }),
     ]).status).toBe("ok");
   });
+  it("says why a service judged without counting sends needs a look", () => {
+    const quiet = row({ key: "gps_itrack", name: "Lorry GPS (iTrack)", status: "warning", attempts_24h: null, failures_24h: null, note: "no lorry has sent a position for 4 working hours" });
+    expect(servicesCheck([quiet])).toMatchObject({ status: "warning", summary: "Lorry GPS (iTrack): no lorry has sent a position for 4 working hours" });
+  });
+});
+
+describe("githubCheckCards", () => {
+  const reading = (over: Record<string, unknown>, file: string) => ({
+    read_at: new Date(NOW).toISOString(),
+    checks: GITHUB_CHECKS.map((c) => ({
+      file: c.file, read: true, last_run_at: new Date(NOW - 3_600_000).toISOString(), last_result: "success",
+      last_good_at: new Date(NOW - 3_600_000).toISOString(), ...(c.file === file ? over : {}),
+    })),
+  });
+  const cards = (over: Record<string, unknown>, file = "nightly-db-backup.yml") =>
+    Object.fromEntries(githubCheckCards(githubCheckRows(reading(over, file), NOW)).map((c) => [c.key, c]));
+
+  it("is green only when a copy was really stored", () => {
+    expect(cards({}).backup).toMatchObject({ status: "ok", value: "Stored" });
+    expect(cards({ last_result: "nothing_stored", last_good_at: null }).backup).toMatchObject({
+      status: "critical", value: "No copy", summary: "The last run stored no copy", detail: "No good copy on record",
+    });
+  });
+
+  it("calls what was not read not measured, never OK", () => {
+    const [backup, checks] = githubCheckCards(githubCheckRows(null, NOW));
+    expect(backup).toMatchObject({ status: "warning", value: "Not measured" });
+    expect(checks).toMatchObject({ status: "warning", value: "Not measured" });
+  });
+
+  it("names a check that failed", () => {
+    expect(cards({ last_result: "failure" }, "mirror-sentinel.yml").github_checks).toMatchObject({
+      status: "warning", summary: "2990 orders match between the two systems: The last run failed or found a difference",
+    });
+  });
 });
 
 describe("trafficCheck", () => {
-  const monday = Date.parse("2026-11-09T02:00:00Z");
+  const at = (iso: string) => Date.parse(iso);
+  const check = (in24h: number, sinceOpen: number, iso: string, holiday = false) =>
+    trafficCheck({ in24h, sinceOpen }, workingDay(at(iso), holiday), at(iso));
 
   it("says in plain words how many documents were written", () => {
-    expect(trafficCheck(214, monday)).toMatchObject({
+    expect(check(214, 20, "2026-11-09T12:00:00+08:00")).toMatchObject({
       key: "traffic", label: "Documents (24 h)", value: "214", status: "ok", summary: "214 documents written in 24 h",
     });
-    expect(trafficCheck(1, monday).summary).toBe("1 document written in 24 h");
+    expect(check(1, 1, "2026-11-09T12:00:00+08:00").summary).toBe("1 document written in 24 h");
   });
 
-  it("is critical at zero on a Malaysia weekday only", () => {
-    expect(trafficCheck(0, monday).status).toBe("critical");
-    expect(trafficCheck(0, NOW).status).toBe("ok");
-    expect(trafficCheck(0, Date.parse("2026-11-06T23:00:00Z")).status).toBe("ok");
-    expect(trafficCheck(0, Date.parse("2026-11-08T17:00:00Z")).status).toBe("critical");
+  it("does not judge Monday before work has had time to start", () => {
+    expect(check(0, 0, "2026-11-09T01:00:00+08:00").status).toBe("ok");
+    expect(check(0, 0, "2026-11-09T11:59:00+08:00").status).toBe("ok");
+  });
+
+  it("warns at none since 9:00 in a working day, and is critical at none the whole day", () => {
+    expect(check(30, 0, "2026-11-10T12:00:00+08:00")).toMatchObject({ status: "warning", summary: "No documents written since 9:00 on a working day" });
+    expect(check(30, 0, "2026-11-10T18:00:00+08:00").status).toBe("critical");
+  });
+
+  it("does not judge a weekend or a public holiday", () => {
+    expect(check(0, 0, "2026-11-08T18:00:00+08:00").status).toBe("ok");
+    expect(check(0, 0, "2026-11-10T18:00:00+08:00", true).status).toBe("ok");
   });
 });
 
@@ -329,7 +380,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 10 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 12 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -339,6 +390,8 @@ describe("sendHealthReportToHub", () => {
       "email:critical",
       "queues:critical",
       "jobs:critical",
+      "backup:warning",
+      "github_checks:warning",
       "ai:critical",
       "crashes:warning",
       "logins:warning",

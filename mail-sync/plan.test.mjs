@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { simpleParser } from "mailparser";
 import {
+  failedKey,
+  retryUids,
   recipientsOf,
   sinceDaysFor,
   uidsToDownload,
@@ -90,4 +92,11 @@ test("a mail without a Message-ID is never dropped as a repeat", () => {
   const seen = new Set();
   notYetSeen([{ uid: 1, messageId: "" }], seen);
   assert.deepEqual(notYetSeen([{ uid: 5, messageId: "" }], seen).map((h) => h.uid), [5]);
+});
+
+test("a mail that could not be saved is asked for again by its number, in its own folder only", () => {
+  const keys = [failedKey("INBOX", "7", 41), failedKey("ERP", "7", 42), failedKey("INBOX", "6", 43), "INBOX|7|x", null];
+  assert.deepEqual(retryUids(keys, "INBOX", "7"), [41]);
+  assert.deepEqual(retryUids(keys, "ERP", "7"), [42]);
+  assert.deepEqual(retryUids([], "INBOX", "7"), []);
 });

@@ -11,6 +11,7 @@ GET,/api/admin/health/autocount/reconcile,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTE
 POST,/api/admin/health/autocount/snapshot,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
 POST,/api/admin/health/autocount/so-pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
 GET,/api/admin/health/database,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthDatabase.ts
+GET,/api/admin/health/github-checks,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/hub-report,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/jobs,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/ledger,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
@@ -18,6 +19,7 @@ GET,/api/admin/health/live,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,require
 GET,/api/admin/health/logins,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthLogins.ts
 GET,/api/admin/health/perf,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealthPerf.ts
 GET,/api/admin/health/queues,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
+POST,/api/admin/health/queues/:name/close,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/rest-page-ceiling,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
 GET,/api/admin/health/services,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthServices.ts
 GET,/api/admin/ocr,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/ocrDashboard.ts

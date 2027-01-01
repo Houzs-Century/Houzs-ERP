@@ -11,6 +11,8 @@ const base: JobFacts = {
   median7dMs: 1000,
   samples7d: 100,
   failures24h: 0,
+  failuresInARow: 0,
+  lastOkMs: minAgo(2),
   nowMs: NOW,
 };
 
@@ -19,8 +21,28 @@ describe("classifyJob", () => {
     expect(classifyJob(base).verdict).toBe("ok");
   });
 
-  it("is critical when the last run failed, whatever else holds", () => {
-    expect(classifyJob({ ...base, lastStatus: "error" }).verdict).toBe("critical");
+  it("is critical at the first failed run of an hourly, daily or weekly job, and of a job outside the catalogue", () => {
+    for (const cadenceMin of [60, 1440, 7 * 1440, null]) {
+      expect(classifyJob({ ...base, cadenceMin, lastStatus: "error", failures24h: 1, failuresInARow: 1 }).verdict).toBe("critical");
+    }
+  });
+
+  it("does not raise an alarm for one failed run of a job that runs again within minutes", () => {
+    const once = { ...base, lastStatus: "error" as const, failures24h: 1, failuresInARow: 1, lastOkMs: minAgo(7) };
+    expect(classifyJob(once)).toEqual({ verdict: "ok", reason: "The last run failed once; the next run tries again" });
+    expect(classifyJob({ ...base, failures24h: 1 }).verdict).toBe("ok");
+  });
+
+  it("warns a frequent job at 2 failures in a row or 3 in a day", () => {
+    const failed = { ...base, cadenceMin: 30, lastStatus: "error" as const, lastOkMs: minAgo(62) };
+    expect(classifyJob({ ...failed, failures24h: 2, failuresInARow: 2 }).verdict).toBe("warning");
+    expect(classifyJob({ ...failed, failures24h: 3, failuresInARow: 1, lastOkMs: minAgo(32) }).verdict).toBe("warning");
+  });
+
+  it("is critical for a frequent job at 3 failures in a row or no good run for 3 times its interval", () => {
+    const failed = { ...base, lastStatus: "error" as const, failures24h: 3 };
+    expect(classifyJob({ ...failed, failuresInARow: 3, lastOkMs: null })).toEqual({ verdict: "critical", reason: "3 failed runs in a row" });
+    expect(classifyJob({ ...failed, failuresInARow: 2, lastOkMs: minAgo(16) }).verdict).toBe("critical");
   });
 
   it("is critical when a 5-minute job has not started for more than 12.5 minutes", () => {
@@ -71,15 +93,15 @@ describe("classifyJob", () => {
   });
 
   it("warns when a run failed in 24h but the last one was ok", () => {
-    expect(classifyJob({ ...base, failures24h: 2 })).toEqual({
+    expect(classifyJob({ ...base, failures24h: 3 })).toEqual({
       verdict: "warning",
-      reason: "2 failed run(s) in 24h; last run ok",
+      reason: "3 failed run(s) in 24h; last run ok",
     });
   });
 
   it("does not say the last run was ok while it is still running", () => {
-    expect(classifyJob({ ...base, lastStatus: "running", lastDurationMs: null, failures24h: 1 }).reason).toBe(
-      "1 failed run(s) in 24h; last run not finished yet",
+    expect(classifyJob({ ...base, lastStatus: "running", lastDurationMs: null, failures24h: 3 }).reason).toBe(
+      "3 failed run(s) in 24h; last run not finished yet",
     );
   });
 
@@ -90,16 +112,20 @@ describe("classifyJob", () => {
 
 describe("classifyQueue", () => {
   it("is ok when nothing waits long and nothing failed", () => {
-    expect(classifyQueue({ oldestWaitingMin: null, failed: 0 }).verdict).toBe("ok");
-    expect(classifyQueue({ oldestWaitingMin: 30, failed: 0 }).verdict).toBe("ok");
+    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 0 }).verdict).toBe("ok");
+    expect(classifyQueue({ oldestWaitingMin: 30, failed: 0, refused: 0 }).verdict).toBe("ok");
   });
 
   it("warns past 30 minutes and is critical past 2 hours", () => {
-    expect(classifyQueue({ oldestWaitingMin: 31, failed: 0 }).verdict).toBe("warning");
-    expect(classifyQueue({ oldestWaitingMin: 121, failed: 0 }).verdict).toBe("critical");
+    expect(classifyQueue({ oldestWaitingMin: 31, failed: 0, refused: 0 }).verdict).toBe("warning");
+    expect(classifyQueue({ oldestWaitingMin: 121, failed: 0, refused: 0 }).verdict).toBe("critical");
   });
 
-  it("warns on any failed or dead item", () => {
-    expect(classifyQueue({ oldestWaitingMin: 1, failed: 1 }).verdict).toBe("warning");
+  it("warns on any failed or refused item, and keeps saying so beside an old wait", () => {
+    expect(classifyQueue({ oldestWaitingMin: 1, failed: 1, refused: 0 })).toEqual({ verdict: "warning", reason: "1 failed for good" });
+    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 2 })).toEqual({ verdict: "warning", reason: "2 refused" });
+    expect(classifyQueue({ oldestWaitingMin: 180, failed: 1, refused: 2 })).toEqual({
+      verdict: "critical", reason: "Oldest waiting item is 3 h old; 1 failed for good, 2 refused",
+    });
   });
 });
