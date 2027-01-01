@@ -45,7 +45,7 @@ export function jobAlertBody(j: JobRow): string {
   const err = scrubbed ? ` Last error: ${scrubbed}` : "";
   const good = j.last_good_at ? `Last good run ${fmtDateTime(j.last_good_at)}.` : "No good run in the last 14 days.";
   return `${j.reason}.${err} ${good} Failed in 24 hours: ${j.failures_24h} of ${j.runs_24h}. ` +
-    `The whole list is in IT Support (support.houzscentury.com), System health, Background jobs. ` +
+    `The whole list is in IT Support (support.houzscentury.com), System health, Houzs ERP, Timed jobs. ` +
     `You will hear about this job again only after it has run ok and then failed again.`;
 }
 

@@ -58,7 +58,7 @@ export async function runClientErrorDigest(
     userIds,
     category: "WARNING",
     title: `Screen crashes, ${fmtDate(day)}`,
-    body: `${occurrences} screen crash(es) in the last 24 hours. Most on: ${worst}. The whole list is in IT Support (support.houzscentury.com), System health, Errors.`,
+    body: `${occurrences} screen crash(es) in the last 24 hours. Most on: ${worst}. The whole list is in IT Support (support.houzscentury.com), System health, Houzs ERP, Errors staff met.`,
     source: "screen_crashes",
   });
   return { told: userIds.length, occurrences, purged };
