@@ -47,7 +47,7 @@ let admin: Sql;
 /** Before every test, and after the last: the other suites share this database. */
 const DROP_FIXTURE = `
   DROP TABLE IF EXISTS scm.pos_sofa_combo_audit, scm.pos_sofa_combos, scm.sofa_combo_pricing, scm.fabric_trackings, scm.sofa_quick_picks,
-    scm.personal_quick_picks, scm.mfg_products, scm.master_price_history, scm.retail_price_guard_log CASCADE;
+    scm.personal_quick_picks, scm.mfg_products, scm.master_price_history, scm.retail_price_guard_log, scm.mfg_sales_order_items CASCADE;
   DROP FUNCTION IF EXISTS scm.pos_sofa_combo_insert(bigint, jsonb, jsonb), scm.pos_sofa_combo_retire(bigint, uuid, jsonb),
     scm.pos_sofa_combos_guard(), scm.pos_sofa_combo_audit_guard() CASCADE;
   DROP TABLE IF EXISTS public.companies CASCADE;
@@ -65,6 +65,7 @@ async function reset(): Promise<void> {
     CREATE TABLE scm.sofa_quick_picks (id uuid);
     CREATE TABLE scm.personal_quick_picks (id uuid);
     CREATE TABLE scm.fabric_trackings (id text, company_id bigint, sofa_price_tier text);
+    CREATE TABLE scm.mfg_sales_order_items (company_id bigint, item_code text);
     CREATE TABLE scm.mfg_products (
       id text PRIMARY KEY, company_id bigint NOT NULL, code text NOT NULL, category text NOT NULL, seat_height_prices jsonb,
       updated_at timestamptz NOT NULL DEFAULT '2026-01-01');

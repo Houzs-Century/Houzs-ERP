@@ -141,6 +141,7 @@ describePg('the 2990 retail-price sentinel, against real Postgres', () => {
     await resetFixture(sql);
   });
   afterAll(async () => {
+    await sql?.unsafe('DROP TABLE IF EXISTS scm.mfg_sales_order_items CASCADE');
     await sql?.end({ timeout: 5 });
   });
   beforeEach(async () => {

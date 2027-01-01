@@ -30,13 +30,14 @@ const TABLES = `
   INSERT INTO scm.warehouses VALUES (2, 'KL', 'KL WAREHOUSE');
 `;
 
+const NAMES = [...TABLES.matchAll(/CREATE TABLE (\S+)/g)].map((m) => m[1]).join(', ');
+
 async function reset(s: Sql) {
   const parsed = new URL(url);
   if (!['127.0.0.1', 'localhost'].includes(parsed.hostname) || parsed.pathname !== '/houzs_test') {
     throw new Error('PG integration tests require the local disposable houzs_test database');
   }
-  const names = [...TABLES.matchAll(/CREATE TABLE (\S+)/g)].map((m) => m[1]);
-  await s.unsafe(`CREATE SCHEMA IF NOT EXISTS scm; DROP TABLE IF EXISTS ${names.join(', ')} CASCADE; ${TABLES}`);
+  await s.unsafe(`CREATE SCHEMA IF NOT EXISTS scm; DROP TABLE IF EXISTS ${NAMES} CASCADE; ${TABLES}`);
 }
 
 type Judged = { fresh: unknown[]; known: Array<{ rule: { key: string }; count: number }> };
@@ -52,7 +53,10 @@ const noWarehouse = async () => counts(judgeNoWarehouse(await sql.unsafe(NO_WARE
 describePg('the accuracy checks, against real Postgres', () => {
   beforeAll(() => { sql = postgres(url, { max: 1, prepare: false, onnotice: () => {} }); });
   beforeEach(() => reset(sql));
-  afterAll(async () => { await reset(sql); await sql.end({ timeout: 5 }); });
+  afterAll(async () => {
+    await sql.unsafe(`DROP TABLE IF EXISTS ${NAMES} CASCADE`);
+    await sql.end({ timeout: 5 });
+  });
 
   test('a quantity copied at the changeover is known until the ERP receives on that line', async () => {
     await sql.unsafe(`
