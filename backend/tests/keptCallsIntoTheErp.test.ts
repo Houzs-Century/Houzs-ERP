@@ -64,6 +64,7 @@ describe("a call kept during maintenance, put into the real ERP", () => {
   });
 
   test("a visit date of the sheet carries its time, and never replaces what somebody changed since", async () => {
+    for (const leg of ["pickup", "inspection", "delivery"]) await env.DB.prepare(`ALTER TABLE assr_cases ADD COLUMN ${leg}_cancelled_at TEXT`).run().catch(() => {});
     const at = async (when: string) => { await env.DB.prepare(`UPDATE assr_cases SET updated_at = ? WHERE id = ?`).bind(when, caseId).run(); };
     const { assr_no } = (await env.DB.prepare(`SELECT assr_no FROM assr_cases WHERE id = ?`).bind(caseId).first<{ assr_no: string }>())!;
     const plan = async (updates: { job: string; date: string }[]) => (await (await putIn("POST", "/api/assr-form-intake/delivery-dates", JSON.stringify({ updates: updates.map((u) => ({ ...u, assr_no })) }), { "X-Intake-Key": FORM_KEY, "Content-Type": "application/json" })).json<{ results: unknown[] }>()).results;
