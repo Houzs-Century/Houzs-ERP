@@ -44,7 +44,7 @@ export function paymentReason(raw: string | null, orderFound: boolean): { why: s
   if (/^no sales order/i.test(r)) {
     return orderFound
       ? { why: 'The order was not in the ERP yet when this payment came. It is now.', next: `${ENTER_BY_HAND}.` }
-      : { why: 'No sales order has the number the customer gave.', next: 'Find the right order by the customer name or the amount, then enter the payment there.' };
+      : { why: 'No sales order in this company has the number the customer gave.', next: 'Find the right order by the customer name or the amount, then enter the payment there.' };
   }
   if (/sales orders have the/i.test(r)) {
     return { why: 'More than one sales order has this number.', next: 'Check which order the customer paid for, then enter the payment there.' };

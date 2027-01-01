@@ -210,7 +210,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/accounting-chart.ts` | 0 | 958 |
 | `backend/src/scm/routes/accounting-collection.ts` | 0 | 167 |
 | `backend/src/scm/routes/accounting-commission-release.ts` | 0 | 126 |
-| `backend/src/scm/routes/accounting-connect-payments.ts` | 0 | 167 |
+| `backend/src/scm/routes/accounting-connect-payments.ts` | 0 | 168 |
 | `backend/src/scm/routes/accounting-customer-deposits.ts` | 0 | 133 |
 | `backend/src/scm/routes/accounting-daily-bank-cashbook.ts` | 0 | 604 |
 | `backend/src/scm/routes/accounting-daily-bank.ts` | 0 | 318 |
@@ -488,7 +488,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6942 files, 1302426 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6942 files, 1302436 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

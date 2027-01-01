@@ -62,7 +62,6 @@ const tx = (employeeId: number, workDate: string, lateMin: number): AttendanceTr
 });
 const useTx = vi.hoisted(() => vi.fn());
 
-vi.mock("./ClockRecordsHrRefused", () => ({ ClockRecordsHrRefused: () => null }));
 vi.mock("./hrApi", () => ({
   HR: "/api/hr",
   useAttendanceTransactions: useTx,
@@ -71,6 +70,7 @@ vi.mock("./hrApi", () => ({
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: () => Promise.resolve(true) }) }));
+vi.mock("./ClockRecordsHrRefused", () => ({ ClockRecordsHrRefused: () => null }));
 
 import { AttendancePage } from "./AttendancePage";
 import { api } from "../../api/client";

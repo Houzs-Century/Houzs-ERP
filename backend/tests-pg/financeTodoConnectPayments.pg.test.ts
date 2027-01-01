@@ -59,7 +59,7 @@ describePg('Finance and HR work lists on a real database', () => {
         ('hris_clock', 'T001|2026-12-18T01:00:00.000Z', 'closed', 'x'), ('connect_signal', 'T001|x', 'refused', 'x');`, async (tx, db) => {
       const now = new Date('2026-12-20T04:00:00Z');
       const one = await readRefusedClocks(db, 1, now);
-      expect(one.map((r) => [r.empNo, r.name]).sort()).toEqual([['T001', 'One'], ['T003', 'Three here'], ['T999', null]]);
+      expect(one.map((r) => [r.empNo, r.name]).sort()).toEqual([['T001', 'One'], ['T003', null], ['T999', null]]);
       const two = await readRefusedClocks(db, 2, now);
       expect(two.map((r) => r.empNo).sort()).toEqual(['T002', 'T003', 'T999']);
       const other = two.find((r) => r.empNo === 'T002')!;

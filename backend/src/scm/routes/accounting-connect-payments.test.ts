@@ -74,6 +74,15 @@ describe('customer payments waiting for Finance', () => {
     expect(tables.connect_payment_pushes[0]).toMatchObject({ entered_at: null, entered_by: null, closed_at: null });
   });
 
+  it('Undo is for the same day only, and Done today is for the people with the right only', async () => {
+    const before = '2026-12-01T02:00:00.000Z';
+    Object.assign(tables.connect_payment_pushes[0]!, { entered_at: before, entered_by: 7 });
+    expect((await connectPaymentUndoHandler(ctx())).status).toBe(409);
+    expect(tables.connect_payment_pushes[0]).toMatchObject({ entered_at: before, entered_by: 7 });
+    expect(await connectPaymentsDoneToday(ctx(), 1, '2026-12-01')).toHaveLength(1);
+    expect(await connectPaymentsDoneToday(ctx({ perms: ['scm.payment_voucher.post'] }), 1, '2026-12-01')).toEqual([]);
+  });
+
   it('refuses another company and anyone without the right, and changes nothing', async () => {
     expect((await connectPaymentEnteredHandler(ctx({ id: uuid(3) }))).status).toBe(409);
     expect((await connectPaymentEnteredHandler(ctx({ perms: ['scm.payment_voucher.post'] }))).status).toBe(403);
@@ -95,7 +104,7 @@ describe('the reason in plain words', () => {
     ['bank "X Bank" is not in the live merchant list for this company', '"X Bank" is not in this company\'s list of card banks.'],
     ['The bank is not in this company\'s list of card banks.', 'The slip does not say which bank the card machine belongs to.'],
     ['Slip date is more than 14 days old. The earliest you can key in is 2026/12/01.', 'The slip was more than 14 days old when it came.'],
-    ['no sales order found for order_ref "SO-9"', 'No sales order has the number the customer gave.'],
+    ['no sales order found for order_ref "SO-9"', 'No sales order in this company has the number the customer gave.'],
     ['SO-9 already has a payment of RM 1.00 dated 2026/12/01 that looks like this one. If this is another payment, key it in by hand.', 'SO-9 already has a payment of RM 1.00 dated 2026/12/01 that looks like this one.'],
   ])('%s', (raw, why) => { expect(paymentReason(raw, false).why).toBe(why); });
   it('an order that came into the ERP later is said so', () => {

@@ -1,5 +1,5 @@
 import { allowedCompanyIds, companyCodeMap, companyShortLabel, requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
-import { mytDateOf } from '../lib/my-time';
+import { mytDateOf, todayMyt } from '../lib/my-time';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { classifySoMatch, type SoMatchRow } from '../lib/connect-payment-map';
 import { slipBindings } from '../lib/slip';
@@ -85,20 +85,21 @@ export async function readConnectPayments(c: any, companyId: number): Promise<Co
   };
 }
 
+const startOf = (day: string): string => new Date(`${day}T00:00:00+08:00`).toISOString();
 const clock = (iso: string): string => new Date(Date.parse(iso) + 8 * 3_600_000).toISOString().slice(11, 16);
 
 export async function connectPaymentsDoneToday(c: any, companyId: number, today: string): Promise<TodoDone[]> {
+  if (!mayCloseConnectPayments(c)) return [];
   const { data, error } = await scopeToCompanyId(
     c.get('supabase').from(TABLE).select('id, order_ref, entered_at, entered_by').eq('status', 'needs_manual'), companyId,
-  ).gte('entered_at', new Date(`${today}T00:00:00+08:00`).toISOString()).order('entered_at', { ascending: false }).limit(MOST);
+  ).gte('entered_at', startOf(today)).order('entered_at', { ascending: false }).limit(MOST);
   if (error) throw failed(error);
   const rows = data as Array<{ id: string; order_ref: string | null; entered_at: string; entered_by: number | null }>;
   const names = await namesOf(c.env, rows.map((r) => r.entered_by));
-  const mayUndo = mayCloseConnectPayments(c);
   return rows.map((r) => ({
     key: `connect-payment:${r.id}`,
     text: `Customer payment for ${r.order_ref?.trim() || 'an order with no number'} marked as already entered by ${names.get(Number(r.entered_by)) ?? 'someone no longer listed'}`,
-    je: null, at: clock(r.entered_at), ...(mayUndo ? { connectPaymentId: r.id } : {}),
+    je: null, at: clock(r.entered_at), connectPaymentId: r.id,
   }));
 }
 
@@ -128,9 +129,9 @@ async function setEntered(c: any, entered: boolean): Promise<Response> {
       .eq('id', id).eq('status', 'needs_manual'),
     co.companyId,
   );
-  const { data, error } = await (entered ? write.is('entered_at', null) : write.not('entered_at', 'is', null)).select('id, connect_payment_id, order_ref').maybeSingle();
+  const { data, error } = await (entered ? write.is('entered_at', null) : write.gte('entered_at', startOf(todayMyt()))).select('id, connect_payment_id, order_ref').maybeSingle();
   if (error) return c.json({ error: 'save_failed', message: 'Not saved. Nothing was changed. Please try again.' }, 500);
-  if (!data) return c.json({ error: 'changed', message: 'Somebody has already changed this payment. The list is read again now.' }, 409);
+  if (!data) return c.json({ error: 'changed', message: entered ? 'Somebody has already changed this payment. The list is read again now.' : 'This can be undone only on the day it was pressed, and only once. The list is read again now.' }, 409);
   const row = data as { connect_payment_id: string; order_ref: string | null };
   await writeAudit(c.env, {
     action: entered ? 'connect_payment.already_entered' : 'connect_payment.back_on_list',

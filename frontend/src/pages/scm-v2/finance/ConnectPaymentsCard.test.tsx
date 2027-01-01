@@ -13,7 +13,7 @@ import type { ConnectPayment } from './finance-todo-queries';
 const fetched = vi.mocked(authedFetch);
 const pay = (n: number, over: Partial<ConnectPayment> = {}): ConnectPayment => ({
   id: `p${n}`, orderRef: `SO-${n}`, orderNo: null, customer: 'Test Customer', amountSen: 10_000 * n, paidOn: '2026-12-20', bankRef: `REF${n}`,
-  hasSlip: true, why: 'No sales order has the number the customer gave.', next: 'Find the right order.', since: '2026-12-21', ...over,
+  hasSlip: true, why: 'No sales order in this company has the number the customer gave.', next: 'Find the right order.', since: '2026-12-21', ...over,
 });
 const show = (rows: ConnectPayment[], elsewhere: Array<{ company: string; count: number }> = []) => render(
   <QueryClientProvider client={new QueryClient()}>

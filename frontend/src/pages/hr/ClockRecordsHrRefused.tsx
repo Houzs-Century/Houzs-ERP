@@ -46,7 +46,7 @@ export function ClockRecordsHrRefused({ onOpenDay }: { onOpenDay: (date: string)
             <li key={r.id} className="flex flex-col gap-2 border-t border-border py-2.5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <div className="font-semibold text-ink">
-                  {r.name ? `${r.empNo} ${r.name}` : `${r.empNo} (not in the staff list here)`}
+                  {r.name ? `${r.empNo} ${r.name}` : `${r.empNo} (not clear whose number this is)`}
                   {r.clockIn && <span className="ml-2 font-normal text-ink-secondary">In {formatTimestamp(r.clockIn)}</span>}
                 </div>
                 <p className="text-ink-secondary"><span className="text-ink">{r.why}</span> {r.next}</p>

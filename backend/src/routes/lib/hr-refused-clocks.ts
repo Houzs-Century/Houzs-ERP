@@ -62,7 +62,7 @@ export async function readRefusedClocks(db: DB, companyId: number, now: Date): P
   // company-scope: a row carries no company; inThisCompany keeps it to the staff of the open one
   const rows = await db.execute<Row>(sql`
     SELECT t.id::text AS id, t.item_key, t.reason,
-           (SELECT e.name FROM hr_employees e WHERE e.company_id = ${companyId} AND upper(trim(e.emp_no)) = ${empNoOf} LIMIT 1) AS name
+           (SELECT CASE WHEN count(DISTINCT e.company_id) = 1 THEN min(e.name) END FROM hr_employees e WHERE upper(trim(e.emp_no)) = ${empNoOf}) AS name
       FROM scm.transfer_log t
      WHERE t.transfer = 'hris_clock' AND t.status = 'refused' AND ${inThisCompany(companyId)}
      ORDER BY t.queued_at DESC LIMIT 200`);
