@@ -18,6 +18,7 @@ export interface VpPhotosProblem {
 /** What GET /venture-portal-feed/delivery-photos answers. */
 export interface VpPhotosStatus {
   on: boolean;
+  feedOn: boolean;
   url: string | null;
   urlProblem: string | null;
   summary: {
@@ -48,6 +49,7 @@ export function vpPhotosState(s: VpPhotosStatus): { tone: VpTone; headline: stri
   const last = lastSentAt ? `${held} Last sent ${fmtDateTime(lastSentAt)}.` : null;
   const ready = waitingDeliveries ? `${amount(waitingDeliveries, waitingPhotos)} would be sent.` : null;
   if (!s.on) return { tone: "off", headline: "Off. Nothing is sent", detail: [ready, last].filter(Boolean).join(" ") || null };
+  if (!s.feedOn) return { tone: "bad", headline: "On, but the feed above is off for 2990", detail: "Nothing is sent until that feed is on again." };
   if (!s.url) return { tone: "bad", headline: "On, but there is no address to send to", detail: s.urlProblem ?? "The receiver address is still empty." };
   const refused = notes.filter((n) => n.outcome === "failed").length;
   if (refused) return { tone: "bad", headline: `${many(refused, "delivery was", "deliveries were")} refused by the portal`, detail: last };

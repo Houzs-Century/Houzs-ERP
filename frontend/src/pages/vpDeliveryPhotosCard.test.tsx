@@ -18,7 +18,7 @@ beforeEach(() => {
 });
 
 const photos = (over: Partial<Omit<VpPhotosStatus, "summary">> & { summary?: Partial<VpPhotosStatus["summary"]> } = {}): VpPhotosStatus => ({
-  on: false, url: "https://portal.example/api/erp/v1/delivery-photos", urlProblem: null, canManage: true, ...over,
+  on: false, feedOn: true, url: "https://portal.example/api/erp/v1/delivery-photos", urlProblem: null, canManage: true, ...over,
   summary: { sentDeliveries: 0, sentPhotos: 0, waitingDeliveries: 76, waitingPhotos: 134, lastSentAt: null, notes: [], ...over.summary },
 });
 const notes: VpPhotosStatus["summary"]["notes"] = [
@@ -33,6 +33,7 @@ describe("where the delivery photos stand", () => {
     ["on and sending", photos({ on: true }), "wait", "76 deliveries with 134 photos waiting to be sent"],
     ["on with none waiting", photos({ on: true, summary: { sentDeliveries: 76, sentPhotos: 134, waitingDeliveries: 0, waitingPhotos: 0 } }), "good", "On. No delivery is waiting"],
     ["on with none found", photos({ on: true, summary: { waitingDeliveries: 0, waitingPhotos: 0 } }), "wait", "On. No delivered 2990 sofa with a photo was found"],
+    ["on while the feed itself is off", photos({ on: true, feedOn: false }), "bad", "On, but the feed above is off for 2990"],
     ["on with nowhere to send", photos({ on: true, url: null }), "bad", "On, but there is no address to send to"],
     ["one refused", photos({ on: true, summary: { notes } }), "bad", "1 delivery was refused by the portal"],
   ] as const)("%s", (_name, s, tone, headline) => {
