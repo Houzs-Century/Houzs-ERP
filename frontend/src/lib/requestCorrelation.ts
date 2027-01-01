@@ -51,6 +51,9 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
 const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
+/** True for a request the page sends by itself, such as the sign that someone is online. */
+export const sentByThePage = (input: RequestInfo | URL): boolean =>
+  NOBODY_WAITS_FOR.test(new URL(input instanceof Request ? input.url : input, window.location.href).pathname);
 type End = () => void;
 let requestStarted: (() => End) | null = null;
 const beforeTheMeter = new Set<{ end?: End }>();
@@ -127,12 +130,36 @@ function sendOff(input: RequestInfo | URL, init: RequestInit): () => void {
   };
 }
 
+export const UPGRADE_HEADER = "X-System-Upgrade";
+type Refused = (refused: Response, input: RequestInfo | URL, init: RequestInit) => Promise<Response>;
+let onRefused: Refused | null = null;
+
+/** The maintenance screen loads after the app and takes over what the server refused while it is closed. */
+export function whenRefused(handler: Refused | null): void {
+  onRefused = handler;
+}
+
+/** Refused by the maintenance gate, or asked again after it: neither a fault nor a slow answer. */
+export const aroundUpgrade = (response: Response): boolean => response.headers.has(UPGRADE_HEADER);
+
 /** Fetch one physical attempt. Call it again for a retry to mint a fresh id. */
 export async function correlatedFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const response = await fetchOnce(input, init);
+  return onRefused && aroundUpgrade(response) ? onRefused(response, input, init) : response;
+}
+
+function testerCodeForOtherHost(address: string): string | null {
+  const kept = /(?:^|;\s*)hz_tester=([^;]+)/.exec(document.cookie)?.[1];
+  return kept && new URL(address, window.location.href).origin !== window.location.origin ? decodeURIComponent(kept) : null;
+}
+
+async function fetchOnce(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
   const address = String(input instanceof Request ? input.url : input);
+  const tester = testerCodeForOtherHost(address);
+  if (tester) headers.set("X-Tester-Pass", tester);
   const ended = OWN_REPORT.test(address) ? undefined : countAsRequest();
   const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
   try {

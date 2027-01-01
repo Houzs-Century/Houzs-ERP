@@ -26,7 +26,7 @@ function walk(dir: string): string[] {
 
 /* Files that BUILD a POD_BUCKET key for a writer elsewhere. A writer that calls
    one of these has no template literal of its own to scan. */
-const KEY_HELPER_FILES = ["services/assr.ts", "scm/lib/fleet-coerce.ts"];
+const KEY_HELPER_FILES = ["services/assr.ts", "scm/lib/fleet-coerce.ts", "lib/system-upgrade.ts"];
 const PROJECT_MODULE = "routes/projects.ts";
 const MIME_PREFIX = /^(image|video|audio|application|text)$/;
 

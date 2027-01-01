@@ -233,6 +233,11 @@ const MUST_GATE_MERGE = [
   /* HC-0305: a Finance page set to None must be refused for a full-cohort
      position, while a View cell elsewhere keeps today's write. */
   "tests/fullCohortFinanceMatrix.test.ts",
+  "tests/systemUpgradeGate.test.ts",
+  "tests/keptCalls.test.ts",
+  "src/routes/keptServiceCalls.test.ts",
+  "src/lib/system-upgrade.test.ts",
+  "src/services/heldAnswers.test.ts",
   "tests/sofaAccessoryIngress.test.ts",
   "tests/sofaQuickPickLayouts.test.ts",
   "src/scm/lib/sofa-accessory-order.test.ts",
@@ -240,8 +245,12 @@ const MUST_GATE_MERGE = [
   "tests/sofaComboAccessories.test.ts",
   "tests/sofaLengthPieces.test.ts",
   "tests/migrationNumbers.test.ts",
+  /* 2990's delivery photos go to another system: a name, address or price read into them must stop the merge (owner 2027-01-01). */
+  "tests/venturePortalDeliveryPrivacy.test.ts",
   /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
   "tests/storeReviewLock.test.ts",
+  /* 2990's price list goes to another system and to an AI that talks to customers: a cost read into it must stop the merge (owner 2027-01-01). */
+  "tests/venturePortalRetailNoCost.test.ts",
   "tests/storeReviewSetup.test.mjs",
   /* The store-review copy is signed into by strangers: a setting, outside call or database login that reaches past the copy must stop the merge. */
   "tests/reviewWorker.test.ts",

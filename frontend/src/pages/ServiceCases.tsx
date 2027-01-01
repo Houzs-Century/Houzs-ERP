@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { HubGrid } from "../components/HubGrid";
 import { PageHeader } from "../components/Layout";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { NumberInput } from "../vendor/scm/components/NumberInput";
 import {
   DetailLayout,
@@ -370,7 +371,10 @@ export function ServiceCases() {
       )}
 
       {view === "cases" && (
-        <CasesView showCreate={showCreate} setShowCreate={setShowCreate} />
+        <>
+          {can("service_cases.write") && <KeptAnswersPanel kind="cases" className="mb-3" />}
+          <CasesView showCreate={showCreate} setShowCreate={setShowCreate} />
+        </>
       )}
       {view === "metrics" && <ServiceMetrics />}
       {view === "lead_time" &&

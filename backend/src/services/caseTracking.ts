@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { arrivedAt } from "../lib/kept-arrival";
 import { generateToken, isoIn } from "./auth";
 import { cleanPhone } from "./autocount";
 import { normalizePhone } from "../scm/shared/phone";
@@ -9,6 +10,7 @@ import {
 
 
 export const CUSTOMER_TTL_SECONDS = 60 * 30;
+const EXPIRED_LINK_KEPT_MS = 7 * 24 * 60 * 60_000;
 export const PERMANENT_EXPIRES_AT = "9999-12-31T23:59:59.000Z";
 
 export type TrackSource = "customer" | "staff" | "sales";
@@ -185,10 +187,12 @@ export async function resolveTrackToken(
     }>();
   if (!row) return null;
   if (row.revoked_at) return null;
-  if (row.expires_at < new Date().toISOString()) {
-    await env.DB.prepare(`DELETE FROM case_track_tokens WHERE token = ?`)
-      .bind(token)
-      .run();
+  if (row.expires_at < arrivedAt(env).toISOString()) {
+    if (Date.parse(row.expires_at) < Date.now() - EXPIRED_LINK_KEPT_MS) {
+      await env.DB.prepare(`DELETE FROM case_track_tokens WHERE token = ?`)
+        .bind(token)
+        .run();
+    }
     return null;
   }
   return {

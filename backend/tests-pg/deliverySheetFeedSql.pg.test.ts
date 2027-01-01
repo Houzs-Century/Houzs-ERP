@@ -29,6 +29,7 @@ import {
   FEED_SINCE_SQL,
   feedFullByDocNosSql,
   feedLinesSql,
+  changedLaterSql,
   updateFromSheetSql,
   toSheetRecord,
   type FeedHeadRow,
@@ -323,6 +324,23 @@ describePg('HC Delivery sheet feed SQL — real Postgres', () => {
     expect(rec.SalesAgent).toBeTruthy();
     const recSg = toSheetRecord(sg!, []);
     expect(recSg).toMatchObject({ DocNo: 'HC-SO-2609-078', Region: 'SG', Remark2: 'READY (PARTIAL)', SalesLocation: 'SRW' });
+  });
+
+  test('an edit kept during maintenance: only a later change of the same two fields counts', async () => {
+    await sql.unsafe(`CREATE TABLE IF NOT EXISTS scm.mfg_so_audit_log (so_doc_no text, field_changes jsonb, created_at timestamptz)`);
+    const at = '2030-03-01T16:00:00.000Z';
+    await sql.unsafe(`INSERT INTO scm.mfg_so_audit_log VALUES
+      ('HC-SO-013495', '[{"field":"note"}]', '2030-03-01T17:00:00Z'),
+      ('HC-SO-013495', '[{"field":"customerDeliveryDate"}]', '2030-03-01T15:00:00Z'),
+      ('HC-SO-2609-078', '[{"field":"remark4"}]', '2030-03-01T17:00:00Z')`);
+    const ask = () => sql.unsafe(toPgPlaceholders(changedLaterSql(2)), ['SO-013495', 'HC-SO-2609-078', 1, at] as never[]);
+    try {
+      expect((await ask()).map((r) => r.sheet_doc_no)).toEqual(['HC-SO-2609-078']);
+      await sql.unsafe(`INSERT INTO scm.mfg_so_audit_log VALUES ('HC-SO-013495', '[{"field":"customer_delivery_date"}]', '2030-03-01T18:00:00Z')`);
+      expect((await ask()).map((r) => r.sheet_doc_no).sort()).toEqual(['HC-SO-2609-078', 'SO-013495']);
+    } finally {
+      await sql.unsafe('DROP TABLE scm.mfg_so_audit_log');
+    }
   });
 
   test('the write leg: found by the AutoCount number, keeps what the sheet did not send, moves the order forward', async () => {

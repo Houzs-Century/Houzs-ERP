@@ -10257,6 +10257,18 @@
   "POST /api/scm/payment-vouchers/print-bundle": {
    "tier": "never",
    "reason": "it only puts files together to print: print them on the Payment Vouchers screen"
+  },
+  "POST /api/scm/kept-answers/:id/:how{again|settled}": {
+   "tier": "never",
+   "reason": "a person settles the customer answers kept during maintenance on the Sales Orders screen"
+  },
+  "POST /api/system-upgrade/service-calls/:id/:how{again|settled}": {
+   "tier": "never",
+   "reason": "a person settles what came in for service cases during maintenance on the Service Cases screen"
+  },
+  "POST /api/system-upgrade/clock-ins/done": {
+   "tier": "never",
+   "reason": "HR clears the list of clock-ins pressed during maintenance on the Attendance screen"
   }
  }
 }
