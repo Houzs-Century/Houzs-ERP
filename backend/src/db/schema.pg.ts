@@ -309,7 +309,7 @@ export const sales_orders = pgTable("sales_orders", {
   sales_location: text("sales_location"),
   sales_agent: text("sales_agent"),
   region: text("region"),
-  local_total: integer("local_total"),
+  local_total: numeric("local_total", { precision: 14, scale: 2, mode: "number" }),
   balance: integer("balance"),
   remark2: text("remark2"),
   remark3: text("remark3"),
@@ -428,7 +428,7 @@ export const purchase_order_docs = pgTable("purchase_order_docs", {
   cancelled: integer("cancelled"),
   doc_status: text("doc_status"),
   final_total: integer("final_total"),
-  local_ex_tax: integer("local_ex_tax"),
+  local_ex_tax: numeric("local_ex_tax", { precision: 14, scale: 2, mode: "number" }),
   currency_code: text("currency_code"),
   updated_at: text("updated_at"),
 });
@@ -436,9 +436,9 @@ export const purchase_order_docs = pgTable("purchase_order_docs", {
 export const project_finance = pgTable("project_finance", {
   project_id: integer("project_id").primaryKey(),
   rental: integer("rental"),
-  total_sales: integer("total_sales"),
-  contractor_cost: integer("contractor_cost"),
-  license_fee: integer("license_fee"),
+  total_sales: numeric("total_sales", { precision: 14, scale: 2, mode: "number" }),
+  contractor_cost: numeric("contractor_cost", { precision: 14, scale: 2, mode: "number" }),
+  license_fee: numeric("license_fee", { precision: 14, scale: 2, mode: "number" }),
   updated_at: text("updated_at"),
 });
 
@@ -1565,7 +1565,7 @@ export const project_finance_lines = pgTable("project_finance_lines", {
   kind: text("kind").notNull(),
   category: text("category"),
   description: text("description"),
-  amount: integer("amount"),
+  amount: numeric("amount", { precision: 14, scale: 2, mode: "number" }),
   occurred_at: text("occurred_at"),
   notes: text("notes"),
   r2_key: text("r2_key"),

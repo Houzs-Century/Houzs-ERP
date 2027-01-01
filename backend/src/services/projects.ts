@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { exactMoneyRow } from "../db/exact-money";
 import { recomputeAutoCostLines } from "./projectCostRates";
 import { isSensitiveChecklistItem, isSetupDismantleSection } from "./pmsAccess";
 import { todayMyt } from "../scm/lib/my-time";
@@ -593,7 +594,8 @@ export async function getProjectDetail(env: Env, id: number, companyId?: number)
       `SELECT * FROM project_finance WHERE project_id = ?`
     )
       .bind(id)
-      .first<any>(),
+      .first<any>()
+      .then((row) => exactMoneyRow(row, FINANCE_MONEY_FIELDS)),
     env.DB.prepare(
       `SELECT c.*, u.name as owner_name, uc.name as completed_by_name
          FROM project_checklist c
@@ -1700,7 +1702,7 @@ export async function listProjects(env: Env, f: ListProjectsFilters) {
             p.pic_id, pic.name as pic_name, pic.phone as pic_phone,
             p.created_by, cb.name as created_by_name,
             et.name as event_type_name,
-            pf.rental, pf.total_sales, pf.contractor_cost,
+            pf.rental, CAST(pf.total_sales AS DOUBLE PRECISION) AS total_sales, CAST(pf.contractor_cost AS DOUBLE PRECISION) AS contractor_cost,
             -- Ledger-derived per-category finance sums (whole RM integers).
             -- One grouped scan of the lines joined once (fl below), never a
             -- per-row fetch. Mirrors the category buckets the Finance tab uses
@@ -1766,13 +1768,13 @@ export async function listProjects(env: Env, f: ListProjectsFilters) {
        LEFT JOIN project_finance pf ON pf.project_id = p.id
        LEFT JOIN (
               SELECT l.project_id,
-                     SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' THEN l.amount ELSE 0 END) as fin_revenue,
-                     SUM(CASE WHEN l.kind = 'cost' AND l.category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') THEN l.amount ELSE 0 END) as fin_cogs,
-                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_matt_sofa' THEN l.amount ELSE 0 END) as fin_cogs_matt_sofa,
-                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_bedframe' THEN l.amount ELSE 0 END) as fin_cogs_bedframe,
-                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_accessories' THEN l.amount ELSE 0 END) as fin_cogs_accessories,
-                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN l.amount ELSE 0 END) as fin_rental,
-                     SUM(CASE WHEN l.kind = 'cost' THEN l.amount ELSE 0 END) as fin_total_cost
+                     SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_revenue,
+                     SUM(CASE WHEN l.kind = 'cost' AND l.category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_cogs,
+                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_matt_sofa' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_cogs_matt_sofa,
+                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_bedframe' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_cogs_bedframe,
+                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'cogs_accessories' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_cogs_accessories,
+                     SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_rental,
+                     SUM(CASE WHEN l.kind = 'cost' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END) as fin_total_cost
                 FROM project_finance_lines l
                WHERE l.archived_at IS NULL
                GROUP BY l.project_id
@@ -1802,6 +1804,7 @@ const FINANCE_FIELDS = [
   "deposit_paid", "deposit_refund", "misc_cost",
   "total_sales", "notes",
 ] as const;
+const FINANCE_MONEY_FIELDS = FINANCE_FIELDS.filter((k) => k !== "notes");
 
 export async function patchFinance(
   env: Env,
@@ -2426,7 +2429,7 @@ export async function archiveLedgerLine(env: Env, lineId: number, userId: number
 
 export async function syncFinanceRollup(env: Env, projectId: number) {
   const sums = await env.DB.prepare(
-    `SELECT kind, category, COALESCE(SUM(amount), 0) as total
+    `SELECT kind, category, COALESCE(SUM(CAST(amount AS DOUBLE PRECISION)), 0) as total
        FROM project_finance_lines
       WHERE project_id = ? AND archived_at IS NULL
       GROUP BY kind, category`
@@ -2781,7 +2784,7 @@ export async function listLedgerLines(env: Env, projectId: number) {
   )
     .bind(projectId)
     .all();
-  return rows.results ?? [];
+  return (rows.results ?? []).map((row) => exactMoneyRow(row, ["amount"]));
 }
 
 export async function deleteChecklistItem(env: Env, itemId: number, userId: number) {
