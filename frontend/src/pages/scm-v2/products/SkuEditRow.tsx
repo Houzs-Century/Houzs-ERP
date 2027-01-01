@@ -290,7 +290,7 @@ export const ProductRow = memo(({
               <td key={s} className={sen ? styles.price : styles.priceEmpty}>
                 {editMode ? (
                   <PriceInput
-                    key={tier}
+                    key={`${tier}-${sen ?? ''}`}
                     valueSen={sen}
                     baselineSen={baselineSen}
                     onCommit={(v) => updateSofaCell(s, v)}
@@ -321,6 +321,7 @@ export const ProductRow = memo(({
           <td className={baseSen ? styles.price : styles.priceEmpty}>
             {editMode ? (
               <PriceInput
+                key={`base-${baseSen ?? ''}`}
                 valueSen={baseSen}
                 onCommit={(v) => onStage(row.id, { basePriceSen: v })}
               />

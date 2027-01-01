@@ -877,7 +877,7 @@ const SkuMasterTab = () => {
       }</div>
 
       {editMode && (
-      <div className={styles.tableCard}>
+      <div className={styles.tableCard} inert={savingEdits}>
         <div className={styles.skuScroll}>
         <table className={`${styles.table} ${styles.tableCompact}`}>
           <thead>

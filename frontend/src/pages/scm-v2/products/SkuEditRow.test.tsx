@@ -206,6 +206,23 @@ describe('Cost % on the edit row', () => {
 });
 
 describe('two people on one product', () => {
+  it.each(['sofa', 'mattress'] as const)('a price somebody else saved shows after the list is read again, and leaving the %s cell does not put the old one back', (view) => {
+    const reread: MfgProductRow = { ...baseRow, base_price_sen: 110000, seat_height_prices: upsertHeightTier(baseRow.seat_height_prices, '24', 'PRICE_2', 110000) };
+    const staged: ProductEditPatch[] = [];
+    const table = (row: MfgProductRow) => (
+      <table><tbody>
+        <ProductRow row={row} editMode isSofaView={view === 'sofa'} isMattressView={view === 'mattress'} sofaSizes={['24']} tier="PRICE_2"
+          selected={false} onToggleSelected={() => {}} brandingPool={[]} onStage={(id, patch) => { staged.push(stageRowEdit({}, row, id, patch)[id] ?? {}); }} />
+      </tbody></table>
+    );
+    const { rerender } = render(table(baseRow));
+    rerender(table(reread));
+    const cell = screen.getByRole('spinbutton');
+    fireEvent.blur(cell);
+    expect(cell).toHaveValue(1100);
+    expect(staged).toEqual([{}]);
+  });
+
   const seats = baseRow.seat_height_prices ?? [];
   const typed = upsertHeightTier(seats, '24', 'PRICE_2', 120000);
 
