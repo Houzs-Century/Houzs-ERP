@@ -81,6 +81,10 @@ describe.each([["desktop", VpDeliveryPhotosCard], ["phone", MobileVpDeliveryPhot
     expect(again).toHaveLength(2);
     await user.click(again[0]!);
     expect(apiPost).toHaveBeenCalledWith(`${VP_PHOTOS_PATH}/do-1/resend`, {});
+    expect((await screen.findByRole("status")).textContent).toContain("within five minutes");
+    cleanup();
+    await show(photos({ summary: { notes } })).click((await screen.findAllByRole("button", { name: "Send again" }))[0]!);
+    expect((await screen.findByRole("status")).textContent).toContain("once this is turned on");
   });
 
   it("shows a refused save, and offers another try when it cannot be read", async () => {

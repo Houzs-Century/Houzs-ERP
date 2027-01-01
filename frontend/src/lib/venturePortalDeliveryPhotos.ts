@@ -90,10 +90,12 @@ export function useVpPhotos() {
     ? { tone: "good", text: "On. The first deliveries leave within five minutes." }
     : { tone: "off", text: "Off. Nothing more is sent. What the portal already holds stays there." }), [run]);
 
-  const resend = useCallback((p: VpPhotosProblem) => run(`row:${p.deliveryId}`, () => api.post(`${VP_PHOTOS_PATH}/${p.deliveryId}/resend`, {}),
-    { tone: "good", text: `${p.doNo} will be sent again within five minutes.` }), [run]);
-
   const data = status.data && "summary" in status.data ? status.data : null;
+  const on = data?.on ?? false;
+  const resend = useCallback((p: VpPhotosProblem) => run(`row:${p.deliveryId}`, () => api.post(`${VP_PHOTOS_PATH}/${p.deliveryId}/resend`, {}), on
+    ? { tone: "good", text: `${p.doNo} will be sent again within five minutes.` }
+    : { tone: "off", text: `${p.doNo} will be sent again once this is turned on.` }), [run, on]);
+
   const problem = data || status.loading ? null : status.error ?? "no answer";
   return { data, problem, reload, busy, asking, setAsking, note, turn, resend };
 }
