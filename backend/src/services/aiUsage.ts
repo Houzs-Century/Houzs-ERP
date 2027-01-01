@@ -15,10 +15,11 @@ import { resolveDatabaseUrl } from "../db/pg";
 import { activeCompanyId, type CompanyScopeCtx } from "../scm/lib/companyScope";
 import { USD_TO_MYR_EST, mytDate, mytMonth, mytMonthRangeUtc, taskFamily } from "./agent-console";
 
-export interface ModelPrice { input: number; output: number; cacheRead: number; cacheWrite: number }
+export interface ModelPrice { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number }
 export const AI_PRICES_USD_PER_MTOK: Record<string, ModelPrice> = {
-  "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
-  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75, cacheWrite1h: 6 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 },
+  "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25, cacheWrite1h: 2 },
 };
 const DEFAULT_PRICE_MODEL = "claude-sonnet-4-6";
 
@@ -26,18 +27,28 @@ export interface TokenCounts {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /** Every cache write, 5-minute and 1-hour together. */
   cacheWriteTokens: number;
+  /** The 1-hour part of cacheWriteTokens. */
+  cacheWrite1hTokens: number;
+}
+
+/** Anthropic answers with the dated name (claude-haiku-4-5-20251001), priced as the plain one. */
+function priceOf(model: string): ModelPrice {
+  return AI_PRICES_USD_PER_MTOK[model.replace(/-\d{8}$/, "")] ?? AI_PRICES_USD_PER_MTOK[DEFAULT_PRICE_MODEL];
 }
 
 /** Anthropic reports input, cache-read and cache-write tokens as DISJOINT
  *  counts (input_tokens excludes both cache kinds), so each is priced once. */
 export function costUsd(model: string, t: TokenCounts): number {
-  const p = AI_PRICES_USD_PER_MTOK[model] ?? AI_PRICES_USD_PER_MTOK[DEFAULT_PRICE_MODEL];
+  const p = priceOf(model);
+  const write1h = Math.min(t.cacheWrite1hTokens, t.cacheWriteTokens);
   return (
     (t.inputTokens * p.input +
       t.outputTokens * p.output +
       t.cacheReadTokens * p.cacheRead +
-      t.cacheWriteTokens * p.cacheWrite) /
+      (t.cacheWriteTokens - write1h) * p.cacheWrite +
+      write1h * p.cacheWrite1h) /
     1_000_000
   );
 }
@@ -105,6 +116,7 @@ export interface AiUsageRow {
   output_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  cache_write_1h_tokens: number;
   ok: boolean;
   error: string | null;
   http_status: number | null;
@@ -132,7 +144,9 @@ export function aiUsageRow(
   const apiError = json?.error as { type?: string; message?: string } | undefined;
   const ok = httpStatus !== null && httpStatus >= 200 && httpStatus < 300 && json !== null && !apiError;
   const usage = (json?.usage ?? {}) as Record<string, unknown>;
-  const n = (k: string) => Math.max(0, Math.round(Number(usage[k]) || 0));
+  const count = (v: unknown) => Math.max(0, Math.round(Number(v) || 0));
+  const n = (k: string) => count(usage[k]);
+  const byTtl = (usage.cache_creation ?? {}) as Record<string, unknown>;
 
   let error: string | null = null;
   if (!ok) {
@@ -152,6 +166,7 @@ export function aiUsageRow(
     output_tokens: n("output_tokens"),
     cache_read_tokens: n("cache_read_input_tokens"),
     cache_write_tokens: n("cache_creation_input_tokens"),
+    cache_write_1h_tokens: count(byTtl.ephemeral_1h_input_tokens),
     ok,
     error,
     http_status: httpStatus,
@@ -163,12 +178,12 @@ async function insertRow(env: Env, row: AiUsageRow): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO public.ai_usage_events
        (feature, company_id, user_id, model, input_tokens, output_tokens,
-        cache_read_tokens, cache_write_tokens, ok, error, http_status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, ok, error, http_status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
       row.feature, row.company_id, row.user_id, row.model,
-      row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens,
+      row.input_tokens, row.output_tokens, row.cache_read_tokens, row.cache_write_tokens, row.cache_write_1h_tokens,
       row.ok, row.error, row.http_status,
     )
     .run();
@@ -320,6 +335,7 @@ export function buildAiUsageReport(input: {
             outputTokens: r.tokensOut,
             cacheReadTokens: 0,
             cacheWriteTokens: 0,
+            cacheWrite1hTokens: 0,
           }))
       : input.events.filter((r) => r.month === month);
 
@@ -331,7 +347,7 @@ export function buildAiUsageReport(input: {
       total += rm;
       const f = features.get(r.feature) ?? {
         feature: r.feature, calls: 0, failures: 0, rm: 0,
-        inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+        inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0,
       };
       f.calls += r.calls;
       f.failures += r.failures;
@@ -339,6 +355,7 @@ export function buildAiUsageReport(input: {
       f.outputTokens += r.outputTokens;
       f.cacheReadTokens += r.cacheReadTokens;
       f.cacheWriteTokens += r.cacheWriteTokens;
+      f.cacheWrite1hTokens += r.cacheWrite1hTokens;
       f.rm += rm;
       features.set(r.feature, f);
       const key = String(r.companyId);
@@ -394,7 +411,8 @@ export async function loadAiUsageReport(env: Env, monthCount: number, now: Date)
            coalesce(sum(e.input_tokens), 0) AS input_tokens,
            coalesce(sum(e.output_tokens), 0) AS output_tokens,
            coalesce(sum(e.cache_read_tokens), 0) AS cache_read_tokens,
-           coalesce(sum(e.cache_write_tokens), 0) AS cache_write_tokens
+           coalesce(sum(e.cache_write_tokens), 0) AS cache_write_tokens,
+           coalesce(sum(e.cache_write_1h_tokens), 0) AS cache_write_1h_tokens
       FROM public.ai_usage_events e
       LEFT JOIN public.companies co ON co.id = e.company_id
      WHERE e.created_at >= ${startIso}::timestamptz AND e.created_at < ${endIso}::timestamptz
@@ -425,6 +443,7 @@ export async function loadAiUsageReport(env: Env, monthCount: number, now: Date)
       outputTokens: num(r.output_tokens),
       cacheReadTokens: num(r.cache_read_tokens),
       cacheWriteTokens: num(r.cache_write_tokens),
+      cacheWrite1hTokens: num(r.cache_write_1h_tokens),
     })),
     agentRuns: [...runs].map((r) => ({
       month: String(r.month),
