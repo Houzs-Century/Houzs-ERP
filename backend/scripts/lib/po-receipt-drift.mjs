@@ -8,19 +8,21 @@ export const PO_DRIFT_RULES = [
     label: 'line(s) of a purchase order brought in from AutoCount on the changeover day, received quantity copied from the book, never received in the ERP',
     where: 'backend/src/services/nightlyIntegrity.ts PO_CUTOVER_END_MS; docs/autocount-remigration-runbook.md 5.4',
     limit: 109,
+    unitLimit: 573,
   },
   {
     key: 'repair_return_received_back',
     label: 'line(s) received again after a repair return to the supplier',
     where: 'docs/modules/purchase-return.md: a repair is outside returned_qty, comes back as an ordinary receipt, and the return stays POSTED',
     limit: 2,
+    unitLimit: 2,
   },
 ];
 
 export const PO_DRIFT_SQL = `
 WITH receipts AS (
   SELECT gi.purchase_order_item_id AS poi_id,
-         COALESCE(SUM(GREATEST(0, COALESCE(gi.qty_accepted, 0) - COALESCE(gi.returned_qty, 0)))
+         COALESCE(SUM(GREATEST(0, COALESCE(gi.qty_accepted, 0) - GREATEST(0, COALESCE(gi.returned_qty, 0) - COALESCE(gi.returned_closed_qty, 0))))
            FILTER (WHERE g.status::text NOT IN ('CANCELLED', 'DRAFT')), 0)::int AS live,
          COUNT(*) FILTER (WHERE g.migrated_no_stock IS NOT TRUE)::int AS erp_receipts
     FROM scm.grn_items gi
@@ -52,7 +54,7 @@ WITH receipts AS (
 )
 SELECT d.*,
        COALESCE(rp.units, 0) AS repair_units,
-       COALESCE((SELECT SUM(GREATEST(0, COALESCE(gi.qty_accepted, 0) - COALESCE(gi.returned_qty, 0)))
+       COALESCE((SELECT SUM(GREATEST(0, COALESCE(gi.qty_accepted, 0) - GREATEST(0, COALESCE(gi.returned_qty, 0) - COALESCE(gi.returned_closed_qty, 0))))
                    FROM scm.grn_items gi
                    JOIN scm.grns g ON g.id = gi.grn_id
                   WHERE gi.purchase_order_item_id = d.id
@@ -67,7 +69,7 @@ export function classifyPoDrift(r) {
   const stored = Number(r.stored), live = Number(r.live), ordered = Number(r.ordered);
   if (stored > live) {
     const atCutover = new Date(r.po_created_at).getTime() < PO_CUTOVER_END_MS;
-    return r.from_autocount && atCutover && Number(r.erp_receipts) === 0 && stored <= ordered
+    return r.from_autocount && atCutover && Number(r.erp_receipts) === 0 && stored === ordered
       ? 'autocount_cutover' : null;
   }
   const extra = live - stored;
@@ -75,4 +77,4 @@ export function classifyPoDrift(r) {
     ? 'repair_return_received_back' : null;
 }
 
-export const judgePoDrift = (rows) => judgeKnown({ rows, rules: PO_DRIFT_RULES, classify: classifyPoDrift });
+export const judgePoDrift = (rows) => judgeKnown({ rows, rules: PO_DRIFT_RULES, classify: classifyPoDrift, unitsOf: (r) => Math.abs(Number(r.stored) - Number(r.live)) });

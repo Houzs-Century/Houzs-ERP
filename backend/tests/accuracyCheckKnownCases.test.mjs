@@ -4,11 +4,13 @@ import { LOCATION_REQUIRED_COMPANY_CODES as GATE_CODES } from '../src/scm/lib/so
 import { growthAlarm, judgeKnown, knownLines } from '../scripts/lib/known-allowed.mjs';
 import { PO_CUTOVER_END_MS, PO_DRIFT_RULES, judgePoDrift } from '../scripts/lib/po-receipt-drift.mjs';
 import {
-  LOCATION_REQUIRED_COMPANY_CODES, NO_ORDER_RULES, NO_WAREHOUSE_RULES, ORPHAN_RULES,
+  LOCATION_REQUIRED_COMPANY_CODES, REVIEWED_UNTIL_MS, NO_ORDER_RULES, NO_WAREHOUSE_RULES, ORPHAN_RULES,
   judgeNoOrder, judgeNoWarehouse, judgeOrphans,
 } from '../scripts/lib/do-link-orphans.mjs';
 import { SKU_DELETED_RULE, verdict } from '../scripts/lib/retail-price-sentinel.mjs';
 
+const REVIEWED = new Date(REVIEWED_UNTIL_MS).toISOString();
+const LATER = new Date(REVIEWED_UNTIL_MS + 1).toISOString();
 const copies = (row, n) => Array.from({ length: n }, () => row);
 const limitOf = (rules, key) => rules.find((r) => r.key === key).limit;
 const only = (result, key) => {
@@ -59,6 +61,7 @@ describe('purchase order received quantity', () => {
     ['an ERP order', { ...copied, from_autocount: false }],
     ['an order brought in after the changeover day', { ...copied, po_created_at: '2026-08-29T00:00:01+08:00' }],
     ['a changeover line the ERP received itself', { ...copied, erp_receipts: 1 }],
+    ['a changeover line holding less than was ordered', { ...copied, stored: 3 }],
     ['a changeover line holding more than was ordered', { ...copied, stored: 5 }],
     ['receipts the order never counted', { ...copied, stored: 0, live: 1, erp_receipts: 1 }],
     ['a second receipt with no repair return', { ...repaired, repair_units: 0, received_after_repair: 0 }],
@@ -72,13 +75,21 @@ describe('purchase order received quantity', () => {
     growsPastLimit(judgePoDrift, PO_DRIFT_RULES, 'autocount_cutover', copied);
     growsPastLimit(judgePoDrift, PO_DRIFT_RULES, 'repair_return_received_back', repaired);
   });
+
+  it('is red when a known line drifts further while the number of lines stays the same', () => {
+    const { unitLimit } = PO_DRIFT_RULES.find((r) => r.key === 'autocount_cutover');
+    const at = { ...copied, ordered: unitLimit, stored: unitLimit, live: 0 };
+    expect(judgePoDrift([at]).grew).toEqual([]);
+    const [further] = judgePoDrift([{ ...at, ordered: unitLimit + 1, stored: unitLimit + 1 }]).grew;
+    expect(growthAlarm(further)).toContain(`${unitLimit + 1} units, limit ${unitLimit}`);
+  });
 });
 
 describe('delivery lines and their sales order', () => {
-  const lost = { company_code: 'HOUZS', order_exists: true, item_on_order: true, order_line_open: true, order_line_deleted: false };
+  const lost = { written_at: REVIEWED, company_code: 'HOUZS', order_exists: true, item_on_order: true, order_line_open: true, order_line_deleted: false };
   const adHoc = { ...lost, item_on_order: false, order_line_open: false };
   const covered = { ...lost, order_line_open: false };
-  const sofa = { company_code: '2990', item_group: 'sofa', one_batch: true };
+  const sofa = { written_at: REVIEWED, made_for_order: false, company_code: '2990', item_group: 'sofa', one_batch: true };
 
   it('knows the demo company, an item the order never had, and a line already delivered', () => {
     only(judgeOrphans([{ ...lost, company_code: 'DEMO' }]), 'demo_company');
@@ -97,9 +108,15 @@ describe('delivery lines and their sales order', () => {
 
   it('knows a sofa set from one batch, and nothing else, without a sales order', () => {
     only(judgeNoOrder([sofa]), 'sofa_from_one_batch');
-    for (const row of [{ ...sofa, one_batch: false }, { ...sofa, item_group: 'mattress' }, { ...sofa, item_group: null }]) {
+    for (const row of [{ ...sofa, one_batch: false }, { ...sofa, item_group: 'mattress' }, { ...sofa, item_group: null }, { ...sofa, made_for_order: true }]) {
       expect(judgeNoOrder([row]).fresh).toEqual([row]);
     }
+  });
+
+  it('a case written after the review is red even when an old one has cleared', () => {
+    for (const row of [adHoc, covered]) expect(judgeOrphans([{ ...row, written_at: LATER }]).fresh).toHaveLength(1);
+    expect(judgeOrphans([{ ...adHoc, written_at: null }]).fresh).toHaveLength(1);
+    expect(judgeNoOrder([{ ...sofa, written_at: LATER }]).fresh).toHaveLength(1);
   });
 
   it('is red when a known group grows', () => {
@@ -112,8 +129,8 @@ describe('delivery lines and their sales order', () => {
 });
 
 describe('goods lines with no warehouse', () => {
-  const noState = { company_code: '2990', has_state: false, has_location: false, order_has_warehouse: false };
-  const fromOrder = { company_code: '2990', has_state: true, has_location: true, order_has_warehouse: true };
+  const noState = { written_at: REVIEWED, other_line_has_warehouse: false, company_code: '2990', has_state: false, has_location: false, order_has_warehouse: false };
+  const fromOrder = { written_at: REVIEWED, company_code: '2990', has_state: true, has_location: true, order_has_warehouse: true };
 
   it('knows an order that needs no State, and a line that takes its order\'s warehouse', () => {
     only(judgeNoWarehouse([noState]), 'order_without_state');
@@ -125,9 +142,14 @@ describe('goods lines with no warehouse', () => {
     ['a Houzs order with no State', { ...noState, company_code: 'HOUZS' }],
     ['an order with no company', { ...noState, company_code: null }],
     ['a State that gives no warehouse', { ...noState, has_state: true }],
+    ['a line whose order has a warehouse on another line', { ...noState, other_line_has_warehouse: true }],
     ['a location that is no warehouse', { ...noState, has_location: true }],
   ])('is red for %s', (_name, row) => {
     expect(judgeNoWarehouse([row]).fresh).toEqual([row]);
+  });
+
+  it('a case written after the review is red even when an old one has cleared', () => {
+    for (const row of [noState, fromOrder]) expect(judgeNoWarehouse([{ ...row, written_at: LATER }]).fresh).toHaveLength(1);
   });
 
   it('is red when a known group grows', () => {

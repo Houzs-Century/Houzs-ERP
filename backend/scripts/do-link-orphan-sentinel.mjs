@@ -184,8 +184,8 @@ try {
   }
   if (noWarehouse.fresh.length > 0) {
     alarms.push(
-      `${noWarehouse.fresh.length} goods line(s) have no warehouse and their order gives none (listed above). ` +
-      `They can never be allocated stock. Grep the Worker log for [null-warehouse]: it names the write path, the document and the item.`,
+      `${noWarehouse.fresh.length} goods line(s) have no warehouse and no reviewed case covers them (listed above). ` +
+      `If their order gives no warehouse either, they can never be allocated stock. Grep the Worker log for [null-warehouse]: it names the write path, the document and the item.`,
     );
   }
   if (noOrder.fresh.length > 0) {

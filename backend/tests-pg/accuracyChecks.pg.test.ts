@@ -12,18 +12,18 @@ let sql: Sql;
 const TABLES = `
   CREATE TABLE public.companies (id bigint, code text);
   CREATE TABLE scm.purchase_orders (id text, company_id bigint, po_number text, status text, linked_ac_docno text, created_at timestamptz);
-  CREATE TABLE scm.purchase_order_items (id text, purchase_order_id text, qty int, received_qty int, linked_ac_dtlkey bigint);
+  CREATE TABLE scm.purchase_order_items (id text, purchase_order_id text, qty int, received_qty int, linked_ac_dtlkey bigint, so_item_id text);
   CREATE TABLE scm.grns (id text, status text, migrated_no_stock boolean DEFAULT false, created_at timestamptz);
-  CREATE TABLE scm.grn_items (id text, grn_id text, purchase_order_item_id text, qty_accepted int, returned_qty int DEFAULT 0);
+  CREATE TABLE scm.grn_items (id text, grn_id text, purchase_order_item_id text, qty_accepted int, returned_qty int DEFAULT 0, returned_closed_qty int DEFAULT 0);
   CREATE TABLE scm.purchase_returns (id text, kind text, status text, created_at timestamptz);
   CREATE TABLE scm.purchase_return_items (purchase_return_id text, grn_item_id text, qty_returned int);
   CREATE TABLE scm.delivery_orders (id text, company_id bigint, do_number text, so_doc_no text, status text);
-  CREATE TABLE scm.delivery_order_items (delivery_order_id text, so_item_id text, item_code text, qty int, item_group text);
+  CREATE TABLE scm.delivery_order_items (delivery_order_id text, so_item_id text, item_code text, qty int, item_group text, created_at timestamptz DEFAULT '2026-12-01');
   CREATE TABLE scm.mfg_sales_orders (doc_no text, company_id bigint, customer_state text, sales_location text, status text);
-  CREATE TABLE scm.mfg_sales_order_items (id text, doc_no text, item_code text, qty int, item_group text, warehouse_id text, cancelled boolean DEFAULT false);
+  CREATE TABLE scm.mfg_sales_order_items (id text, doc_no text, item_code text, qty int, item_group text, warehouse_id text, cancelled boolean DEFAULT false, created_at timestamptz DEFAULT '2026-12-01');
   CREATE TABLE scm.mfg_so_item_deletions (doc_no text, item_code text);
   CREATE TABLE scm.inventory_movements (id text, source_doc_type text, source_doc_id text, item_code text);
-  CREATE TABLE scm.inventory_lot_consumptions (movement_id text, lot_id text);
+  CREATE TABLE scm.inventory_lot_consumptions (movement_id text, lot_id text, qty_consumed int DEFAULT 1);
   CREATE TABLE scm.inventory_lots (id text, batch_no text);
   CREATE TABLE scm.warehouses (company_id bigint, code text, name text);
   INSERT INTO public.companies VALUES (1, 'HOUZS'), (2, '2990'), (5, 'DEMO');
@@ -80,6 +80,17 @@ describePg('the accuracy checks, against real Postgres', () => {
     expect(await po()).toEqual({ fresh: 2 });
   });
 
+  test('a return the supplier will not replace still counts as received', async () => {
+    await sql.unsafe(`
+      INSERT INTO scm.purchase_orders VALUES ('p1', 2, 'PO-1', 'RECEIVED', NULL, '2026-12-01');
+      INSERT INTO scm.purchase_order_items VALUES ('l1', 'p1', 2, 2, NULL);
+      INSERT INTO scm.grns VALUES ('g1', 'POSTED', false, '2026-12-02');
+      INSERT INTO scm.grn_items VALUES ('gi1', 'g1', 'l1', 2, 1, 1);`);
+    expect(await po()).toEqual({ fresh: 0 });
+    await sql`UPDATE scm.purchase_order_items SET received_qty = 1`;
+    expect(await po()).toEqual({ fresh: 1 });
+  });
+
   test('a repair received back is known only while the repair return is live', async () => {
     await sql.unsafe(`
       INSERT INTO scm.purchase_orders VALUES ('p1', 1, 'PO-1', 'RECEIVED', NULL, '2026-09-07');
@@ -125,6 +136,19 @@ describePg('the accuracy checks, against real Postgres', () => {
       await sql`UPDATE scm.inventory_lot_consumptions SET lot_id = ${lot} WHERE movement_id = 'm2'`;
       expect(await noOrder()).toEqual({ fresh: 2 });
     }
+    await sql`UPDATE scm.inventory_lot_consumptions SET lot_id = 'b' WHERE movement_id = 'm2'`;
+    await sql`UPDATE scm.delivery_order_items SET qty = 2 WHERE item_code = 'S-R'`;
+    expect(await noOrder()).toEqual({ fresh: 1, sofa_from_one_batch: 1 });
+    await sql`UPDATE scm.delivery_order_items SET qty = 1`;
+    await sql.unsafe(`
+      INSERT INTO scm.purchase_orders VALUES ('p1', 2, 'B1', 'RECEIVED', NULL, '2026-10-01');
+      INSERT INTO scm.purchase_order_items VALUES ('l1', 'p1', 1, 1, NULL, NULL);`);
+    expect(await noOrder()).toEqual({ fresh: 0, sofa_from_one_batch: 2 });
+    await sql`UPDATE scm.purchase_order_items SET so_item_id = 's1'`;
+    expect(await noOrder()).toEqual({ fresh: 2 });
+    await sql`DELETE FROM scm.purchase_order_items`;
+    await sql`UPDATE scm.delivery_order_items SET created_at = now() + interval '1 year' WHERE item_code = 'S-R'`;
+    expect(await noOrder()).toEqual({ fresh: 1, sofa_from_one_batch: 1 });
     await sql`DELETE FROM scm.inventory_lot_consumptions`;
     expect(await noOrder()).toEqual({ fresh: 2 });
   });
@@ -137,5 +161,7 @@ describePg('the accuracy checks, against real Postgres', () => {
       INSERT INTO scm.mfg_sales_order_items (id, doc_no, item_code, qty, item_group)
         SELECT doc_no, doc_no, 'X', 1, 'mattress' FROM scm.mfg_sales_orders;`);
     expect(await noWarehouse()).toEqual({ fresh: 3, order_without_state: 1, warehouse_from_order: 1 });
+    await sql`INSERT INTO scm.mfg_sales_order_items VALUES ('A2', 'A', 'Y', 1, 'mattress', 'w')`;
+    expect(await noWarehouse()).toEqual({ fresh: 4, warehouse_from_order: 1 });
   });
 });
