@@ -1,9 +1,17 @@
-import { orderSofaCellsForNewLines, type Cell, type Rot } from '../shared/sofa-build';
+import {
+  normalizeCompartmentCode,
+  orderSofaCellsLeftToRight,
+  parseCompartmentStructure,
+  sofaModuleHand,
+  type Cell,
+  type Rot,
+} from '../shared/sofa-build';
 import { splitSofaCode } from '../shared/sofa-combo-pricing';
 
 /** One sofa line of a delivery as scm.vp_deliveries_due hands it over; an absent key is blank in the ERP. */
 export type VpDeliveryLine = {
   itemCode: string;
+  qty: number;
   modelId?: string;
   modelCode?: string;
   orderNo?: string;
@@ -45,47 +53,71 @@ function colourName(l: VpDeliveryLine): string {
 
 const legOf = (l: VpDeliveryLine): string => (/^default$/i.test(text(l.leg)) ? '' : inches(l.leg));
 
+function partOf(l: VpDeliveryLine): string {
+  const part = parseCompartmentStructure(normalizeCompartmentCode(splitSofaCode(l.itemCode).sizeCode));
+  return part ? part.base + [part.mechanism, part.orientation].map((t) => (t ? `(${t})` : '')).join('') : '';
+}
+
+const isWholeSofa = (l: VpDeliveryLine): boolean => /^\d+(S|FT)\b/.test(partOf(l));
+const hasArm = (l: VpDeliveryLine): boolean => sofaModuleHand(partOf(l)) !== 'MID';
+
 type Placed = Cell & { line: VpDeliveryLine };
 
 function leftToRight(lines: VpDeliveryLine[]): Placed[] {
   const cells = lines.map((line, i): Placed => ({
     id: String(i),
-    moduleId: splitSofaCode(line.itemCode).sizeCode,
+    moduleId: partOf(line),
     x: line.x ?? NaN,
     y: line.y ?? NaN,
     rot: (line.rot ?? 0) as Rot,
     line,
-  }));
-  const placed = cells.sort((a, b) => (a.line.cellIndex ?? Infinity) - (b.line.cellIndex ?? Infinity) || Number(a.id) - Number(b.id));
-  return orderSofaCellsForNewLines(placed, '24') as Placed[];
+  })).sort((a, b) => (a.line.cellIndex ?? Infinity) - (b.line.cellIndex ?? Infinity) || Number(a.id) - Number(b.id));
+  const seat = /\d+/.exec(text(lines[0]?.seatSize))?.[0] ?? '24';
+  const walked = orderSofaCellsLeftToRight(cells, seat) as Placed[];
+  return (['LHF', 'MID', 'RHF'] as const).flatMap((hand) => walked.filter((c) => sofaModuleHand(c.moduleId) === hand));
 }
 
+type Group = { model: string; key: string; loose: boolean; lines: VpDeliveryLine[] };
+
 function bySofa(lines: VpDeliveryLine[]): VpDeliveryLine[][] {
-  const sofas: Array<{ model: string; build: string | null; lines: VpDeliveryLine[] }> = [];
-  const modelOf = (l: VpDeliveryLine): string => `${l.orderNo ?? ''}|${splitSofaCode(l.itemCode).baseModel.toUpperCase()}`;
-  for (const l of lines) {
-    const model = modelOf(l);
-    const build = l.buildKey ?? null;
-    const own = sofas.find((s) => s.model === model && s.build === build);
+  const groups: Group[] = [];
+  lines.forEach((l, i) => {
+    const model = `${l.orderNo ?? ''}|${splitSofaCode(l.itemCode).baseModel.toUpperCase()}`;
+    const loose = !l.buildKey && !isWholeSofa(l);
+    const key = l.buildKey ?? (loose ? `parts in ${text(l.fabricCode)}` : `line ${i}`);
+    const own = groups.find((g) => g.model === model && g.key === key);
     if (own) own.lines.push(l);
-    else sofas.push({ model, build, lines: [l] });
-  }
-  return sofas.flatMap((s) => {
-    const builds = sofas.filter((o) => o.model === s.model && o.build !== null);
-    if (builds.length !== 1) return [s.lines];
-    if (s.build === null) return [];
-    const loose = sofas.find((o) => o.model === s.model && o.build === null);
-    return [loose ? [...s.lines, ...loose.lines] : s.lines];
+    else groups.push({ model, key, loose, lines: [l] });
   });
+  const homeOf = (g: Group): Group => {
+    const sofas = groups.filter((o) => o.model === g.model && !o.loose);
+    const only = g.loose && sofas.length === 1 ? sofas[0] : null;
+    return only && !(only.lines.some(isWholeSofa) && g.lines.some(hasArm)) ? only : g;
+  };
+  return groups.filter((g) => homeOf(g) === g)
+    .map((g) => [...g.lines, ...groups.filter((o) => o !== g && homeOf(o) === g).flatMap((o) => o.lines)]);
+}
+
+function eachSofa(lines: VpDeliveryLine[]): VpDeliveryLine[][] {
+  const rounds = Math.max(...lines.map((l) => l.qty));
+  const pieces = Array.from({ length: rounds }, (_, n) => lines.filter((l) => l.qty > n)).flat();
+  const like = (l: VpDeliveryLine, among: VpDeliveryLine[]): number => among.filter((o) => o.itemCode === l.itemCode).length;
+  const sofas = Math.min(...pieces.map((l) => like(l, pieces)));
+  const one = pieces.filter((l, i) => like(l, pieces.slice(0, i)) < like(l, pieces) / sofas);
+  return Array.from({ length: sofas }, () => one);
 }
 
 /**
- * The sofas of one delivery, in the order's own order. Parts sharing a build are one sofa; a part with no build
- * belongs to the only sofa of its model on that order. Parts read left to right by the ERP's own rule (LHF,
- * middle, RHF, then where they stand on the plan), and values that differ within a sofa join as `28/24`.
+ * The sofas of one delivery, in the order's own order. Parts sharing a build are one sofa. Without a build, a code
+ * sold whole (2S, 3S) is a sofa by itself and the other parts of one model and fabric are one sofa, as the commission
+ * count reads them; they go to the only sofa of their model when there is just one they can belong to. Quantity counts.
+ *
+ * Parts read from the left end to the right end of the plan, LHF before the middle before RHF, at the sofa's own seat
+ * size. A part keeps only the words the ERP knows, because a one-off code carries the salesperson's remark. Values
+ * that differ within a sofa join as `28/24`.
  */
 export function sofasOf(lines: VpDeliveryLine[]): VpDeliverySofa[] {
-  return bySofa(lines).map((own) => {
+  return bySofa(lines).flatMap(eachSofa).map((own) => {
     const parts = leftToRight(own);
     const from = (read: (l: VpDeliveryLine) => string): string => different(parts.map((p) => read(p.line))).join('/');
     const known = parts.find((p) => p.line.modelId)?.line;

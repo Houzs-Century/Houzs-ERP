@@ -38,9 +38,9 @@ const setDo = (set: string) => sql.unsafe(`UPDATE scm.delivery_orders SET ${set}
 
 async function markSent(): Promise<void> {
   for (const d of await deliveries()) {
-    await sql`INSERT INTO scm.venture_portal_delivery_state (delivery_order_id, company_id, do_number, sent_digest, sent_at, last_digest, last_outcome, last_attempt_at)
-              VALUES (${d.deliveryId}, ${CO}, ${d.doNo}, ${d.digest}, now(), ${d.digest}, 'sent', now())
-              ON CONFLICT (delivery_order_id) DO UPDATE SET sent_digest = excluded.sent_digest, last_digest = excluded.last_digest, last_outcome = 'sent', attempts = 0`;
+    await sql`INSERT INTO scm.venture_portal_delivery_state (delivery_order_id, company_id, do_number, sent_digest, sent_at, sent_photos, last_digest, last_outcome, last_attempt_at)
+              VALUES (${d.deliveryId}, ${CO}, ${d.doNo}, ${d.digest}, now(), ${d.photos.length}, ${d.digest}, 'sent', now())
+              ON CONFLICT (delivery_order_id) DO UPDATE SET sent_digest = excluded.sent_digest, sent_photos = excluded.sent_photos, last_digest = excluded.last_digest, last_outcome = 'sent', attempts = 0`;
   }
 }
 
@@ -106,8 +106,8 @@ describePg('2990`s delivered sofas for the Venture Portal', () => {
       { photoId: expect.stringMatching(/^[0-9a-f-]{36}$/), n: 2, key: key(2), mime: 'image/webp', bytes: null },
     ]);
     expect(d!.lines).toEqual([
-      { itemCode: 'DEMO-2A(LHF)', modelId: MODEL, modelCode: 'Demo', seatSize: '30', leg: '2"' },
-      { itemCode: 'DEMO-L(RHF)', modelId: MODEL, modelCode: 'Demo', orderNo: '2990-SO-9999-001', buildKey: 'build-1', cellIndex: 1, x: 178, y: 0, rot: 0,
+      { itemCode: 'DEMO-2A(LHF)', qty: 1, modelId: MODEL, modelCode: 'Demo', seatSize: '30', leg: '2"' },
+      { itemCode: 'DEMO-L(RHF)', qty: 1, modelId: MODEL, modelCode: 'Demo', orderNo: '2990-SO-9999-001', buildKey: 'build-1', cellIndex: 1, x: 178, y: 0, rot: 0,
         seatSize: '28', fabricCode: 'XX-001', colour: 'XX-001 Sand', leg: '6"', specials: ['Latex Seat'] },
     ]);
     expect(JSON.stringify(await due())).not.toMatch(/PRIVATE|777\d\d|3\.0738|101\.5183/);
@@ -229,6 +229,24 @@ describePg('2990`s delivered sofas for the Venture Portal', () => {
     expect(await summary()).toMatchObject({ sentDeliveries: 0, sentPhotos: 0, waitingDeliveries: 3, waitingPhotos: 4,
       notes: [{ doNo: '2990-DO-9999-002', outcome: 'retry', note: 'photo 1: http 500' }] });
     await markSent();
-    expect(await summary()).toMatchObject({ sentDeliveries: 3, sentPhotos: 4, waitingDeliveries: 0, waitingPhotos: 0 });
+    expect(await summary()).toMatchObject({ sentDeliveries: 3, sentPhotos: 4, waitingDeliveries: 0, waitingPhotos: 0, refusedDeliveries: 0 });
+    await sql`UPDATE scm.venture_portal_delivery_state SET sent_photos = 1, last_error = 'photo 2: the portal did not take it (http 413)' WHERE delivery_order_id = ${A}`;
+    expect(await summary()).toMatchObject({ sentDeliveries: 3, sentPhotos: 3 });
+  });
+
+  test('a refused delivery stays at the top of the page however many others went with a note', async () => {
+    const digest = (await deliveries())[0]!.digest;
+    await sql`INSERT INTO scm.venture_portal_delivery_state (delivery_order_id, company_id, do_number, last_digest, last_outcome, last_error, last_attempt_at)
+              VALUES (${A}, 2, '2990-DO-9999-001', ${digest}, 'failed', 'http 422', now() - interval '9 days')`;
+    await sql`INSERT INTO scm.venture_portal_delivery_state (delivery_order_id, company_id, do_number, last_outcome, last_error, last_attempt_at)
+              SELECT ('00000000-0000-4000-9000-' || lpad(n::text, 12, '0'))::uuid, 2, '2990-DO-8888-' || n, CASE WHEN n = 1 THEN 'retry' ELSE 'sent' END, 'a note', now() FROM generate_series(1, 60) n`;
+    const s = await summary();
+    const notes = s.notes as Array<{ doNo: string; outcome: string }>;
+    expect(s.refusedDeliveries).toBe(1);
+    expect(notes).toHaveLength(50);
+    expect(notes.slice(0, 3).map((n) => n.outcome)).toEqual(['failed', 'retry', 'sent']);
+    expect(notes[0]!.doNo).toBe('2990-DO-9999-001');
+    await setDo(`building_type = 'Landed'`);
+    expect((await summary()).refusedDeliveries).toBe(0);
   });
 });

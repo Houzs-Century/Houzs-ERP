@@ -17,7 +17,7 @@ const PICTURE = new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd
 const photo = (n: number, of = 'a') => ({ photoId: `photo-${of}${n}`, n, key: `slips/2099/01/${of}${n}.jpg`, mime: 'image/jpeg', bytes: 11 });
 const delivery = (id: string, photos = [photo(1, id), photo(2, id)], more: Row = {}) => ({
   deliveryId: `do-${id}`, doNo: `2990-DO-9999-00${id}`, state: 'delivered', deliveredAt: '2099-01-05T07:12:00Z', town: 'Petaling Jaya', homeType: 'Condo',
-  photos, lines: [{ itemCode: 'DEMO-2S', modelId: 'm1', modelCode: 'Demo', orderNo: 'SECRET-ORDER', seatSize: '28' }], digest: `digest-${id}`, tries: 0, ...more,
+  photos, lines: [{ itemCode: 'DEMO-2S', qty: 1, modelId: 'm1', modelCode: 'Demo', orderNo: 'SECRET-ORDER', seatSize: '28' }], digest: `digest-${id}`, tries: 0, ...more,
 });
 
 function world(opts: { on?: string | null; flag?: string; deliveries?: Row[]; refused?: string[]; files?: Record<string, Uint8Array | null>; url?: string } = {}) {
@@ -33,7 +33,8 @@ function world(opts: { on?: string | null; flag?: string; deliveries?: Row[]; re
   const all = (opts.deliveries ?? [delivery('a')]) as Array<ReturnType<typeof delivery>>;
   sb.rpcHandlers.vp_deliveries_due = (a) => (Number(a.p_company_id) !== 2 ? null : {
     snapshotAt: '2099-01-05T07:20:00.000Z', refused: opts.refused ?? [],
-    deliveries: all.filter((d) => state(d.deliveryId)?.sent_digest !== d.digest && state(d.deliveryId)?.last_outcome !== 'failed').slice(0, Number(a.p_limit)),
+    deliveries: all.filter((d) => state(d.deliveryId)?.sent_digest !== d.digest && state(d.deliveryId)?.last_outcome !== 'failed').slice(0, Number(a.p_limit))
+      .map((d) => ({ ...d, tries: state(d.deliveryId)?.last_digest === d.digest ? state(d.deliveryId)!.attempts : 0 })),
   });
   currentSb = sb;
   const env = { POD_BUCKET: { get: async (key: string) => {
@@ -189,7 +190,7 @@ describe('a send that does not go through', () => {
   });
 
   test('a missing file, a file that is no picture, and a sofa with no model are written down', async () => {
-    const d = delivery('a', undefined, { lines: [{ itemCode: 'NEWONE-2S' }] });
+    const d = delivery('a', undefined, { lines: [{ itemCode: 'NEWONE-2S', qty: 1 }] });
     const env = world({ deliveries: [d], files: { 'slips/2099/01/a1.jpg': null, 'slips/2099/01/a2.jpg': new TextEncoder().encode('%PDF-1.7 signed paper') } });
     const p = portal();
     await pushVenturePortalDeliveryPhotos(env, p.fetchImpl);
@@ -225,9 +226,46 @@ describe('a send that does not go through', () => {
 
   test('a run cut off half way leaves the delivery to be sent again, and says so', async () => {
     const env = world();
-    env.POD_BUCKET.get = async () => { throw new Error('the run was stopped'); };
-    await expect(pushVenturePortalDeliveryPhotos(env, portal().fetchImpl)).rejects.toThrow('the run was stopped');
+    const reached = new Promise<void>((resolve) => { env.POD_BUCKET.get = () => { resolve(); return new Promise(() => {}); }; });
+    void pushVenturePortalDeliveryPhotos(env, portal().fetchImpl);
+    await reached;
     expect(state('do-a')).toMatchObject({ sent_digest: null, last_outcome: 'retry', last_error: 'the last run stopped before it was done' });
+  });
+
+  test('a photo that keeps failing does not hold back the ones after it', async () => {
+    const env = world({ deliveries: [delivery('a', [1, 2, 3, 4].map((n) => photo(n)))] });
+    const p = portal({ photo: { 'photo-a2': 500 } });
+    for (const _run of [1, 2, 3]) await pushVenturePortalDeliveryPhotos(env, p.fetchImpl);
+    expect([...new Set(puts(p))].sort()).toEqual(['photo-a1', 'photo-a2', 'photo-a3', 'photo-a4']);
+    expect(state('do-a')).toMatchObject({ sent_digest: null, last_outcome: 'retry', last_error: 'photo 2: http 500 — {}', attempts: 3 });
+    p.opts.photo = {};
+    p.calls.length = 0;
+    await pushVenturePortalDeliveryPhotos(env, p.fetchImpl);
+    expect(puts(p)).toEqual(['photo-a2']);
+    expect(state('do-a')).toMatchObject({ sent_digest: 'digest-a', last_error: null, attempts: 0 });
+  });
+
+  test('storage that fails is written down and counts as a try', async () => {
+    const env = world({ deliveries: [delivery('a'), delivery('b')] });
+    env.POD_BUCKET.get = async () => { throw new Error('storage is away'); };
+    const r = await pushVenturePortalDeliveryPhotos(env, portal().fetchImpl);
+    expect(state('do-a')).toMatchObject({ sent_digest: null, last_outcome: 'retry', last_error: 'the ERP could not go on: storage is away', attempts: 1 });
+    expect(state('do-b')).toBeUndefined();
+    expect(() => vpPushOrThrow(r)).toThrow('storage is away');
+  });
+
+  test.each(['scm.venture_portal_delivery_photos', 'scm.venture_portal_feed'])('%s turned off half way: no more photos, and the rest goes once it is on', async (key) => {
+    const env = world({ deliveries: [delivery('a', [1, 2, 3].map((n) => photo(n))), delivery('b')] });
+    const p = portal();
+    const turn = (value: string) => { (currentSb.tables.app_config as Row[]).find((r) => r.key === key)!.value = value; resetFeedFlagCache(); };
+    const fetchImpl = (async (url: string, init: RequestInit) => { const answer = await p.fetchImpl(url, init); if (init.method === 'PUT') turn('off'); return answer; }) as typeof fetch;
+    await pushVenturePortalDeliveryPhotos(env, fetchImpl);
+    expect(puts(p)).toEqual(['photo-a1']);
+    expect(posts(p)).toHaveLength(1);
+    expect(state('do-a')).toMatchObject({ sent_digest: null, last_outcome: 'retry', last_error: 'switched off before it was done', attempts: 0 });
+    turn(key === 'scm.venture_portal_feed' ? 'all' : 'on');
+    await pushVenturePortalDeliveryPhotos(env, p.fetchImpl);
+    expect(puts(p)).toEqual(['photo-a1', 'photo-a2', 'photo-a3', 'photo-b1', 'photo-b2']);
   });
 
   test('one run carries its share of photos and leaves the rest for the next', async () => {

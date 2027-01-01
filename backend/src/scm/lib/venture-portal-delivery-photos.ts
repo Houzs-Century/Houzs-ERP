@@ -1,7 +1,7 @@
 import type { Env } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { readDeliveryPhotosOn, readFeedScope } from './venture-portal-feed-flag';
-import { classifyVpResponse, readVpConfig, type VpConfig } from './venture-portal-outbox';
+import { classifyVpResponse, readVpConfig } from './venture-portal-outbox';
 import {
   classifyVpCatalogueResponse,
   companiesFor,
@@ -46,7 +46,18 @@ type DueDelivery = {
 };
 type Due = { snapshotAt: string; refused: string[]; deliveries: DueDelivery[] };
 
-type Sent = { outcome: VpCatalogueOutcome; status: number; note: string | null; counts: boolean; stop: boolean; photos: number };
+type Run = {
+  env: Env;
+  url: string;
+  secret: string;
+  companyId: number;
+  snapshotAt: string;
+  stillOn: () => Promise<boolean>;
+  fetchImpl: typeof fetch;
+};
+
+type Sent = { status: number; note: string | null; counts: boolean; stop: boolean; photos: number } &
+  ({ outcome: Exclude<VpCatalogueOutcome, 'sent'> } | { outcome: 'sent'; taken: number });
 
 export type VpDeliveryCompanyResult = {
   companyId: number;
@@ -57,10 +68,10 @@ export type VpDeliveryCompanyResult = {
 };
 export type VpDeliverySummary = { skipped?: string; companies: VpDeliveryCompanyResult[] };
 
-function deliveryBody(companyId: number, snapshotAt: string, d: DueDelivery): string {
+function deliveryBody(run: Run, d: DueDelivery): string {
   return JSON.stringify({
-    snapshotAt,
-    companyId,
+    snapshotAt: run.snapshotAt,
+    companyId: run.companyId,
     deliveries: [{
       deliveryId: d.deliveryId,
       doNo: d.doNo,
@@ -83,17 +94,11 @@ function wantedPhotos(answer: string): string[] | null {
   }
 }
 
-async function putPhoto(
-  url: string,
-  secret: string,
-  mime: string,
-  bytes: Uint8Array,
-  fetchImpl: typeof fetch,
-): Promise<{ status: number; problem: string | null }> {
+async function putPhoto(run: Run, p: DuePhoto, bytes: Uint8Array): Promise<{ status: number; problem: string | null }> {
   try {
-    const res = await fetchImpl(url, {
+    const res = await run.fetchImpl(`${run.url}/${p.photoId}`, {
       method: 'PUT',
-      headers: { 'Content-Type': mime, 'x-sync-secret': secret },
+      headers: { 'Content-Type': p.mime, 'x-sync-secret': run.secret },
       body: bytes,
       signal: AbortSignal.timeout(VP_PHOTO_TIMEOUT_MS),
     });
@@ -103,16 +108,13 @@ async function putPhoto(
   }
 }
 
-async function sendDelivery(
-  env: Env,
-  cfg: VpConfig,
-  url: string,
-  companyId: number,
-  snapshotAt: string,
-  d: DueDelivery,
-  fetchImpl: typeof fetch,
-): Promise<Sent> {
-  const res = await postPart(url, cfg.secret, deliveryBody(companyId, snapshotAt, d), fetchImpl);
+function startingAfterTheOneThatFailed(wanted: DuePhoto[], tries: number): DuePhoto[] {
+  const first = wanted.length ? tries % wanted.length : 0;
+  return [...wanted.slice(first), ...wanted.slice(0, first)];
+}
+
+async function sendDelivery(run: Run, d: DueDelivery): Promise<Sent> {
+  const res = await postPart(run.url, run.secret, deliveryBody(run, d), run.fetchImpl);
   const verdict = classifyVpCatalogueResponse(res.status);
   if (verdict.outcome !== 'sent') {
     const why = res.transportError ?? res.text.slice(0, 300);
@@ -127,23 +129,27 @@ async function sendDelivery(
   }
 
   const notes: string[] = codesWithoutModel(d.lines).map((code) => `no product model for ${code}`);
+  const notTaken: string[] = [];
   let photos = 0;
-  for (const p of d.photos.filter((x) => want.includes(x.photoId))) {
-    const file = await env.POD_BUCKET.get(p.key);
+  for (const p of startingAfterTheOneThatFailed(d.photos.filter((x) => want.includes(x.photoId)), d.tries)) {
+    if (!(await run.stillOn())) {
+      return { outcome: 'retry', status: res.status, note: 'switched off before it was done', counts: false, stop: true, photos };
+    }
+    const file = await run.env.POD_BUCKET.get(p.key);
     if (!file) {
-      notes.push(`photo ${p.n}: the file is not in the ERP's storage`);
+      notTaken.push(`photo ${p.n}: the file is not in the ERP's storage`);
       continue;
     }
     const clean = stripPhotoMetadata(new Uint8Array(await file.arrayBuffer()));
     if (!clean) {
-      notes.push(`photo ${p.n}: not a JPG, WebP or PNG picture`);
+      notTaken.push(`photo ${p.n}: not a JPG, WebP or PNG picture`);
       continue;
     }
-    const put = await putPhoto(`${url}/${p.photoId}`, cfg.secret, p.mime, clean, fetchImpl);
+    const put = await putPhoto(run, p, clean);
     if (put.status >= 200 && put.status <= 299) {
       photos += 1;
     } else if (PHOTO_REFUSED.has(put.status)) {
-      notes.push(`photo ${p.n}: the portal did not take it (http ${put.status})`);
+      notTaken.push(`photo ${p.n}: the portal did not take it (http ${put.status})`);
     } else {
       return {
         outcome: 'retry', status: put.status, note: `photo ${p.n}: http ${put.status}${put.problem ? ` — ${put.problem}` : ''}`,
@@ -151,7 +157,7 @@ async function sendDelivery(
       };
     }
   }
-  return { outcome: 'sent', status: res.status, note: notes.length ? notes.join('; ') : null, counts: false, stop: false, photos };
+  return { outcome: 'sent', status: res.status, note: [...notes, ...notTaken].join('; ') || null, counts: false, stop: false, photos, taken: d.photos.length - notTaken.length };
 }
 
 async function record(sb: ScmClient, companyId: number, d: DueDelivery, row: Record<string, unknown>): Promise<string | null> {
@@ -168,8 +174,9 @@ async function record(sb: ScmClient, companyId: number, d: DueDelivery, row: Rec
  * vp_deliveries_due says which; it answers NULL for a company that sends none.
  *
  * Each delivery is recorded as tried before its first request, so one the portal may hold is never
- * forgotten, and as sent only once every photo the portal asked for has a final answer. Never throws for
- * a delivery problem; a failed read sends nothing.
+ * forgotten, and as sent only once every photo the portal asked for has a final answer. Each try starts one
+ * photo further, so one that keeps failing does not hold back the rest. Never throws for a delivery problem;
+ * a failed read sends nothing.
  */
 export async function pushVenturePortalDeliveryPhotos(env: Env, fetchImpl: typeof fetch = fetch): Promise<VpDeliverySummary> {
   const sb = getSupabaseService(env);
@@ -204,9 +211,10 @@ export async function pushVenturePortalDeliveryPhotos(env: Env, fetchImpl: typeo
       result.note = `refused by the portal: ${due.refused.join(', ')}`;
     }
 
+    const stillOn = async () => (await readDeliveryPhotosOn(sb)) && inScope(await readFeedScope(sb), companyId);
+    const run: Run = { env, url, secret: cfg.secret, companyId, snapshotAt: due.snapshotAt, stillOn, fetchImpl };
     for (const d of due.deliveries) {
-      if (result.photos >= VP_PHOTOS_PER_RUN) break;
-      if (!(await readDeliveryPhotosOn(sb)) || !inScope(await readFeedScope(sb), companyId)) break;
+      if (result.photos >= VP_PHOTOS_PER_RUN || !(await stillOn())) break;
 
       const unrecorded = await record(sb, companyId, d, { sent_digest: null, last_outcome: 'retry', last_error: 'the last run stopped before it was done', attempts: d.tries });
       if (unrecorded) {
@@ -214,11 +222,13 @@ export async function pushVenturePortalDeliveryPhotos(env: Env, fetchImpl: typeo
         result.note = `${d.doNo}: nothing sent, the attempt could not be recorded: ${unrecorded}`;
         break;
       }
-      const sent = await sendDelivery(env, cfg, url, companyId, due.snapshotAt, d, fetchImpl);
+      const sent = await sendDelivery(run, d).catch((e: unknown): Sent => ({
+        outcome: 'retry', status: 0, note: `the ERP could not go on: ${String((e as Error | undefined)?.message ?? e).slice(0, 200)}`, counts: true, stop: true, photos: 0,
+      }));
       const lost = await record(sb, companyId, d, {
         last_outcome: sent.outcome, last_http_status: sent.status, last_error: sent.note,
         attempts: sent.outcome === 'sent' ? 0 : d.tries + (sent.counts ? 1 : 0),
-        ...(sent.outcome === 'sent' ? { sent_digest: d.digest, sent_at: new Date().toISOString() } : {}),
+        ...(sent.outcome === 'sent' ? { sent_digest: d.digest, sent_at: new Date().toISOString(), sent_photos: sent.taken } : {}),
       });
       if (lost) console.error('[vp-delivery-photos] could not record the result', d.doNo, lost);
 
