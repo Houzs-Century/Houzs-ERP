@@ -22,7 +22,7 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 - The gate is the first thing in `fetch`, before the database, sign-in, routes and the duplicate-save record. A new route is closed without doing anything.
 - Open while closed: preflight, `/`, `/health`, `/health/db`, `GET /api/auth/status`, the status address, and the two reads `backend/scripts/smoke-check.mjs` makes with `DASHBOARD_API_KEY`. A new release check must be added to `system-upgrade-gate.ts`, or a release during maintenance fails.
 - Timers and the scan queue ask the hub before they start and stop from `startsAt`. Queued work is sent to wait again, so it does not use up its tries.
-- `POST /api/chat-callback` is the only incoming call whose sender does not send again. It is kept encrypted in `POD_BUCKET` and put back by `services/heldAnswers.ts`, one at a time, by waiting for the work and reading whether the order carries the answer. Only that removes it. One that did not finish is tried once more in the next round, then goes to the list on Sales Orders. While some still wait, a new answer waits behind them.
+- `POST /api/chat-callback` is the incoming call whose sender is known never to send again. It is kept encrypted in `POD_BUCKET` and put back by `services/heldAnswers.ts`, one at a time, by waiting for the work and reading whether the order carries the answer. Only that removes it. One that did not finish is tried once more in the next round, then goes to the list on Sales Orders. While some still wait, a new answer waits behind them.
 - An older answer never replaces a newer one to the same question. A delivery job that staff changed after the customer answered goes to the list, not over their change.
 - A refused Clock In or Out leaves one line (time, system, sign-in reference) for the Attendance screen. It is not a clock-in. A line that matches no employee of any company is shown to every company's HR, so it is never lost silently.
 - The cover never reloads or unmounts the page. A refused read waits behind it and is asked again on opening; a refused save comes back at once and is not repeated.
@@ -41,5 +41,6 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 ## Gotchas
 
 - A server copy that believes `open` answers at once and asks in the background, so after the closing it can still answer one more read, and a save for up to 90 seconds. Wait for "Safe to start" in the hub.
+- A service case sent through the Google Form while closed is refused, because its script needs the new case number to send the photos. The answer stays in the form's own sheet. Whether the script sends it again is not in this repo: compare the sheet after the opening.
 - These do not go through the Worker and go on during maintenance: the deploy watchdog and database jobs (`pg_cron`). The nightly cost restamp on GitHub asks the status address first and skips the night when the ERP is closed, closes within two hours, or does not answer.
 - The 1, 5, 15 and 30 minute timers catch up by themselves. The daily ones (00:05 and 10:10) do not: run them by hand if the window covered them.
