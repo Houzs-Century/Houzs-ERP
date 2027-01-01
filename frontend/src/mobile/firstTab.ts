@@ -23,13 +23,15 @@ export function phoneTabs(ctx: NavFilterCtx, allowed: (to: string) => boolean = 
   return { canOrders, canService, canCalendar, firstTab };
 }
 
-/** Whether the phone app opens on Calendar for a person who has just been named, before the app is drawn. */
-export function opensOnCalendar(user: AuthUser): boolean {
-  if (user.password_change_required) return false;
+/** The tab the phone app opens on for a person who has just been named, before the app is drawn; null when it opens on none. */
+export function opensOn(user: AuthUser): PhoneTab | null {
+  if (user.password_change_required) return null;
   const isAdmin = user.permissions.includes("*");
   return phoneTabs({
     user,
     can: (perm) => isAdmin || user.permissions.includes(perm),
     pageAccess: (page) => (isAdmin ? "full" : user.page_access?.[page] ?? "none"),
-  }).firstTab === "calendar";
+  }).firstTab;
 }
+
+export const opensOnCalendar = (user: AuthUser): boolean => opensOn(user) === "calendar";
