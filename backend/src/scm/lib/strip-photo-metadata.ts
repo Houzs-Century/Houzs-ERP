@@ -51,11 +51,11 @@ function keepsSegment(marker: number, payload: Uint8Array): boolean {
 function cleanJpeg(b: Uint8Array): Uint8Array | null {
   const kept: Uint8Array[] = [b.subarray(0, 2)];
   let orientation = 1;
+  let scans = 0;
   let p = 2;
   while (p + 4 <= b.length) {
-    if (b[p] !== 0xff) return null;
     const marker = b[p + 1];
-    if (marker === 0xff) {
+    if (b[p] !== 0xff || marker === 0xff || marker === 0x00) {
       p += 1;
       continue;
     }
@@ -72,8 +72,10 @@ function cleanJpeg(b: Uint8Array): Uint8Array | null {
     let q = end;
     while (q + 1 < b.length && !(b[q] === 0xff && b[q + 1] !== 0x00 && !isRestart(b[q + 1]))) q += 1;
     kept.push(b.subarray(p, q + 1 < b.length ? q : b.length));
+    scans += 1;
     p = q;
   }
+  if (!scans) return null;
   kept.push(new Uint8Array([0xff, EOI]));
   if (orientation >= 2 && orientation <= 8) kept.splice(1, 0, orientationOnly(orientation));
   return joined(kept);
@@ -84,9 +86,10 @@ const WEBP_HAS_EXIF_OR_XMP = 0x0c;
 
 function cleanWebp(b: Uint8Array): Uint8Array | null {
   const view = new DataView(b.buffer, b.byteOffset, b.length);
+  const pictureEnd = Math.min(b.length, 8 + view.getUint32(4, true));
   const kept: Uint8Array[] = [];
   let p = 12;
-  while (p + 8 <= b.length) {
+  while (p + 8 <= pictureEnd) {
     const size = view.getUint32(p + 4, true);
     const end = p + 8 + size + (size & 1);
     if (p + 8 + size > b.length) return null;
