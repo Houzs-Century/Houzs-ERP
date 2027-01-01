@@ -39,8 +39,11 @@ const EOI = 0xd9;
 const SOS = 0xda;
 const isRestart = (m: number): boolean => m >= 0xd0 && m <= 0xd7;
 
+const JFIF_WITHOUT_PREVIEW = 14;
+
 function keepsSegment(marker: number, payload: Uint8Array): boolean {
-  if (marker === 0xe0 || marker === 0xee) return true;
+  if (marker === 0xe0) return ascii(payload, 0, 4) === 'JFIF' && payload.length === JFIF_WITHOUT_PREVIEW;
+  if (marker === 0xee) return true;
   if (marker === 0xe2) return ascii(payload, 0, 11) === 'ICC_PROFILE';
   return !(marker >= 0xe0 && marker <= 0xef) && marker !== 0xfe;
 }

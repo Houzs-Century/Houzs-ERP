@@ -16,8 +16,9 @@ const exif = (orientation: number) => seg(0xe1, [
 const SCAN = [...seg(0xda, [1, 1, 0, 0, 63, 0]), 0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56];
 const TABLE = seg(0xdb, [0, 1, 2, 3]);
 const ICC = seg(0xe2, [...str('ICC_PROFILE'), 0, 1, 1, 9]);
+const JFIF = seg(0xe0, [...str('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
 const jpeg = (o: number) => cat(
-  [0xff, 0xd8], seg(0xe0, [...str('JFIF'), 0]), exif(o), seg(0xe1, str('http://ns.adobe.com/xap/1.0/ SECRET-XMP')),
+  [0xff, 0xd8], JFIF, seg(0xe0, [...str('JFXX'), 0, 0x10, ...str('SECRET-PREVIEW')]), exif(o), seg(0xe1, str('http://ns.adobe.com/xap/1.0/ SECRET-XMP')),
   ICC, seg(0xe2, str('MPF SECRET-SECOND-PICTURE')), seg(0xed, str('Photoshop SECRET-IPTC')), seg(0xfe, str('SECRET-COMMENT')),
   TABLE, SCAN, TABLE, SCAN, [0xff, 0xd9], str('SECRET-TRAILER GPS 3.0738N'));
 
@@ -27,7 +28,12 @@ describe('a photo leaves without its hidden data', () => {
     expect(has(out, 'GPS')).toBe(false);
     expect(has(out, 'SECRET')).toBe(false);
     const turned = [0xff, 0xe1, 0, 0x22, ...str('Exif'), 0, 0, ...str('MM'), 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0];
-    expect([...out]).toEqual([...cat([0xff, 0xd8], turned, seg(0xe0, [...str('JFIF'), 0]), ICC, TABLE, SCAN, TABLE, SCAN, [0xff, 0xd9])]);
+    expect([...out]).toEqual([...cat([0xff, 0xd8], turned, JFIF, ICC, TABLE, SCAN, TABLE, SCAN, [0xff, 0xd9])]);
+  });
+
+  test('JPEG: a preview inside the JFIF header goes with the header', () => {
+    const out = stripPhotoMetadata(cat([0xff, 0xd8], seg(0xe0, [...str('JFIF'), 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, ...str('SECRET-PREVIEW')]), TABLE, SCAN, [0xff, 0xd9]))!;
+    expect([...out]).toEqual([...cat([0xff, 0xd8], TABLE, SCAN, [0xff, 0xd9])]);
   });
 
   test('JPEG already upright: no orientation is added, and cleaning twice changes nothing', () => {

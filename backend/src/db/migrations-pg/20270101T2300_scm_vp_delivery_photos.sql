@@ -1,4 +1,4 @@
--- 20270101T1600_scm_vp_delivery_photos.sql
+-- 20270101T2300_scm_vp_delivery_photos.sql
 --
 -- ERP -> Venture Portal: 2990's delivered sofas with the photos the crew took at the
 -- customer's home, for Marketing to choose from (owner 2027-01-01). Receiver: POST
@@ -14,8 +14,8 @@
 -- WHAT LEAVES: delivery id and number, when it arrived, town, kind of home, photo ids, and the
 -- sofa lines' model, parts, seat, fabric, colour, leg and specials, each key named here. Town is
 -- the delivery's city only when the locality list knows it. Never a name, phone, email, address,
--- postcode, signature, GPS, price, cost, driver, salesperson or note. The stored file key and the
--- order number (to tell two orders' sofas apart) stay with the sender.
+-- postcode, signature, GPS, price, cost, driver, salesperson or note. The stored file key, the item
+-- code, the quantity and the order number stay with the sender, which makes the sofas out of them.
 --
 -- WITHDRAWN: a delivery in the state table that no longer stands (undone, cancelled, no photo or
 -- no sofa left). Any other company, or a renamed 2990, gives nothing at all, never a withdrawal.
@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS scm.venture_portal_delivery_state (
   do_number         text        NOT NULL,
   sent_digest       text,
   sent_at           timestamptz,
+  sent_photos       integer     NOT NULL DEFAULT 0,
   last_digest       text,
   last_outcome      text        CHECK (last_outcome IN ('sent', 'failed', 'retry')),
   last_attempt_at   timestamptz,
@@ -44,8 +45,11 @@ CREATE TABLE IF NOT EXISTS scm.venture_portal_delivery_state (
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
 
+-- Staging rehearsed this table before it counted the photos.
+ALTER TABLE scm.venture_portal_delivery_state ADD COLUMN IF NOT EXISTS sent_photos integer NOT NULL DEFAULT 0;
+
 COMMENT ON TABLE scm.venture_portal_delivery_state IS
-  'ERP -> Venture Portal delivery photos: per delivery order, the digest of the last delivery the portal took in full (null = it may hold something else) and the latest attempt. A row is written before the first send, so a delivery the portal may hold can always be withdrawn. Written by scm/lib/venture-portal-delivery-photos.ts.';
+  'ERP -> Venture Portal delivery photos: per delivery order, the digest of the last delivery the portal took in full (null = it may hold something else), how many of its photos the portal took, and the latest attempt. A row is written before the first send, so a delivery the portal may hold can always be withdrawn. Written by scm/lib/venture-portal-delivery-photos.ts.';
 
 ALTER TABLE scm.venture_portal_delivery_state ENABLE ROW LEVEL SECURITY;
 
@@ -77,6 +81,7 @@ AS $fn$
     SELECT i.delivery_order_id,
            jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
              'itemCode', i.item_code,
+             'qty', i.qty,
              'modelId', p.model_id,
              'modelCode', m.model_code,
              'orderNo', s.doc_no,
@@ -186,23 +191,30 @@ LANGUAGE sql
 STABLE
 SET search_path = scm, public
 AS $fn$
-  WITH r AS MATERIALIZED (SELECT * FROM scm.vp_delivery_rows(p_company_id))
+  WITH r AS MATERIALIZED (
+    SELECT v.*, v.last_outcome = 'failed' AND v.last_digest = v.digest AS refused, COALESCE(st.sent_photos, 0) AS sent_photos
+      FROM scm.vp_delivery_rows(p_company_id) v
+      LEFT JOIN scm.venture_portal_delivery_state st ON st.delivery_order_id = v.delivery_order_id
+  )
   SELECT jsonb_build_object(
            'sentDeliveries', count(*) FILTER (WHERE r.state = 'delivered' AND r.sent_digest = r.digest),
-           'sentPhotos', COALESCE(sum(r.photos) FILTER (WHERE r.sent_digest = r.digest), 0),
+           'sentPhotos', COALESCE(sum(r.sent_photos) FILTER (WHERE r.state = 'delivered' AND r.sent_digest = r.digest), 0),
            'waitingDeliveries', count(*) FILTER (WHERE r.sent_digest IS DISTINCT FROM r.digest),
            'waitingPhotos', COALESCE(sum(r.photos) FILTER (WHERE r.sent_digest IS DISTINCT FROM r.digest), 0),
+           'refusedDeliveries', count(*) FILTER (WHERE r.refused),
            'lastSentAt', max(r.sent_at),
            'notes', COALESCE((
              SELECT jsonb_agg(jsonb_build_object('deliveryId', n.delivery_order_id, 'doNo', n.do_number,
                       'outcome', n.last_outcome, 'note', n.last_error, 'at', n.last_attempt_at)
-                      ORDER BY n.last_attempt_at DESC, n.do_number)
-               FROM (SELECT * FROM r WHERE r.last_error IS NOT NULL ORDER BY r.last_attempt_at DESC, r.do_number LIMIT 50) n), '[]'::jsonb))
+                      ORDER BY n.place)
+               FROM (SELECT r.*, row_number() OVER (ORDER BY r.last_outcome = 'sent', r.last_outcome = 'retry', r.last_attempt_at DESC, r.do_number) AS place
+                       FROM r WHERE r.last_error IS NOT NULL) n
+              WHERE n.place <= 50 OR n.last_outcome = 'failed'), '[]'::jsonb))
     FROM r
 $fn$;
 
 COMMENT ON FUNCTION scm.vp_delivery_summary(bigint) IS
-  'How many deliveries and photos the Venture Portal holds, how many wait, and what went wrong, for the Venture Portal Feed page.';
+  'How many deliveries and photos the Venture Portal took, how many wait, and what went wrong (refused ones first, and all of them), for the Venture Portal Feed page.';
 
 DO $grant$
 DECLARE

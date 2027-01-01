@@ -276,12 +276,17 @@ answer's `want`. `GET /venture-portal-feed/delivery-photos` shows it.
   or note; town only when the locality list knows it. Hidden camera data is taken off each photo,
   orientation kept. Every photo goes as it is (owner): what a picture itself shows is for Marketing to
   judge before using it. `venturePortalDeliveryPrivacy.test.ts` stops a merge that reads a private column.
-- **Sofas** (`vp-delivery-sofas.ts`): one per build, parts left to right by `orderSofaCellsForNewLines`
-  (never by `x` alone: a corner sofa comes out wrong), seat from `seatHeight`, colour from
-  `colourLabel`, never `variants.summary` (it goes stale). `modelId` = the product's model.
+- **Sofas** (`vp-delivery-sofas.ts`): one per build. Without a build a whole code (2S, 3S) is its own
+  sofa and the loose parts of one model and fabric are one. Quantity counts. Parts read left to right
+  along the plan at the sofa's own seat size, LHF first and RHF last (never by `x` alone: a corner sofa
+  comes out wrong). Seat from `seatHeight`, colour from `colourLabel`, never `variants.summary` (it goes
+  stale). `modelId` = the product's model. A one-off code leaves without the remark it was made from.
 - **Sent** only once every wanted photo has a final answer; 400 / 410 / 413 / 415 / 422 on a photo is
   final and listed. Words refused (400 / 422) wait for a change or Send again; anything else is tried
-  on each run, after six tries once an hour. A state row is written before the first request.
+  on each run, one photo further each time, after six tries once an hour. A state row is written before
+  the first request.
+- **Changing what is sent**: the digest covers `vp_delivery_rows`, not what the sender makes of it, so a
+  change in the sender alone does not reach deliveries already sent. Change a key there to send all again.
 
 ## Commission push
 
