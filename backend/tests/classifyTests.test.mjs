@@ -233,6 +233,9 @@ const MUST_GATE_MERGE = [
   /* HC-0305: a Finance page set to None must be refused for a full-cohort
      position, while a View cell elsewhere keeps today's write. */
   "tests/fullCohortFinanceMatrix.test.ts",
+  "tests/systemUpgradeGate.test.ts",
+  "src/lib/system-upgrade.test.ts",
+  "src/services/heldAnswers.test.ts",
   "tests/sofaAccessoryIngress.test.ts",
   "tests/sofaQuickPickLayouts.test.ts",
   "src/scm/lib/sofa-accessory-order.test.ts",

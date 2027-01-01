@@ -12,6 +12,7 @@ compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
+SYSTEM_UPGRADE_CODE = "HC"
 AUTOCOUNT_API_URL = "https://it-houzs.dev/"
 # DEV-42: Velocity customer key for account 33342001 (telematics). Not a secret;
 # the token is VELOCITY_REFRESH_TOKEN (wrangler secret). Prod only.
@@ -408,6 +409,7 @@ compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
 [env.staging.vars]
+SYSTEM_UPGRADE_CODE = "HC-TEST"
 AUTOCOUNT_API_URL = "https://it-houzs.dev/"
 AUTOCOUNT_SYNC_DISABLED = "true"
 # Stock posts in one transaction; see the prod [vars] block.

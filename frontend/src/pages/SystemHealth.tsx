@@ -22,6 +22,7 @@ import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/client";
 import { cn, relativeTime } from "../lib/utils";
 import { JobsPanel } from "./systemHealth/JobsPanel";
+import { KeptAnswersPanel } from "./systemHealth/KeptAnswersPanel";
 import { QueuesPanel } from "./systemHealth/QueuesPanel";
 import { ServicesPanel } from "./systemHealth/ServicesPanel";
 import { DatabasePanel } from "./systemHealth/DatabasePanel";
@@ -472,6 +473,7 @@ export function SystemHealth() {
             <HubReportLine />
             <JobsPanel />
             <QueuesPanel />
+            <KeptAnswersPanel />
             <ServicesPanel />
             <DatabasePanel />
             <LoginsPanel />

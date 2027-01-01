@@ -1,0 +1,153 @@
+import type { Env } from "../types";
+import { timingSafeEqualStr } from "../services/auth";
+import { sessionSigningSecret } from "../services/session-pass";
+import { sidFor } from "../services/session-revocation";
+import { verifySessionToken } from "../services/session-token";
+import { storedTokenKey } from "../services/storedToken";
+import { anyHeld, heldCounts, holdAnswer, MAX_HELD_BYTES, noteRefusedClockIn } from "./system-upgrade-held";
+import { upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
+
+export const UPGRADE_HEADER = "X-System-Upgrade";
+export const UPGRADE_MESSAGE =
+  "The system is under maintenance. This press was not accepted. If you already pressed Save before this message, check the list first. 系统维护中，这次没有接受。如果之前已经按过保存，请先看清单里有没有。";
+
+const STATUS_PATH = "/api/system-upgrade";
+const ANSWER_PATH = "/api/chat-callback";
+const PUNCH_PATH = "/api/attendance/punch";
+const OPEN_PATHS = new Set(["/", "/health", "/health/db"]);
+const RELEASE_CHECK_PATHS = new Set(["/api/scm/suppliers", "/api/scm/mrp-lead-times"]);
+
+type OriginAllowed = (origin: string | null) => string | undefined;
+
+const bearer = (request: Request): string => /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "";
+const isRead = (request: Request): boolean => request.method === "GET" || request.method === "HEAD";
+
+function alwaysOpen(request: Request, path: string, env: Env): boolean {
+  if (request.method === "OPTIONS" || OPEN_PATHS.has(path)) return true;
+  if (!isRead(request)) return false;
+  if (path === "/api/auth/status") return true;
+  return RELEASE_CHECK_PATHS.has(path) && !!env.DASHBOARD_API_KEY && timingSafeEqualStr(bearer(request), env.DASHBOARD_API_KEY);
+}
+
+function testerPass(request: Request): string {
+  const header = request.headers.get("X-Tester-Pass");
+  if (header) return header.trim();
+  const cookie = /(?:^|;\s*)hz_tester=([^;]+)/.exec(request.headers.get("Cookie") ?? "")?.[1] ?? "";
+  try {
+    return decodeURIComponent(cookie).trim();
+  } catch {
+    return "";
+  }
+}
+
+async function isTester(request: Request, status: UpgradeStatus): Promise<boolean> {
+  const pass = testerPass(request);
+  const hash = status.window?.testerHash;
+  if (!pass || !hash || pass.length > 200) return false;
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(pass)));
+  return timingSafeEqualStr([...digest].map((b) => b.toString(16).padStart(2, "0")).join(""), hash);
+}
+
+function answer(request: Request, allowed: OriginAllowed, status: number, body: unknown, extra: Record<string, string>): Response {
+  const origin = allowed(request.headers.get("Origin"));
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "Access-Control-Expose-Headers": `X-Request-Id, ${UPGRADE_HEADER}`,
+      Vary: "Origin",
+      ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+      ...extra,
+    },
+  });
+}
+
+const iso = (at: number | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
+
+async function ownStatus(request: Request, url: URL, env: Env, keepAlive: KeepAlive | null, allowed: OriginAllowed): Promise<Response> {
+  const code = upgradeCode(env);
+  const status: UpgradeStatus = code ? await upgradeStatus(env, code, keepAlive, false) : { phase: "open", window: null, forcedOpen: false };
+  const { phase } = status;
+  const shown = phase === "open" ? null : status.window;
+  const counts = code && url.searchParams.get("detail") === "1"
+    ? await heldCounts(env, code).catch(() => ({ held: null, failed: null }))
+    : {};
+  return answer(request, allowed, 200, {
+    state: phase,
+    covered: code !== null,
+    forcedOpen: status.forcedOpen,
+    changedAt: status.window?.changedAt ?? null,
+    windowId: shown?.windowId ?? null,
+    now: new Date().toISOString(),
+    startsAt: iso(shown?.startsAt),
+    serverClosesAt: iso(shown?.serverClosesAt),
+    expectedEndAt: shown?.expectedEndAt ?? null,
+    note: shown?.note ?? null,
+    tester: await isTester(request, status),
+    ...counts,
+  }, {});
+}
+
+const refusal = (request: Request, allowed: OriginAllowed, status: UpgradeStatus): Response =>
+  answer(request, allowed, 503, {
+    error: UPGRADE_MESSAGE, message: UPGRADE_MESSAGE, code: "SYSTEM_UPGRADE", expectedEndAt: status.window?.expectedEndAt ?? null,
+  }, { "Retry-After": "60", [UPGRADE_HEADER]: "closed" });
+
+const isCustomerAnswer = (request: Request, path: string, env: Env): boolean =>
+  request.method === "POST" && path.replace(/\/$/, "") === ANSWER_PATH &&
+  !!env.CHAT_CALLBACK_KEY && timingSafeEqualStr(request.headers.get("X-Chat-Key") ?? "", env.CHAT_CALLBACK_KEY);
+
+async function keepAnswer(request: Request, env: Env, code: string, allowed: OriginAllowed): Promise<Response | null> {
+  try {
+    const text = await request.clone().text();
+    if (text.length > MAX_HELD_BYTES) return null;
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== "object" || body === null) return null;
+    await holdAnswer(env, code, text);
+    return answer(request, allowed, 200, { ok: true, held: true }, {});
+  } catch (e) {
+    console.error("[system-upgrade] a customer answer could not be kept", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+async function signInReference(request: Request, env: Env, token: string): Promise<string> {
+  const secret = sessionSigningSecret(env);
+  const pass = request.headers.get("X-Session-Pass");
+  if (secret && pass) {
+    const read = await verifySessionToken(pass, secret, Date.now());
+    if (read.ok && typeof read.claims.uid === "number" && read.claims.sid === (await sidFor(token))) return `user:${read.claims.uid}`;
+  }
+  return storedTokenKey(token);
+}
+
+async function listForHr(request: Request, env: Env, code: string): Promise<void> {
+  const token = bearer(request);
+  if (!token) return;
+  try {
+    await noteRefusedClockIn(env, code, await signInReference(request, env, token));
+  } catch (e) {
+    console.error("[system-upgrade] a refused clock-in was not listed", e instanceof Error ? e.message : e);
+  }
+}
+
+/** The outermost door. Answers the request itself (status address, refusal, kept answer), or null to let it through. */
+export async function systemUpgradeGate(request: Request, env: Env, keepAlive: KeepAlive | null, allowed: OriginAllowed): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === STATUS_PATH && isRead(request)) return ownStatus(request, url, env, keepAlive, allowed);
+  if (alwaysOpen(request, path, env)) return null;
+  const code = upgradeCode(env);
+  if (!code) return null;
+  const status = await upgradeStatus(env, code, keepAlive, false);
+  const customerAnswer = isCustomerAnswer(request, path, env);
+  if (status.phase !== "closed") {
+    if (!customerAnswer || !(await anyHeld(env, code).catch(() => false))) return null;
+    return keepAnswer(request, env, code, allowed);
+  }
+  if (await isTester(request, status)) return null;
+  if (customerAnswer) return (await keepAnswer(request, env, code, allowed)) ?? refusal(request, allowed, status);
+  if (request.method === "POST" && path === PUNCH_PATH) await listForHr(request, env, code);
+  return refusal(request, allowed, status);
+}

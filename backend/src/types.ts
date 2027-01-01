@@ -19,6 +19,9 @@ export type Env = {
   SHEET_SYNC_KEY?: string;
   SHEET_SYNC_KEY_2990?: string;
   CHAT_CALLBACK_KEY?: string;
+  SYSTEM_UPGRADE_CODE?: string;
+  SYSTEM_UPGRADE_FORCE_OPEN_UNTIL?: string;
+  SYSTEM_UPGRADE_HOLD_KEYS?: string;
   SO_CAS_GRACE_UNTIL?: string;
   /** Houzs Connect (chat.houzscentury.com) — the Delivery Planning "Send Now"
    *  POSTs to CONNECT_WEBHOOK_URL/api/webhooks/erp with CONNECT_WEBHOOK_KEY in

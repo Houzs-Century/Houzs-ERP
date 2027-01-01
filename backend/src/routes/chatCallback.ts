@@ -64,7 +64,8 @@ import { checkRateLimit, clientIp } from "../middleware/rateLimit";
 import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
 import { CHAT_EVENTS, DOC_REF_RE, parseCallbackRefs, type ChatEvent } from "../lib/chat-request-patch";
 import { blastPhone } from "../scm/routes/delivery-messages";
-import { ChatTapLogFailed, recordChatTap, type ChatTapResult } from "../lib/chat-callback-record";
+import { ChatTapLogFailed, recordChatTap, type ChatTapInput, type ChatTapResult } from "../lib/chat-callback-record";
+import { repeatLanded } from "../lib/chat-answer-landed";
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
 import { parseLegKey } from "../scm/lib/assr-extra-legs";
 import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-message";
@@ -105,7 +106,10 @@ function safeId(raw: unknown): string | null {
 
 const EVENTS = new Set<string>(CHAT_EVENTS);
 
-app.post("/", async (c) => {
+type Said = { status: 200 | 400 | 404 | 500 | 503; body: Record<string, unknown> };
+const say = (body: Record<string, unknown>, status: Said["status"] = 200): Said => ({ status, body });
+
+export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust" | "check"): Promise<Said> {
   // company-scope: every read below IS scoped — chatCompany() resolves the
   // key's companies first and the predicate is applied as
   // `.in("company_id", orderCompanyIds)` / `.eq("company_id", companyId)` on
@@ -116,14 +120,11 @@ app.post("/", async (c) => {
   // writing `.eq('company_id', null)` there would be a malformed filter, not a
   // tighter one. The misconfiguration state (master readable, a key company
   // with no row) is refused, not degraded.
-  const denied = await badChatKey(c);
-  if (denied) return denied;
-
-  if (!isSupabaseConfigured(c.env)) {
-    return c.json({ error: "not_configured", reason: "Supabase is not configured" }, 503);
+  if (!isSupabaseConfigured(env)) {
+    return say({ error: "not_configured", reason: "Supabase is not configured" }, 503);
   }
 
-  let body: {
+  const body = raw as {
     callback_id?: string;
     event?: string;
     ref?: string;
@@ -142,22 +143,17 @@ app.post("/", async (c) => {
     recipient_phone?: string;
     delivery_address?: string;
     remark?: string;
-  } | null = null;
-  try {
-    body = await c.req.json();
-  } catch {
-    return c.json({ error: "invalid_json" }, 400);
-  }
+  } | null;
   if (!body || typeof body !== "object") {
-    return c.json({ error: "invalid_json" }, 400);
+    return say({ error: "invalid_json" }, 400);
   }
 
   const event = String(body.event ?? "").trim().toLowerCase();
   if (!EVENTS.has(event)) {
-    return c.json({ error: `event must be one of ${CHAT_EVENTS.join(", ")}` }, 400);
+    return say({ error: `event must be one of ${CHAT_EVENTS.join(", ")}` }, 400);
   }
   const ref = String(body.ref ?? "").trim().slice(0, 64);
-  if (!ref) return c.json({ error: "ref (SO doc_no) is required" }, 400);
+  if (!ref) return say({ error: "ref (SO doc_no) is required" }, 400);
 
   const callbackId = safeId(body.callback_id);
   const phone = blastPhone(body.phone);
@@ -184,37 +180,37 @@ app.post("/", async (c) => {
       ].filter(Boolean).join(" | ") || null
     : null;
 
-  const sb = getSupabaseService(c.env);
+  const sb = getSupabaseService(env);
 
-  const keyCompanies = await Promise.all(CHAT_KEY_COMPANIES.map((code) => chatCompany(c.env.DB, code)));
+  const keyCompanies = await Promise.all(CHAT_KEY_COMPANIES.map((code) => chatCompany(env.DB, code)));
   const missing = CHAT_KEY_COMPANIES.find((_, i) => keyCompanies[i].master && keyCompanies[i].id == null);
   if (missing) {
-    return c.json({ error: "misconfigured", reason: `no companies row for code ${missing}` }, 500);
+    return say({ error: "misconfigured", reason: `no companies row for code ${missing}` }, 500);
   }
   const orderCompanyIds = keyCompanies.every((k) => k.master)
     ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
     : [];
 
   if (!DOC_REF_RE.test(ref)) {
-    return c.json({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
+    return say({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
   }
   // A Service Case leg (HC-0171): the Service Arrangement flow sends the case
   // number as ref plus the leg. Same key, company and idempotency rules; the
   // tap lands on the case timeline instead of SO request columns.
   if (body.leg !== undefined) {
     const { jobKind, seq } = parseLegKey(body.leg);
-    if (!isAssrLeg(jobKind)) return c.json({ error: "invalid_leg" }, 400);
+    if (!isAssrLeg(jobKind)) return say({ error: "invalid_leg" }, 400);
     if (event !== "confirm" && event !== "amend") {
-      return c.json({ error: "invalid_event", reason: "a Service Case tap is confirm or amend" }, 400);
+      return say({ error: "invalid_event", reason: "a Service Case tap is confirm or amend" }, 400);
     }
     try {
-      const tap = await recordAssrChatTap(c.env, sb, {
+      const tap = await recordAssrChatTap(env, sb, {
         companyIds: orderCompanyIds.length ? orderCompanyIds : null, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
       });
-      if (!tap) return c.json({ error: "unknown_ref", reason: `no service case ${ref}` }, 404);
-      return c.json({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });
+      if (!tap) return say({ error: "unknown_ref", reason: `no service case ${ref}` }, 404);
+      return say({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });
     } catch (e) {
-      if (e instanceof AssrTapFailed) return c.json({ error: "log_failed", reason: e.message }, 500);
+      if (e instanceof AssrTapFailed) return say({ error: "log_failed", reason: e.message }, 500);
       throw e;
     }
   }
@@ -228,18 +224,18 @@ app.post("/", async (c) => {
   if (orderCompanyIds.length) soQuery = soQuery.in("company_id", orderCompanyIds);
   const { data: soRows, error: soErr } = await soQuery.limit(refs.length * 2);
   if (soErr) {
-    return c.json({ error: "load_failed", reason: soErr.message }, 500);
+    return say({ error: "load_failed", reason: soErr.message }, 500);
   }
   type SoHit = { doc_no: string; company_id: number | string | null; linked_ac_docno: string | null };
   const hits = (soRows ?? []) as SoHit[];
   const resolve = (r: string): SoHit | null =>
     hits.find((h) => h.doc_no === r) ?? hits.find((h) => h.linked_ac_docno === r) ?? null;
   const dp = await findDpTapTargets(sb, refs.filter((r) => !resolve(r)), orderCompanyIds);
-  if (dp.error) return c.json({ error: "load_failed", reason: dp.error }, 500);
+  if (dp.error) return say({ error: "load_failed", reason: dp.error }, 500);
   const resolveDp = (r: string) => dp.targets.find((t) => t.dpNo === r) ?? null;
   const primaryDoc = resolve(ref)?.doc_no ?? resolveDp(ref)?.docNo;
   if (!primaryDoc) {
-    return c.json({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
+    return say({ error: "unknown_ref", reason: `no order ${ref}` }, 404);
   }
   const targets: Array<{ customerRef: string; docNo: string; companyId: number | null; record: typeof recordChatTap }> = [];
   const unknown: string[] = [];
@@ -259,7 +255,7 @@ app.post("/", async (c) => {
   const results: ChatTapResult[] = [];
   for (const t of targets) {
     try {
-      results.push(await t.record(sb, {
+      const tap: ChatTapInput = {
         companyId: t.companyId,
         docNo: t.docNo,
         customerRef: t.customerRef,
@@ -272,10 +268,13 @@ app.post("/", async (c) => {
         note: emAckNote
           ? `${note ?? ""}${note ? " | " : ""}${emAckNote}`
           : requestedAddress ? `${note ?? ""}${note ? " | " : ""}address: ${requestedAddress}` : note,
-      }));
+      };
+      const result = await t.record(sb, tap);
+      if (result.duplicate && repeats === "check") result.so_request = await repeatLanded(sb, tap, t.record === recordDpChatTap);
+      results.push(result);
     } catch (e) {
       if (e instanceof ChatTapLogFailed) {
-        return c.json({ error: "log_failed", reason: e.message, recorded: results.map((r) => r.docNo) }, 500);
+        return say({ error: "log_failed", reason: e.message, recorded: results.map((r) => r.docNo) }, 500);
       }
       throw e;
     }
@@ -283,9 +282,9 @@ app.post("/", async (c) => {
 
   const first = results[0];
   if (results.every((r) => r.duplicate)) {
-    return c.json({ ok: true, duplicate: true, id: first?.id ?? null, refs: results.map((r) => r.docNo) });
+    return say({ ok: true, duplicate: true, id: first?.id ?? null, refs: results.map((r) => r.docNo), ...(repeats === "check" ? { results } : {}) });
   }
-  return c.json({
+  return say({
     ok: true,
     id: first?.id ?? null,
     event,
@@ -296,6 +295,19 @@ app.post("/", async (c) => {
     recorded: true,
     applied: false,
   });
+}
+
+app.post("/", async (c) => {
+  const denied = await badChatKey(c);
+  if (denied) return denied;
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid_json" }, 400);
+  }
+  const { status, body } = await applyChatCallback(c.env, raw, "trust");
+  return c.json(body, status);
 });
 
 export default app;

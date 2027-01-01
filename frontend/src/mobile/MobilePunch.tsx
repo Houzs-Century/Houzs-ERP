@@ -138,7 +138,7 @@ export function MobilePunch({ onBack, initialView, focusId }: { onBack: () => vo
   };
 
   return (
-    <div className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
+    <div data-clock-in className="hz-m" style={{ display: "flex", flexDirection: "column", height: "100%", background: "var(--app-bg)" }}>
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}>

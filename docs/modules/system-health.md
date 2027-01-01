@@ -26,6 +26,7 @@ Admin-only diagnostic and manual-refresh surface for integrations that normally 
 - Slow-request reports carry the screen they happened on (record numbers collapsed to `:id`), counted per screen and API.
 - `traffic` card (the hub's Load signal), "Documents (24 h)": sales orders, delivery orders and purchase orders created in 24 h (`scm.mfg_sales_orders`, `scm.delivery_orders`, `scm.purchase_orders`), deliberately both companies, one count. Always ok, except critical at zero on a Malaysia weekday (Monday to Friday; public holidays are not known to it).
 - A job is "Slow" only when its last run is over 3x the 7-day median AND more than 30 s longer than it (20 samples at least; `services/jobHealth.ts`).
+- "Customer answers kept during maintenance" panel: shown only while answers wait or need a person (`maintenance-switch.md`).
 - IT Hub health report (`services/healthHub.ts`, `health-hub` job, every 5 min): POST `<IT_HUB_URL>/api/v1/sys/health` with the key of `IT_HUB_AI_USAGE_COMPANY`, payload `{ ok, time, db, counts, checks, problems }` as Hookka and Conts send it. Jobs, queues and the AI verdict come from `services/healthMeasures.ts` / `serviceHealth.ts`, the same code as the panels, so never compute them a second way. No hub address or key = nothing sent; a refusal is a failed job run.
 
 - `so-pull` backfill: work backwards from the oldest missing `doc_no` in monthly `?since=` windows and stop when a window returns `fetched: 0`; the checkpoint is not read or advanced on this path, so re-running is always safe (upsert on `doc_no`).

@@ -415,6 +415,76 @@
       "file": "src/vendor/shared/sales-report-parse.ts",
       "text": "/）/g",
       "reason": "Input-normalization regex: the floor Chinese IME types ） (U+FF09) for transport tags; fold to ASCII ) before matching. Not UI text."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "系统维护中",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "我们正在升级系统，请稍等，完成后会自动打开。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "比预计的时间久一点，请再等等。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "你打的内容还在，请不要关闭这个页面。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "请把时间告诉 HR。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "系统已重新开放，请保存你的内容。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "维护测试中，改动是真实的。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "这个测试码不能用。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "没有回应，请再试一次。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "Tester code 测试码",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "系统将在",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "开始维护，请现在先保存。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "预计",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
+    },
+    {
+      "file": "src/components/systemUpgrade/upgradeWords.ts",
+      "text": "左右重新开放。",
+      "reason": "Maintenance notice, in both languages on purpose: it also covers the sign-in page, the phone and the public pages, where the reader's language is not known."
     }
   ]
 }
