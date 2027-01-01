@@ -54,6 +54,8 @@ async function resetFixture(s: Sql): Promise<void> {
     DROP TABLE IF EXISTS scm.master_price_history CASCADE;
     DROP TABLE IF EXISTS scm.app_config CASCADE;
     DROP TABLE IF EXISTS scm.mfg_products CASCADE;
+    DROP TABLE IF EXISTS scm.mfg_sales_order_items CASCADE;
+    CREATE TABLE scm.mfg_sales_order_items (company_id bigint NOT NULL, item_code text NOT NULL);
     CREATE TABLE scm.mfg_products (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       company_id bigint NOT NULL,
@@ -224,6 +226,27 @@ describePg('the 2990 retail-price sentinel, against real Postgres', () => {
     expect(r.flatOffenders[0]).toMatchObject({ kind: 'missing', item_code: 'FLAT-ONLY' });
     expect(Number(r.flatOffenders[0].want_sen)).toBe(299000);
     expect(r.ok).toBe(false);
+  });
+
+  test('a deleted SKU is known only while it was never sold, and only up to the reviewed count', async () => {
+    await sql`INSERT INTO scm.master_price_history (company_id, item_code, field, new_value_sen)
+              VALUES (${CO}, 'OLD-1S', 'seat_height_selling:Flat|PRICE_1', 5000)`;
+    const unsold = await run();
+    expect([Number(unsold.seat.missing), Number(unsold.seat.sku_deleted)]).toEqual([0, 1]);
+    expect(unsold.seatOffenders.map((r) => r.kind)).toEqual(['sku deleted']);
+    expect(unsold.ok).toBe(true);
+
+    await sql`INSERT INTO scm.mfg_sales_order_items (company_id, item_code) VALUES (${OTHER}, 'OLD-1S')`;
+    expect((await run()).ok).toBe(true);
+    await sql`INSERT INTO scm.mfg_sales_order_items (company_id, item_code) VALUES (${CO}, 'OLD-1S')`;
+    const sold = await run();
+    expect([Number(sold.seat.missing), Number(sold.seat.sku_deleted)]).toEqual([1, 0]);
+    expect(sold.ok).toBe(false);
+    await sql`DELETE FROM scm.mfg_sales_order_items`;
+
+    await sql`DELETE FROM scm.mfg_products WHERE company_id = ${CO} AND code = 'PANTTI-1A'`;
+    const grown = await run();
+    expect(grown.alarms.join(' ')).toMatch(/known cases grew: 2 now, 1 reviewed/);
   });
 
   test('the flat columns are watched: an unaudited pwp_price_sen edit alarms', async () => {

@@ -94,7 +94,7 @@ try {
   say(`=== company ${COMPANY_ID} retail prices vs scm.master_price_history ===`);
   say(
     `seat slots (jsonb): audited ${out.seat.expected_slots}, live ${out.seat.live_slots}, ` +
-      `missing ${out.seat.missing}, disagreeing ${out.seat.disagreeing}, unaudited ${out.seat.unaudited} ` +
+      `missing ${out.seat.missing}, of a deleted SKU ${out.seat.sku_deleted}, disagreeing ${out.seat.disagreeing}, unaudited ${out.seat.unaudited} ` +
       `(from ${out.seat.history_rows} history rows)`,
   );
   for (const r of out.seatOffenders.slice(0, HEAD)) {
