@@ -101,4 +101,31 @@ describe('a payment confirmed in Houzs Connect', () => {
     expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
     expect(h.booked).toHaveLength(1);
   });
+
+  it('that waits for a person keeps the order number when the order was found', async () => {
+    tables.mfg_sales_order_payments!.push(keyed());
+    await send({ connect_payment_id: 'c1' });
+    await send();
+    expect(tables.connect_payment_pushes!.find((r) => r.connect_payment_id === 'c9')).toMatchObject({ status: 'needs_manual', so_doc_no: 'SO-1' });
+    await send({ connect_payment_id: 'c10', order_ref: 'SO-404' });
+    expect(tables.connect_payment_pushes!.find((r) => r.connect_payment_id === 'c10')!.so_doc_no ?? null).toBeNull();
+  });
+});
+
+describe('Houzs Connect asks which payments Finance marked as entered', () => {
+  it('answers for the ids asked that wait for a person, with the name', async () => {
+    const at = '2026-12-20T02:00:00Z';
+    tables.connect_payment_pushes!.push(
+      { connect_payment_id: 'a', status: 'needs_manual', entered_at: at, entered_by: 7 },
+      { connect_payment_id: 'b', status: 'needs_manual', entered_at: null, entered_by: null },
+      { connect_payment_id: 'c', status: 'recorded', entered_at: null, entered_by: null },
+      { connect_payment_id: 'd', status: 'needs_manual', entered_at: at, entered_by: 7 },
+    );
+    const env = { DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: [{ id: 7, name: 'Mei Ling' }] }) }) }) } };
+    const ask = (body: unknown) => app.request('/marks', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, env);
+    expect(await (await ask({ ids: ['a', 'b', 'c'] })).json()).toEqual({
+      ok: true, items: [{ id: 'a', entered: true, at, by: 'Mei Ling' }, { id: 'b', entered: false, at: null, by: null }],
+    });
+    expect((await ask({ ids: [] })).status).toBe(400);
+  });
 });

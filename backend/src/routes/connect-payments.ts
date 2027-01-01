@@ -12,6 +12,7 @@ import { recordSoPaymentRow } from '../scm/lib/so-payment-row';
 import { checkPaymentSlipDate } from '../scm/shared/payment-slip-date';
 import { todayMyt } from '../scm/lib/my-time';
 import { buildSlipKey } from '../scm/lib/r2';
+import { namesOf } from '../scm/routes/accounting-connect-payments';
 import { slipBindings } from '../scm/lib/slip';
 import { ALLOWED_SLIP_MIMES } from '../scm/shared/schemas/slip.schema';
 
@@ -214,7 +215,7 @@ app.post('/', async (c) => {
   if (keyed.kind === 'maybe') {
     const { so_doc_no: onOrder, amount_sen: sen, paid_at: on } = keyed.row;
     return settle('needs_manual', {
-      slipKey,
+      soNo: match.docNo, slipKey,
       reason: `${onOrder} already has a payment of ${fmtSen(sen)} dated ${fmtDate(on)} that looks like this one. If this is another payment, key it in by hand.`,
     });
   }
@@ -228,20 +229,20 @@ app.post('/', async (c) => {
     if (methodCode === 'merchant') {
       merchantProvider = snapPaymentOption(options.payment_merchant, p.bank);
       if (!merchantProvider) {
-        return settle('needs_manual', { slipKey, reason: `The bank ${p.bank ? `"${p.bank}" ` : ''}is not in this company's list of card banks.` });
+        return settle('needs_manual', { soNo: match.docNo, slipKey, reason: `The bank ${p.bank ? `"${p.bank}" ` : ''}is not in this company's list of card banks.` });
       }
     } else {
       const online = connectOnlineType((v) => snapPaymentOption(options.online_type, v), p.online_type);
       onlineType = online.value;
       paidAs = online.paidAs;
       if (!onlineType) {
-        return settle('needs_manual', { slipKey, reason: `The online payment type ${p.online_type ? `"${p.online_type}" ` : ''}is not in this company's list.` });
+        return settle('needs_manual', { soNo: match.docNo, slipKey, reason: `The online payment type ${p.online_type ? `"${p.online_type}" ` : ''}is not in this company's list.` });
       }
     }
   }
 
   const dateVerdict = checkPaymentSlipDate(p.paid_at, todayMyt());
-  if (!dateVerdict.ok) return settle('needs_manual', { slipKey, reason: dateVerdict.reason });
+  if (!dateVerdict.ok) return settle('needs_manual', { soNo: match.docNo, slipKey, reason: dateVerdict.reason });
 
   const { payment, errorMessage } = await recordSoPaymentRow(sb, {
     connect:           c.env,
@@ -265,6 +266,33 @@ app.post('/', async (c) => {
 
   const erpPaymentId = String((payment as { id?: unknown } | null)?.id ?? '') || null;
   return settle('recorded', { soNo: match.docNo, erpPaymentId, slipKey });
+});
+
+const marksSchema = z.object({ ids: z.array(z.string().trim().min(1).max(200)).min(1).max(100) });
+
+app.post('/marks', async (c) => {
+  if (!isSupabaseConfigured(c.env)) return c.json({ ok: false, error: 'not_configured' }, 503);
+  let body: unknown;
+  try { body = await c.req.json(); } catch { return c.json({ ok: false, error: 'invalid_json' }, 400); }
+  const parsed = marksSchema.safeParse(body);
+  if (!parsed.success) return c.json({ ok: false, error: 'invalid_body' }, 400);
+  // company-scope: Houzs Connect asks about payments it sent itself, by its own ids, for every company.
+  const { data, error } = await getSupabaseService(c.env).from('connect_payment_pushes')
+    .select('connect_payment_id, entered_at, entered_by')
+    .eq('status', 'needs_manual').in('connect_payment_id', parsed.data.ids);
+  if (error) return c.json({ ok: false, error: 'lookup_failed', reason: error.message }, 502);
+  const rows = data as Array<{ connect_payment_id: string; entered_at: string | null; entered_by: number | null }>;
+  let names: Map<number, string>;
+  try { names = await namesOf(c.env, rows.map((r) => r.entered_by)); } catch (e) {
+    return c.json({ ok: false, error: 'lookup_failed', reason: e instanceof Error ? e.message : String(e) }, 502);
+  }
+  return c.json({
+    ok: true,
+    items: rows.map((r) => ({
+      id: r.connect_payment_id, entered: r.entered_at !== null, at: r.entered_at,
+      by: r.entered_at === null ? null : names.get(Number(r.entered_by)) ?? null,
+    })),
+  });
 });
 
 export default app;
