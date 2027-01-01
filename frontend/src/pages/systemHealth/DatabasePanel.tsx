@@ -18,6 +18,7 @@ export type DatabaseHealth = {
   checkedAt: string;
   limitedVisibility: boolean;
   visibilityNote: string | null;
+  server?: Metric<{ startedAt: string }>;
   longTransactions: Metric<{
     sessions: Array<{ seconds: number; state: string | null; waitEventType: string | null; query: string | null }>;
   }>;
@@ -117,6 +118,18 @@ export function DatabasePanel() {
             <div className="mb-3 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-[11.5px] text-amber-800 dark:text-amber-300">
               {d.visibilityNote}
             </div>
+          )}
+          {d.server && (
+            <Row
+              label="Answer time"
+              metric={d.server}
+              shown={(ms) => `${ms} ms`}
+              detail={
+                d.server.ok && (
+                  <div className="mt-1 text-[11px] text-ink-secondary">Last database restart {fmtDateTime(d.server.startedAt)}</div>
+                )
+              }
+            />
           )}
           <Row
             label="Long-running transactions"

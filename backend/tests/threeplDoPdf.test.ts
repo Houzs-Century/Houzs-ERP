@@ -20,10 +20,13 @@ const CARRIERS: Record<string, { threeplId: string; companyId: number }> = {
   "south-token": { threeplId: "t-south", companyId: 1 },
   "sister-token": { threeplId: "t-sister", companyId: 2 },
 };
+const NORTH = "00000000-0000-4000-8000-000000000001";
+const SOUTH = "00000000-0000-4000-8000-000000000002";
+const SISTER = "00000000-0000-4000-8000-000000000003";
 const FLEET = [
-  { key: "do-north", threeplId: "t-north", companyId: 1, no: "DO-TEST-1", customer: "Test Customer One" },
-  { key: "do-south", threeplId: "t-south", companyId: 1, no: "DO-TEST-2", customer: "Test Customer Two" },
-  { key: "do-sister", threeplId: "t-sister", companyId: 2, no: "DO-TEST-3", customer: "Test Customer Three" },
+  { key: NORTH, threeplId: "t-north", companyId: 1, no: "DO-TEST-1", customer: "Test Customer One" },
+  { key: SOUTH, threeplId: "t-south", companyId: 1, no: "DO-TEST-2", customer: "Test Customer Two" },
+  { key: SISTER, threeplId: "t-sister", companyId: 2, no: "DO-TEST-3", customer: "Test Customer Three" },
 ];
 
 async function sha256(text: string): Promise<string> {
@@ -95,7 +98,7 @@ afterEach(() => vi.restoreAllMocks());
 
 describe("a 3PL person downloads a Delivery Order", () => {
   it("gets the ERP's own DO print, with no price, total or cost on it", async () => {
-    const res = await ask("do-north", "north-token");
+    const res = await ask(NORTH, "north-token");
     expect(res.status, await res.clone().text().then((t) => t.slice(0, 300))).toBe(200);
     expect(res.headers.get("content-type")).toBe("application/pdf");
     expect(res.headers.get("cache-control")).toBe("no-store");
@@ -108,23 +111,23 @@ describe("a 3PL person downloads a Delivery Order", () => {
   it("puts no sign-in-free scan QR on the 3PL's copy, and writes nothing to the DO", async () => {
     const from = vi.spyOn(sb, "from");
     const rows = sb.from("delivery_orders");
-    await rows.update({ qr_token: null }).eq("id", "do-north");
+    await rows.update({ qr_token: null }).eq("id", NORTH);
     from.mockClear();
-    expect((await ask("do-north", "north-token")).status).toBe(200);
-    const { data } = await sb.from("delivery_orders").select("qr_token").eq("id", "do-north").single();
+    expect((await ask(NORTH, "north-token")).status).toBe(200);
+    const { data } = await sb.from("delivery_orders").select("qr_token").eq("id", NORTH).single();
     expect((data as { qr_token: string | null }).qr_token).toBeNull();
   });
 
   it("prints the letterhead of the 3PL person's own company", async () => {
-    const text = pdfText(new Uint8Array(await (await ask("do-sister", "sister-token")).arrayBuffer()));
+    const text = pdfText(new Uint8Array(await (await ask(SISTER, "sister-token")).arrayBuffer()));
     expect(text).toContain("DO-TEST-3");
     expect(text).toMatch(/2990/);
   });
 
   it.each([
-    ["another carrier's", "do-south", "north-token"],
-    ["another company's", "do-sister", "north-token"],
-    ["a sister company's, asked from the other side", "do-north", "sister-token"],
+    ["another carrier's", SOUTH, "north-token"],
+    ["another company's", SISTER, "north-token"],
+    ["a sister company's, asked from the other side", NORTH, "sister-token"],
     ["an unknown", "do-nowhere", "north-token"],
   ])("refuses %s Delivery Order before the ERP reads anything", async (_name, key, token) => {
     const from = vi.spyOn(sb, "from");
@@ -135,22 +138,22 @@ describe("a 3PL person downloads a Delivery Order", () => {
   });
 
   it("asks for a sign-in when there is no session", async () => {
-    expect((await ask("do-north", null)).status).toBe(401);
-    expect((await ask("do-north", "made-up")).status).toBe(401);
+    expect((await ask(NORTH, null)).status).toBe(401);
+    expect((await ask(NORTH, "made-up")).status).toBe(401);
   });
 
   it("prints nothing rather than another company's letterhead when the company cannot be read", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const query = tdb.query.bind(tdb);
     tdb.query = (text, params) => (text.includes("FROM companies") ? Promise.resolve([]) : query(text, params));
-    expect((await ask("do-sister", "sister-token")).status).toBe(500);
+    expect((await ask(SISTER, "sister-token")).status).toBe(500);
   });
 
   it("says so in words when the print cannot be made", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.mocked(globalThis.fetch).mockRejectedValue(new Error("fonts down"));
     vi.spyOn(sb, "from").mockImplementation(() => { throw new Error("database down"); });
-    const res = await ask("do-north", "north-token");
+    const res = await ask(NORTH, "north-token");
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({ error: "The Delivery Order could not be made. Try again." });
   });

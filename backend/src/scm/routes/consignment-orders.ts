@@ -28,7 +28,6 @@ import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { canViewAllSales, canViewScmFinance, hasHouzsPerm } from '../lib/houzs-perms';
 import { warehouseLabel } from '../lib/warehouse-label';
 import { todayMyt } from '../lib/my-time';
-import { recordSoAudit, diffFields, type FieldChange } from '../lib/so-audit';
 import { signSoItemPhotoUrl, soItemPhotoBindings } from '../lib/r2';
 import { baseKeyOf, deleteThumbFor, putOptionalThumb, thumbKeyFor } from '../../services/photoThumbs';
 import { photoProxyPath, proxyFallbackPayload, warnSigningFailedOnce, type PhotoUrlPayload } from '../lib/photoProxyFallback';
@@ -775,32 +774,6 @@ consignmentOrders.post('/', async (c) => {
     await recomputeTotals(sb, docNo);
   }
 
-  const createFields: FieldChange[] = [];
-  const captureIfSet = (k: string, v: unknown) => {
-    if (v !== undefined && v !== null && v !== '') createFields.push({ field: k, to: v });
-  };
-  captureIfSet('debtorName', customerName);
-  captureIfSet('debtorCode', body.debtorCode);
-  captureIfSet('agent', body.agent);
-  captureIfSet('phone', body.phone);
-  captureIfSet('email', body.email);
-  captureIfSet('soDate', body.soDate);
-  captureIfSet('lineCount', items.length);
-  captureIfSet('localTotalSen', total);
-  captureIfSet('paymentMethod', body.paymentMethod);
-  captureIfSet('depositSen', body.depositSen);
-  captureIfSet('processingDate', body.processingDate);
-  captureIfSet('customerSoNo', body.customerSoNo);
-  captureIfSet('customerPo', body.customerPo);
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'CREATE',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: createFields,
-    statusSnapshot: 'CONFIRMED',
-  });
-
   return c.json({ docNo }, 201);
 });
 
@@ -824,16 +797,6 @@ export const patchConsignmentOrderStatusHandler = async (c: any) => {
     .eq('doc_no', docNo), co.companyId).select('doc_no, status').maybeSingle();
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   if (!data) return c.json(NOT_THIS_COMPANY, 404);
-
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'UPDATE_STATUS',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [{ field: 'status', from: fromStatus, to: toStatus }],
-    statusSnapshot: toStatus,
-    note: body.notes ?? undefined,
-  });
 
   return c.json({ salesOrder: data });
 };
@@ -878,9 +841,6 @@ export const consignmentOverridePriceHandler = async (c: any) => {
   const i = item as { id: string; doc_no: string; item_code: string; unit_price_sen: number; qty: number; discount_sen: number };
   if (i.doc_no !== docNo) return c.json({ error: 'item_doc_mismatch' }, 400);
 
-  const originalPriceSen = i.unit_price_sen;
-  const overridePriceSen = newPrice;
-
   const newLineTotal = Math.max(0, (i.qty * newPrice) - i.discount_sen);
   const { data: costRow } = await scopeToCompanyId(sb.from('consignment_sales_order_items')
     .select('line_cost_sen')
@@ -896,17 +856,6 @@ export const consignmentOverridePriceHandler = async (c: any) => {
   }).eq('id', itemId), co.companyId);
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, docNo);
-
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'UPDATE_LINE',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'unitPriceSen', from: originalPriceSen, to: overridePriceSen },
-    ],
-    note: (body.reason as string) || undefined,
-  });
 
   return c.json({ ok: true, itemId, newPrice });
 };
@@ -1066,21 +1015,6 @@ consignmentOrders.patch('/:docNo', async (c) => {
   if (coDeliveryChanged) {
     await cascadeCoHeaderDelivery(sb, docNo, co.companyId,
       coCascadedDeliveryClear ? null : dateOrNull(body['customerDeliveryDate']));
-  }
-
-  if (before) {
-    const beforeRow = before as unknown as Record<string, unknown>;
-    const fieldChanges = diffFields(beforeRow, body, map);
-    if (fieldChanges.length > 0) {
-      await recordSoAudit(sb, {
-        docNo,
-        action: 'UPDATE_DETAILS',
-        actorId: user.id,
-        actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-        fieldChanges,
-        statusSnapshot: (beforeRow as { status?: string }).status ?? null,
-      });
-    }
   }
 
   return c.json({ ok: true, docNo });
@@ -1347,19 +1281,6 @@ consignmentOrders.post('/:docNo/items', async (c) => {
   gateCoFinance(c, null, data);
   await recomputeTotals(sb, docNo);
 
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'ADD_LINE',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'itemCode', to: row.item_code },
-      { field: 'qty', to: row.qty },
-      { field: 'unitPriceSen', to: row.unit_price_sen },
-      { field: 'totalSen', to: row.total_sen },
-    ],
-  });
-
   return c.json({ item: data }, 201);
 });
 
@@ -1509,33 +1430,6 @@ consignmentOrders.patch('/:docNo/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'update_failed', reason: error.message }, 500);
   await recomputeTotals(sb, docNo);
 
-  const fieldChanges: FieldChange[] = [];
-  const cmp = (field: string, fromVal: unknown, toVal: unknown) => {
-    const a = fromVal == null ? '' : String(fromVal);
-    const b = toVal == null ? '' : String(toVal);
-    if (a !== b) fieldChanges.push({ field, from: fromVal ?? null, to: toVal ?? null });
-  };
-  cmp('qty', prev.qty, qty);
-  cmp('unitPriceSen', prev.unit_price_sen, unit);
-  cmp('discountSen', prev.discount_sen, discount);
-  cmp('unitCostSen', prev.unit_cost_sen, unitCost);
-  for (const [from, to] of [
-    ['itemCode', 'item_code'], ['itemGroup', 'item_group'], ['description', 'description'],
-    ['description2', 'description2'], ['uom', 'uom'], ['remark', 'remark'], ['cancelled', 'cancelled'],
-  ] as const) {
-    if (it[from] !== undefined) cmp(from, (prev as Record<string, unknown>)[to], it[from]);
-  }
-  if (fieldChanges.length > 0) {
-    fieldChanges.unshift({ field: 'itemCode', to: prev.item_code });
-    await recordSoAudit(sb, {
-      docNo,
-      action: 'UPDATE_LINE',
-      actorId: user.id,
-      actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-      fieldChanges,
-    });
-  }
-
   return c.json({ ok: true });
 });
 
@@ -1560,37 +1454,17 @@ consignmentOrders.delete('/:docNo/items/:itemId', async (c) => {
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
   await recomputeTotals(sb, docNo);
 
-  let photosCleaned = 0;
   const photoKeys = prevTyped?.photo_urls ?? [];
   if (photoKeys.length > 0 && c.env.SO_ITEM_PHOTOS) {
     for (const key of photoKeys) {
       try {
         await c.env.SO_ITEM_PHOTOS.delete(key);
-        photosCleaned += 1;
       } catch (e) {
         // eslint-disable-next-line no-console
         console.warn('[co-item-photo] orphan cleanup failed for', key, e);
       }
       await deleteThumbFor(c.env.SO_ITEM_PHOTOS, key);
     }
-  }
-
-  if (prevTyped) {
-    await recordSoAudit(sb, {
-      docNo,
-      action: 'DELETE_LINE',
-      actorId: user.id,
-      actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-      fieldChanges: [
-        { field: 'itemCode', from: prevTyped.item_code },
-        { field: 'qty', from: prevTyped.qty },
-        { field: 'unitPriceSen', from: prevTyped.unit_price_sen },
-        { field: 'totalSen', from: prevTyped.total_sen },
-        ...(photoKeys.length > 0
-          ? [{ field: 'photosCleaned', from: photoKeys.length, to: photosCleaned } satisfies FieldChange]
-          : []),
-      ],
-    });
   }
 
   return c.body(null, 204);
@@ -1673,17 +1547,6 @@ consignmentOrders.post('/:docNo/items/:itemId/photos', async (c) => {
     await deleteThumbFor(c.env.SO_ITEM_PHOTOS, photoKey);
     return c.json({ error: 'db_update_failed', reason: updErr.message }, 500);
   }
-
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'UPDATE_LINE',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'itemCode', to: i.item_code },
-      { field: 'photoAdded', to: photoKey },
-    ],
-  });
 
   try {
     const bindings = soItemPhotoBindings(c.env);
@@ -1818,17 +1681,6 @@ consignmentOrders.delete('/:docNo/items/:itemId/photos/:photoKey', async (c) => 
   await c.env.SO_ITEM_PHOTOS.delete(photoKey).catch(() => {});
   await deleteThumbFor(c.env.SO_ITEM_PHOTOS, photoKey);
 
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'UPDATE_LINE',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'itemCode', to: i.item_code },
-      { field: 'photoRemoved', from: photoKey, to: null },
-    ],
-  });
-
   return c.json({ ok: true });
 });
 
@@ -1914,23 +1766,6 @@ consignmentOrders.post('/:docNo/payments', async (c) => {
   }).select(PAYMENT_COLS).single();
   if (error) return c.json({ error: 'insert_failed', reason: error.message }, 500);
 
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'ADD_PAYMENT',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'paidAt',             from: null, to: p.paidAt },
-      { field: 'method',             from: null, to: p.method },
-      { field: 'amountSen',        from: null, to: p.amountSen },
-      ...(merchantProvider  ? [{ field: 'merchantProvider',  from: null, to: merchantProvider  } satisfies FieldChange] : []),
-      ...(installmentMonths ? [{ field: 'installmentMonths', from: null, to: installmentMonths } satisfies FieldChange] : []),
-      ...(onlineType        ? [{ field: 'onlineType',        from: null, to: onlineType        } satisfies FieldChange] : []),
-      ...(p.approvalCode    ? [{ field: 'approvalCode',      from: null, to: p.approvalCode    } satisfies FieldChange] : []),
-      ...(p.accountSheet    ? [{ field: 'accountSheet',      from: null, to: p.accountSheet    } satisfies FieldChange] : []),
-    ],
-  });
-
   return c.json({ payment: data }, 201);
 });
 
@@ -1948,19 +1783,6 @@ consignmentOrders.delete('/:docNo/payments/:id', async (c) => {
 
   const { error } = await scopeToCompanyId(sb.from('consignment_sales_order_payments').delete().eq('id', id), co.companyId);
   if (error) return c.json({ error: 'delete_failed', reason: error.message }, 500);
-
-  await recordSoAudit(sb, {
-    docNo,
-    action: 'DELETE_PAYMENT',
-    actorId: user.id,
-    actorName: (user.user_metadata as { name?: string } | undefined)?.name ?? null,
-    fieldChanges: [
-      { field: 'paidAt',       from: rowTyped.paid_at,       to: null },
-      { field: 'method',       from: rowTyped.method,        to: null },
-      { field: 'amountSen',  from: rowTyped.amount_sen,  to: null },
-      ...(rowTyped.approval_code ? [{ field: 'approvalCode', from: rowTyped.approval_code, to: null } satisfies FieldChange] : []),
-    ],
-  });
 
   return c.json({ ok: true });
 });
