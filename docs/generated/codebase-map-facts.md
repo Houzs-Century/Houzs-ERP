@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2216 endpoint registrations.
+451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2217 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -178,7 +178,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/supplierPortal.ts` | 9 | 342 |
 | `backend/src/routes/survey.ts` | 2 | 108 |
 | `backend/src/routes/systemHealth.ts` | 9 | 759 |
-| `backend/src/routes/systemHealthDatabase.ts` | 2 | 264 |
+| `backend/src/routes/systemHealthDatabase.ts` | 2 | 268 |
 | `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
@@ -349,10 +349,10 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/lorry-service-records.ts` | 6 | 290 |
 | `backend/src/scm/routes/maintenance-config.ts` | 5 | 391 |
 | `backend/src/scm/routes/mfg-product-merge.ts` | 4 | 196 |
-| `backend/src/scm/routes/mfg-products.ts` | 15 | 1344 |
+| `backend/src/scm/routes/mfg-products.ts` | 15 | 1380 |
 | `backend/src/scm/routes/mfg-purchase-orders-list-enrichment.ts` | 1 | 78 |
 | `backend/src/scm/routes/mfg-purchase-orders.ts` | 24 | 3415 |
-| `backend/src/scm/routes/mfg-sales-orders-list-enrichment.ts` | 2 | 272 |
+| `backend/src/scm/routes/mfg-sales-orders-list-enrichment.ts` | 2 | 271 |
 | `backend/src/scm/routes/mfg-sales-orders.ts` | 38 | 9182 |
 | `backend/src/scm/routes/mfg-sales-orders/cross-category.ts` | 2 | 59 |
 | `backend/src/scm/routes/mfg-sales-orders/customer-credit.ts` | 1 | 13 |
@@ -465,7 +465,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/trips.ts` | 21 | 1696 |
 | `backend/src/scm/routes/unbilled-deliveries.ts` | 1 | 221 |
 | `backend/src/scm/routes/upgrade-prices.ts` | 3 | 83 |
-| `backend/src/scm/routes/venture-portal-feed.ts` | 11 | 512 |
+| `backend/src/scm/routes/venture-portal-feed.ts` | 12 | 518 |
 | `backend/src/scm/routes/venues.ts` | 4 | 221 |
 | `backend/src/scm/routes/warehouse-mirror.ts` | 1 | 34 |
 | `backend/src/scm/routes/warehouse.ts` | 9 | 618 |
@@ -479,14 +479,14 @@ scripts, never assumed: each runner declares its own directory, and
 
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
-| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 197 | `197_email_outbox_closed.sql` (197) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 854 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 856 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6928 files, 1301037 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6940 files, 1302670 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -497,7 +497,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `frontend/src/pages/Projects.tsx` | 7014 |
 | `frontend/src/pages/Team.tsx` | 5345 |
 | `backend/src/routes/projects.ts` | 4636 |
-| `frontend/src/pages/scm-v2/Products.tsx` | 4276 |
+| `frontend/src/pages/scm-v2/Products.tsx` | 4277 |
 | `backend/src/scm/routes/delivery-orders-mfg.ts` | 3835 |
 | `frontend/src/mobile/MobilePMS.tsx` | 3817 |
 | `backend/src/scm/routes/scan-so.ts` | 3618 |
@@ -736,7 +736,7 @@ Page files by directory:
 
 | directory | *.tsx |
 |---|---|
-| `frontend/src/pages` | 70 |
+| `frontend/src/pages` | 71 |
 | `frontend/src/pages/MailCenter` | 15 |
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
@@ -766,7 +766,7 @@ Page files by directory:
 
 ## 5. Mobile screen inventory
 
-123 screen/component modules in `frontend/src/mobile`.
+124 screen/component modules in `frontend/src/mobile`.
 
 | file | lines |
 |---|---|
@@ -868,7 +868,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileReportCaseForm.tsx` | 31 |
 | `frontend/src/mobile/MobileRoles.tsx` | 648 |
 | `frontend/src/mobile/MobileSODetail.tsx` | 1763 |
-| `frontend/src/mobile/MobileSalesOrders.tsx` | 706 |
+| `frontend/src/mobile/MobileSalesOrders.tsx` | 642 |
 | `frontend/src/mobile/MobileSavedPhotoThumb.tsx` | 77 |
 | `frontend/src/mobile/MobileScan.tsx` | 1161 |
 | `frontend/src/mobile/MobileScanInvoice.tsx` | 142 |
@@ -891,8 +891,9 @@ Page files by directory:
 | `frontend/src/mobile/MobileTransferCardFooter.tsx` | 59 |
 | `frontend/src/mobile/MobileTransferLineRack.tsx` | 52 |
 | `frontend/src/mobile/MobileTwoFactorCard.tsx` | 250 |
-| `frontend/src/mobile/MobileVenturePortalFeed.tsx` | 453 |
+| `frontend/src/mobile/MobileVenturePortalFeed.tsx` | 456 |
 | `frontend/src/mobile/MobileVirtualList.tsx` | 154 |
+| `frontend/src/mobile/MobileVpRetailCard.tsx` | 40 |
 
 ## 6. Destinations served by both surfaces
 
