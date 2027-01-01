@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { getSupabaseService } from '../../db/supabase';
 import { writeAudit } from '../../services/audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
-import { VP_DELIVERY_PHOTOS_KEY, readDeliveryPhotosOn, resetFeedFlagCache } from '../lib/venture-portal-feed-flag';
+import { VP_DELIVERY_PHOTOS_KEY, isFeedEnabled, readDeliveryPhotosOn, resetFeedFlagCache } from '../lib/venture-portal-feed-flag';
 import { VP_DELIVERY_PHOTOS_URL_PROBLEM, vpDeliveryPhotosUrl } from '../lib/venture-portal-delivery-photos';
 import { denyManage, denyRead } from './venture-portal-feed';
 
@@ -27,8 +27,9 @@ venturePortalDeliveryPhotos.get('/delivery-photos', async (c) => {
 
   const company = await photosCompanyId(sb);
   if ('error' in company) return c.json({ error: 'company_read_failed', message: company.error }, 500);
-  const [on, cfg, summary] = await Promise.all([
+  const [on, feedOn, cfg, summary] = await Promise.all([
     readDeliveryPhotosOn(sb),
+    isFeedEnabled(sb, company.id),
     sb.from('sync_config').select('v').eq('k', 'vp.url').maybeSingle(),
     sb.rpc('vp_delivery_summary', { p_company_id: company.id }),
   ]);
@@ -39,6 +40,7 @@ venturePortalDeliveryPhotos.get('/delivery-photos', async (c) => {
   const url = vpDeliveryPhotosUrl(feedUrl);
   return c.json({
     on,
+    feedOn,
     url,
     urlProblem: feedUrl && !url ? VP_DELIVERY_PHOTOS_URL_PROBLEM : null,
     summary: summary.data,

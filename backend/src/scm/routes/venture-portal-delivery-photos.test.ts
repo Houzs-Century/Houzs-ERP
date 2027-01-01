@@ -43,7 +43,7 @@ describe('the delivery photos on the Venture Portal Feed page', () => {
     const res = await app(READ)('GET', '/delivery-photos');
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({
-      on: false, url: 'https://venture-portal-chi.vercel.app/api/erp/v1/delivery-photos', urlProblem: null, summary: SUMMARY, canManage: false,
+      on: false, feedOn: false, url: 'https://venture-portal-chi.vercel.app/api/erp/v1/delivery-photos', urlProblem: null, summary: SUMMARY, canManage: false,
     });
     expect(text).not.toContain('never-shown');
   });
@@ -56,6 +56,14 @@ describe('the delivery photos on the Venture Portal Feed page', () => {
     await call('PUT', '/delivery-photos/switch', { on: false });
     expect((await (await call('GET', '/delivery-photos')).json() as Row).on).toBe(false);
     expect(audits.map((a) => (a.meta as Row).value)).toEqual(['on', 'off']);
+  });
+
+  test('says whether the feed itself is on for 2990, because nothing leaves without it', async () => {
+    for (const [value, feedOn] of [['all', true], ['2', true], ['1', false], ['off', false]] as const) {
+      resetFeedFlagCache();
+      const call = app(READ, { app_config: [{ key: 'scm.venture_portal_feed', value }, { key: 'scm.venture_portal_delivery_photos', value: 'on' }] });
+      expect(await (await call('GET', '/delivery-photos')).json()).toMatchObject({ on: true, feedOn });
+    }
   });
 
   test('only a clear yes or no moves the switch', async () => {
