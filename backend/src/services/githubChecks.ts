@@ -16,16 +16,18 @@ export const AMENDMENTS_KEY = "2990-amendments";
 export const AMENDMENTS_STEP = "Compare the 2990 order changes";
 
 /** The daily and hourly checks that run on GitHub. lateAfterH allows for GitHub starting scheduled work hours late. */
+const ownFile = (file: string, label: string, lateAfterH: number) => ({ key: file, file, label, lateAfterH });
+
 export const GITHUB_CHECKS: ReadonlyArray<{ key: string; file: string; label: string; lateAfterH: number }> = [
-  { key: BACKUP_FILE, file: BACKUP_FILE, label: "Nightly copy of the database", lateAfterH: 36 },
-  { key: MIRROR_FILE, file: MIRROR_FILE, label: "2990 orders match between the two systems", lateAfterH: 24 },
+  ownFile(BACKUP_FILE, "Nightly copy of the database", 36),
+  ownFile(MIRROR_FILE, "2990 orders match between the two systems", 24),
   { key: AMENDMENTS_KEY, file: MIRROR_FILE, label: "2990 order changes match between the two systems", lateAfterH: 24 },
-  { key: "do-link-sentinel.yml", file: "do-link-sentinel.yml", label: "Delivery orders keep their sales order", lateAfterH: 24 },
-  { key: "check-2990-retail-price-sentinel.yml", file: "check-2990-retail-price-sentinel.yml", label: "2990 selling prices", lateAfterH: 36 },
-  { key: "check-do-out-unconsumed-lot.yml", file: "check-do-out-unconsumed-lot.yml", label: "Delivered goods left the stock", lateAfterH: 36 },
-  { key: "diag-po-receipt-drift.yml", file: "diag-po-receipt-drift.yml", label: "Received quantity on purchase orders", lateAfterH: 36 },
-  { key: "nightly-restamp-so-cost.yml", file: "nightly-restamp-so-cost.yml", label: "Product cost on sales orders", lateAfterH: 36 },
-  { key: "pos2990-vendor-drift.yml", file: "pos2990-vendor-drift.yml", label: "2990 commission rules", lateAfterH: 36 },
+  ownFile("do-link-sentinel.yml", "Delivery orders keep their sales order", 24),
+  ownFile("check-2990-retail-price-sentinel.yml", "2990 selling prices", 36),
+  ownFile("check-do-out-unconsumed-lot.yml", "Delivered goods left the stock", 36),
+  ownFile("diag-po-receipt-drift.yml", "Received quantity on purchase orders", 36),
+  ownFile("nightly-restamp-so-cost.yml", "Product cost on sales orders", 36),
+  ownFile("pos2990-vendor-drift.yml", "2990 commission rules", 36),
 ];
 
 export type CheckReading = {

@@ -182,7 +182,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
-| `backend/src/routes/systemHealthServices.ts` | 1 | 239 |
+| `backend/src/routes/systemHealthServices.ts` | 1 | 238 |
 | `backend/src/routes/tableLayouts.ts` | 18 | 828 |
 | `backend/src/routes/threeplPortal.ts` | 10 | 130 |
 | `backend/src/routes/totp.ts` | 4 | 140 |
@@ -486,7 +486,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6927 files, 1300991 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6927 files, 1300992 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
