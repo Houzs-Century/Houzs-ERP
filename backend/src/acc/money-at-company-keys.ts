@@ -12,7 +12,8 @@
 // Every read fails closed: "could not tell" is never "not held".
 // ----------------------------------------------------------------------------
 
-import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
+import { paginateAll } from '../scm/lib/paginate-all';
+import { rowsOfPayments } from './rows-of-payments';
 
 export const MONEY_AT_TABLE = 'acc_money_at_company';
 
@@ -56,20 +57,12 @@ export async function loadMoneyAtRows(
     keep(all.data ?? []);
     return { ok: true, rows };
   }
-  const idsBySource = new Map<string, Set<string>>();
-  for (const p of payments) {
-    const ids = idsBySource.get(p.source) ?? new Set<string>();
-    ids.add(String(p.id));
-    idsBySource.set(p.source, ids);
-  }
-  const reads = await Promise.all([...idsBySource].map(([source, ids]) => chunkIn<MoneyAtRow>([...ids], (batch, f, t) => sb
-    .from(MONEY_AT_TABLE).select(MONEY_AT_COLUMNS)
-    .eq('company_id', companyId).eq('payment_source', source).in('payment_id', batch)
-    .order('id').range(f, t))));
-  for (const r of reads) {
-    if (r.error) return { ok: false, reason: `money another company holds: ${r.error.message}` };
-    keep(r.data);
-  }
+  const held = await rowsOfPayments<MoneyAtRow>(payments, (only, f, t) => {
+    const q = sb.from(MONEY_AT_TABLE).select(MONEY_AT_COLUMNS).eq('company_id', companyId);
+    return (only ? q.eq('payment_source', only.source).in('payment_id', only.ids) : q).order('id').range(f, t);
+  });
+  if (held.error) return { ok: false, reason: `money another company holds: ${held.error.message}` };
+  keep(held.data ?? []);
   return { ok: true, rows };
 }
 
