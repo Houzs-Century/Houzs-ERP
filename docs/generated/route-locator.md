@@ -2499,8 +2499,8 @@ Total: 2169 route registrations across 298 files.
 - L123  GET    /summary
 
 ## backend/src/scm/routes/kept-answers.ts  (2)
-- L101  GET    /
-- L124  POST   /:id/:how{again|settled}
+- L99  GET    /
+- L122  POST   /:id/:how{again|settled}
 
 ## backend/src/scm/routes/logistic-overview.ts  (2)
 - L67  GET    /
@@ -2585,7 +2585,7 @@ Total: 2169 route registrations across 298 files.
 - L93  GET    /
 
 ## backend/src/routes/chatCallback.ts  (1)
-- L303  POST   /
+- L301  POST   /
 
 ## backend/src/routes/companies.ts  (1)
 - L7  GET    /

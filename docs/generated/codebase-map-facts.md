@@ -39,7 +39,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/badgeCounts.ts` | 2 | 109 |
 | `backend/src/routes/brandShare.ts` | 2 | 37 |
 | `backend/src/routes/branding.ts` | 5 | 225 |
-| `backend/src/routes/chatCallback.ts` | 1 | 316 |
+| `backend/src/routes/chatCallback.ts` | 1 | 314 |
 | `backend/src/routes/clientErrors.ts` | 2 | 213 |
 | `backend/src/routes/companies.ts` | 1 | 18 |
 | `backend/src/routes/connect-payments.ts` | 1 | 270 |
@@ -339,7 +339,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/inventory-adjustments.ts` | 7 | 774 |
 | `backend/src/scm/routes/inventory-valuation.ts` | 0 | 64 |
 | `backend/src/scm/routes/inventory.ts` | 17 | 1433 |
-| `backend/src/scm/routes/kept-answers.ts` | 2 | 153 |
+| `backend/src/scm/routes/kept-answers.ts` | 2 | 151 |
 | `backend/src/scm/routes/linked-so-amendments.ts` | 0 | 102 |
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
@@ -481,14 +481,14 @@ scripts, never assumed: each runner declares its own directory, and
 
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
-| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 197 | `197_email_outbox_closed.sql` (197) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 854 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 855 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6953 files, 1304241 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6953 files, 1304300 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
