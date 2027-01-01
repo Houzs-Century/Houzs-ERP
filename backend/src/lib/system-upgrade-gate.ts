@@ -4,12 +4,12 @@ import { sessionSigningSecret } from "../services/session-pass";
 import { sidFor } from "../services/session-revocation";
 import { verifySessionToken } from "../services/session-token";
 import { storedTokenKey } from "../services/storedToken";
-import { anyHeld, heldCounts, holdAnswer, MAX_HELD_BYTES, noteRefusedClockIn } from "./system-upgrade-held";
-import { upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
+import { anyHeld, canKeepAnswers, heldCounts, holdAnswer, MAX_HELD_BYTES, noteRefusedClockIn } from "./system-upgrade-held";
+import { noticeOf, SAVE_ASKS_AFTER_MS, upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
 
 export const UPGRADE_HEADER = "X-System-Upgrade";
 export const UPGRADE_MESSAGE =
-  "The system is under maintenance. This press was not accepted. If you already pressed Save before this message, check the list first. 系统维护中，这次没有接受。如果之前已经按过保存，请先看清单里有没有。";
+  "The system is under maintenance. This press was not accepted. If you already pressed Save before this message, check the list first.";
 
 const STATUS_PATH = "/api/system-upgrade";
 const ANSWER_PATH = "/api/chat-callback";
@@ -65,27 +65,45 @@ function answer(request: Request, allowed: OriginAllowed, status: number, body: 
 
 const iso = (at: number | null | undefined): string | null => (at == null ? null : new Date(at).toISOString());
 
+function notReady(env: Env, code: string | null): string[] {
+  return [
+    ...(code ? [] : ["The server does not know which system it is (SYSTEM_UPGRADE_CODE)."]),
+    ...(canKeepAnswers(env) ? [] : ["The key that protects customer answers is not set (SYSTEM_UPGRADE_HOLD_KEYS)."]),
+  ];
+}
+
+async function detail(env: Env, code: string | null): Promise<Record<string, unknown>> {
+  const missing = notReady(env, code);
+  const counts = code
+    ? await heldCounts(env, code).catch((e: unknown) => {
+        console.error("[system-upgrade] the kept answers could not be counted", e instanceof Error ? e.message : e);
+        return { held: null, failed: null };
+      })
+    : { held: null, failed: null };
+  return { ready: missing.length === 0, missing, ...counts };
+}
+
 async function ownStatus(request: Request, url: URL, env: Env, keepAlive: KeepAlive | null, allowed: OriginAllowed): Promise<Response> {
   const code = upgradeCode(env);
-  const status: UpgradeStatus = code ? await upgradeStatus(env, code, keepAlive, false) : { phase: "open", window: null, forcedOpen: false };
+  const full = url.searchParams.get("detail") === "1";
+  const status: UpgradeStatus = code ? await upgradeStatus(env, code, keepAlive, full ? 0 : null) : { phase: "open", window: null, forcedOpenUntil: null };
   const { phase } = status;
   const shown = phase === "open" ? null : status.window;
-  const counts = code && url.searchParams.get("detail") === "1"
-    ? await heldCounts(env, code).catch(() => ({ held: null, failed: null }))
-    : {};
   return answer(request, allowed, 200, {
     state: phase,
     covered: code !== null,
-    forcedOpen: status.forcedOpen,
+    forcedOpen: status.forcedOpenUntil !== null,
+    forcedOpenUntil: status.forcedOpenUntil,
     changedAt: status.window?.changedAt ?? null,
     windowId: shown?.windowId ?? null,
     now: new Date().toISOString(),
     startsAt: iso(shown?.startsAt),
     serverClosesAt: iso(shown?.serverClosesAt),
     expectedEndAt: shown?.expectedEndAt ?? null,
-    note: shown?.note ?? null,
+    note: shown ? { en: shown.note, zh: "" } : null,
+    ...noticeOf(status.window, Date.now()),
     tester: await isTester(request, status),
-    ...counts,
+    ...(full ? await detail(env, code) : {}),
   }, {});
 }
 
@@ -140,7 +158,7 @@ export async function systemUpgradeGate(request: Request, env: Env, keepAlive: K
   if (alwaysOpen(request, path, env)) return null;
   const code = upgradeCode(env);
   if (!code) return null;
-  const status = await upgradeStatus(env, code, keepAlive, false);
+  const status = await upgradeStatus(env, code, keepAlive, isRead(request) ? null : SAVE_ASKS_AFTER_MS);
   const customerAnswer = isCustomerAnswer(request, path, env);
   if (status.phase !== "closed") {
     if (!customerAnswer || !(await anyHeld(env, code).catch(() => false))) return null;

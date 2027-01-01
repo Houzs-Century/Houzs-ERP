@@ -10,7 +10,7 @@ import { resetUpgradeState, startUpgradeState } from "./upgradeState";
 
 const T0 = Date.parse("2030-03-01T14:00:00.000Z");
 const MIN = 60_000;
-const SENTENCE = "The system is under maintenance. This press was not accepted. If you already pressed Save before this message, check the list first. 系统维护中，这次没有接受。如果之前已经按过保存，请先看清单里有没有。";
+const SENTENCE = "The system is under maintenance. This press was not accepted. If you already pressed Save before this message, check the list first.";
 const iso = (at: number) => new Date(at).toISOString();
 
 let server: "open" | "closed" = "open";
@@ -68,11 +68,12 @@ describe("the maintenance screen", () => {
     mount();
     fireEvent.change(screen.getByLabelText("Remark"), { target: { value: "half an order" } });
     await pass(1_000);
-    expect(screen.getByRole("status")).toHaveTextContent("This system closes for maintenance at 22:05. Please save your work now.");
+    expect(screen.getByRole("status")).toHaveTextContent("Save your work now. Maintenance starts at 10:05 pm.");
+    expect(screen.getByText("5 min")).toBeTruthy();
     expect(cover()).toBeNull();
     await pass(5 * MIN);
     expect(cover()).not.toBeNull();
-    expect(screen.getByText(/Expected to reopen around 22:45/)).toBeTruthy();
+    expect(screen.getByText("Back around").parentElement).toHaveTextContent("10:45 pm");
     expect(screen.getByText(/What you typed is still here/)).toBeTruthy();
     expect(leaveGuardActive()).toBe(true);
     status = { state: "open", changedAt: T0 + 20 * MIN };
@@ -81,7 +82,9 @@ describe("the maintenance screen", () => {
     expect(screen.getByRole("status")).toHaveTextContent("The system is open again. Please save your work.");
     expect(screen.getByLabelText("Remark")).toHaveValue("half an order");
     expect(leaveGuardActive()).toBe(false);
-    await pass(7_000);
+    await pass(20_000);
+    expect(screen.getByRole("status")).toBeTruthy();
+    await pass(12_000);
     expect(screen.queryByRole("status")).toBeNull();
   });
 
@@ -137,7 +140,19 @@ describe("the maintenance screen", () => {
     const refused = expect(saved).rejects.toThrow(SENTENCE);
     await pass(60_000);
     await refused;
+    expect(screen.getByText(/Your last press was not accepted/)).toBeTruthy();
     expect(asked.filter((a) => a.startsWith("POST"))).toHaveLength(1);
+  });
+
+  it("does not speak of a press when the page sent the refused request by itself", async () => {
+    mount();
+    await pass(1_000);
+    server = "closed";
+    status = window_(T0 - MIN, "closed");
+    void api.post("/api/presence/heartbeat", {}).catch(() => {});
+    await pass(1_000);
+    expect(cover()).not.toBeNull();
+    expect(screen.queryByText(/Your last press/)).toBeNull();
   });
 
   it("an old server's open answer does not lift the cover within 20 seconds", async () => {
@@ -156,20 +171,30 @@ describe("the maintenance screen", () => {
     expect(fireEvent.keyDown(screen.getByRole("heading", { name: /Under maintenance/ }), { key: "Escape" })).toBe(false);
   });
 
-  it("does not ask for the time on other screens, and does on the clock-in screen", async () => {
+  it("asks for the clock-in time on a phone only, and for someone signed in only", async () => {
+    const phone = (yes: boolean) => vi.stubGlobal("innerWidth", yes ? 390 : 1280);
     status = window_(T0 - MIN, "closed");
-    const first = mount();
-    await pass(100);
-    expect(screen.queryByText(/Please tell HR your time/)).toBeNull();
-    first.unmount();
-    resetUpgradeState();
-    const screenWithPunch = document.createElement("div");
-    screenWithPunch.setAttribute("data-clock-in", "");
-    document.body.append(screenWithPunch);
+    for (const [onPhone, token, told] of [[false, "made-up-token", false], [true, "", false], [true, "made-up-token", true]] as const) {
+      phone(onPhone);
+      writeAuthToken(token, false);
+      resetUpgradeState();
+      const shown = mount();
+      await pass(100);
+      expect(screen.queryByText("Clocking in or out? Please tell HR your time.") !== null).toBe(told);
+      expect(screen.queryByText(/Your last press/)).toBeNull();
+      shown.unmount();
+    }
+  });
+
+  it("has no Chinese, and gives the day when the time is not today", async () => {
+    status = { ...window_(T0 - MIN, "closed"), expectedEndAt: iso(T0 + 3 * 60 * MIN), note: { en: "Made-up note", zh: "说明" } };
     mount();
     await pass(100);
-    expect(screen.getByText(/Please tell HR your time/)).toBeTruthy();
-    screenWithPunch.remove();
+    expect(screen.getByText("Made-up note")).toBeTruthy();
+    expect(screen.getByText("Back around").parentElement).toHaveTextContent("Sat 2 Mar, 1:00 am");
+    expect(document.body.textContent).not.toMatch(/[\u4e00-\u9fff]/);
+    await pass(4 * 60 * MIN);
+    expect(screen.getByText("It is taking a little longer than expected.")).toBeTruthy();
   });
 
   it("someone not signed in is not told that their typing is kept", async () => {
@@ -196,5 +221,70 @@ describe("the maintenance screen", () => {
     await pass(100);
     expect(cover()).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Testing during maintenance. Changes are real.");
+  });
+});
+
+describe("the line days ahead", () => {
+  const DAY = 24 * 60 * MIN;
+  const START = T0 + 3 * DAY;
+  const plan = (startsAt = START) => ({ state: "open", changedAt: T0, planned: { startsAt: iso(startsAt), expectedEndAt: iso(startsAt + 180 * MIN) }, cancelled: null });
+  const line = () => screen.queryByRole("status")?.textContent.replace(/\u00a0/g, " ") ?? null;
+  const WORDS_ = "Maintenance on Mon 4 Mar, 10:00 pm to 1:00 am. The system cannot be used then. Please finish your work before it starts.";
+
+  beforeEach(() => { localStorage.removeItem("houzs.maintenanceSeen"); window.history.replaceState({}, "", "/"); });
+  afterEach(() => { window.history.replaceState({}, "", "/"); });
+
+  it("tells someone signed in, and OK hides it until the next day and one hour before", async () => {
+    status = plan();
+    mount();
+    await pass(100);
+    expect(line()).toBe(WORDS_);
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await pass(60 * MIN);
+    expect(line()).toBeNull();
+    vi.setSystemTime(T0 + DAY);
+    await pass(31_000);
+    expect(line()).toBe(WORDS_);
+    vi.setSystemTime(START - 90 * MIN);
+    await pass(31_000);
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await pass(5 * MIN);
+    expect(line()).toBeNull();
+    vi.setSystemTime(START - 59 * MIN);
+    await pass(31_000);
+    expect(line()).toBe(WORDS_);
+  });
+
+  it("a changed time shows again to someone who pressed OK; a cancelled one says so once", async () => {
+    status = plan();
+    mount();
+    await pass(100);
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    status = plan(START + 60 * MIN);
+    await pass(31_000);
+    expect(line()).toContain("11:00 pm to 2:00 am");
+    status = { state: "open", changedAt: T0, planned: null, cancelled: { startsAt: iso(START), expectedEndAt: null } };
+    await pass(31_000);
+    expect(line()).toBe("Maintenance on Mon 4 Mar is cancelled. You can work as usual.");
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    vi.setSystemTime(T0 + DAY);
+    await pass(31_000);
+    expect(line()).toBeNull();
+  });
+
+  it("is never on a customer's link, nor shown to someone not signed in", async () => {
+    status = plan();
+    for (const path of ["/survey/made-up", "/track", "/d/made-up", "/book/made-up"]) {
+      window.history.replaceState({}, "", path);
+      const shown = mount();
+      await pass(100);
+      expect(line(), path).toBeNull();
+      shown.unmount();
+    }
+    window.history.replaceState({}, "", "/");
+    writeAuthToken("", false);
+    mount();
+    await pass(100);
+    expect(line()).toBeNull();
   });
 });

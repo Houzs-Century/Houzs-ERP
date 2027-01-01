@@ -38,7 +38,6 @@ input, select, textarea { font: inherit; }
 .banner.offline { background: var(--warn-bg); color: var(--warn); }
 .banner .grow { flex: 1; }
 .banner.maintenance { position: sticky; top: 0; z-index: 10; }
-.banner.maintenance span span { display: block; font-weight: 400; }
 #root:has(> .banner.maintenance) { display: flex; flex-direction: column; }
 #root:has(> .banner.maintenance) > .app { flex: 1 0 auto; min-height: 0; }
 

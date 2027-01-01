@@ -635,7 +635,7 @@ export default {
     if (event.cron === "*/5 * * * *") {
       ctx.waitUntil(
         putBackHeldAnswers(env)
-          .then((r) => { if (r.finished || r.failed) console.log(`[cron held-answers] finished=${r.finished} failed=${r.failed}`); })
+          .then((r) => { if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`); })
           .catch((e) => console.error("[cron held-answers]", e instanceof Error ? e.message : e))
       );
       ctx.waitUntil(

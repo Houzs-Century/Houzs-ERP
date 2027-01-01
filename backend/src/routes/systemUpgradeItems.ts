@@ -4,31 +4,14 @@ import type { Env } from "../types";
 import { getDb } from "../db/client";
 import { hr_employees, sessions } from "../db/schema";
 import { upgradeCode } from "../lib/system-upgrade";
-import { clearRefusedClockIns, failedAnswers, heldCounts, refusedClockIns, settleFailed } from "../lib/system-upgrade-held";
-import { requireAnyPermission, requireItPages, requirePermission } from "../middleware/auth";
+import { clearRefusedClockIns, refusedClockIns } from "../lib/system-upgrade-held";
+import { requireAnyPermission, requirePermission } from "../middleware/auth";
 import { requireActiveCompanyId } from "../scm/lib/companyScope";
 import { audit } from "../services/audit";
 
 const app = new Hono<{ Bindings: Env }>();
 
 const NOT_SET = { error: "The maintenance switch is not set up on this server." } as const;
-
-app.get("/held", requireItPages(), async (c) => {
-  const code = upgradeCode(c.env);
-  if (!code) return c.json({ waiting: 0, failed: [] });
-  const [counts, failed] = await Promise.all([heldCounts(c.env, code), failedAnswers(c.env, code)]);
-  return c.json({ waiting: counts.held, failed });
-});
-
-app.post("/held/:id/:how{again|settled}", requirePermission("*"), async (c) => {
-  const code = upgradeCode(c.env);
-  if (!code) return c.json(NOT_SET, 409);
-  const again = c.req.param("how") === "again";
-  const found = await settleFailed(c.env, code, c.req.param("id"), again);
-  if (!found) return c.json({ error: "This answer is no longer on the list. Refresh the page." }, 404);
-  await audit(c, { action: again ? "held_answer.put_back" : "held_answer.settled", entityType: "held_answer", entityId: c.req.param("id") });
-  return c.json({ ok: true });
-});
 
 type Employee = { id: number; empNo: string; name: string };
 

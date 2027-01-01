@@ -12,6 +12,7 @@ interface Sealed {
   at: string;
   iv: string;
   data: string;
+  tries?: number;
 }
 
 export interface HeldItem {
@@ -24,7 +25,15 @@ export interface FailedItem extends HeldItem {
   body: unknown;
 }
 
-export type PutBack = (body: unknown) => Promise<{ finished: true } | { finished: false; why: string }>;
+/** `retry` false: trying again cannot change the result, a person looks now. */
+export type PutBackResult = { finished: true } | { finished: false; why: string; retry: boolean };
+
+export interface PutBack {
+  refsOf: (body: unknown) => string[];
+  apply: (body: unknown, at: string) => Promise<PutBackResult>;
+}
+
+const TRIES = 2;
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -50,6 +59,8 @@ function holdKeys(env: Env): Map<number, Uint8Array<ArrayBuffer>> {
   }
   return keys;
 }
+
+export const canKeepAnswers = (env: Env): boolean => holdKeys(env).size > 0;
 
 const aesKey = (bytes: Uint8Array<ArrayBuffer>, use: "encrypt" | "decrypt"): Promise<CryptoKey> =>
   crypto.subtle.importKey("raw", bytes, "AES-GCM", false, [use]);
@@ -129,6 +140,10 @@ async function takeLease(env: Env, code: string): Promise<R2Object | null> {
   });
 }
 
+async function keepForNextRound(env: Env, code: string, id: string, sealed: Sealed, tries: number): Promise<void> {
+  await env.POD_BUCKET.put(box(code, "held") + id, JSON.stringify({ ...sealed, tries } satisfies Sealed));
+}
+
 async function setAside(env: Env, code: string, id: string, stored: string, why: string): Promise<void> {
   await env.POD_BUCKET.put(box(code, "failed") + id, JSON.stringify({ sealed: stored, why }));
   await env.POD_BUCKET.delete(box(code, "held") + id);
@@ -137,12 +152,14 @@ async function setAside(env: Env, code: string, id: string, stored: string, why:
 
 /**
  * Puts the waiting answers back, one at a time and oldest first. An answer leaves the box only when `putBack` has
- * waited for its work and says it finished; any other result moves it to the failed list for a person.
+ * waited for its work and says it finished. One that did not finish stays for one more try in the next round, and
+ * later answers about the same document wait behind it; after the second try it goes to the list for a person.
  */
 export async function putBackHeld(
   env: Env, code: string, ready: () => Promise<boolean>, putBack: PutBack,
-): Promise<{ finished: number; failed: number }> {
-  const done = { finished: 0, failed: 0 };
+): Promise<{ finished: number; waiting: number; failed: number }> {
+  const done = { finished: 0, waiting: 0, failed: 0 };
+  const behind = new Set<string>();
   const ids = await listIds(env, box(code, "held"), MOST_PER_RUN);
   if (ids.length === 0 || !(await ready())) return done;
   let lease = await takeLease(env, code);
@@ -156,16 +173,28 @@ export async function putBackHeld(
       const object = await env.POD_BUCKET.get(box(code, "held") + id);
       if (!object) continue;
       const stored = await object.text();
-      let result: Awaited<ReturnType<PutBack>>;
-      try {
-        const opened = await tryUnseal(env, id, JSON.parse(stored) as Sealed);
-        result = opened ? await putBack(opened.body) : { finished: false, why: "It could not be read with the keys on this server." };
-      } catch {
-        result = { finished: false, why: "It stopped part-way." };
+      const sealed = JSON.parse(stored) as Sealed;
+      const opened = await tryUnseal(env, id, sealed);
+      const refs = opened ? putBack.refsOf(opened.body) : [];
+      if (refs.some((ref) => behind.has(ref))) {
+        for (const ref of refs) behind.add(ref);
+        done.waiting += 1;
+        continue;
       }
+      let result: PutBackResult;
+      try {
+        result = opened ? await putBack.apply(opened.body, sealed.at) : { finished: false, why: "The system could not read this answer.", retry: false };
+      } catch {
+        result = { finished: false, why: "The system could not save it.", retry: true };
+      }
+      const tries = (sealed.tries ?? 0) + 1;
       if (result.finished) {
         await env.POD_BUCKET.delete(box(code, "held") + id);
         done.finished += 1;
+      } else if (result.retry && tries < TRIES) {
+        await keepForNextRound(env, code, id, sealed, tries);
+        for (const ref of refs) behind.add(ref);
+        done.waiting += 1;
       } else {
         await setAside(env, code, id, stored, result.why);
         done.failed += 1;
@@ -178,17 +207,27 @@ export async function putBackHeld(
   return done;
 }
 
+async function readFailed(env: Env, code: string, id: string): Promise<FailedItem | null> {
+  const object = await env.POD_BUCKET.get(box(code, "failed") + id);
+  if (!object) return null;
+  const { sealed, why } = await object.json<{ sealed: string; why: string }>();
+  const inner = JSON.parse(sealed) as Sealed;
+  return { id, at: inner.at, why, body: (await tryUnseal(env, id, inner))?.body ?? null };
+}
+
 /** The answers that need a person, readable, oldest first. */
 export async function failedAnswers(env: Env, code: string): Promise<FailedItem[]> {
   const out: FailedItem[] = [];
   for (const id of await listIds(env, box(code, "failed"), 100)) {
-    const object = await env.POD_BUCKET.get(box(code, "failed") + id);
-    if (!object) continue;
-    const { sealed, why } = await object.json<{ sealed: string; why: string }>();
-    const inner = JSON.parse(sealed) as Sealed;
-    out.push({ id, at: inner.at, why, body: (await tryUnseal(env, id, inner))?.body ?? null });
+    const item = await readFailed(env, code, id);
+    if (item) out.push(item);
   }
   return out;
+}
+
+/** One answer on the list for a person; null = it is no longer there. */
+export async function failedAnswer(env: Env, code: string, id: string): Promise<FailedItem | null> {
+  return ITEM_ID.test(id) ? readFailed(env, code, id) : null;
 }
 
 const ITEM_ID = /^[0-9T:.Z-]{24}-[0-9a-f-]{36}$/;

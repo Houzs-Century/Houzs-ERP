@@ -10258,9 +10258,9 @@
    "tier": "never",
    "reason": "it only puts files together to print: print them on the Payment Vouchers screen"
   },
-  "POST /api/system-upgrade/held/:id/:how{again|settled}": {
+  "POST /api/scm/kept-answers/:id/:how{again|settled}": {
    "tier": "never",
-   "reason": "a person settles the customer answers kept during maintenance on the System Health screen"
+   "reason": "a person settles the customer answers kept during maintenance on the Sales Orders screen"
   },
   "POST /api/system-upgrade/clock-ins/done": {
    "tier": "never",

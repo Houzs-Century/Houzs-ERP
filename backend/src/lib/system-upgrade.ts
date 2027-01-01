@@ -2,6 +2,8 @@ import type { Env } from "../types";
 
 const HUB_STATE_URL = "https://support.houzscentury.com/api/system-upgrade/state";
 const FRESH_MS = 15_000;
+/** A save is not let in on an "open" the hub said longer ago than this. */
+export const SAVE_ASKS_AFTER_MS = 90_000;
 const HUB_LIMIT_MS = 1_500;
 const SAVED_LIMIT_MS = 1_000;
 const WARNING_MS = 90_000;
@@ -13,6 +15,11 @@ const CODE = /^[A-Z0-9]{2,12}(-TEST)?$/;
 
 export type UpgradePhase = "open" | "soon" | "closed";
 
+export interface PlannedTimes {
+  startsAt: string;
+  expectedEndAt: string | null;
+}
+
 export interface UpgradeWindow {
   changedAt: number;
   on: boolean;
@@ -20,8 +27,9 @@ export interface UpgradeWindow {
   startsAt: number | null;
   serverClosesAt: number | null;
   expectedEndAt: string | null;
-  note: { en: string; zh: string };
+  note: string;
   testerHash: string | null;
+  cancelled: PlannedTimes | null;
 }
 
 export interface KnownUpgrade {
@@ -32,7 +40,7 @@ export interface KnownUpgrade {
 export interface UpgradeStatus {
   phase: UpgradePhase;
   window: UpgradeWindow | null;
-  forcedOpen: boolean;
+  forcedOpenUntil: string | null;
 }
 
 interface Memory {
@@ -68,6 +76,13 @@ const instant = (value: unknown): number | null => {
   return Number.isFinite(at) ? at : null;
 };
 const words = (value: unknown): string => (typeof value === "string" ? value.slice(0, 500) : "");
+const instantText = (value: unknown): string | null => (instant(value) === null ? null : String(value));
+
+function readCancelled(raw: unknown): PlannedTimes | null {
+  const r = raw as Record<string, unknown> | null | undefined;
+  const startsAt = instantText(r?.startsAt);
+  return startsAt === null ? null : { startsAt, expectedEndAt: instantText(r?.expectedEndAt) };
+}
 
 export function readWindow(raw: unknown): UpgradeWindow | null {
   if (typeof raw !== "object" || raw === null) return null;
@@ -75,24 +90,34 @@ export function readWindow(raw: unknown): UpgradeWindow | null {
   if (typeof r.changedAt !== "number" || !Number.isFinite(r.changedAt) || typeof r.on !== "boolean") return null;
   const startsAt = instant(r.startsAt);
   if (r.on && startsAt === null) return null;
-  const note = (r.note ?? {}) as Record<string, unknown>;
+  const note = typeof r.note === "string" ? r.note : (r.note as Record<string, unknown> | null | undefined)?.en;
   return {
     changedAt: r.changedAt,
     on: r.on,
     windowId: typeof r.windowId === "string" ? r.windowId : null,
     startsAt,
     serverClosesAt: startsAt === null ? null : Math.max(instant(r.serverClosesAt) ?? 0, startsAt + WARNING_MS),
-    expectedEndAt: instant(r.expectedEndAt) === null ? null : String(r.expectedEndAt),
-    note: { en: words(note.en), zh: words(note.zh) },
+    expectedEndAt: instantText(r.expectedEndAt),
+    note: words(note),
     testerHash: typeof r.testerHash === "string" && /^[0-9a-f]{64}$/i.test(r.testerHash) ? r.testerHash.toLowerCase() : null,
+    cancelled: r.on ? null : readCancelled(r.cancelled),
   };
 }
 
 const NEVER_CLOSED: UpgradeWindow = {
-  changedAt: 0, on: false, windowId: null, startsAt: null, serverClosesAt: null, expectedEndAt: null, note: { en: "", zh: "" }, testerHash: null,
+  changedAt: 0, on: false, windowId: null, startsAt: null, serverClosesAt: null, expectedEndAt: null, note: "", testerHash: null, cancelled: null,
 };
 
 const isAnnounced = ({ on, startsAt }: UpgradeWindow, now: number): boolean => on && startsAt !== null && now >= startsAt - ANNOUNCED_MS;
+
+/** What signed-in staff are told days ahead. It never changes what the server accepts. */
+export function noticeOf(window: UpgradeWindow | null, now: number): { planned: PlannedTimes | null; cancelled: PlannedTimes | null } {
+  const planned = window?.on && window.startsAt !== null && !isAnnounced(window, now)
+    ? { startsAt: new Date(window.startsAt).toISOString(), expectedEndAt: window.expectedEndAt }
+    : null;
+  const cancelled = window?.cancelled && Date.parse(window.cancelled.startsAt) > now ? window.cancelled : null;
+  return { planned, cancelled };
+}
 
 export function phaseOf(known: KnownUpgrade, now: number): UpgradePhase {
   const { serverClosesAt } = known.window;
@@ -162,8 +187,8 @@ function worthSaving(known: KnownUpgrade, saved: KnownUpgrade | null): boolean {
 async function learn(env: Env, code: string, memory: Memory, keepAlive: KeepAlive | null): Promise<void> {
   const askedAt = Date.now();
   const live = await askHub(code);
-  memory.checkedAt = Date.now();
   if (live) {
+    memory.checkedAt = Date.now();
     if (askedAt < memory.acceptedAskedAt) return;
     memory.acceptedAskedAt = askedAt;
     const known = { window: live, confirmedAt: askedAt };
@@ -183,6 +208,7 @@ async function learn(env: Env, code: string, memory: Memory, keepAlive: KeepAliv
   } catch (e) {
     console.error("[system-upgrade] the hub and the saved copy could not be read", e instanceof Error ? e.message : e);
   }
+  memory.checkedAt = Date.now();
 }
 
 function ask(env: Env, code: string, memory: Memory, keepAlive: KeepAlive | null): Promise<void> {
@@ -206,20 +232,21 @@ const atMost = (work: Promise<void>, ms: number): Promise<void> => {
   return Promise.race([work, limit]).finally(() => { clearTimeout(timer ?? null); });
 };
 
-export function forcedOpen(env: Env, now: number): boolean {
+export function forcedOpenUntil(env: Env, now: number): string | null {
   const raw = (env.SYSTEM_UPGRADE_FORCE_OPEN_UNTIL ?? "").trim();
-  if (!raw) return false;
+  if (!raw) return null;
   const until = instant(raw);
   if (until === null || until - now > LONGEST_OVERRIDE_MS) {
     logOnce(`override:${raw}`, "SYSTEM_UPGRADE_FORCE_OPEN_UNTIL is not a time within the next 24 hours: ignored");
-    return false;
+    return null;
   }
-  return until > now;
+  return until > now ? new Date(until).toISOString() : null;
 }
 
-/** The state of this system. `waitWhenOpen` true asks the hub again before a last answer of "open" older than 15 seconds is used. */
-export async function upgradeStatus(env: Env, code: string, keepAlive: KeepAlive | null, waitWhenOpen: boolean): Promise<UpgradeStatus> {
-  if (forcedOpen(env, Date.now())) return { phase: "open", window: null, forcedOpen: true };
+/** The state of this system. An "open" the hub said longer than `openGoodForMs` ago is asked again before it is used; null uses it whatever its age. */
+export async function upgradeStatus(env: Env, code: string, keepAlive: KeepAlive | null, openGoodForMs: number | null): Promise<UpgradeStatus> {
+  const until = forcedOpenUntil(env, Date.now());
+  if (until !== null) return { phase: "open", window: null, forcedOpenUntil: until };
   let memory = memories.get(code);
   if (!memory) {
     memory = { known: null, saved: null, checkedAt: 0, acceptedAskedAt: 0, asking: null };
@@ -227,17 +254,19 @@ export async function upgradeStatus(env: Env, code: string, keepAlive: KeepAlive
   }
   if (Date.now() - memory.checkedAt >= FRESH_MS) {
     const asking = ask(env, code, memory, keepAlive);
-    const openNow = memory.known !== null && !isAnnounced(memory.known.window, Date.now());
-    if (!openNow || waitWhenOpen || !keepAlive) await atMost(asking, HUB_LIMIT_MS + SAVED_LIMIT_MS);
+    const { known } = memory;
+    const openNow = known !== null && !isAnnounced(known.window, Date.now())
+      && (openGoodForMs === null || Date.now() - known.confirmedAt < openGoodForMs);
+    if (!openNow || !keepAlive) await atMost(asking, HUB_LIMIT_MS + SAVED_LIMIT_MS);
   }
   const { known } = memory;
-  return { phase: known ? phaseOf(known, Date.now()) : "open", window: known?.window ?? null, forcedOpen: false };
+  return { phase: known ? phaseOf(known, Date.now()) : "open", window: known?.window ?? null, forcedOpenUntil: null };
 }
 
 /** True from the announced start, 90 seconds before the server refuses, so a job does not begin work that would run into the closing. */
 export async function timersPaused(env: Env, keepAlive: KeepAlive | null): Promise<boolean> {
   const code = upgradeCode(env);
   if (!code) return false;
-  const { phase, window } = await upgradeStatus(env, code, keepAlive, true);
+  const { phase, window } = await upgradeStatus(env, code, keepAlive, 0);
   return phase === "closed" || (phase === "soon" && window?.startsAt != null && Date.now() >= window.startsAt);
 }

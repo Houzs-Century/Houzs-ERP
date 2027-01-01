@@ -31,6 +31,7 @@ export const SCM_AREA_MOUNTS: ReadonlyArray<readonly [string, string]> = [
   ["/purchase-invoices/*", "scm.procurement.pi"],
   ["/mfg-sales-orders/*", "scm.sales.orders"],
   ["/so-amendments/*", "scm.sales.orders"],
+  ["/kept-answers/*", "scm.sales.orders"],
   ["/so-handover/*", "scm.sales.orders"],
   ["/order-costs/*", "scm.sales.orders"],
   ["/payment-backdate-requests/*", "scm.sales.orders"],

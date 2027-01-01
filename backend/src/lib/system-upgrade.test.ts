@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeBucket } from "../../tests/helpers/fakeBucket";
 import type { Env } from "../types";
-import { forcedOpen, timersPaused, upgradeCode, upgradeStatus } from "./system-upgrade";
+import { forcedOpenUntil, noticeOf, timersPaused, upgradeCode, upgradeStatus } from "./system-upgrade";
 
 const T0 = Date.parse("2030-03-01T14:00:00.000Z");
 const MIN = 60_000;
@@ -21,11 +21,11 @@ const on = (startsAt: number, changedAt: number, extra: Record<string, unknown> 
 });
 const off = (changedAt: number) => ({ ...on(T0, changedAt), on: false, endedAt: new Date(changedAt).toISOString() });
 const says = (state: unknown) => { hub = { systems: { [code]: state } }; };
-const phase = async (wait = false) => (await upgradeStatus(env(), code, keep, wait)).phase;
+const phase = async (openGoodForMs: number | null = null) => (await upgradeStatus(env(), code, keep, openGoodForMs)).phase;
 const anotherServer = async () => {
   vi.resetModules();
   const fresh = await import("./system-upgrade");
-  return async () => (await fresh.upgradeStatus(env(), code, keep, false)).phase;
+  return async () => (await fresh.upgradeStatus(env(), code, keep, null)).phase;
 };
 
 beforeEach(() => {
@@ -116,6 +116,52 @@ describe("what a server believes", () => {
     expect(await phase()).toBe("open");
     await settle();
     expect(await phase()).toBe("closed");
+  });
+
+  test("a save asks the hub first once the last open is 90 seconds old", async () => {
+    says(off(T0 - MIN));
+    await phase();
+    await settle();
+    says(on(T0 - 10 * MIN, T0));
+    vi.setSystemTime(T0 + 89_000);
+    expect(await phase(90_000)).toBe("open");
+    later.length = 0;
+    vi.setSystemTime(T0 + 180_000);
+    says(off(T0 + 2 * MIN));
+    await phase(0);
+    says(on(T0 - 10 * MIN, T0 + 3 * MIN));
+    vi.setSystemTime(T0 + 270_000);
+    expect(await phase(90_000)).toBe("closed");
+  });
+
+  test("a save waits at most 1.5 seconds for a silent hub, and only one save in 15 seconds waits", async () => {
+    says(off(T0 - MIN));
+    await phase();
+    await settle();
+    hub = "silent";
+    vi.setSystemTime(T0 + 100_000);
+    const first = phase(90_000);
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await first).toBe("open");
+    expect(Date.now() - T0).toBeLessThanOrEqual(101_500);
+    const before = asked;
+    expect(await phase(90_000)).toBe("open");
+    expect(asked).toBe(before);
+  });
+
+  test("a server that just started and cannot reach the hub waits for the saved copy before it lets a second request in", async () => {
+    says(on(T0 - 10 * MIN, T0));
+    await phase();
+    hub = "down";
+    const { bucket } = store;
+    const read = bucket.get.bind(bucket);
+    vi.spyOn(bucket, 'get').mockImplementation((key) => vi.advanceTimersByTimeAsync(500).then(() => read(key)));
+    const other = await anotherServer();
+    const first = other();
+    await vi.advanceTimersByTimeAsync(100);
+    const second = other();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await Promise.all([first, second])).toEqual(["closed", "closed"]);
   });
 
   test("a timer never acts on an old open", async () => {
@@ -242,16 +288,36 @@ describe("when the hub cannot be reached", () => {
   });
 });
 
+describe("the notice for signed-in staff", () => {
+  const read = async () => noticeOf((await upgradeStatus(env(), code, keep, 0)).window, Date.now());
+  const startsAt = T0 + 3 * 24 * 60 * MIN;
+
+  test("a planned closing is told days ahead, and no longer once the 15 minutes begin", async () => {
+    says(on(startsAt, T0, { expectedEndAt: new Date(startsAt + 180 * MIN).toISOString() }));
+    expect(await read()).toEqual({ planned: { startsAt: new Date(startsAt).toISOString(), expectedEndAt: new Date(startsAt + 180 * MIN).toISOString() }, cancelled: null });
+    vi.setSystemTime(startsAt - 14 * MIN);
+    expect(await read()).toEqual({ planned: null, cancelled: null });
+  });
+
+  test("a cancelled one is told until the old start", async () => {
+    const cancelled = { startsAt: new Date(startsAt).toISOString(), expectedEndAt: null };
+    says({ ...off(T0), cancelled });
+    expect(await read()).toEqual({ planned: null, cancelled });
+    vi.setSystemTime(startsAt);
+    expect(await read()).toEqual({ planned: null, cancelled: null });
+  });
+});
+
 describe("the local override", () => {
   const until = (at: number) => ({ SYSTEM_UPGRADE_FORCE_OPEN_UNTIL: new Date(at).toISOString() }) as Env;
   test("wins over the hub, without asking it", async () => {
     says(on(T0 - 10 * MIN, T0));
-    expect(await upgradeStatus(env(until(T0 + 60 * MIN)), code, keep, false)).toMatchObject({ phase: "open", forcedOpen: true });
+    expect(await upgradeStatus(env(until(T0 + 60 * MIN)), code, keep, null)).toEqual({ phase: "open", window: null, forcedOpenUntil: new Date(T0 + 60 * MIN).toISOString() });
     expect(asked).toBe(0);
   });
   test("past, unreadable or more than 24 hours ahead: ignored", () => {
-    expect(forcedOpen(until(T0 - 1), T0)).toBe(false);
-    expect(forcedOpen({ SYSTEM_UPGRADE_FORCE_OPEN_UNTIL: "tomorrow" } as Env, T0)).toBe(false);
-    expect(forcedOpen(until(T0 + 25 * 60 * MIN), T0)).toBe(false);
+    expect(forcedOpenUntil(until(T0 - 1), T0)).toBeNull();
+    expect(forcedOpenUntil({ SYSTEM_UPGRADE_FORCE_OPEN_UNTIL: "tomorrow" } as Env, T0)).toBeNull();
+    expect(forcedOpenUntil(until(T0 + 25 * 60 * MIN), T0)).toBeNull();
   });
 });

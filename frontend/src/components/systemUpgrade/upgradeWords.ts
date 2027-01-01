@@ -1,24 +1,50 @@
-import { formatDate, formatDateTime } from "../../lib/utils";
+import { formatDateTime } from "../../lib/utils";
+
+export const SYSTEM_NAME = "Houzs ERP";
 
 export const WORDS = {
-  title: ["Under maintenance", "系统维护中"],
-  text: ["We are upgrading the system. Please wait, it will open by itself.", "我们正在升级系统，请稍等，完成后会自动打开。"],
-  late: ["It is taking a little longer than expected.", "比预计的时间久一点，请再等等。"],
-  typed: ["What you typed is still here. Please do not close this page.", "你打的内容还在，请不要关闭这个页面。"],
-  clockIn: ["Please tell HR your time.", "请把时间告诉 HR。"],
-  reopened: ["The system is open again. Please save your work.", "系统已重新开放，请保存你的内容。"],
-  testing: ["Testing during maintenance. Changes are real.", "维护测试中，改动是真实的。"],
-  wrongCode: ["This code does not work for this maintenance.", "这个测试码不能用。"],
-  noAnswer: ["No answer. Please try again.", "没有回应，请再试一次。"],
+  title: "Under maintenance",
+  back: "Back around",
+  text: "This page opens by itself when it is ready. No need to refresh.",
+  late: "It is taking a little longer than expected.",
+  typed: "What you typed is still here. Please keep this page open.",
+  refused: "Your last press was not accepted. When the system opens, check the list before you press again.",
+  clockIn: "Clocking in or out? Please tell HR your time.",
+  save: "Save your work now.",
+  prepare: "The system cannot be used then. Please finish your work before it starts.",
+  workOn: "You can work as usual.",
+  reopened: "The system is open again. Please save your work.",
+  testing: "Testing during maintenance. Changes are real.",
+  wrongCode: "This code does not work for this maintenance.",
+  noAnswer: "No answer. Please try again.",
 } as const;
 
-export const TESTER_LABEL = "Tester code 测试码";
+const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+const DAY_MS = 24 * 60 * 60_000;
 
-/** 24-hour Malaysian time; the date too when it is another day. */
-export function clockTime(at: number, now: number): string {
-  const [day, time] = formatDateTime(new Date(at).toISOString()).split(" ");
-  return day === formatDate(new Date(now).toISOString()) ? time : `${day} ${time}`;
+/** One moment in Malaysian time: "Sat 9 Jan" and "10:00 pm". */
+export function spoken(at: number): { day: string; time: string } {
+  const [y, mo, d, h, mi] = formatDateTime(new Date(at).toISOString()).split(/\D/).map(Number);
+  const day = `${DAYS[new Date(Date.UTC(y, mo - 1, d)).getUTCDay()]} ${d} ${MONTHS[mo - 1]}`;
+  return { day, time: `${h % 12 || 12}:${String(mi).padStart(2, "0")} ${h < 12 ? "am" : "pm"}` };
 }
 
-export const closesAt = (time: string) => [`This system closes for maintenance at ${time}. Please save your work now.`, `系统将在 ${time} 开始维护，请现在先保存。`];
-export const reopensAround = (time: string) => [`Expected to reopen around ${time}.`, `预计 ${time} 左右重新开放。`];
+/** The time, with the day whenever it is not today. */
+export function clockTime(at: number, now: number): string {
+  const { day, time } = spoken(at);
+  return day === spoken(now).day ? time : `${day}, ${time}`;
+}
+
+export function plannedOn(startsAt: number, endsAt: number | null): string {
+  const from = spoken(startsAt);
+  if (endsAt === null) return `Maintenance on ${from.day}, from ${from.time}.`;
+  const to = spoken(endsAt);
+  return `Maintenance on ${from.day}, ${from.time} to ${endsAt - startsAt < DAY_MS ? to.time : `${to.day}, ${to.time}`}.`;
+}
+
+export const cancelledOn = (startsAt: number): string => `Maintenance on ${spoken(startsAt).day} is cancelled.`;
+export const startsAtWords = (time: string): string => `Maintenance starts at ${time}.`;
+export const minutesLeft = (ms: number): string => `${Math.max(1, Math.ceil(ms / 60_000))} min`;
+/** Keeps "10:00 pm" on one line of a narrow phone. */
+export const oneTime = (words: string): string => words.replace(/ (am|pm)\b/g, "\u00a0$1");

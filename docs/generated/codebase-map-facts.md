@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2216 endpoint registrations.
+453 route modules (172 in `backend/src/routes`, 281 in `backend/src/scm/routes`), 2220 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -39,7 +39,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/badgeCounts.ts` | 2 | 109 |
 | `backend/src/routes/brandShare.ts` | 2 | 37 |
 | `backend/src/routes/branding.ts` | 5 | 225 |
-| `backend/src/routes/chatCallback.ts` | 1 | 301 |
+| `backend/src/routes/chatCallback.ts` | 1 | 316 |
 | `backend/src/routes/clientErrors.ts` | 2 | 213 |
 | `backend/src/routes/companies.ts` | 1 | 18 |
 | `backend/src/routes/connect-payments.ts` | 1 | 270 |
@@ -183,6 +183,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
 | `backend/src/routes/systemHealthServices.ts` | 1 | 238 |
+| `backend/src/routes/systemUpgradeItems.ts` | 2 | 58 |
 | `backend/src/routes/tableLayouts.ts` | 18 | 828 |
 | `backend/src/routes/threeplPortal.ts` | 10 | 130 |
 | `backend/src/routes/totp.ts` | 4 | 140 |
@@ -338,6 +339,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/inventory-adjustments.ts` | 7 | 774 |
 | `backend/src/scm/routes/inventory-valuation.ts` | 0 | 64 |
 | `backend/src/scm/routes/inventory.ts` | 17 | 1433 |
+| `backend/src/scm/routes/kept-answers.ts` | 2 | 153 |
 | `backend/src/scm/routes/linked-so-amendments.ts` | 0 | 102 |
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
@@ -349,10 +351,10 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/lorry-service-records.ts` | 6 | 290 |
 | `backend/src/scm/routes/maintenance-config.ts` | 5 | 391 |
 | `backend/src/scm/routes/mfg-product-merge.ts` | 4 | 196 |
-| `backend/src/scm/routes/mfg-products.ts` | 15 | 1344 |
+| `backend/src/scm/routes/mfg-products.ts` | 15 | 1380 |
 | `backend/src/scm/routes/mfg-purchase-orders-list-enrichment.ts` | 1 | 78 |
 | `backend/src/scm/routes/mfg-purchase-orders.ts` | 24 | 3415 |
-| `backend/src/scm/routes/mfg-sales-orders-list-enrichment.ts` | 2 | 272 |
+| `backend/src/scm/routes/mfg-sales-orders-list-enrichment.ts` | 2 | 271 |
 | `backend/src/scm/routes/mfg-sales-orders.ts` | 38 | 9182 |
 | `backend/src/scm/routes/mfg-sales-orders/cross-category.ts` | 2 | 59 |
 | `backend/src/scm/routes/mfg-sales-orders/customer-credit.ts` | 1 | 13 |
@@ -486,7 +488,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6928 files, 1301037 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6953 files, 1304241 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -497,7 +499,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `frontend/src/pages/Projects.tsx` | 7014 |
 | `frontend/src/pages/Team.tsx` | 5345 |
 | `backend/src/routes/projects.ts` | 4636 |
-| `frontend/src/pages/scm-v2/Products.tsx` | 4276 |
+| `frontend/src/pages/scm-v2/Products.tsx` | 4277 |
 | `backend/src/scm/routes/delivery-orders-mfg.ts` | 3835 |
 | `frontend/src/mobile/MobilePMS.tsx` | 3817 |
 | `backend/src/scm/routes/scan-so.ts` | 3618 |
@@ -741,7 +743,7 @@ Page files by directory:
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
 | `frontend/src/pages/fleet` | 11 |
-| `frontend/src/pages/hr` | 35 |
+| `frontend/src/pages/hr` | 36 |
 | `frontend/src/pages/overview` | 1 |
 | `frontend/src/pages/pos-admin` | 11 |
 | `frontend/src/pages/project-maintenance` | 3 |
@@ -868,7 +870,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileReportCaseForm.tsx` | 31 |
 | `frontend/src/mobile/MobileRoles.tsx` | 648 |
 | `frontend/src/mobile/MobileSODetail.tsx` | 1763 |
-| `frontend/src/mobile/MobileSalesOrders.tsx` | 706 |
+| `frontend/src/mobile/MobileSalesOrders.tsx` | 644 |
 | `frontend/src/mobile/MobileSavedPhotoThumb.tsx` | 77 |
 | `frontend/src/mobile/MobileScan.tsx` | 1161 |
 | `frontend/src/mobile/MobileScanInvoice.tsx` | 142 |

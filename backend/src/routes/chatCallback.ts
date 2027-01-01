@@ -65,7 +65,7 @@ import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
 import { CHAT_EVENTS, DOC_REF_RE, parseCallbackRefs, type ChatEvent } from "../lib/chat-request-patch";
 import { blastPhone } from "../scm/routes/delivery-messages";
 import { ChatTapLogFailed, recordChatTap, type ChatTapInput, type ChatTapResult } from "../lib/chat-callback-record";
-import { repeatLanded } from "../lib/chat-answer-landed";
+import { putBackTap } from "../lib/chat-answer-landed";
 import { AssrTapFailed, isAssrLeg, recordAssrChatTap } from "../scm/lib/assr-arrangement-message";
 import { parseLegKey } from "../scm/lib/assr-extra-legs";
 import { findDpTapTargets, recordDpChatTap } from "../scm/lib/dp-delivery-message";
@@ -109,7 +109,13 @@ const EVENTS = new Set<string>(CHAT_EVENTS);
 type Said = { status: 200 | 400 | 404 | 500 | 503; body: Record<string, unknown> };
 const say = (body: Record<string, unknown>, status: Said["status"] = 200): Said => ({ status, body });
 
-export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust" | "check"): Promise<Said> {
+export async function chatKeyCompanies(env: Env): Promise<{ ids: number[]; missing: string | undefined }> {
+  const keyCompanies = await Promise.all(CHAT_KEY_COMPANIES.map((code) => chatCompany(env.DB, code)));
+  const missing = CHAT_KEY_COMPANIES.find((_, i) => keyCompanies[i].master && keyCompanies[i].id == null);
+  return { missing, ids: keyCompanies.every((k) => k.master) ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : [])) : [] };
+}
+
+export async function applyChatCallback(env: Env, raw: unknown, arrivedAt: string | null): Promise<Said> {
   // company-scope: every read below IS scoped — chatCompany() resolves the
   // key's companies first and the predicate is applied as
   // `.in("company_id", orderCompanyIds)` / `.eq("company_id", companyId)` on
@@ -182,14 +188,10 @@ export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust"
 
   const sb = getSupabaseService(env);
 
-  const keyCompanies = await Promise.all(CHAT_KEY_COMPANIES.map((code) => chatCompany(env.DB, code)));
-  const missing = CHAT_KEY_COMPANIES.find((_, i) => keyCompanies[i].master && keyCompanies[i].id == null);
+  const { ids: orderCompanyIds, missing } = await chatKeyCompanies(env);
   if (missing) {
     return say({ error: "misconfigured", reason: `no companies row for code ${missing}` }, 500);
   }
-  const orderCompanyIds = keyCompanies.every((k) => k.master)
-    ? keyCompanies.flatMap((k) => (k.id != null ? [k.id] : []))
-    : [];
 
   if (!DOC_REF_RE.test(ref)) {
     return say({ error: "invalid_ref", reason: "ref has characters no document number carries" }, 400);
@@ -205,7 +207,7 @@ export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust"
     }
     try {
       const tap = await recordAssrChatTap(env, sb, {
-        companyIds: orderCompanyIds.length ? orderCompanyIds : null, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note,
+        companyIds: orderCompanyIds.length ? orderCompanyIds : null, assrNo: ref, leg: jobKind, seq, callbackId, event, phone, requestedDate, reason, note, arrivedAt,
       });
       if (!tap) return say({ error: "unknown_ref", reason: `no service case ${ref}` }, 404);
       return say({ ok: true, ...(tap.duplicate ? { duplicate: true } : { event, recorded: true }), id: tap.id, ref: tap.docNo, applied: false });
@@ -268,10 +270,9 @@ export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust"
         note: emAckNote
           ? `${note ?? ""}${note ? " | " : ""}${emAckNote}`
           : requestedAddress ? `${note ?? ""}${note ? " | " : ""}address: ${requestedAddress}` : note,
+        arrivedAt,
       };
-      const result = await t.record(sb, tap);
-      if (result.duplicate && repeats === "check") result.so_request = await repeatLanded(sb, tap, t.record === recordDpChatTap);
-      results.push(result);
+      results.push(await (arrivedAt === null ? t.record(sb, tap) : putBackTap(sb, { ...tap, arrivedAt }, t.record === recordDpChatTap)));
     } catch (e) {
       if (e instanceof ChatTapLogFailed) {
         return say({ error: "log_failed", reason: e.message, recorded: results.map((r) => r.docNo) }, 500);
@@ -282,7 +283,7 @@ export async function applyChatCallback(env: Env, raw: unknown, repeats: "trust"
 
   const first = results[0];
   if (results.every((r) => r.duplicate)) {
-    return say({ ok: true, duplicate: true, id: first?.id ?? null, refs: results.map((r) => r.docNo), ...(repeats === "check" ? { results } : {}) });
+    return say({ ok: true, duplicate: true, id: first?.id ?? null, refs: results.map((r) => r.docNo), ...(arrivedAt === null ? {} : { results }) });
   }
   return say({
     ok: true,
@@ -306,7 +307,7 @@ app.post("/", async (c) => {
   } catch {
     return c.json({ error: "invalid_json" }, 400);
   }
-  const { status, body } = await applyChatCallback(c.env, raw, "trust");
+  const { status, body } = await applyChatCallback(c.env, raw, null);
   return c.json(body, status);
 });
 

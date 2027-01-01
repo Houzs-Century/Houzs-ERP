@@ -6,7 +6,8 @@ name: Nightly restamp SO cost from product
 # later. This job re-stamps, every night, ONLY the lines that carry no cost and
 # whose product now has one — it never overwrites a non-zero cost, so it can only
 # close gaps, never rewrite a real historical figure. Idempotent: once the
-# backlog is filled a run stamps nothing.
+# backlog is filled a run stamps nothing. It asks the ERP first and skips the
+# night while the system is, or is about to be, under maintenance.
 
 on:
   schedule:
@@ -35,8 +36,16 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: backend/package-lock.json
+      - name: Ask whether the ERP is open
+        id: open
+        env:
+          ERP_STATUS_URL: https://autocount-sync-api.houzs-erp.workers.dev/api/system-upgrade?detail=1
+          JOB_MINUTES: '30'
+        run: node scripts/ask-maintenance.mjs
       - run: npm ci
+        if: steps.open.outputs.run == 'true'
       - name: Restamp SO cost from product (all companies, gaps only)
+        if: steps.open.outputs.run == 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           MODE: apply

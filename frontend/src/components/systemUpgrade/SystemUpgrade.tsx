@@ -2,28 +2,20 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { readAuthToken } from "../../lib/authToken";
 import { pinPlace } from "../../lib/leaveGuard";
-import { clockTime, closesAt, reopensAround, TESTER_LABEL, WORDS } from "./upgradeWords";
-import { askUpgrade, dropTesterCode, keepTesterCode, needsClock, nextAskIn, upgradeScreen, type UpgradeAnswer } from "./upgradeState";
+import { cancelledOn, clockTime, minutesLeft, oneTime, plannedOn, startsAtWords, SYSTEM_NAME, WORDS } from "./upgradeWords";
+import { noticeSeen, upgradeNotice } from "./upgradeNotice";
+import { askUpgrade, dropTesterCode, keepTesterCode, needsClock, nextAskIn, pressRefused, upgradeScreen, type UpgradeAnswer } from "./upgradeState";
 import "./systemUpgrade.css";
 
 export const UPGRADE_KEY = ["system-upgrade"];
 const TICK_MS = 1_000;
 const QUIET_KEYS = ["keydown", "paste"] as const;
 
-function Both({ words, strong = false }: { words: readonly string[]; strong?: boolean }) {
-  return (
-    <p className={strong ? "hz-upgrade-strong" : undefined}>
-      {words[0]}
-      <span lang="zh">{words[1]}</span>
-    </p>
-  );
-}
-
 function Tester({ ask }: { ask: () => Promise<UpgradeAnswer | undefined> }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
-  const [wrong, setWrong] = useState<readonly string[] | null>(null);
+  const [wrong, setWrong] = useState<string | null>(null);
   const field = useId();
 
   const enter = async (e: FormEvent) => {
@@ -44,9 +36,9 @@ function Tester({ ask }: { ask: () => Promise<UpgradeAnswer | undefined> }) {
   if (!open) return <button type="button" className="hz-upgrade-link" onClick={() => setOpen(true)}>Tester</button>;
   return (
     <form onSubmit={(e) => void enter(e)}>
-      <label htmlFor={field}>{TESTER_LABEL}</label>
+      <label htmlFor={field}>Tester code</label>
       <input id={field} type="password" autoComplete="off" autoFocus value={code} onChange={(e) => setCode(e.target.value)} />
-      {wrong && <p role="alert" className="hz-upgrade-wrong">{wrong.join(" ")}</p>}
+      {wrong && <p role="alert" className="hz-upgrade-wrong">{wrong}</p>}
       <button type="submit" disabled={busy}>{busy ? "Checking" : "Enter"}</button>
     </form>
   );
@@ -56,7 +48,7 @@ function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: n
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [signedIn] = useState(() => readAuthToken() !== "");
-  const [clockIn] = useState(() => document.querySelector("[data-clock-in]") !== null);
+  const [onPhone] = useState(() => window.innerWidth < 1024);
 
   useEffect(() => pinPlace(), []);
   useEffect(() => {
@@ -89,37 +81,49 @@ function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: n
 
   const end = answer?.expectedEndAt ?? null;
   const serverNow = now + (answer?.clockAhead ?? 0);
-  const note = [answer?.note.en, answer?.note.zh].filter((line): line is string => !!line);
+  const back = end !== null && end > serverNow ? clockTime(end, serverNow) : null;
   return (
     <dialog ref={ref} className="hz-upgrade-cover" aria-labelledby={title}>
-      <div className="hz-upgrade-card">
-        <h1 id={title} tabIndex={-1}>
-          {WORDS.title[0]}
-          <span lang="zh">{WORDS.title[1]}</span>
-        </h1>
-        <Both words={WORDS.text} />
-        {note.length > 0 && <p className="hz-upgrade-note">{note.join("\n")}</p>}
-        {end !== null && <Both words={end > serverNow ? reopensAround(clockTime(end, serverNow)) : WORDS.late} />}
-        {clockIn && <Both strong words={WORDS.clockIn} />}
-        {signedIn && <Both strong words={WORDS.typed} />}
-        <Tester ask={ask} />
+      <div className="hz-upgrade-name">{SYSTEM_NAME}</div>
+      <div className="hz-upgrade-main">
+        <h1 id={title} tabIndex={-1}>{WORDS.title}</h1>
+        {end !== null && (
+          <div className="hz-upgrade-back" data-long={back?.includes(",") || undefined}>
+            {back ? <><div>{WORDS.back}</div><strong>{back}</strong></> : WORDS.late}
+          </div>
+        )}
+        {answer?.note && <p className="hz-upgrade-note">{answer.note}</p>}
+        <p>{WORDS.text}</p>
+        {signedIn && <p className="hz-upgrade-strong">{WORDS.typed}</p>}
+        {signedIn && pressRefused() && <p className="hz-upgrade-strong">{WORDS.refused}</p>}
+        {signedIn && onPhone && <p>{WORDS.clockIn}</p>}
       </div>
+      <Tester ask={ask} />
     </dialog>
   );
 }
 
-function Strip({ words, short, leave }: { words: readonly string[]; short: string | null; leave: (() => void) | null }) {
-  const [small, setSmall] = useState(false);
+type Press = { label: string; go: () => void };
+
+function Bar({ strong, more, press }: { strong: string; more: string | null; press: Press | null }) {
   return (
-    <div className="hz-upgrade-strip" data-small={small || undefined}>
-      <div role="status">{small ? short : <Both words={words} />}</div>
-      {short && <button type="button" onClick={() => setSmall(!small)}>{small ? "Show" : "OK"}</button>}
-      {leave && <button type="button" onClick={leave}>Leave testing</button>}
+    <div className="hz-upgrade-bar">
+      <div role="status"><strong>{strong}</strong>{more && <> <span>{more}</span></>}</div>
+      {press && <button type="button" onClick={press.go}>{press.label}</button>}
     </div>
   );
 }
 
-/** The maintenance strip and cover. It sits beside the app, never around it, so nothing behind it is unmounted or reloaded. */
+function SoonBar({ startsAt, now }: { startsAt: number; now: number }) {
+  return (
+    <div className="hz-upgrade-bar" data-soon>
+      <div role="status"><strong>{WORDS.save}</strong> <span>{oneTime(startsAtWords(clockTime(startsAt, now)))}</span></div>
+      <div className="hz-upgrade-left">{minutesLeft(startsAt - now)}</div>
+    </div>
+  );
+}
+
+/** The maintenance lines and cover. It sits beside the app, never around it, so nothing behind it is unmounted or reloaded. */
 export function SystemUpgrade() {
   const status = useQuery({
     queryKey: UPGRADE_KEY,
@@ -129,6 +133,7 @@ export function SystemUpgrade() {
     retry: false,
   });
   const [ticking, setTicking] = useState(false);
+  const [, setSeen] = useState(0);
   const clock = useQuery({ queryKey: ["system-upgrade-clock"], queryFn: () => Date.now(), refetchInterval: ticking ? TICK_MS : false });
   const answer = status.data;
   const now = Math.max(clock.data ?? 0, answer?.askedAt ?? 0);
@@ -140,13 +145,21 @@ export function SystemUpgrade() {
   };
 
   if (screen === "covered") return <Cover answer={answer} now={now} ask={ask} />;
-  if (screen === "reopened") return readAuthToken() ? <Strip key="reopened" words={WORDS.reopened} short={null} leave={null} /> : null;
+  if (screen === "reopened") return readAuthToken() ? <Bar key="reopened" strong={WORDS.reopened} more={null} press={null} /> : null;
   if (screen === "testing") {
-    return <Strip key="testing" words={WORDS.testing} short="Testing" leave={() => { dropTesterCode(); void ask(); }} />;
+    return <Bar key="testing" strong={WORDS.testing} more={null} press={{ label: "Leave testing", go: () => { dropTesterCode(); void ask(); } }} />;
   }
-  if (screen === "soon" && answer?.startsAt) {
-    const time = clockTime(answer.startsAt, now + answer.clockAhead);
-    return <Strip key="soon" words={closesAt(time)} short={`Closes at ${time}`} leave={null} />;
-  }
-  return null;
+  const serverNow = now + (answer?.clockAhead ?? 0);
+  if (screen === "soon" && answer?.startsAt) return <SoonBar startsAt={answer.startsAt} now={serverNow} />;
+  const notice = upgradeNotice(answer, serverNow);
+  if (!notice) return null;
+  const planned = notice.kind === "planned";
+  return (
+    <Bar
+      key={notice.key}
+      strong={oneTime(planned ? plannedOn(notice.startsAt, notice.endsAt) : cancelledOn(notice.startsAt))}
+      more={planned ? WORDS.prepare : WORDS.workOn}
+      press={{ label: "OK", go: () => { noticeSeen(notice, serverNow); setSeen(serverNow); } }}
+    />
+  );
 }

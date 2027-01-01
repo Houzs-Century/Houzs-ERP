@@ -4,7 +4,6 @@ import { SystemHealth } from "./SystemHealth";
 
 const { asked, perms } = vi.hoisted(() => ({ asked: [] as string[], perms: { owner: false } }));
 
-vi.mock("./systemHealth/KeptAnswersPanel", () => ({ KeptAnswersPanel: () => null }));
 vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ can: () => perms.owner }) }));
 vi.mock("../hooks/useQuery", () => ({
   useQuery: (key: string, _fn: unknown, _deps?: unknown, opts?: { enabled?: boolean }) => {

@@ -3,7 +3,7 @@ import { webcrypto } from "node:crypto";
 import { fakeBucket } from "./helpers/fakeBucket";
 import type { Env } from "../src/types";
 import worker, { app } from "../src/index";
-import { putBackHeld } from "../src/lib/system-upgrade-held";
+import { heldCounts, putBackHeld, type PutBackResult } from "../src/lib/system-upgrade-held";
 
 const TESTER = "a-long-made-up-tester-code-for-this-window";
 const CHAT_KEY = "made-up-chat-key";
@@ -33,6 +33,7 @@ const call = (path: string, init: RequestInit = {}, extra: Partial<Env> = {}) =>
   worker.fetch(new Request(`https://api.test${path}`, init), env(extra), ctx);
 const answerPost = (body: unknown, key = CHAT_KEY): RequestInit =>
   ({ method: "POST", headers: { "X-Chat-Key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const box = (apply: (body: unknown, at: string) => Promise<PutBackResult>) => ({ refsOf: (body: unknown) => [(body as { ref: string }).ref], apply });
 const files = (part: string) => [...store.files].filter(([k]) => k.includes(`/${code}/${part}`));
 
 beforeEach(async () => {
@@ -85,7 +86,8 @@ describe("while closed, nothing reaches the app", () => {
     });
     const body = await res.json<{ error: string; code: string }>();
     expect(body.code).toBe("SYSTEM_UPGRADE");
-    expect(body.error).toMatch(/This press was not accepted.*系统维护中/s);
+    expect(body.error).toMatch(/^The system is under maintenance\. This press was not accepted\./);
+    expect(body.error).not.toMatch(/[\u4e00-\u9fff]/);
     expect(JSON.stringify(body)).not.toMatch(/briefly unavailable|warming up|try again in a moment/i);
   });
 
@@ -127,8 +129,24 @@ test("the status address answers when closed, and never carries the tester hash"
   const res = await call("/api/system-upgrade?detail=1", { headers: { Origin: SCREEN, "X-Tester-Pass": TESTER } });
   const text = await res.text();
   expect(res.status).toBe(200);
-  expect(JSON.parse(text)).toMatchObject({ state: "closed", covered: true, tester: true, held: 0, failed: 0, note: { en: "Made-up note" } });
+  expect(JSON.parse(text)).toMatchObject({ state: "closed", covered: true, tester: true, ready: true, missing: [], held: 0, failed: 0, note: { en: "Made-up note" }, planned: null, cancelled: null, forcedOpen: false, forcedOpenUntil: null });
   expect(text).not.toContain(await sha256(TESTER));
+});
+
+test("the detail says in words what is missing, and never counts nothing when it could not count", async () => {
+  const ask = async (extra: Partial<Env>) => (await call("/api/system-upgrade?detail=1", {}, extra)).json<Record<string, unknown>>();
+  expect(await ask({ SYSTEM_UPGRADE_HOLD_KEYS: "1:bm90LWEta2V5" })).toMatchObject({ ready: false, missing: ["The key that protects customer answers is not set (SYSTEM_UPGRADE_HOLD_KEYS)."] });
+  expect(await ask({ SYSTEM_UPGRADE_CODE: undefined })).toMatchObject({ ready: false, missing: [expect.stringContaining("SYSTEM_UPGRADE_CODE")] });
+  code = `${code}-B`;
+  store.state.down = true;
+  expect(await ask({})).toMatchObject({ held: null, failed: null });
+});
+
+test("a planned closing is in the status while everything still works", async () => {
+  const startsAt = Date.now() + 2 * 24 * 60 * MIN;
+  state = await closing(startsAt);
+  const status = await (await call("/api/system-upgrade")).json<Record<string, unknown>>();
+  expect(status).toMatchObject({ state: "open", startsAt: null, planned: { startsAt: new Date(startsAt).toISOString() } });
 });
 
 test("no code: everything passes", async () => {
@@ -146,8 +164,8 @@ describe("customer answers", () => {
     expect(files("held/")).toHaveLength(2);
     expect(JSON.stringify(files("held/"))).not.toMatch(/SO-TEST-1|60100000000|confirm/);
     const seen: unknown[] = [];
-    const r = await putBackHeld(env(), code, async () => true, async (body) => { seen.push(body); return { finished: true }; });
-    expect(r).toEqual({ finished: 2, failed: 0 });
+    const r = await putBackHeld(env(), code, async () => true, box(async (body) => { seen.push(body); return { finished: true }; }));
+    expect(r).toEqual({ finished: 2, waiting: 0, failed: 0 });
     expect(seen).toEqual([confirm, amend]);
     expect(files("held/")).toHaveLength(0);
   });
@@ -171,27 +189,53 @@ describe("customer answers", () => {
     const fresh = (await import("../src/lib/system-upgrade-gate")).systemUpgradeGate;
     const gate = (init: RequestInit) => fresh(new Request("https://api.test/api/chat-callback", init), env(), (p) => { later.push(p); }, () => undefined);
     expect(await (await gate(answerPost(amend)))?.json()).toEqual({ ok: true, held: true });
-    await putBackHeld(env(), code, async () => true, async () => ({ finished: true }));
+    await putBackHeld(env(), code, async () => true, box(async () => ({ finished: true })));
     expect(await gate(answerPost(amend))).toBeNull();
   });
 
-  test("an unfinished one goes to the failed list, never away; the others carry on", async () => {
+  test("one that fails gets one more try in the next round, and the later answer for that order waits behind it", async () => {
     await call("/api/chat-callback", answerPost(confirm));
     await new Promise((r) => setTimeout(r, 3));
     await call("/api/chat-callback", answerPost(amend));
-    const r = await putBackHeld(env(), code, async () => true, async (body) => {
-      if ((body as { callback_id: string }).callback_id === "one") throw new Error("the database went away");
+    await new Promise((r) => setTimeout(r, 3));
+    await call("/api/chat-callback", answerPost({ ...confirm, callback_id: "three", ref: "SO-TEST-2" }));
+    const order: string[] = [];
+    let broken = true;
+    const apply = box(async (body) => {
+      const id = (body as { callback_id: string }).callback_id;
+      order.push(id);
+      if (id === "one" && broken) throw new Error("the database went away");
       return { finished: true };
     });
-    expect(r).toEqual({ finished: 1, failed: 1 });
+    expect(await putBackHeld(env(), code, async () => true, apply)).toEqual({ finished: 1, waiting: 2, failed: 0 });
+    expect(order).toEqual(["one", "three"]);
+    expect(files("held/")).toHaveLength(2);
+    broken = false;
+    expect(await putBackHeld(env(), code, async () => true, apply)).toEqual({ finished: 2, waiting: 0, failed: 0 });
+    expect(order).toEqual(["one", "three", "one", "two"]);
+  });
+
+  test("after the second try it is on the list for a person, never away, and the later answer goes in", async () => {
+    await call("/api/chat-callback", answerPost(confirm));
+    await new Promise((r) => setTimeout(r, 3));
+    await call("/api/chat-callback", answerPost(amend));
+    const apply = box(async (body) => ((body as { callback_id: string }).callback_id === "one" ? { finished: false, why: "Made-up reason.", retry: true } : { finished: true }));
+    await putBackHeld(env(), code, async () => true, apply);
+    expect(await putBackHeld(env(), code, async () => true, apply)).toEqual({ finished: 1, waiting: 0, failed: 1 });
     expect(files("failed/")).toHaveLength(1);
     expect(files("held/")).toHaveLength(0);
+    expect(await heldCounts(env(), code)).toEqual({ held: 0, failed: 1 });
+  });
+
+  test("a result that trying again cannot change goes to the person at once", async () => {
+    await call("/api/chat-callback", answerPost(confirm));
+    expect(await putBackHeld(env(), code, async () => true, box(async () => ({ finished: false, why: "Made-up reason.", retry: false })))).toEqual({ finished: 0, waiting: 0, failed: 1 });
   });
 
   test("nothing is touched while the system is not ready", async () => {
     await call("/api/chat-callback", answerPost(confirm));
     const putBack = vi.fn();
-    await putBackHeld(env(), code, async () => false, putBack);
+    await putBackHeld(env(), code, async () => false, box(putBack));
     expect(putBack).not.toHaveBeenCalled();
     expect(files("held/")).toHaveLength(1);
   });
@@ -200,7 +244,7 @@ describe("customer answers", () => {
     await call("/api/chat-callback", answerPost(confirm));
     let running = 0;
     const putBack = vi.fn(async () => { running += 1; await new Promise((r) => setTimeout(r, 5)); expect(running).toBe(1); return { finished: true as const }; });
-    await Promise.all([1, 2].map(() => putBackHeld(env(), code, async () => true, putBack)));
+    await Promise.all([1, 2].map(() => putBackHeld(env(), code, async () => true, box(putBack))));
     expect(putBack).toHaveBeenCalledTimes(1);
   });
 });

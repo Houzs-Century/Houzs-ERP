@@ -189,7 +189,7 @@ describe("a Service Case tap on the key two companies share", () => {
 
     const tap = await recordAssrChatTap({ DB: d1 } as unknown as TapArgs[0], h.sb as TapArgs[1], {
       companyIds: [], assrNo: FIRST_CASE, leg: "delivery", seq: 1, callbackId: "cb-empty", event: "confirm",
-      phone: null, requestedDate: null, reason: null, note: null,
+      phone: null, requestedDate: null, reason: null, note: null, arrivedAt: null,
     });
 
     expect(tap).toBeNull();

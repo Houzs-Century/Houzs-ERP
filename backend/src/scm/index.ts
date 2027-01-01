@@ -70,6 +70,7 @@ import { mfgSoFairs } from "./routes/mfg-so-fairs";
 import { mfgSoVpBrand } from "./routes/mfg-so-vp-brand";
 import { soAmendmentLanePreview } from "./routes/so-amendment-lane-preview";
 import { soAmendments } from "./routes/so-amendments";
+import { keptAnswers } from "./routes/kept-answers";
 import { soHandover } from "./routes/so-handover";
 import { orderCosts } from "./routes/order-costs";
 import { poAmendments } from "./routes/po-amendments";
@@ -379,6 +380,8 @@ scm.route("/mfg-sales-orders", mfgSalesOrders);
 scm.use("/so-amendments/*", scmAreaGuard("scm.sales.orders"));
 scm.use("/so-amendments/*", migratedSoAmendmentReadonly());
 scm.route("/so-amendments", soAmendments);
+scm.use("/kept-answers/*", scmAreaGuard("scm.sales.orders"));
+scm.route("/kept-answers", keptAnswers);
 scm.use("/so-handover/*", scmAreaGuard("scm.sales.orders"));
 scm.route("/so-handover", soHandover);
 // Order costs (owner 2026-12-18): purchasing and the roles ticked Fill order costs, salespeople among them, type

@@ -51,6 +51,9 @@ export function correlateError(error: unknown, requestId: unknown): Error {
 
 const OWN_REPORT = /\/api\/(client-errors|page-speed)$/;
 const NOBODY_WAITS_FOR = /\/api\/(client-errors|page-speed|presence\/heartbeat|scm\/trips\/[^/]+\/location)$/;
+/** True for a request the page sends by itself, such as the sign that someone is online. */
+export const sentByThePage = (input: RequestInfo | URL): boolean =>
+  NOBODY_WAITS_FOR.test(new URL(input instanceof Request ? input.url : input, window.location.href).pathname);
 type End = () => void;
 let requestStarted: (() => End) | null = null;
 const beforeTheMeter = new Set<{ end?: End }>();

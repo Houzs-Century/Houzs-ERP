@@ -1,4 +1,4 @@
-import { correlatedFetch, lastSaveAt, saveOnTheWay, UPGRADE_HEADER, whenRefused } from "../../lib/requestCorrelation";
+import { correlatedFetch, lastSaveAt, saveOnTheWay, sentByThePage, UPGRADE_HEADER, whenRefused } from "../../lib/requestCorrelation";
 
 const baseUrl = (import.meta.env.VITE_API_URL as string) || (import.meta.env.PROD ? "" : "https://autocount-sync-api.houzs-erp.workers.dev");
 const ASK_LIMIT_MS = 10_000;
@@ -6,7 +6,9 @@ const ASK_EVERY_MS = 30_000;
 const ASK_SOONER_MS = 10_000;
 const SERVERS_AGREE_AFTER_MS = 20_000;
 const SAVE_CHAIN_MS = 3_000;
-const REOPENED_SHOWN_MS = 5_000;
+const REOPENED_SHOWN_MS = 30_000;
+
+export type PlannedTimes = { startsAt: number; endsAt: number | null };
 
 export type UpgradeAnswer = {
   state: "open" | "soon" | "closed";
@@ -14,7 +16,9 @@ export type UpgradeAnswer = {
   startsAt: number | null;
   serverClosesAt: number | null;
   expectedEndAt: number | null;
-  note: { en: string; zh: string };
+  note: string;
+  planned: PlannedTimes | null;
+  cancelled: PlannedTimes | null;
   tester: boolean;
   askedAt: number;
   clockAhead: number;
@@ -27,6 +31,12 @@ const at = (value: unknown): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
+const times = (value: unknown): PlannedTimes | null => {
+  const said = (value ?? {}) as { startsAt?: unknown; expectedEndAt?: unknown };
+  const startsAt = at(said.startsAt);
+  return startsAt === null ? null : { startsAt, endsAt: at(said.expectedEndAt) };
+};
+
 /** Reads the server's own status address; anything it does not understand is an error, so the last answer stays. */
 export async function askUpgrade(): Promise<UpgradeAnswer> {
   const askedAt = Date.now();
@@ -34,7 +44,7 @@ export async function askUpgrade(): Promise<UpgradeAnswer> {
   const raw = (await response.json()) as Record<string, unknown>;
   const { state, changedAt, note } = raw;
   if (!response.ok || (state !== "open" && state !== "soon" && state !== "closed")) throw new Error("No maintenance status");
-  const said = (note ?? {}) as { en?: unknown; zh?: unknown };
+  const said = (note ?? {}) as { en?: unknown };
   const serverNow = at(raw.now);
   return {
     state,
@@ -42,7 +52,9 @@ export async function askUpgrade(): Promise<UpgradeAnswer> {
     startsAt: at(raw.startsAt),
     serverClosesAt: at(raw.serverClosesAt),
     expectedEndAt: at(raw.expectedEndAt),
-    note: { en: typeof said.en === "string" ? said.en : "", zh: typeof said.zh === "string" ? said.zh : "" },
+    note: typeof said.en === "string" ? said.en : "",
+    planned: times(raw.planned),
+    cancelled: times(raw.cancelled),
     tester: raw.tester === true,
     askedAt,
     clockAhead: serverNow === null ? 0 : serverNow - askedAt,
@@ -52,6 +64,7 @@ export async function askUpgrade(): Promise<UpgradeAnswer> {
 let refusedAt: number | null = null;
 let closedAs: number | null = null;
 let covered = false;
+let saveRefused = false;
 let reopenedAt: number | null = null;
 let askNow: () => void = () => {};
 let opening: { promise: Promise<void>; open: () => void } | null = null;
@@ -83,6 +96,7 @@ export function upgradeScreen(answer: UpgradeAnswer | undefined, now: number): U
   }
   if (covered) {
     covered = false;
+    saveRefused = false;
     reopenedAt = answer?.tester ? null : now;
   }
   refusedAt = null;
@@ -92,6 +106,9 @@ export function upgradeScreen(answer: UpgradeAnswer | undefined, now: number): U
   if (answer?.state === "soon") return "soon";
   return reopenedAt !== null && now - reopenedAt < REOPENED_SHOWN_MS ? "reopened" : "none";
 }
+
+/** A press of this person was refused by this closing. */
+export const pressRefused = (): boolean => saveRefused;
 
 export const nextAskIn = (answer: UpgradeAnswer | undefined): number =>
   refusedAt !== null && answer?.state !== "closed" ? ASK_SOONER_MS : ASK_EVERY_MS;
@@ -108,11 +125,19 @@ function whenOpen(): Promise<void> {
   return opening.promise;
 }
 
+function pressedJustNow(): boolean {
+  const { userActivation } = navigator as { userActivation?: UserActivation };
+  return userActivation?.isActive ?? true;
+}
+
 async function afterRefusal(refused: Response, input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   refusedAt = Date.now();
   askNow();
   const method = init.method ?? (input instanceof Request ? input.method : "GET");
-  if (!/^(GET|HEAD)$/i.test(method)) return refused;
+  if (!/^(GET|HEAD)$/i.test(method)) {
+    if (!sentByThePage(input) && pressedJustNow()) saveRefused = true;
+    return refused;
+  }
   await whenOpen();
   const response = await correlatedFetch(input, { ...init, signal: null });
   const headers = new Headers(response.headers);
@@ -129,7 +154,7 @@ export function startUpgradeState(ask: () => void): void {
 /** For tests: forget everything. */
 export function resetUpgradeState(): void {
   refusedAt = closedAs = reopenedAt = null;
-  covered = false;
+  covered = saveRefused = false;
   opening = null;
 }
 
