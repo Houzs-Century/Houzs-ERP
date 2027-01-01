@@ -61,6 +61,8 @@ const FIXTURE = `
   CREATE TABLE scm.mfg_sales_order_items (company_id bigint, doc_no text NOT NULL, line_no integer, item_code text NOT NULL,
     item_group text NOT NULL, description text, qty numeric);
   CREATE TABLE scm.staff (id uuid PRIMARY KEY);
+  CREATE TABLE scm.transfer_log (transfer text NOT NULL, item_key text NOT NULL, status text NOT NULL, reason text, sent_at timestamptz,
+    updated_at timestamptz, closed_at timestamptz, closed_by bigint, UNIQUE (transfer, item_key));
   INSERT INTO scm.staff VALUES ('00000000-0000-4000-8000-000000000001');
   CREATE TABLE scm.delivery_orders (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), company_id bigint,
     do_number text NOT NULL UNIQUE, so_doc_no text, debtor_name text NOT NULL,

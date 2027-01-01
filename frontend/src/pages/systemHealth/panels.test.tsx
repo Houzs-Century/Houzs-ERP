@@ -12,7 +12,7 @@ vi.mock("../../api/client", () => ({ api: { get: apiGet, post: apiPost } }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ can: () => may.all }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm }) }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn() }) }));
-vi.mock("../../vendor/scm/lib/mutation-error", () => ({ writeFailedAs: () => failed }));
+vi.mock("../../vendor/scm/lib/mutation-error", () => ({ writeFailed: failed }));
 vi.mock("../../hooks/useQuery", async () => {
   const React = await import("react");
   return {

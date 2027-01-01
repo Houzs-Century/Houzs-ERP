@@ -8,7 +8,7 @@ import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { api } from "../../api/client";
 import { cn, relativeTime } from "../../lib/utils";
-import { writeFailedAs } from "../../vendor/scm/lib/mutation-error";
+import { writeFailed } from "../../vendor/scm/lib/mutation-error";
 import { StatusPill, type Verdict } from "./JobsPanel";
 
 const TH = "px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-brand text-ink-muted";
@@ -77,7 +77,7 @@ export function QueuesPanel() {
       toast.success("Marked as dealt with");
       q.reload();
     } catch (e) {
-      writeFailedAs("Could not mark these as dealt with")(e);
+      writeFailed(e);
     } finally {
       setClosing(null);
     }
