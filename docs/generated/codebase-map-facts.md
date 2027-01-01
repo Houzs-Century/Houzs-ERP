@@ -178,7 +178,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/supplierPortal.ts` | 9 | 342 |
 | `backend/src/routes/survey.ts` | 2 | 108 |
 | `backend/src/routes/systemHealth.ts` | 9 | 759 |
-| `backend/src/routes/systemHealthDatabase.ts` | 2 | 264 |
+| `backend/src/routes/systemHealthDatabase.ts` | 2 | 268 |
 | `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
@@ -343,7 +343,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/linked-so-amendments.ts` | 0 | 102 |
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
-| `backend/src/scm/routes/localities.ts` | 4 | 221 |
+| `backend/src/scm/routes/localities.ts` | 4 | 219 |
 | `backend/src/scm/routes/logistic-overview.ts` | 2 | 253 |
 | `backend/src/scm/routes/lorries.ts` | 9 | 447 |
 | `backend/src/scm/routes/lorry-capacity.ts` | 3 | 545 |
@@ -482,13 +482,13 @@ scripts, never assumed: each runner declares its own directory, and
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
 | `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 855 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 860 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6953 files, 1304300 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6956 files, 1305103 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

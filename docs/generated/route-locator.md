@@ -2170,10 +2170,10 @@ Total: 2169 route registrations across 298 files.
 - L88  DELETE /:id
 
 ## backend/src/scm/routes/localities.ts  (4)
-- L50  GET    /
-- L124  POST   /
-- L158  PATCH  /:id
-- L204  DELETE /:id
+- L51  GET    /
+- L122  POST   /
+- L156  PATCH  /:id
+- L202  DELETE /:id
 
 ## backend/src/scm/routes/mfg-product-merge.ts  (4)
 - L80  POST   /plan
@@ -2463,8 +2463,8 @@ Total: 2169 route registrations across 298 files.
 - L56  POST   /:token
 
 ## backend/src/routes/systemHealthDatabase.ts  (2)
-- L245  GET    /database
-- L255  GET    /database/memory
+- L249  GET    /database
+- L259  GET    /database/memory
 
 ## backend/src/routes/systemUpgradeItems.ts  (2)
 - L18  GET    /clock-ins
