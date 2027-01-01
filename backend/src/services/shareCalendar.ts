@@ -172,7 +172,7 @@ export async function readShareEventFigures(
   // company-scope: intentionally cross-company — see listShareEvents.
   const who = scopeWhere(scope, "p.");
   const row = await env.DB.prepare(
-    `SELECT p.size_sqm, pf.total_sales
+    `SELECT p.size_sqm, CAST(pf.total_sales AS DOUBLE PRECISION) AS total_sales
        FROM projects p
        LEFT JOIN project_finance pf ON pf.project_id = p.id
       WHERE p.id = ?
@@ -392,7 +392,7 @@ export async function listShareExportRows(env: Env, scope: ShareScope, withSales
     : `1 = 1`;
   const window = win ? [win.last, win.first] : [];
   const sql = withSales
-    ? `SELECT ${cols}, pf.total_sales
+    ? `SELECT ${cols}, CAST(pf.total_sales AS DOUBLE PRECISION) AS total_sales
          FROM projects p
          LEFT JOIN project_event_types et ON et.id = p.event_type_id
          LEFT JOIN project_finance pf ON pf.project_id = p.id

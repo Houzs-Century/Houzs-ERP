@@ -51,8 +51,8 @@ export async function recomputeAutoCostLines(
 
   const sums = await env.DB.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN kind='income' AND category='sales' THEN amount END), 0) AS sales,
-       COALESCE(SUM(CASE WHEN kind='cost'   AND category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') THEN amount END), 0) AS cogs
+       COALESCE(SUM(CASE WHEN kind='income' AND category='sales' THEN CAST(amount AS DOUBLE PRECISION) END), 0) AS sales,
+       COALESCE(SUM(CASE WHEN kind='cost'   AND category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') THEN CAST(amount AS DOUBLE PRECISION) END), 0) AS cogs
        FROM project_finance_lines
       WHERE project_id = ?
         AND archived_at IS NULL

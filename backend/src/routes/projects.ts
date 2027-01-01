@@ -1821,18 +1821,18 @@ app.get("/analytics/profitability", requirePageAccess("projects.finances"), asyn
     `SELECT p.id, p.code, p.name, p.brand, p.organizer, p.venue,
             p.start_date, p.end_date, p.size_sqm,
             et.name as event_type_name,
-            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+            COALESCE((SELECT SUM(CAST(l.amount AS DOUBLE PRECISION)) FROM project_finance_lines l
                        WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'income'), 0) as income,
-            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+            COALESCE((SELECT SUM(CAST(l.amount AS DOUBLE PRECISION)) FROM project_finance_lines l
                        WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'cost'
                          AND l.category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories')), 0) as cogs,
-            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+            COALESCE((SELECT SUM(CAST(l.amount AS DOUBLE PRECISION)) FROM project_finance_lines l
                        WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'cost'
                          AND l.category NOT IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories')), 0) as cost,
             -- Rental (category='rental') is a SUBSET of cost above — surfaced as
             -- its own figure so the owner can see it broken out in every group
             -- table, without changing NP (still income − cogs − cost).
-            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+            COALESCE((SELECT SUM(CAST(l.amount AS DOUBLE PRECISION)) FROM project_finance_lines l
                        WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'cost'
                          AND l.category = 'rental'), 0) as rental,
             CASE WHEN p.end_date IS NOT NULL AND p.start_date IS NOT NULL
@@ -2030,10 +2030,10 @@ app.get("/analytics/profitability/drill", requirePageAccess("projects.finances")
     const rows = await c.env.DB.prepare(
       `SELECT ${PROFIT_MONTH_EXPR} AS month,
               COUNT(DISTINCT p.id) AS count,
-              COALESCE(SUM(CASE WHEN l.kind = 'income' THEN l.amount ELSE 0 END), 0) AS income,
-              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category IN ${PROFIT_COGS_CATEGORIES} THEN l.amount ELSE 0 END), 0) AS cogs,
-              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category NOT IN ${PROFIT_COGS_CATEGORIES} THEN l.amount ELSE 0 END), 0) AS cost,
-              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN l.amount ELSE 0 END), 0) AS rental
+              COALESCE(SUM(CASE WHEN l.kind = 'income' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS income,
+              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category IN ${PROFIT_COGS_CATEGORIES} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cogs,
+              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category NOT IN ${PROFIT_COGS_CATEGORIES} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cost,
+              COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS rental
          FROM projects p
          JOIN project_finance_lines l ON l.project_id = p.id AND l.archived_at IS NULL
          LEFT JOIN project_event_types et ON et.id = p.event_type_id
@@ -2075,10 +2075,10 @@ app.get("/analytics/profitability/drill", requirePageAccess("projects.finances")
   const rows = await c.env.DB.prepare(
     `SELECT p.id, p.code, p.name, p.brand, p.organizer, p.venue, p.start_date,
             et.name AS event_type_name,
-            COALESCE(SUM(CASE WHEN l.kind = 'income' THEN l.amount ELSE 0 END), 0) AS income,
-            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category IN ${PROFIT_COGS_CATEGORIES} THEN l.amount ELSE 0 END), 0) AS cogs,
-            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category NOT IN ${PROFIT_COGS_CATEGORIES} THEN l.amount ELSE 0 END), 0) AS cost,
-            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN l.amount ELSE 0 END), 0) AS rental
+            COALESCE(SUM(CASE WHEN l.kind = 'income' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS income,
+            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category IN ${PROFIT_COGS_CATEGORIES} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cogs,
+            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category NOT IN ${PROFIT_COGS_CATEGORIES} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cost,
+            COALESCE(SUM(CASE WHEN l.kind = 'cost' AND l.category = 'rental' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS rental
        FROM projects p
        ${lineJoin} project_finance_lines l ON l.project_id = p.id AND l.archived_at IS NULL${lineMonthFilter}
        LEFT JOIN project_event_types et ON et.id = p.event_type_id
@@ -2574,31 +2574,31 @@ app.get("/finance/by-project", requirePageAccess("projects.finances"), async (c)
            p.size_sqm,
            p.venue,
            p.organizer,
-           COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS income,
+           COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS income,
            -- Same rule as the project page's P&L snapshot: individual sales
            -- lines when any exist, else the lump "Total Sales" box
            -- (project_finance.total_sales), which is where most events keep
            -- their sales. MAX(): pf is 1:1 with p but not in the GROUP BY.
-           CASE WHEN COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) > 0
-                THEN COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0)
-                ELSE COALESCE(MAX(pf.total_sales), 0)
+           CASE WHEN COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) > 0
+                THEN COALESCE(SUM(CASE WHEN l.kind = 'income' AND l.category = 'sales' AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0)
+                ELSE COALESCE(MAX(CAST(pf.total_sales AS DOUBLE PRECISION)), 0)
            END AS sales,
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS cost,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cost,
            -- COGS family (2026-05-08): legacy cogs slug + the three product
            -- sub-categories the boss requested. Sums into one column for the
            -- list view; the detail page breaks them out individually.
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS cogs,
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'rental'      AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS rental,
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'setup'       AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS setup_cost,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories') AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS cogs,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'rental'      AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS rental,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'setup'       AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS setup_cost,
            -- Transport family (2026-05-08): legacy transport slug + the
            -- new transport_fee (auto rate) and transport_setup_dismantle
            -- (manual logistics cost) split.
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category IN ('transport','transport_fee','transport_setup_dismantle') AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS transport_cost,
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'commission'  AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS commission_cost,
-           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'merchandise' AND l.archived_at IS NULL ${dateClause} THEN l.amount ELSE 0 END), 0) AS merchandise_cost,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category IN ('transport','transport_fee','transport_setup_dismantle') AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS transport_cost,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'commission'  AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS commission_cost,
+           COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.category = 'merchandise' AND l.archived_at IS NULL ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS merchandise_cost,
            COALESCE(SUM(CASE WHEN l.kind = 'cost'   AND l.archived_at IS NULL
                             AND l.category NOT IN ('cogs','cogs_matt_sofa','cogs_bedframe','cogs_accessories','rental','setup','transport','transport_fee','transport_setup_dismantle','commission','merchandise')
-                            ${dateClause} THEN l.amount ELSE 0 END), 0) AS others_cost,
+                            ${dateClause} THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS others_cost,
            COUNT(CASE WHEN l.archived_at IS NULL ${dateClause} THEN l.id END) AS line_count
       FROM ${projectsTable} p
       LEFT JOIN ${project_finance_lines} l ON l.project_id = p.id
@@ -2746,7 +2746,7 @@ app.get("/finance/lines", requirePageAccess("projects.finances"), async (c) => {
            l.kind,
            l.category,
            l.description,
-           l.amount,
+           CAST(l.amount AS DOUBLE PRECISION) AS amount,
            l.occurred_at,
            l.notes,
            l.created_at,
@@ -2762,8 +2762,8 @@ app.get("/finance/lines", requirePageAccess("projects.finances"), async (c) => {
 
   const totalsRow = await db.get<{ total_income: number; total_cost: number }>(sql`
     SELECT
-      COALESCE(SUM(CASE WHEN l.kind = 'income' THEN l.amount ELSE 0 END), 0) AS total_income,
-      COALESCE(SUM(CASE WHEN l.kind = 'cost'   THEN l.amount ELSE 0 END), 0) AS total_cost
+      COALESCE(SUM(CASE WHEN l.kind = 'income' THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS total_income,
+      COALESCE(SUM(CASE WHEN l.kind = 'cost'   THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) AS total_cost
     ${baseFrom}
   `);
 
