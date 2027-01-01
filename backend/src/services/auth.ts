@@ -5,9 +5,6 @@ import { resolveMemberPageAccess } from "./memberPageAccess";
 import { isStoredTokenKey, storedTokenKey, storedTokenPair } from "./storedToken";
 import { pruneAuthAttempts } from "./authAttempts";
 import {
-  getCachedUser,
-  setCachedUser,
-  bustCachedUser,
   rememberSessionLiveness,
   forgetSessionLiveness,
   sessionLivenessFallback,
@@ -20,6 +17,7 @@ import { sidFor, revokeSession } from "./session-revocation";
 import { positionGrantsWildcard } from "./positionPolicy";
 import { policyRowFromDb, type PositionPolicyRow } from "./positionPolicyRows";
 import { addStoreReviewReads } from "./storeReviewRole";
+import { timed } from "../lib/step-timing";
 
 
 const PBKDF2_ITERATIONS = 100_000;
@@ -289,7 +287,6 @@ export async function mintSessionPassFor(
 export async function deleteSession(env: Env, token: string): Promise<void> {
   await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
   await revokeSession(env, await sidFor(token), Date.now());
-  await bustCachedUser(env, token);
   forgetSessionLiveness(token);
 }
 
@@ -383,24 +380,21 @@ function buildAuthzFingerprint(
   });
 }
 
-function cachedIdentityMatches(
-  cached: AuthUser,
-  authority: SessionAuthority,
-  authzFingerprint: string,
-): boolean {
-  return cached.id === authority.user_id
-    && cached.email === authority.email
-    && (cached.email_alias ?? null) === authority.email_alias
-    && cached.name === authority.name
-    && cached.status === "active"
-    && cached.role_id === authority.role_id
-    && cached.position_id === authority.position_id
-    && cached.department_id === authority.department_id
-    && cached.manager_id === authority.manager_id
-    && cached.authz_fingerprint === authzFingerprint;
+interface GrantRows {
+  roleRows: Array<{ page_key: string; level: string }>;
+  capabilities: string[];
 }
 
-async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
+function grantRowsFrom(components: AuthzComponent[]): GrantRows {
+  return {
+    roleRows: components
+      .filter((row) => row.kind === "page")
+      .map((row) => ({ page_key: row.item_key, level: row.item_value })),
+    capabilities: components.filter((row) => row.kind === "cap").map((row) => row.item_key),
+  };
+}
+
+async function hydrateAuthUser(env: Env, row: any, alreadyRead: GrantRows | null): Promise<AuthUser> {
   const scoped = !!row.scope_to_pic;
   const managerId: number | null = row.manager_id ?? null;
   const permissions = parsePermissions(row.role_permissions);
@@ -430,8 +424,8 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   // more; it is left on the envelope as a vestigial null rather than reshaping
   // the signed-session claims contract in the same change.
   const brandScope: string[] | null = null;
-  let roleRows: Array<{ page_key: string; level: string }> = [];
-  if (!permissionsSet.has("*")) {
+  let roleRows: Array<{ page_key: string; level: string }> = alreadyRead?.roleRows ?? [];
+  if (!alreadyRead && !permissionsSet.has("*")) {
     const pageRows = await env.DB.prepare(
       `SELECT page_key, level FROM role_page_access WHERE role_id = ? ORDER BY page_key`,
     )
@@ -456,7 +450,9 @@ async function hydrateAuthUser(env: Env, row: any): Promise<AuthUser> {
   // bypasses on the wildcard, so the rows would be dead weight on the hottest
   // path. Positionless users have none by definition.
   let positionCapabilities: string[] = [];
-  if (row.position_id != null && !permissionsSet.has("*")) {
+  if (alreadyRead) {
+    positionCapabilities = permissionsSet.has("*") ? [] : alreadyRead.capabilities;
+  } else if (row.position_id != null && !permissionsSet.has("*")) {
     const capRows = await env.DB.prepare(
       `SELECT capability FROM position_capabilities WHERE position_id = ? ORDER BY capability`,
     )
@@ -516,15 +512,18 @@ export function applySessionAuditFacts(
   user.acting_staff_name = authority.acting_staff_name ?? null;
 }
 
-export async function getUserBySession(env: Env, token: string): Promise<AuthUser | null> {
+export function getUserBySession(env: Env, token: string): Promise<AuthUser | null> {
+  return timed("auth-session", () => readUserBySession(env, token));
+}
+
+async function readUserBySession(env: Env, token: string): Promise<AuthUser | null> {
   const fallbackEnabled = isSessionFallbackEnabled(env);
   const fallbackTtlMs = fallbackEnabled
     ? sessionFallbackTtlMs(env)
     : 0;
   const tokenPair = await storedTokenPair(token);
 
-  const settled = Promise.allSettled([
-    getCachedUser(env, token),
+  const [authorityResult, componentResult] = await Promise.allSettled([
     env.DB.prepare(
       `SELECT s.token AS stored_token, s.user_id, s.expires_at, s.origin, s.renew_seconds,
               s.impersonator_user_id, s.acting_staff_name,
@@ -532,6 +531,8 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
               u.email, u.email_alias, u.name,
               u.status, u.role_id, u.position_id, u.department_id, u.manager_id,
               u.can_create_projects, u.can_view_other_sales,
+              u.joined_at, u.last_login_at, u.points_balance, u.gifting_balance,
+              u.current_streak, u.profile_pic_r2_key,
               r.name AS role_name, r.permissions AS role_permissions,
               r.scope_to_pic,
               p.name AS position_name,
@@ -585,11 +586,6 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
       .all<AuthzComponent>(),
   ]);
 
-  const [cachedResult, authorityResult, componentResult] = await settled;
-
-  const cached: AuthUser | null =
-    cachedResult.status === "fulfilled" ? cachedResult.value : null;
-
   if (authorityResult.status === "rejected" || componentResult.status === "rejected") {
     if (fallbackEnabled) {
       const fallback = sessionLivenessFallback(token, Date.now(), fallbackTtlMs);
@@ -605,7 +601,6 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   if (!authority) {
     forgetSessionLiveness(token);
-    await bustCachedUser(env, token);
     return null;
   }
 
@@ -620,70 +615,17 @@ export async function getUserBySession(env: Env, token: string): Promise<AuthUse
 
   const authzFingerprint = buildAuthzFingerprint(
     authority,
-    componentRows.results ?? [],
+    componentRows.results,
   );
 
-  if (cached && cachedIdentityMatches(cached, authority, authzFingerprint)) {
-    cached.session_origin = authority.origin;
-    cached.session_expires_at = expiresAt;
-    applySessionAuditFacts(cached, authority);
-    if (fallbackEnabled) rememberSessionLiveness(token, cached);
-    return cached;
-  }
-
-  if (cached) {
-    await bustCachedUser(env, token);
-  }
-
-  let row: any;
-  try {
-    row = await env.DB.prepare(
-      `SELECT u.id, u.email, u.email_alias, u.name, u.role_id, u.status,
-              u.manager_id, u.department_id, u.position_id, u.joined_at, u.last_login_at,
-              u.points_balance, u.gifting_balance, u.current_streak,
-              u.profile_pic_r2_key, u.can_create_projects, u.can_view_other_sales,
-              r.name as role_name, r.permissions as role_permissions,
-              r.scope_to_pic,
-              p.name as position_name,
-              pp.cohort as policy_cohort, pp.profile as policy_profile,
-              pp.can_move_money as policy_money, pp.can_write_config as policy_config,
-              pp.is_fleet as policy_fleet, pp.duty as policy_duty,
-              d.name as department_name,
-              s.expires_at, s.origin
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       JOIN roles r ON r.id = u.role_id
-       LEFT JOIN positions p ON p.id = u.position_id
-       LEFT JOIN position_policy pp ON pp.position_id = u.position_id
-       LEFT JOIN departments d ON d.id = u.department_id
-       WHERE s.token IN (?, ?)`
-    )
-      .bind(...tokenPair)
-      .first<any>();
-  } catch (err) {
-    if (fallbackEnabled) {
-      const fallback = sessionLivenessFallback(token, Date.now(), fallbackTtlMs);
-      if (fallback) return fallback;
-    }
-    throw err;
-  }
-
-  if (!row) {
-    forgetSessionLiveness(token);
-    await bustCachedUser(env, token);
-    return null;
-  }
-  if (row.status !== "active" || isExpiredSession(row.expires_at)) {
-    forgetSessionLiveness(token);
-    await deleteSession(env, token);
-    return null;
-  }
-
-  const user = await hydrateAuthUser(env, row);
+  const user = await hydrateAuthUser(
+    env,
+    { ...authority, id: authority.user_id },
+    grantRowsFrom(componentRows.results),
+  );
   user.authz_fingerprint = authzFingerprint;
   user.session_expires_at = expiresAt;
   applySessionAuditFacts(user, authority);
-  await setCachedUser(env, token, user);
   if (fallbackEnabled) rememberSessionLiveness(token, user);
   return user;
 }
@@ -711,7 +653,7 @@ export async function getUserById(env: Env, id: number): Promise<AuthUser | null
     .bind(id)
     .first<any>();
   if (!row) return null;
-  return hydrateAuthUser(env, row);
+  return hydrateAuthUser(env, row, null);
 }
 
 /**

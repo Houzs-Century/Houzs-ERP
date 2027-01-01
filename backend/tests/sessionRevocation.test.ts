@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { storedTokenKey, storedTokenPair } from "../src/services/storedToken";
+import { storedTokenPair } from "../src/services/storedToken";
 import authRoutes from "../src/routes/auth";
 import {
   AUTHZ_ENVELOPE_VERSION,
@@ -16,8 +16,6 @@ let managerUserId = 0;
 let positionId = 0;
 let departmentId = 0;
 let token = "";
-
-const sessionKey = async () => `sess:${await storedTokenKey(token)}`;
 
 async function seedSession(): Promise<void> {
   token = `session-revocation-${crypto.randomUUID()}`;
@@ -44,10 +42,9 @@ async function seedSession(): Promise<void> {
     .run();
 }
 
-async function warmHydratedCache(testEnv: Env = env as unknown as Env): Promise<AuthUser> {
+async function readBefore(testEnv: Env = env as unknown as Env): Promise<AuthUser> {
   const user = await getUserBySession(testEnv, token);
   expect(user?.id).toBe(userId);
-  expect(await env.SESSION_CACHE.get(await sessionKey())).not.toBeNull();
   return user!;
 }
 
@@ -56,7 +53,6 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await env.SESSION_CACHE.delete(await sessionKey());
   if (userId || managerUserId) {
     await env.DB.prepare(`DELETE FROM user_brands WHERE user_id IN (?, ?)`)
       .bind(userId || -1, managerUserId || -1)
@@ -88,9 +84,9 @@ afterEach(async () => {
   token = "";
 });
 
-describe("authoritative session revocation with a warm hydration cache", () => {
-  test("a disabled user is rejected even while the cached AuthUser says active", async () => {
-    await warmHydratedCache();
+describe("authoritative session revocation on the next request", () => {
+  test("a disabled user is rejected right after being active", async () => {
+    await readBefore();
     await env.DB.prepare(`UPDATE users SET status = 'disabled' WHERE id = ?`)
       .bind(userId)
       .run();
@@ -98,8 +94,8 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(await getUserBySession(env as unknown as Env, token)).toBeNull();
   });
 
-  test("a completed user deletion cannot be bypassed by the stale cache entry", async () => {
-    await warmHydratedCache();
+  test("a completed user deletion ends the session", async () => {
+    await readBefore();
     await env.DB.prepare(`DELETE FROM sessions WHERE token IN (?, ?)`).bind(...(await storedTokenPair(token))).run();
     await env.DB.prepare(`DELETE FROM users WHERE id = ?`).bind(userId).run();
 
@@ -107,8 +103,8 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     userId = 0;
   });
 
-  test("logout invalidates the next request after the cache was warmed", async () => {
-    await warmHydratedCache();
+  test("logout invalidates the next request ", async () => {
+    await readBefore();
     const response = await authRoutes.request(
       "/logout",
       { method: "POST", headers: { Authorization: `Bearer ${token}` } },
@@ -120,7 +116,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
   });
 
   test("expiry is authoritative and removes the expired session", async () => {
-    await warmHydratedCache();
+    await readBefore();
     await env.DB.prepare(`UPDATE sessions SET expires_at = ? WHERE token IN (?, ?)`)
       .bind(new Date(Date.now() - 60_000).toISOString(), ...(await storedTokenPair(token)))
       .run();
@@ -131,27 +127,22 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(row).toBeNull();
   });
 
-  test("a KV delete failure cannot keep a deleted session authenticated", async () => {
-    await warmHydratedCache();
-    const failingKv = {
-      get: env.SESSION_CACHE.get.bind(env.SESSION_CACHE),
-      put: env.SESSION_CACHE.put.bind(env.SESSION_CACHE),
-      delete: async () => {
-        throw new Error("injected KV delete failure");
-      },
-    } as unknown as KVNamespace;
+  test("a KV failure cannot keep a deleted session authenticated", async () => {
+    await readBefore();
+    const down = async () => {
+      throw new Error("injected KV failure");
+    };
     const failingEnv = {
       DB: env.DB,
-      SESSION_CACHE: failingKv,
+      SESSION_CACHE: { get: down, put: down, delete: down } as unknown as KVNamespace,
     } as unknown as Env;
 
     await deleteSession(failingEnv, token);
-    expect(await env.SESSION_CACHE.get(await sessionKey())).not.toBeNull();
     expect(await getUserBySession(failingEnv, token)).toBeNull();
   });
 
-  test("role permissions and scope changes replace the cached envelope next request", async () => {
-    const before = await warmHydratedCache();
+  test("role permissions and scope changes reach the next request", async () => {
+    const before = await readBefore();
     expect(before.permissions_set.has("*")).toBe(true);
     expect(before.scope_to_pic).toBe(false);
 
@@ -168,7 +159,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
   });
 
   test("ticking or unticking Can open projects reaches the next request (owner 2026-12-10)", async () => {
-    const before = await warmHydratedCache();
+    const before = await readBefore();
     expect(before.can_create_projects).toBe(false);
 
     await env.DB.prepare(`UPDATE users SET can_create_projects = 1 WHERE id = ?`)
@@ -183,7 +174,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
   });
 
   test("ticking or unticking the other-salespersons view reaches the next request (2990-0089)", async () => {
-    const before = await warmHydratedCache();
+    const before = await readBefore();
     expect(before.can_view_other_sales).toBe(false);
 
     await env.DB.prepare(`UPDATE users SET can_view_other_sales = 1 WHERE id = ?`)
@@ -197,7 +188,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect((await getUserBySession(env as unknown as Env, token))?.can_view_other_sales).toBe(false);
   });
 
-  test("position and department renames replace cached organization authority next request", async () => {
+  test("position and department renames reach the next request", async () => {
     const department = await env.DB.prepare(
       `INSERT INTO departments (name) VALUES (?)`,
     )
@@ -216,7 +207,7 @@ describe("authoritative session revocation with a warm hydration cache", () => {
       .bind(positionId, departmentId, userId)
       .run();
 
-    const before = await warmHydratedCache();
+    const before = await readBefore();
     expect(before.position_name).toBe("Storekeeper");
 
     const renamedDepartment = `Operations-${crypto.randomUUID()}`;
@@ -232,19 +223,12 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(after?.department_name).toBe(renamedDepartment);
   });
 
-  // NOTE: the "user and manager brand changes replace cached project scope"
-  // test was removed 2026-08-19 with the PIC/brand project ACL. brand_scope is
-  // no longer hydrated from user_brands (auth.ts now sets it to null), so there
-  // is nothing to re-resolve here. The session-cache invalidation mechanism it
-  // exercised is still covered by the position/department and mail-identity
-  // tests around it.
-
-  test("email, name, and email alias changes replace the cached mail identity next request", async () => {
+  test("email, name, and email alias changes reach the next request", async () => {
     const oldAlias = `old-${crypto.randomUUID()}@test.local`;
     await env.DB.prepare(`UPDATE users SET email_alias = ? WHERE id = ?`)
       .bind(oldAlias, userId)
       .run();
-    const before = await warmHydratedCache();
+    const before = await readBefore();
     expect(before.email_alias).toBe(oldAlias);
 
     const newEmail = `renamed-${crypto.randomUUID()}@test.local`;
@@ -267,44 +251,9 @@ describe("authoritative session revocation with a warm hydration cache", () => {
     expect(removed?.email_alias).toBeNull();
   });
 
-  test("an old authorization-envelope policy revision is rebuilt next request", async () => {
-    const before = await warmHydratedCache();
-    expect(before.authz_fingerprint).toBeTruthy();
-    const cachedRaw = await env.SESSION_CACHE.get(await sessionKey());
-    expect(cachedRaw).not.toBeNull();
-    const cached = JSON.parse(cachedRaw!) as AuthUser;
-    const staleFingerprint = JSON.parse(cached.authz_fingerprint!) as {
-      version: number;
-    };
-    staleFingerprint.version = AUTHZ_ENVELOPE_VERSION - 1;
-    cached.authz_fingerprint = JSON.stringify(staleFingerprint);
-    cached.name = "Stale Policy Cache";
-    await env.SESSION_CACHE.put(await sessionKey(), JSON.stringify(cached), {
-      expirationTtl: 60,
-    });
-
-    const rebuilt = await getUserBySession(env as unknown as Env, token);
-    expect(rebuilt?.name).toBe("Session Test");
-    expect(JSON.parse(rebuilt!.authz_fingerprint!).version).toBe(
-      AUTHZ_ENVELOPE_VERSION,
-    );
-  });
-
-  test("HC-0305: a version-10 envelope cached before scm_finance_configured existed is rebuilt with it", async () => {
-    const before = await warmHydratedCache();
-    const cachedRaw = await env.SESSION_CACHE.get(await sessionKey());
-    expect(cachedRaw).not.toBeNull();
-    const cached = JSON.parse(cachedRaw!) as Partial<AuthUser>;
-    const fp = JSON.parse(before.authz_fingerprint!) as { version: number };
-    fp.version = 10;
-    cached.authz_fingerprint = JSON.stringify(fp);
-    delete cached.scm_finance_configured;
-    await env.SESSION_CACHE.put(await sessionKey(), JSON.stringify(cached), {
-      expirationTtl: 60,
-    });
-
-    const rebuilt = await getUserBySession(env as unknown as Env, token);
-    expect(typeof rebuilt?.scm_finance_configured).toBe("boolean");
-    expect(JSON.parse(rebuilt!.authz_fingerprint!).version).toBe(AUTHZ_ENVELOPE_VERSION);
+  test("HC-0305: the envelope carries scm_finance_configured and the current version", async () => {
+    const user = await readBefore();
+    expect(typeof user.scm_finance_configured).toBe("boolean");
+    expect(JSON.parse(user.authz_fingerprint!).version).toBe(AUTHZ_ENVELOPE_VERSION);
   });
 });
