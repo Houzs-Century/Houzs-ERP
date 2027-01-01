@@ -6,7 +6,7 @@ import { upgradeStore } from "../lib/system-upgrade";
 /** The ERP itself, called from inside: past the maintenance gate, and the answer is waited for. */
 export type SendInside = (request: Request, env: Env) => Promise<Response>;
 
-const realCase = (code: string, provisional: number): string => upgradeStore(code, `case-numbers/${provisional}`);
+const realCase = (code: string, provisional: number): string => upgradeStore(code, ["case-numbers", provisional].join("/"));
 
 export const LINK_TABLES = { survey: "assr_survey_tokens", "customer-page": "case_track_tokens", "supplier-page": "assr_supplier_tokens" } as const;
 

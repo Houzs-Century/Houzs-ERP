@@ -3,6 +3,7 @@ import { MessageSquareWarning } from "lucide-react";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
+import { openLoadedTab } from "../../lib/openLoadedTab";
 import { cn, formatDateTime } from "../../lib/utils";
 import { Button } from "../Button";
 
@@ -64,13 +65,9 @@ export function KeptAnswersPanel({ kind, className }: { kind: keyof typeof KINDS
   };
 
   const openFile = async (id: string) => {
-    const tab = window.open("", "_blank");
     try {
-      const url = await api.fetchBlobUrl(`${KEY}/${encodeURIComponent(id)}/file`);
-      if (tab) tab.location.href = url;
-      else window.location.href = url;
+      await openLoadedTab(() => api.fetchBlobUrl(`${KEY}/${encodeURIComponent(id)}/file`), 60_000, null);
     } catch (e) {
-      tab?.close();
       toast.error(e instanceof Error ? e.message : "The file could not be opened. Please try again.");
     }
   };

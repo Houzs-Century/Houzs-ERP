@@ -151,7 +151,7 @@ export async function holdCall(env: Env, code: string, item: HeldItem, call: Kep
   counted.delete(code);
 }
 
-const filePart = (code: string, id: string, n: number): string => upgradeStore(code, `files/${id}/${n}`);
+const filePart = (code: string, id: string, n: number): string => upgradeStore(code, ["files", id, n].join("/"));
 const PART_BYTES = 4 * 1024 * 1024;
 
 /** Stores a file in encrypted parts while it arrives, so a big one never has to fit in memory. Null = larger than `most`. */

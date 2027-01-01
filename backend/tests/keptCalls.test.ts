@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeBucket } from "./helpers/fakeBucket";
 import type { Env } from "../src/types";
 import worker, { app } from "../src/index";
+import { classifyAttachmentKey } from "../src/routes/lib/project-company-gate";
 import { arrivalSqlTime, arrivalStamp } from "../src/lib/kept-arrival";
 import { FIRST_PROVISIONAL } from "../src/lib/kept-calls";
 import { failedAnswers, heldCounts, MAYBE_DONE, settleFailed } from "../src/lib/system-upgrade-held";
@@ -80,6 +81,7 @@ beforeEach(() => {
   for (const say of ["error", "log", "warn"] as const) vi.spyOn(console, say).mockImplementation(() => {});
 });
 afterEach(() => {
+  for (const key of store.files.keys()) expect(classifyAttachmentKey(key), key).toEqual({ kind: "foreign" });
   later.length = 0;
   vi.useRealTimers();
   vi.unstubAllGlobals();
