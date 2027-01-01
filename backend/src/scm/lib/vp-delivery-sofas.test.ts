@@ -47,6 +47,11 @@ describe('the sofas of a delivery', () => {
     expect(layouts([line('DEMO-2S', at(0, 0)), line('DEMO-HEADREST')])).toEqual(['2S + HEADREST']);
   });
 
+  test('a part that lost its order is still in its sofa', () => {
+    expect(layouts([line('DEMO-2A(LHF)', at(0, 0)), line('DEMO-L(RHF)', { ...at(1, 178), orderNo: undefined })])).toEqual(['2A + L']);
+    expect(layouts([line('DEMO-2S', at(0, 0)), line('DEMO-3S', { ...at(0, 0), orderNo: 'SO-2' }), line('DEMO-1S', { ...at(0, 0), orderNo: undefined })])).toEqual(['2S', '3S', '1S']);
+  });
+
   test('two sofas stay two: of one model, of two models, and of two orders', () => {
     expect(layouts([line('DEMO-1A(LHF)', at(0, 0)), line('DEMO-2A(RHF)', at(1, 105)), line('DEMO-2S', { ...at(0, 0), buildKey: 'build-2' })])).toEqual(['1A + 2A', '2S']);
     expect(sofasOf([line('DEMO-2S'), line('OTHER-3S', { modelCode: 'Other' })]).map((s) => s.modelCode)).toEqual(['Demo', 'Other']);
@@ -81,7 +86,9 @@ describe('the sofas of a delivery', () => {
 
   test('colour is the name alone, and blank when the ERP holds only a code', () => {
     const colour = (c: string | undefined) => sofasOf([line('DEMO-2S', { colour: c })])[0]!.colour;
-    expect(['XX-001 Sand', 'Sand', 'xx-001 Light Grey', 'XX-001', 'Colour KIV', undefined].map(colour)).toEqual(['Sand', 'Sand', 'Light Grey', '', '', '']);
+    expect(['XX-001 Sand', 'Sand', 'xx-001 Light Grey', 'XX-001', 'Colour KIV', 'TBC', undefined].map(colour)).toEqual(['Sand', 'Sand', 'Light Grey', '', '', '', '']);
+    expect(['YY-12 Sand', 'XX-0011 Sand', 'YY-12', 'XX-001 Sand [superseded by XX-002 on 2026-08-11]', 'Off-White'].map(colour)).toEqual(['Sand', 'Sand', '', 'Sand', 'Off-White']);
+    expect(sofasOf([line('DEMO-2S', { fabricCode: 'KS 16', colour: 'KS 16 Sand' })])[0]!.colour).toBe('Sand');
   });
 
   test('a leg nobody chose is blank, and inch marks read the same', () => {

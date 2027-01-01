@@ -52,6 +52,14 @@ describe('a photo leaves without its hidden data', () => {
     expect([...out]).toEqual([...cat(str('RIFF'), le32(kept.length + 4), str('WEBP'), kept)]);
   });
 
+  test('bytes that belong to nothing are dropped, and the picture still goes', () => {
+    const stray = cat([0xff, 0xd8], JFIF, [0, 0, 7], TABLE, [0xff, 0xff], SCAN, [0xff, 0xd9]);
+    expect([...stripPhotoMetadata(stray)!]).toEqual([...cat([0xff, 0xd8], JFIF, TABLE, SCAN, [0xff, 0xd9])]);
+    const body = [...str('VP8 '), ...le32(4), 1, 2, 3, 4];
+    const webp = cat(str('RIFF'), le32(body.length + 4), str('WEBP'), body);
+    expect([...stripPhotoMetadata(cat(webp, str('SECRET-TRAILER after the end')))!]).toEqual([...webp]);
+  });
+
   test('PNG: text and EXIF blocks go, the picture stays', () => {
     const chunk = (id: string, data: number[]) => [...be32(data.length), ...str(id), ...data, 1, 2, 3, 4];
     const head = [0x89, ...str('PNG'), 13, 10, 26, 10];
@@ -62,6 +70,8 @@ describe('a photo leaves without its hidden data', () => {
   test('what does not read as a picture is not passed on', () => {
     expect(stripPhotoMetadata(cat(str('%PDF-1.7 a signed delivery order')))).toBeNull();
     expect(stripPhotoMetadata(new Uint8Array())).toBeNull();
+    expect(stripPhotoMetadata(cat([0xff, 0xd8], str('not a picture at all, only its first two bytes')))).toBeNull();
+    expect(stripPhotoMetadata(cat([0xff, 0xd8], JFIF, TABLE, [0xff, 0xd9]))).toBeNull();
     expect(stripPhotoMetadata(jpeg(6).slice(0, 60))).toBeNull();
   });
 });

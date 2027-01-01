@@ -45,10 +45,11 @@ const inches = (v: string | undefined): string => text(v).replace(/[”“″]/g
 const different = (values: string[]): string[] => [...new Set(values.filter(Boolean))];
 
 function colourName(l: VpDeliveryLine): string {
-  const code = text(l.fabricCode);
-  const label = text(l.colour);
-  const name = code && label.toUpperCase().startsWith(code.toUpperCase()) ? label.slice(code.length).trim() : label;
-  return /\bKIV\b/i.test(name) ? '' : name;
+  const code = text(l.fabricCode).toUpperCase();
+  const label = text(l.colour).replace(/\s*\[[^\]]*\]/g, '');
+  const afterItsCode = code && `${label} `.toUpperCase().startsWith(`${code} `) ? label.slice(code.length).trim() : label;
+  const name = afterItsCode.replace(/^\S*-\d\S*\s*/, '');
+  return /\b(KIV|TBC)\b/i.test(name) ? '' : name;
 }
 
 const legOf = (l: VpDeliveryLine): string => (/^default$/i.test(text(l.leg)) ? '' : inches(l.leg));
@@ -81,8 +82,10 @@ type Group = { model: string; key: string; loose: boolean; lines: VpDeliveryLine
 
 function bySofa(lines: VpDeliveryLine[]): VpDeliveryLine[][] {
   const groups: Group[] = [];
+  const orders = different(lines.map((l) => l.orderNo ?? ''));
+  const theOnlyOrder = orders.length === 1 ? orders[0] : '';
   lines.forEach((l, i) => {
-    const model = `${l.orderNo ?? ''}|${splitSofaCode(l.itemCode).baseModel.toUpperCase()}`;
+    const model = `${l.orderNo ?? theOnlyOrder}|${splitSofaCode(l.itemCode).baseModel.toUpperCase()}`;
     const loose = !l.buildKey && !isWholeSofa(l);
     const key = l.buildKey ?? (loose ? `parts in ${text(l.fabricCode)}` : `line ${i}`);
     const own = groups.find((g) => g.model === model && g.key === key);
