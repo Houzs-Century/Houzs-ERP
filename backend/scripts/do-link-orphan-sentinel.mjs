@@ -55,60 +55,8 @@ import postgres from "postgres";
 // .mjs mirror — hand-typing it here is how a sentinel and the code it watches
 // come to disagree (check-do-integrity.mjs, 2026-08-20).
 import { DO_NOT_DELIVERED_SQL_IN } from "./lib/do-shipped-states.mjs";
-
-/* BASELINE = the orphans that are known, understood and deliberately left.
-
-   RAISING THIS NUMBER TO GET GREEN IS THE ONE THING NOT TO DO. It is the count
-   of orphans we have an ANSWER for, not a tolerance. A new orphan is the event
-   this sentinel exists to report. Every one below is named with its answer, so
-   the next person can check the answer instead of inheriting a number.
-
-   1. 2990-DO-2607-013's NTYR pillow (2026-08-17). Its SO line
-      (2990-SO-2606-030, ordered 1) is already fully delivered by
-      2990-DO-2608-010, so re-linking it would report 2 delivered against 1
-      ordered. repair-do-so-item-links.mjs refuses it by design and a human has
-      to decide whether it is a re-delivery or a duplicate document.
-
-   2-4. THE ACCOUNT BOOK'S OWN GAP, traced 2026-09-08 against
-      ac-convert-edges.json.gz (the whole book, cut 2026-09-07 16:39 local).
-      These three are NOT rows a delete blanked — they were never linkable,
-      because the item is not on the sales order IN AUTOCOUNT EITHER:
-
-        HC-DO-001800 delivers HB109NL x3 and HB109M-CC x3 naming HC-SO-002281.
-        AutoCount's SO-002281 has four lines and neither item is among them:
-        AK-ARMOUR MATT (Q), AK- LTX CLS PIL, NTYR-CS LTX PIL + CSC,
-        AK-SK + MICROFIL PIL. The book still counted the delivery — seq 32 and
-        48 read TransferedQty 3 of 3 — so AutoCount consumed OTHER lines'
-        quantity to ship these two.
-
-        HC-DO-005583 delivers AK-SK FX AIRLOFT PIL x2 naming HC-SO-007435,
-        whose seq 144 is AK-SK + MICROFIL PIL x2 with TransferedQty 2 of 2.
-        Same sequence, same quantity, a different product name: a substitution
-        AutoCount recorded on the delivery and never on the order.
-
-      So the ERP is FAITHFUL here and a link would be INVENTED — the owner's
-      standing rule is 「跟 autocount 一样」, and where the book is silent the
-      answer is that the book is silent. repair-do-so-item-links.mjs reaches the
-      same verdict from the ERP side alone and refuses all three with
-      `no_so_line_with_that_item_code` (run 34182380708, 2026-09-08 11:07
-      local). Ledger: docs/bugs/0690-*.md.
-
-      WHAT WOULD MAKE THIS A DEFECT AGAIN: if AutoCount's own sales order gains
-      a line for one of these items, the answer above stops being true and the
-      row becomes repairable. That is a book change, so it shows up as a
-      re-import, not as a silent drift. */
-const BASELINE_ORPHANS = 4;
-
-/* BASELINE = goods lines that carry NO warehouse and therefore can never be
-   allocated stock (allocation buckets by warehouse+item+variant). Ten on
-   2026-08-18, every one on a 2990 order whose header has no state, no
-   sales_location and no city — nothing can derive a warehouse for them, so
-   they wait for a human to assign one. The other eight found that day were
-   repaired from their orders' own sibling warehouse.
-   Same rule as above: this is the count we have an ANSWER for, not a
-   tolerance. A new one means a write path is still dropping the field.
-   Related: lib/null-warehouse-signal.ts logs the path as it happens. */
-const BASELINE_NULL_WAREHOUSE = 10;
+import { growthAlarm, knownLines } from "./lib/known-allowed.mjs";
+import { NO_ORDER_SQL, NO_WAREHOUSE_SQL, ORPHAN_SQL, judgeNoOrder, judgeNoWarehouse, judgeOrphans } from "./lib/do-link-orphans.mjs";
 
 /* BASELINE = from_mrp PO lines whose so_item_id is NULL and cannot be rebound
    by force (their source SO's lines are already claimed by a different PO).
@@ -129,87 +77,27 @@ if (!url) {
 }
 
 const alarms = [];
+
+function report(title, { fresh, known, grew }, describe) {
+  const total = fresh.length + known.reduce((n, k) => n + k.count, 0);
+  console.log(`${title}: ${total}, no rule explains ${fresh.length}`);
+  for (const r of fresh) console.log(`    ${describe(r)}`);
+  for (const line of knownLines(known)) console.log(line);
+  for (const k of grew) for (const r of k.rows) console.log(`    grew: ${describe(r)}`);
+}
+
 const pg = postgres(url, { ssl: "require", prepare: false, max: 1 });
 
 try {
-  /* 1. Orphan lines under a DO that still NAMES its Sales Order. These are the
-        ones #2355's fallback can still attribute, so they do not (yet) produce
-        a wrong MRP figure — but each one is a fresh instance of the unexplained
-        mechanism, which is what we are here to catch. */
-  const [{ orphans, docs }] = await pg`
-    SELECT COUNT(*)::int AS orphans, COUNT(DISTINCT d.id)::int AS docs
-      FROM scm.delivery_orders d
-      JOIN scm.delivery_order_items di ON di.delivery_order_id = d.id
-     WHERE d.so_doc_no IS NOT NULL
-       AND d.status::text <> 'CANCELLED'
-       AND di.so_item_id IS NULL`;
-
-  /* 1b. WHICH lines — because the ALARM has told the reader to "cross-check the
-         SO-line deletes printed above" since the day it was written, while
-         printing only a COUNT. There was nothing to cross-check against, so the
-         instruction could not be followed by anyone, ever.
-
-         Naming the documents is what turned this from an alert into a
-         diagnosis, and it has already earned its keep once. The theory it was
-         written to test (2026-08-20) was that the SVC-DELIVERY rebuild at
-         mfg-sales-orders.ts:6436 deletes and reinserts the delivery-charge line
-         and ON DELETE SET NULL blanks any DO line pointing at the old one. That
-         predicted DELIVERY-CHARGE rows. This query printed SOFAS AND A MATTRESS,
-         ten of them across four documents — so the rebuild is not what orphans
-         these, and the 2990 mirror's whole-item-set replace is (#2515, and the
-         header above).
-
-         READ THE REFUTATION CORRECTLY, because the first reading of it was
-         wrong. The failed prediction narrowed the MECHANISM; it did not clear
-         the CODE. That same rebuild really was destroying the owner's delivery
-         fee — 250 typed as 125 came back 250 — and it took three fixes on the
-         Houzs side to stop it: #2490, #2514 with mig 0310, and #2516. A theory
-         that fails its prediction is incomplete, not innocent, and the cheapest
-         way to learn that twice is to write it here instead of relearning it. */
-  const orphanRows = await pg`
-    SELECT d.do_number AS do_doc_no, d.so_doc_no, di.item_code, di.qty
-      FROM scm.delivery_orders d
-      JOIN scm.delivery_order_items di ON di.delivery_order_id = d.id
-     WHERE d.so_doc_no IS NOT NULL
-       AND d.status::text <> 'CANCELLED'
-       AND di.so_item_id IS NULL
-     ORDER BY d.do_number, di.item_code
-     LIMIT 50`;
-
-  /* 2. The shape the fallback CANNOT see: no per-line link AND no so_doc_no on
-        the header, so neither reading can attribute the shipment. Zero today.
-        This is a stricter alarm than (1) — any of these is already causing a
-        wrong figure somewhere, not merely at risk of it. */
-  const [{ invisible }] = await pg`
-    SELECT COUNT(*)::int AS invisible
-      FROM scm.delivery_orders d
-      JOIN scm.delivery_order_items di ON di.delivery_order_id = d.id
-     WHERE d.so_doc_no IS NULL
-       AND d.status::text <> 'CANCELLED'
-       AND di.so_item_id IS NULL
-       AND EXISTS (SELECT 1 FROM scm.inventory_movements m
-                    WHERE m.source_doc_id = d.id AND m.source_doc_type::text = 'DO')`;
+  const orphans = judgeOrphans(await pg.unsafe(ORPHAN_SQL));
+  const noOrder = judgeNoOrder(await pg.unsafe(NO_ORDER_SQL));
+  const noWarehouse = judgeNoWarehouse(await pg.unsafe(NO_WAREHOUSE_SQL));
 
   /* 3. Did anything DELETE an SO line since the last run? Read from mig 0302's
         forensic table. Not an alarm on its own — deleting a line is a legal
         operation — but printed WITH the orphan count so the two can be
         correlated by eye in one place. If orphans rise and this stayed empty,
         the FK path is falsified and that theory can be retired. */
-  /* 3. Goods lines with no warehouse. A NULL-warehouse line matches no
-        allocation bucket, so it never leaves PENDING and never shows an
-        incoming PO — even when its goods have been received into the right
-        bucket in the right warehouse. Reported 2026-08-18 as "the system did
-        not capture the data"; three separate write paths had produced 18 of
-        them since June, and none of the three said anything at the time. */
-  const [{ nullWarehouse }] = await pg`
-    SELECT COUNT(*)::int AS "nullWarehouse"
-      FROM scm.mfg_sales_order_items s
-      JOIN scm.mfg_sales_orders h ON h.doc_no = s.doc_no
-     WHERE s.cancelled = false
-       AND s.warehouse_id IS NULL
-       AND s.item_group <> 'service'
-       AND h.status::text NOT IN ('CANCELLED','DRAFT')`;
-
   /* 3b. PO->SO links lost on the purchase side. from_mrp marks lines raised
         FROM a Sales Order (both converters stamp it), so every one of these
         is a line that HAD a link and lost it. */
@@ -263,16 +151,13 @@ try {
      ORDER BY deleted_at DESC
      LIMIT 20`.catch(() => []); // table absent until 0302 deploys — not an alarm
 
-  console.log(`orphan DO lines (header names the SO): ${orphans} across ${docs} document(s) [baseline ${BASELINE_ORPHANS}]`);
-  if (orphanRows.length > 0) {
-    console.log(`  the orphaned lines (up to 50) — item_code is the cross-check:`);
-    for (const r of orphanRows) {
-      console.log(`    ${r.do_doc_no ?? "-"}  from ${r.so_doc_no ?? "-"}  ${r.item_code ?? "-"}  qty ${r.qty ?? "?"}`);
-    }
-  }
-  console.log(`unattributable lines (no link, no so_doc_no, stock moved): ${invisible}`);
+  report("delivery lines that name a sales order but not its line", orphans,
+    (r) => `${r.do_doc_no ?? "-"}  from ${r.so_doc_no ?? "-"}  ${r.item_code ?? "-"}  qty ${r.qty ?? "?"}`);
+  report("delivery lines with no sales order at all, stock moved", noOrder,
+    (r) => `${r.do_doc_no ?? "-"}  ${r.item_code ?? "-"}  qty ${r.qty ?? "?"}`);
+  report("goods lines with no warehouse", noWarehouse,
+    (r) => `${r.so_doc_no ?? "-"}  ${r.item_code ?? "-"}  qty ${r.qty ?? "?"}`);
   console.log(`SO-line deletes in the last 25h: ${recentDeletes.length}`);
-  console.log(`goods lines with no warehouse: ${nullWarehouse} [baseline ${BASELINE_NULL_WAREHOUSE}]`);
   console.log(`from_mrp PO lines with no SO link: ${poUnbound} [baseline ${BASELINE_PO_UNBOUND}]`);
   console.log(`shipped delivery orders with NO line rows: ${emptyLive} [baseline 0]`);
   for (const r of emptyLiveRows) {
@@ -283,10 +168,9 @@ try {
     console.log(`  ${d.at}  ${d.doc_no ?? "-"}  ${d.item_code ?? "-"}  by ${d.who ?? "?"}  (${d.application_name ?? "-"})`);
   }
 
-  if (orphans > BASELINE_ORPHANS) {
+  if (orphans.fresh.length > 0) {
     alarms.push(
-      `${orphans - BASELINE_ORPHANS} NEW orphaned delivery line(s) since the 2026-08-17 repair ` +
-      `(${orphans} total vs baseline ${BASELINE_ORPHANS}). The mechanism that blanks so_item_id is live. ` +
+      `${orphans.fresh.length} delivery line(s) lost the link to their sales order line (listed above). ` +
       `Cross-check the SO-line deletes printed above: if none match, the ON DELETE SET NULL FK is NOT the cause.`,
     );
   }
@@ -298,20 +182,19 @@ try {
       `Repair: the repair-do-so-item-links.mjs pattern, source SO from the PO's own note.`,
     );
   }
-  if (nullWarehouse > BASELINE_NULL_WAREHOUSE) {
+  if (noWarehouse.fresh.length > 0) {
     alarms.push(
-      `${nullWarehouse - BASELINE_NULL_WAREHOUSE} NEW goods line(s) written with no warehouse ` +
-      `(${nullWarehouse} total vs baseline ${BASELINE_NULL_WAREHOUSE}). They can never be allocated stock: ` +
-      `they will sit at PENDING with no incoming PO while their goods sit in the warehouse. ` +
-      `Grep the Worker log for [null-warehouse] — it names the write path, the document and the item.`,
+      `${noWarehouse.fresh.length} goods line(s) have no warehouse and no reviewed case covers them (listed above). ` +
+      `If their order gives no warehouse either, they can never be allocated stock. Grep the Worker log for [null-warehouse]: it names the write path, the document and the item.`,
     );
   }
-  if (invisible > 0) {
+  if (noOrder.fresh.length > 0) {
     alarms.push(
-      `${invisible} delivery line(s) carry neither a per-line SO link nor a so_doc_no on the header, ` +
-      `and stock moved against them. Neither coverage reading can see these — MRP is wrong about them right now.`,
+      `${noOrder.fresh.length} delivery line(s) carry neither a per-line SO link nor a so_doc_no on the header, ` +
+      `and stock moved against them (listed above). Neither coverage reading can see these, so MRP is wrong about them right now.`,
     );
   }
+  for (const k of [...orphans.grew, ...noOrder.grew, ...noWarehouse.grew]) alarms.push(growthAlarm(k));
   if (emptyLive > 0) {
     alarms.push(
       `${emptyLive} shipped delivery order(s) hold NO line rows (listed above). Each is broken delivery evidence: ` +
