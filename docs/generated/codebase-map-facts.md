@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2215 endpoint registrations.
+451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2216 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -179,10 +179,10 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/survey.ts` | 2 | 108 |
 | `backend/src/routes/systemHealth.ts` | 9 | 759 |
 | `backend/src/routes/systemHealthDatabase.ts` | 2 | 264 |
-| `backend/src/routes/systemHealthJobs.ts` | 5 | 110 |
+| `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
-| `backend/src/routes/systemHealthServices.ts` | 1 | 225 |
+| `backend/src/routes/systemHealthServices.ts` | 1 | 239 |
 | `backend/src/routes/tableLayouts.ts` | 18 | 828 |
 | `backend/src/routes/threeplPortal.ts` | 10 | 130 |
 | `backend/src/routes/totp.ts` | 4 | 140 |
@@ -486,7 +486,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6925 files, 1300629 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6927 files, 1300991 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -760,7 +760,7 @@ Page files by directory:
 | `frontend/src/pages/scm-v2/products` | 6 |
 | `frontend/src/pages/scm-v2/reports` | 17 |
 | `frontend/src/pages/settings` | 1 |
-| `frontend/src/pages/systemHealth` | 8 |
+| `frontend/src/pages/systemHealth` | 9 |
 | `frontend/src/pages/team` | 23 |
 | `frontend/src/pages/threepl` | 3 |
 
