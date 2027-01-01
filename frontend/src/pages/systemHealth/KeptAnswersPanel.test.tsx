@@ -44,10 +44,10 @@ describe("customer answers kept during maintenance", () => {
 
 describe("clock-ins pressed during maintenance", () => {
   it("lists who pressed, and clears exactly the lines on show", async () => {
-    get.mockResolvedValue({ rows: [{ id: "one", at: "2030-01-15T02:00:00.000Z", employee: { id: 1, empNo: "T-001", name: "Test Person" } }], notMatched: 0 });
+    get.mockResolvedValue({ rows: [{ id: "one", at: "2030-01-15T02:00:00.000Z", employee: { id: 1, empNo: "T-001", name: "Test Person" } }, { id: "two", at: "2030-01-15T02:05:00.000Z", employee: null }] });
     show(<RefusedClockIns />);
     expect(await screen.findByText("T-001 Test Person")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /clear the list/ }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/system-upgrade/clock-ins/done", { ids: ["one"] }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/api/system-upgrade/clock-ins/done", { ids: ["one", "two"] }));
   });
 });

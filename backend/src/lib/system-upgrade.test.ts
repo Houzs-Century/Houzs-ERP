@@ -72,6 +72,36 @@ describe("what a server believes", () => {
     expect(await phase()).toBe("closed");
   });
 
+  test("a closing planned for another day changes nothing until 15 minutes before it", async () => {
+    const startsAt = T0 + 3 * 24 * 60 * MIN;
+    says(on(startsAt, T0));
+    expect(await phase()).toBe("open");
+    await settle();
+    const { writes } = store.state;
+    hub = "silent";
+    vi.setSystemTime(T0 + 60 * MIN);
+    expect(await phase()).toBe("open");
+    await vi.advanceTimersByTimeAsync(1_500);
+    await settle();
+    says(on(startsAt, T0));
+    vi.setSystemTime(startsAt - 15 * MIN - 1);
+    expect(await phase()).toBe("open");
+    await settle();
+    expect(store.state.writes).toBe(writes);
+    vi.setSystemTime(startsAt - 15 * MIN + 20_000);
+    expect(await phase()).toBe("soon");
+    vi.setSystemTime(startsAt + 90_000);
+    expect(await phase()).toBe("closed");
+  });
+
+  test("a server that slept through a planned start asks the hub before it lets anything in", async () => {
+    says(on(T0 + 60 * MIN, T0));
+    expect(await phase()).toBe("open");
+    await settle();
+    vi.setSystemTime(T0 + 70 * MIN);
+    expect(await phase()).toBe("closed");
+  });
+
   test("a serverClosesAt inside the 90 seconds is not believed", async () => {
     says(on(T0, T0, { serverClosesAt: new Date(T0).toISOString() }));
     expect(await phase()).toBe("soon");

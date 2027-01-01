@@ -5,6 +5,7 @@ const FRESH_MS = 15_000;
 const HUB_LIMIT_MS = 1_500;
 const SAVED_LIMIT_MS = 1_000;
 const WARNING_MS = 90_000;
+const ANNOUNCED_MS = 15 * 60_000;
 const CONFIRMED_WITHIN_MS = 5 * 60_000;
 const SAVE_SOON_AGAIN_MS = 60_000;
 const LONGEST_OVERRIDE_MS = 24 * 60 * 60_000;
@@ -91,9 +92,11 @@ const NEVER_CLOSED: UpgradeWindow = {
   changedAt: 0, on: false, windowId: null, startsAt: null, serverClosesAt: null, expectedEndAt: null, note: { en: "", zh: "" }, testerHash: null,
 };
 
+const isAnnounced = ({ on, startsAt }: UpgradeWindow, now: number): boolean => on && startsAt !== null && now >= startsAt - ANNOUNCED_MS;
+
 export function phaseOf(known: KnownUpgrade, now: number): UpgradePhase {
-  const { on, serverClosesAt } = known.window;
-  if (!on || serverClosesAt === null) return "open";
+  const { serverClosesAt } = known.window;
+  if (serverClosesAt === null || !isAnnounced(known.window, now)) return "open";
   if (now < serverClosesAt) return "soon";
   if (serverClosesAt - known.confirmedAt > CONFIRMED_WITHIN_MS) {
     logOnce(`unconfirmed:${known.window.changedAt}`, "a planned closing was not confirmed by the hub in time: staying open");
@@ -152,7 +155,7 @@ function worthSaving(known: KnownUpgrade, saved: KnownUpgrade | null): boolean {
   if (known.window.changedAt === 0) return false;
   if (!saved || known.window.changedAt !== saved.window.changedAt) return true;
   const closesAt = known.window.serverClosesAt;
-  if (!known.window.on || closesAt === null || saved.confirmedAt >= closesAt) return false;
+  if (closesAt === null || !isAnnounced(known.window, known.confirmedAt) || saved.confirmedAt >= closesAt) return false;
   return known.confirmedAt >= closesAt || known.confirmedAt - saved.confirmedAt >= SAVE_SOON_AGAIN_MS;
 }
 
@@ -224,7 +227,7 @@ export async function upgradeStatus(env: Env, code: string, keepAlive: KeepAlive
   }
   if (Date.now() - memory.checkedAt >= FRESH_MS) {
     const asking = ask(env, code, memory, keepAlive);
-    const openNow = memory.known !== null && phaseOf(memory.known, Date.now()) === "open";
+    const openNow = memory.known !== null && !isAnnounced(memory.known.window, Date.now());
     if (!openNow || waitWhenOpen || !keepAlive) await atMost(asking, HUB_LIMIT_MS + SAVED_LIMIT_MS);
   }
   const { known } = memory;

@@ -5,7 +5,7 @@ import { useToast } from "../../hooks/useToast";
 import { formatTimestamp } from "../../lib/utils";
 import { errText, ghostBtn } from "../pos-admin/posAdminUi";
 
-type Refused = { rows: { id: string; at: string; employee: { id: number; empNo: string; name: string } }[]; notMatched: number };
+type Refused = { rows: { id: string; at: string; employee: { id: number; empNo: string; name: string } | null }[] };
 const PATH = "/api/system-upgrade/clock-ins";
 
 /** Who pressed Clock In or Out while the system was closed, for whoever records attendance. Shown only while there are lines left. */
@@ -42,7 +42,7 @@ export function RefusedClockIns() {
       <ul className="mt-2">
         {list.rows.map((r) => (
           <li key={r.id} className="flex justify-between gap-3 border-t border-border py-1.5">
-            <span className="text-ink">{r.employee.empNo} {r.employee.name}</span>
+            <span className="text-ink">{r.employee ? `${r.employee.empNo} ${r.employee.name}` : "Not matched to an employee. Ask who pressed at this time."}</span>
             <span className="font-mono text-ink-secondary">{formatTimestamp(r.at)}</span>
           </li>
         ))}

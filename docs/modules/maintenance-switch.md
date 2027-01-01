@@ -7,7 +7,7 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 | status | who sees what | server |
 |---|---|---|
 | `open` | nothing | accepts |
-| `soon` | a strip with the time | accepts, until `serverClosesAt` (90 seconds after `startsAt`) |
+| `soon`, from 15 minutes before `startsAt` | a strip with the time | accepts, until `serverClosesAt` (90 seconds after `startsAt`) |
 | `soon`, past `startsAt` | the cover, once no save is running | accepts, so an order, its payments and its photos all finish |
 | `closed` | the cover, on every page, signed in or not | refuses with 503 and `X-System-Upgrade: closed` |
 
@@ -15,11 +15,12 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 
 ## Rules that must not break
 
+- A closing planned for later changes nothing until 15 minutes before it: the answer is `open`, no strip, and no request waits for the hub.
 - The gate is the first thing in `fetch`, before the database, sign-in, routes and the duplicate-save record. A new route is closed without doing anything.
 - Open while closed: preflight, `/`, `/health`, `/health/db`, `GET /api/auth/status`, the status address, and the two reads `backend/scripts/smoke-check.mjs` makes with `DASHBOARD_API_KEY`. A new release check must be added to `system-upgrade-gate.ts`, or a release during maintenance fails.
 - Timers and the scan queue ask the hub before they start and stop from `startsAt`. Queued work is sent to wait again, so it does not use up its tries.
 - `POST /api/chat-callback` is the only incoming call whose sender does not send again. It is kept encrypted in `POD_BUCKET` and put back by `services/heldAnswers.ts`, one at a time, by waiting for the work and reading whether the order carries the answer. Only that removes it; anything else goes to the list on System Health. While some still wait, a new answer waits behind them.
-- A refused Clock In or Out leaves one line (time, system, sign-in reference) for the Attendance screen. It is not a clock-in.
+- A refused Clock In or Out leaves one line (time, system, sign-in reference) for the Attendance screen. It is not a clock-in. A line that matches no employee of any company is shown to every company's HR, so it is never lost silently.
 - The cover never reloads or unmounts the page. A refused read waits behind it and is asked again on opening; a refused save comes back at once and is not repeated.
 - The till (`pos/`) keeps selling. It reads the refusal as offline and shows a strip, never the lost-terminal path.
 
