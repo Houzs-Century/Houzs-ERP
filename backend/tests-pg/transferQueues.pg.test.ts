@@ -20,7 +20,7 @@ const TABLES = `
   CREATE TABLE public.job_runs (job text, started_at timestamptz, status text);
   CREATE TABLE scm.venture_portal_outbox (doc_no text, status text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), sent_at timestamptz);
   CREATE TABLE scm.sync_command (status text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), completed_at timestamptz);
-  CREATE TABLE scm.scan_jobs (status text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+  CREATE TABLE scm.scan_jobs (status text, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), review_state text);
   CREATE TABLE scm.connect_payment_pushes (status text, updated_at timestamptz DEFAULT now());
   CREATE TABLE scm.stock_allocation_recompute_queue (state text, requested_at timestamptz);
   CREATE TABLE scm.autocount_outbox (status text, created_at timestamptz DEFAULT now(), archived_at timestamptz);`;
@@ -60,8 +60,10 @@ describePg('what was not delivered stays on System Health until a person handles
   test('failures older than any window count, closing takes off only what the list showed, and nothing else moves', async () => {
     await onFreshTables(async (tx, db) => {
       await tx.unsafe(`
-        INSERT INTO public.email_outbox VALUES ('a', 'failed', now() - interval '90 days'), ('b', 'failed', now()), ('c', 'pending', now());
+        INSERT INTO public.email_outbox (id, status, created_at, failed_at) VALUES ('a', 'failed', now() - interval '90 days', NULL),
+          ('b', 'failed', now() - interval '5 days', now()), ('c', 'pending', now(), NULL);
         INSERT INTO scm.scan_jobs VALUES ('error', now() - interval '60 days', now() - interval '60 days'), ('queued', now(), now());
+        INSERT INTO scm.scan_jobs (status, review_state) VALUES ('error', 'discarded');
         INSERT INTO scm.sync_command VALUES ('FAILED', now() - interval '60 days', now() - interval '60 days'), ('DONE', now(), now());
         INSERT INTO scm.connect_payment_pushes VALUES ('needs_manual', now() - interval '20 days'), ('recorded', now());
         INSERT INTO scm.transfer_log (transfer, item_key, status, reason, updated_at) VALUES
@@ -88,6 +90,16 @@ describePg('what was not delivered stays on System Health until a person handles
       expect(await closeQueueFailures(db, 'stock_allocation_recompute_queue', dayAgo, 1)).toBeNull();
       expect(await tx`SELECT status, count(*)::int AS n FROM scm.connect_payment_pushes GROUP BY status ORDER BY status`)
         .toMatchObject([{ status: 'needs_manual', n: 1 }, { status: 'recorded', n: 1 }]);
+    });
+  });
+
+  test('a customer payment that fails again after it was closed counts again', async () => {
+    await onFreshTables(async (tx, db) => {
+      await tx.unsafe(`INSERT INTO scm.connect_payment_pushes (status, updated_at) VALUES ('failed', now() - interval '2 days')`);
+      expect(await closeQueueFailures(db, 'connect_payment_pushes', new Date(Date.now() - 86_400_000).toISOString(), 1)).toBe(1);
+      expect((await counts(db)).connect_payment_pushes).toEqual([0, 0, 0]);
+      await tx.unsafe(`UPDATE scm.connect_payment_pushes SET updated_at = now() + interval '1 minute'`);
+      expect((await counts(db)).connect_payment_pushes).toEqual([0, 1, 0]);
     });
   });
 

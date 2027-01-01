@@ -98,6 +98,12 @@ export function failedKey(folder, version, uid) {
   return `${folder}|${version}|${uid}`;
 }
 
+/** What is still not saved: the mails that failed now, and the earlier ones this pull could not find again (moved, deleted,
+ *  or renumbered by Gmail). Those stay on the list for a person. */
+export function stillFailed(failedNow, retryKeys, reached) {
+  return [...new Set([...retryKeys.filter((k) => !reached.has(k)), ...failedNow])];
+}
+
 /** Numbers to fetch again in this folder, however old the mail is. A folder Gmail has renumbered gives none. */
 export function retryUids(keys, folder, version) {
   const prefix = `${folder}|${version}|`;

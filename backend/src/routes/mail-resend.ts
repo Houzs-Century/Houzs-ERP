@@ -61,7 +61,7 @@ app.post("/outbox/:id/resend", async (c) => {
   if (no) return c.json({ error: no.reason }, no.status);
   const co = activeCompanyCodePred(c);
   const queued = await c.env.DB.prepare(
-    `UPDATE email_outbox SET status = 'pending', attempts = 0, last_error = NULL, claimed_at = NULL, closed_at = NULL, closed_by = NULL
+    `UPDATE email_outbox SET status = 'pending', attempts = 0, last_error = NULL, claimed_at = NULL, failed_at = NULL, closed_at = NULL, closed_by = NULL
       WHERE id = ? AND status = 'failed'${co.sql} RETURNING id`,
   )
     .bind(id, ...co.binds)

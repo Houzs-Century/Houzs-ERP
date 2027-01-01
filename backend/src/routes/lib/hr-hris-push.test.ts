@@ -30,13 +30,14 @@ describe("buildHrisRecords", () => {
   });
 
   test("an employee number used in two companies is left out and reported", () => {
-    const { records, ambiguous } = buildHrisRecords([
+    const { records, ambiguous, shared } = buildHrisRecords([
       row({ company_id: 1, emp_no: "A001", clock_in_at: "2026-12-10 00:00:00+00" }),
       row({ company_id: 2, emp_no: "a001", clock_in_at: "2026-12-10 01:00:00+00" }),
       row({ company_id: 2, emp_no: "B002", clock_in_at: "2026-12-10 01:00:00+00" }),
     ]);
     expect(ambiguous).toEqual(["A001"]);
     expect(records.map((r) => r.employee_no)).toEqual(["B002"]);
+    expect(shared.map(clockKey)).toEqual(["A001|2026-12-10T00:00:00.000Z", "A001|2026-12-10T01:00:00.000Z"]);
   });
 
   test("a row with no clock-in sends nothing", () => {
@@ -101,6 +102,6 @@ describe("the clock records HR refuses", () => {
     const old = "ZZ0004|2026-12-20T02:00:00.000Z";
     expect(settleRefused([a, b, corrected, old, "ZZ0005"], {
       sentKeys: new Set([a, b]), refusedKeys: new Set([b]), coveredFrom: "2026-12-29T16:00:00.000Z",
-    })).toEqual({ taken: [a], gone: [corrected, "ZZ0005"] });
+    })).toEqual({ taken: [a], gone: [corrected] });
   });
 });

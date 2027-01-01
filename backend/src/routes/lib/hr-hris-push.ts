@@ -38,8 +38,8 @@ export function hrisWindowStart(now: Date): string {
   return new Date(now.getTime() + 8 * 3600_000 - HRIS_WINDOW_DAYS * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** One HRIS record per clock pair. An employee number used in more than one company is left out, since HRIS matches on the number alone. */
-export function buildHrisRecords(rows: ReadonlyArray<HrisSourceRow>): { records: HrisRecord[]; ambiguous: string[] } {
+/** One HRIS record per clock pair. An employee number used in more than one company is left out, since HRIS matches on the number alone; its clock records come back as `shared`. */
+export function buildHrisRecords(rows: ReadonlyArray<HrisSourceRow>): { records: HrisRecord[]; ambiguous: string[]; shared: HrisRecord[] } {
   const companiesByNo = new Map<string, Set<number>>();
   for (const r of rows) {
     const no = r.emp_no.trim().toUpperCase();
@@ -51,9 +51,11 @@ export function buildHrisRecords(rows: ReadonlyArray<HrisSourceRow>): { records:
   const skip = new Set(ambiguous);
   const iso = (v: string) => (v.includes("T") ? new Date(v) : asDate(v)).toISOString();
   const records: HrisRecord[] = [];
+  const shared: HrisRecord[] = [];
   for (const r of rows) {
     const employee_no = r.emp_no.trim().toUpperCase();
-    if (!employee_no || skip.has(employee_no)) continue;
+    if (!employee_no) continue;
+    const into = skip.has(employee_no) ? shared : records;
     const segments = normalizeSegments(r.segments);
     const pairs = segments.length
       ? segments.map((s) => ({ in: s.in.at, out: s.out ? s.out.at : null }))
@@ -61,10 +63,10 @@ export function buildHrisRecords(rows: ReadonlyArray<HrisSourceRow>): { records:
         ? [{ in: r.clock_in_at, out: r.clock_out_at }]
         : [];
     for (const p of pairs) {
-      records.push(p.out ? { employee_no, clock_in: iso(p.in), clock_out: iso(p.out) } : { employee_no, clock_in: iso(p.in) });
+      into.push(p.out ? { employee_no, clock_in: iso(p.in), clock_out: iso(p.out) } : { employee_no, clock_in: iso(p.in) });
     }
   }
-  return { records, ambiguous };
+  return { records, ambiguous, shared };
 }
 
 type HrisReply = {
@@ -88,7 +90,7 @@ export function refusedClocks(batch: ReadonlyArray<HrisRecord>, rejected: HrisRe
 }
 
 /** What to do with the open refused records after a full run: taken by HR now, or gone because the clock time was corrected.
- *  A record from before the days this run sent stays open for a person. */
+ *  A record from before the days this run sent, or one without a clock-in, stays open for a person. */
 export function settleRefused(
   openKeys: ReadonlyArray<string>,
   run: { sentKeys: ReadonlySet<string>; refusedKeys: ReadonlySet<string>; coveredFrom: string },
@@ -99,7 +101,7 @@ export function settleRefused(
     if (run.refusedKeys.has(key)) continue;
     const clockIn = key.split("|").at(1);
     if (run.sentKeys.has(key)) taken.push(key);
-    else if (clockIn === undefined || clockIn >= run.coveredFrom) gone.push(key);
+    else if (clockIn !== undefined && clockIn >= run.coveredFrom) gone.push(key);
   }
   return { taken, gone };
 }
@@ -153,12 +155,12 @@ export async function runHrisAttendancePush(env: Env, now: Date, fetchFn: typeof
     .innerJoin(hr_employees, and(eq(hr_employees.id, hr_attendance.employee_id), eq(hr_employees.company_id, hr_attendance.company_id)))
     .where(and(gte(hr_attendance.work_date, hrisWindowStart(now)), isNotNull(hr_attendance.clock_in_at)));
 
-  const { records, ambiguous } = buildHrisRecords(rows.filter((r) => r.company_id !== demo));
+  const { records, ambiguous, shared } = buildHrisRecords(rows.filter((r) => r.company_id !== demo));
   result.state = "sent";
   result.records = records.length;
   result.ambiguous = ambiguous.length;
   const reasons = new Map<string, number>();
-  const refused: RefusedClock[] = ambiguous.map((key) => ({ key, reason: SHARED_NUMBER }));
+  const refused: RefusedClock[] = shared.map((r) => ({ key: clockKey(r), reason: SHARED_NUMBER }));
   for (let i = 0; i < records.length; i += HRIS_BATCH) {
     const batch = records.slice(i, i + HRIS_BATCH);
     const res = await fetchFn(url, {

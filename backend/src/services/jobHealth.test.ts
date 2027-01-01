@@ -45,6 +45,11 @@ describe("classifyJob", () => {
     expect(classifyJob({ ...failed, failuresInARow: 2, lastOkMs: minAgo(16) }).verdict).toBe("critical");
   });
 
+  it("keeps the alarm of a failing job while its next run is under way", () => {
+    const now = { ...base, lastStatus: "running" as const, lastDurationMs: null, failures24h: 40, failuresInARow: 12, lastOkMs: minAgo(62) };
+    expect(classifyJob(now)).toEqual({ verdict: "critical", reason: "12 failed runs in a row" });
+  });
+
   it("is critical when a 5-minute job has not started for more than 12.5 minutes", () => {
     expect(classifyJob({ ...base, lastStartMs: minAgo(12) }).verdict).toBe("ok");
     expect(classifyJob({ ...base, lastStartMs: minAgo(13) }).verdict).toBe("critical");

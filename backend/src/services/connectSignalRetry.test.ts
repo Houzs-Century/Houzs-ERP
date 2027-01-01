@@ -78,15 +78,26 @@ describe("a signal Houzs Connect never answered", () => {
     expect(items()).toMatchObject([{ status: "closed" }]);
   });
 
-  it("is replaced by the newer stage of the same case, so an old stage is never sent over it", async () => {
+  it("for a case closed since is dropped for the finished trip and sent for the closing, whichever came last", async () => {
     answer(503);
-    await signalServiceCase(env, 7, "leg_completed");
     await signalServiceCase(env, 7, "case_closed");
-    expect(items()).toHaveLength(1);
+    await signalServiceCase(env, 7, "leg_completed");
+    world.caseRow = { ...world.caseRow, stage: "completed" };
     answer(200);
+    fetchMock.mockClear();
+    expect(await retryConnectSignals(env, later())).toMatchObject({ tried: 2, sent: 1 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const sent = JSON.parse(String((fetchMock.mock.calls[0] as [string, { body: string }])[1].body)) as { automation: string };
+    expect(sent.automation).toBe("Service Case Closed");
+  });
+
+  it("is not sent as closed when the case was opened again", async () => {
+    answer(503);
+    await signalServiceCase(env, 7, "case_closed");
+    world.caseRow = { ...world.caseRow, stage: "under_verification" };
     await retryConnectSignals(env, later());
-    const last = JSON.parse(String((fetchMock.mock.calls.at(-1) as [string, { body: string }])[1].body)) as { automation: string };
-    expect(last.automation).toBe("Service Case Closed");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(items()).toMatchObject([{ status: "closed" }]);
   });
 });
 

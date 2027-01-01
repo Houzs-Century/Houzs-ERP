@@ -60,6 +60,7 @@ import {
   addrList,
   failedKey,
   retryUids,
+  stillFailed,
   recipientsOf,
   sinceDaysFor,
   uidsToDownload,
@@ -251,7 +252,7 @@ function toPayload(parsed, sourceMailbox) {
 }
 
 async function syncFolder(client, folder, imapUser, query, seenIds, retryKeys) {
-  const counts = { total: 0, added: 0, deduped: 0, failed: 0, failedKeys: [] };
+  const counts = { total: 0, added: 0, deduped: 0, failed: 0, failedKeys: [], reached: [] };
   const lock = await client.getMailboxLock(folder, { readOnly: true });
   try {
     const version = String(client.mailbox.uidValidity);
@@ -259,6 +260,7 @@ async function syncFolder(client, folder, imapUser, query, seenIds, retryKeys) {
     const found = (await client.search(query, { uid: true })) || [];
     const still = again.length ? (await client.search({ uid: again.join(",") }, { uid: true })) || [] : [];
     const uids = [...new Set([...found, ...still])];
+    counts.reached = uids.map((uid) => failedKey(folder, version, uid));
     const fail = (uid) => {
       counts.failed++;
       counts.failedKeys.push(failedKey(folder, version, uid));
@@ -319,6 +321,7 @@ async function syncMailbox(account) {
   });
   const retryKeys = state && Array.isArray(state.retry) ? state.retry : [];
   const sum = { total: 0, added: 0, deduped: 0, failed: 0, failedKeys: [] };
+  const reached = new Set();
   let folders = [IMAP_MAILBOX];
   await client.connect();
   try {
@@ -331,6 +334,7 @@ async function syncMailbox(account) {
     for (const folder of folders) {
       const c = await syncFolder(client, folder, imapUser, query, seenIds, retryKeys);
       sum.failedKeys.push(...c.failedKeys);
+      for (const key of c.reached) reached.add(key);
       sum.total += c.total;
       sum.added += c.added;
       sum.deduped += c.deduped;
@@ -342,7 +346,7 @@ async function syncMailbox(account) {
   console.log(
     `${maskAddress(imapUser)}: ${sum.total} seen, ${sum.added} new, ${sum.deduped} already stored, ${sum.failed} failed (window ${BACKFILL ? "all" : `${sinceDays}d`}, ${folders.length} folder${folders.length === 1 ? "" : "s"})`,
   );
-  return sum.failedKeys;
+  return stillFailed(sum.failedKeys, retryKeys, reached);
 }
 
 let anyHardFail = false;

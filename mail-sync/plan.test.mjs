@@ -4,6 +4,7 @@ import { simpleParser } from "mailparser";
 import {
   failedKey,
   retryUids,
+  stillFailed,
   recipientsOf,
   sinceDaysFor,
   uidsToDownload,
@@ -99,4 +100,10 @@ test("a mail that could not be saved is asked for again by its number, in its ow
   assert.deepEqual(retryUids(keys, "INBOX", "7"), [41]);
   assert.deepEqual(retryUids(keys, "ERP", "7"), [42]);
   assert.deepEqual(retryUids([], "INBOX", "7"), []);
+});
+
+test("a mail that was never saved and can no longer be found stays on the list", () => {
+  const before = ["INBOX|7|41", "INBOX|6|43", "ERP|7|42"];
+  assert.deepEqual(stillFailed(["INBOX|7|50"], before, new Set(["INBOX|7|41", "INBOX|7|50"])), ["INBOX|6|43", "ERP|7|42", "INBOX|7|50"]);
+  assert.deepEqual(stillFailed([], ["INBOX|7|41"], new Set(["INBOX|7|41"])), []);
 });

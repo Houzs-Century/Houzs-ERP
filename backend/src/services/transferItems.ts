@@ -29,8 +29,8 @@ export function transferItemLabel(transfer: TransferName, key: string): string {
     return at ? `Staff ${no}, clock-in ${at.slice(0, 16).replace("T", " ")} UTC` : `Staff ${no}`;
   }
   if (transfer === "connect_case_received") return `"Case received" WhatsApp, ${key}`;
-  const [kind, ref] = key.split(":");
-  return kind === "balance_paid" ? `Balance paid, ${ref}` : `Service case stage, case ${ref}`;
+  const [kind, ref, signal] = key.split(":");
+  return kind === "balance_paid" ? `Balance paid, ${ref}` : `${signal === "case_closed" ? "Service case closed" : "Service trip done"}, case ${ref}`;
 }
 
 type NewItem = {

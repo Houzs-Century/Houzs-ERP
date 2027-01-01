@@ -160,6 +160,7 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   ) {
     return { verdict: "warning", reason: `Slow: last run took over 3x its 7-day median and over 30 s longer` };
   }
+  if (frequent && f.lastStatus === "running" && f.failuresInARow > 1) return classifyFrequentFailure(f, f.cadenceMin!);
   if (frequent && f.failures24h > 0 && f.failures24h < 3) {
     return { verdict: "ok", reason: `${f.failures24h} failed run(s) in 24h; running again since` };
   }

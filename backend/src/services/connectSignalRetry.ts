@@ -27,7 +27,7 @@ async function tryOnce<T>(
 function tryAgain(env: Env, sb: ScmClient, p: Params): Promise<SendOutcome | "not_needed"> {
   return p.kind === "balance_paid"
     ? prepareBalancePaid(sb, env, p).then((m) => tryOnce(m, (x) => postBalancePaid(env, x)))
-    : prepareServiceCaseSignal(env, p.caseId, p.signal).then((m) => tryOnce(m, (x) => postServiceCaseSignal(env, x)));
+    : prepareServiceCaseSignal(env, p.caseId, p.signal, true).then((m) => tryOnce(m, (x) => postServiceCaseSignal(env, x)));
 }
 
 /** The 30-minute job: tries again the signals Houzs Connect never answered. Only signals that move a label are here; a

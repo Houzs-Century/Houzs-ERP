@@ -123,7 +123,7 @@ export const QUEUES: Queue[] = [
                  FROM public.email_outbox
                 WHERE status = 'pending' OR (status = 'failed' AND closed_at IS NULL)`,
     close: (through, userId) => sql`UPDATE public.email_outbox SET closed_at = now(), closed_by = ${userId}
-                WHERE status = 'failed' AND closed_at IS NULL AND created_at <= ${through}`,
+                WHERE status = 'failed' AND closed_at IS NULL AND coalesce(failed_at, created_at) <= ${through}`,
   },
   {
     name: "autocount_outbox",
@@ -192,7 +192,8 @@ export const QUEUES: Queue[] = [
     // A scan is waiting while queued or running; its failure status is 'error'.
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT (SELECT count(*)::int FROM scm.scan_jobs WHERE status IN ('queued', 'running')) AS waiting,
-                      (SELECT count(*)::int FROM scm.scan_jobs WHERE status = 'error' AND closed_at IS NULL) AS failed,
+                      (SELECT count(*)::int FROM scm.scan_jobs WHERE status = 'error' AND closed_at IS NULL
+                          AND review_state IS DISTINCT FROM 'discarded') AS failed,
                       0 AS refused,
                       (SELECT extract(epoch FROM now() - min(created_at))::int
                          FROM scm.scan_jobs WHERE status IN ('queued', 'running')) AS oldest_s,
@@ -205,15 +206,16 @@ export const QUEUES: Queue[] = [
     name: "connect_payment_pushes",
     label: "Customer payments from Houzs Connect",
     // needs_manual: the money is known but not on an order, and Finance enters it there. Nothing here changes a payment.
+    // Houzs Connect may send a failed one again: if that fails too it is newer than its closing, and counts again.
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT count(*) FILTER (WHERE status = 'processing')::int AS waiting,
-                      count(*) FILTER (WHERE status = 'failed' AND closed_at IS NULL)::int AS failed,
-                      count(*) FILTER (WHERE status = 'needs_manual' AND closed_at IS NULL)::int AS refused,
+                      count(*) FILTER (WHERE status = 'failed' AND (closed_at IS NULL OR closed_at < updated_at))::int AS failed,
+                      count(*) FILTER (WHERE status = 'needs_manual' AND (closed_at IS NULL OR closed_at < updated_at))::int AS refused,
                       extract(epoch FROM now() - min(updated_at) FILTER (WHERE status = 'processing'))::int AS oldest_s,
                       max(updated_at) FILTER (WHERE status = 'recorded') AS last_success_at
                  FROM scm.connect_payment_pushes`,
     close: (through, userId) => sql`UPDATE scm.connect_payment_pushes SET closed_at = now(), closed_by = ${userId}
-                WHERE status IN ('failed', 'needs_manual') AND closed_at IS NULL AND updated_at <= ${through}`,
+                WHERE status IN ('failed', 'needs_manual') AND (closed_at IS NULL OR closed_at < updated_at) AND updated_at <= ${through}`,
   },
   {
     name: "connect_signals",
