@@ -6,6 +6,7 @@ import { reconcileLedger } from "../scm/lib/reconcile-ledger";
 import type { Env } from "../types";
 import { readMemoryHour, memoryNow, type MemorySample } from "./databaseMemory";
 import type { DetailSection } from "./healthDetails";
+import { demoCompanyId } from "./demoCompany";
 import { readErrorList, type ErrorList } from "./healthErrors";
 import type { HealthCheck } from "./healthHub";
 import { SENSITIVE_ACTIONS } from "./own-history";
@@ -160,8 +161,10 @@ async function refreshStock(env: Env, kept: StockCheck | null, nowMs: number): P
   await keep(env, STOCK_KEY, { read_at: null, count: 0, issues: [], ...kept, tried_at });
   const found = await within(reconcileLedger(getSupabaseService(env), null), STOCK_LIMIT_MS);
   if (found.truncated) throw new Error("the lists are too long to read whole");
-  const issues = found.issues.slice(0, ISSUES_KEPT).map((i) => ({ name: `${i.docType} ${i.docNo}`, status: i.status }));
-  await keep(env, STOCK_KEY, { tried_at, read_at: tried_at, count: found.issueCount, issues } satisfies StockCheck);
+  const demo = await demoCompanyId(env);
+  const real = found.issues.filter((i) => i.companyId === null || i.companyId !== demo);
+  const issues = real.slice(0, ISSUES_KEPT).map((i) => ({ name: `${i.docType} ${i.docNo}`, status: i.status }));
+  await keep(env, STOCK_KEY, { tried_at, read_at: tried_at, count: real.length, issues } satisfies StockCheck);
 }
 
 async function refreshCalls(env: Env, kept: KeptCalls | null, nowMs: number): Promise<void> {
