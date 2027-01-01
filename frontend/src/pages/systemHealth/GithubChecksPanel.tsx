@@ -5,11 +5,8 @@ import { api } from "../../api/client";
 import { cn, relativeTime } from "../../lib/utils";
 import { StatusPill, type Verdict } from "./JobsPanel";
 
-const TH = "px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-brand text-ink-muted";
-const TD = "px-2 py-1.5 text-[12px] text-ink";
-
 type CheckRow = {
-  file: string;
+  key: string;
   label: string;
   last_run_at: string | null;
   last_good_at: string | null;
@@ -22,7 +19,7 @@ type Payload = { ok: boolean; error?: string; read_at: string | null; data: Chec
 export function GithubChecksPanel() {
   const q = useQuery<Payload>("/api/admin/health/github-checks", () => api.get("/api/admin/health/github-checks"));
   const rows = q.data?.data ?? [];
-  const bad = rows.some((r) => r.verdict !== "ok");
+  const bad = rows.some((r) => r.measured && (r.verdict === "warning" || r.verdict === "critical"));
   return (
     <div className="rounded-lg border border-border bg-surface px-5 py-5 shadow-stone">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -44,41 +41,32 @@ export function GithubChecksPanel() {
           Could not load the checks{q.data?.error ? `: ${q.data.error}` : q.error ? `: ${q.error}` : ""}.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border">
-              <tr>
-                <th className={TH}>Check</th>
-                <th className={TH}>Status</th>
-                <th className={TH}>Last good run</th>
-                <th className={TH}>Last run</th>
-                <th className={TH}>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.file} className="border-b border-border/60 last:border-0">
-                  <td className={TD}>{r.label}</td>
-                  <td className={TD}>
-                    {r.measured ? (
-                      <StatusPill verdict={r.verdict} title={r.reason} />
-                    ) : (
-                      <span className="inline-block rounded-full border border-border bg-surface px-2 py-0.5 text-[10.5px] font-semibold text-ink-muted">
-                        Not measured
-                      </span>
-                    )}
-                  </td>
-                  <td className={cn(TD, "text-ink-muted")} title={r.last_good_at ?? undefined}>
-                    {r.last_good_at ? relativeTime(r.last_good_at) : "None on record"}
-                  </td>
-                  <td className={cn(TD, "text-ink-muted")} title={r.last_run_at ?? undefined}>
-                    {r.last_run_at ? relativeTime(r.last_run_at) : "—"}
-                  </td>
-                  <td className={cn(TD, "text-ink-muted")}>{r.measured ? r.reason : ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="divide-y divide-border/60">
+          {rows.map((r) => (
+            <div key={r.key} className="py-2.5 first:pt-0 last:pb-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 text-[12.5px] font-semibold text-ink">{r.label}</div>
+                {r.measured || (r.verdict === "off" && r.reason.startsWith("Not set up")) ? (
+                  <StatusPill verdict={r.verdict} />
+                ) : (
+                  <span className="inline-block shrink-0 whitespace-nowrap rounded-full border border-border bg-surface px-2 py-0.5 text-[10.5px] font-semibold text-ink-muted">
+                    Not measured
+                  </span>
+                )}
+              </div>
+              {r.verdict !== "ok" && !["Not measured", "Not set up"].includes(r.reason) && (
+                <div className="text-[11.5px] text-ink-secondary">{r.reason}</div>
+              )}
+              {r.verdict !== "off" && (
+                <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-ink-muted">
+                  <span title={r.last_good_at ?? undefined}>
+                    {r.last_good_at ? `Last good ${relativeTime(r.last_good_at)}` : "No good run on record"}
+                  </span>
+                  {r.verdict !== "ok" && r.last_run_at && <span title={r.last_run_at}>Last run {relativeTime(r.last_run_at)}</span>}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>

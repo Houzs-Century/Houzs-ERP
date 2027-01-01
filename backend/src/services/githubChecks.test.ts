@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
-import { BACKUP_FILE, BACKUP_UPLOAD_STEP, GITHUB_CHECKS, READING_MAX_AGE_MS, githubCheckRows, readGithubChecks, storedGithubReading } from "./githubChecks";
+import {
+  AMENDMENTS_KEY, AMENDMENTS_STEP, BACKUP_FILE, BACKUP_NOT_SET_UP_STEP, BACKUP_PARTLY_SET_UP_STEP, BACKUP_UPLOAD_STEP, GITHUB_CHECKS, READING_MAX_AGE_MS,
+  githubCheckRows, readGithubChecks, storedGithubReading,
+} from "./githubChecks";
 
 const NOW = Date.parse("2027-01-02T04:00:00Z");
 const H = 3_600_000;
@@ -15,24 +18,45 @@ const envWith = (store = new Map<string, string>()) => ({
 }) as unknown as Env;
 
 type Run = { id: number; conclusion: string; created_at: string };
-function githubAnswers(of: { runs: (file: string) => Run[] | null; uploadStep: string | null }) {
+function githubAnswers(of: { runs: (file: string) => Run[] | null; uploadStep: string | null; steps?: string[] }) {
   return vi.fn(async (url: string) => {
-    if (url.includes("/jobs")) return Response.json({ jobs: [{ steps: of.uploadStep ? [{ name: BACKUP_UPLOAD_STEP, conclusion: of.uploadStep }] : [] }] });
+    if (url.includes("/jobs")) {
+      const done = (of.steps ?? []).map((name) => ({ name, conclusion: "success" }));
+      return Response.json({ jobs: [{ steps: done }, { steps: of.uploadStep ? [{ name: BACKUP_UPLOAD_STEP, conclusion: of.uploadStep }] : [] }] });
+    }
     const file = /workflows\/([^/]+)\/runs/.exec(url)![1]!;
     const runs = of.runs(file);
     return runs ? Response.json({ workflow_runs: runs }) : new Response("no", { status: 403 });
   }) as unknown as typeof fetch;
 }
 const good: Run[] = [{ id: 1, conclusion: "success", created_at: ago(5) }];
-const rowsAfter = async (env: Env) => Object.fromEntries(githubCheckRows(await storedGithubReading(env), NOW).map((r) => [r.file, r]));
+const rowsAfter = async (env: Env) => Object.fromEntries(githubCheckRows(await storedGithubReading(env), true, NOW).map((r) => [r.key, r]));
 
 describe("the nightly copy of the database", () => {
-  it("a green run that stored nothing is critical", async () => {
-    for (const uploadStep of ["skipped", null]) {
-      const env = envWith();
-      await readGithubChecks(env, NOW, githubAnswers({ runs: () => good, uploadStep }));
-      expect((await rowsAfter(env))[BACKUP_FILE]).toMatchObject({ verdict: "critical", measured: true, last_good_at: null, reason: "The last run stored no copy" });
-    }
+  const backupAfter = async (of: { conclusion: string; uploadStep: string | null; steps?: string[] }, env = envWith()) => {
+    await readGithubChecks(env, NOW, githubAnswers({ runs: () => [{ id: 1, conclusion: of.conclusion, created_at: ago(5) }], uploadStep: of.uploadStep, steps: of.steps }));
+    return (await rowsAfter(env))[BACKUP_FILE];
+  };
+
+  it("was never set up: neutral, both for the new run and for a run from before this release", async () => {
+    const neutral = { verdict: "off", reason: "Not set up. No copy is stored", last_good_at: null };
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP] })).toMatchObject(neutral);
+    expect(await backupAfter({ conclusion: "success", uploadStep: "skipped" })).toMatchObject(neutral);
+  });
+
+  it("is only partly set up: a warning", async () => {
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] })).toMatchObject({ verdict: "warning" });
+  });
+
+  it("is set up and failed or stored nothing: critical", async () => {
+    expect(await backupAfter({ conclusion: "failure", uploadStep: "skipped" })).toMatchObject({ verdict: "critical", reason: "The last run failed, so no copy was stored" });
+    expect(await backupAfter({ conclusion: "success", uploadStep: null })).toMatchObject({ verdict: "critical", reason: "The last run stored no copy" });
+  });
+
+  it("stored copies before and has lost its settings: critical", async () => {
+    const env = envWith();
+    await backupAfter({ conclusion: "success", uploadStep: "success" }, env);
+    expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP] }, env)).toMatchObject({ verdict: "critical", last_good_at: ago(5) });
   });
 
   it("is ok once the copy was stored, and that date is kept when later nights fail", async () => {
@@ -60,13 +84,29 @@ describe("the other checks", () => {
     expect(rows["pos2990-vendor-drift.yml"]).toMatchObject({ verdict: "ok" });
   });
 
-  it("read as not measured when GitHub did not answer, the reading is old, or there is none", async () => {
+  it("the 2990 order changes are neutral while they are not compared, and judged like the orders once they are", async () => {
+    const env = envWith();
+    await readGithubChecks(env, NOW, githubAnswers({ uploadStep: null, runs: () => good }));
+    expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "off", reason: "Not set up" });
+    await readGithubChecks(env, NOW, githubAnswers({ uploadStep: null, steps: [AMENDMENTS_STEP], runs: () => good }));
+    expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "ok" });
+    await readGithubChecks(env, NOW, githubAnswers({ uploadStep: null, steps: [AMENDMENTS_STEP], runs: () => [{ id: 9, conclusion: "failure", created_at: ago(1) }] }));
+    expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "warning" });
+  });
+
+  it("read as not measured when GitHub did not answer, the or the reading is old", async () => {
     const env = envWith();
     await readGithubChecks(env, NOW, githubAnswers({ uploadStep: "success", runs: (f) => (f === "mirror-sentinel.yml" ? null : good) }));
     expect((await rowsAfter(env))["mirror-sentinel.yml"]).toMatchObject({ measured: false, verdict: "warning", reason: "Not measured" });
-    const old = githubCheckRows(await storedGithubReading(env), NOW + READING_MAX_AGE_MS + 1);
+    const old = githubCheckRows(await storedGithubReading(env), true, NOW + READING_MAX_AGE_MS + 1);
     expect(old.every((r) => !r.measured && r.verdict === "warning")).toBe(true);
-    expect(githubCheckRows(null, NOW).map((r) => r.reason)).toEqual(GITHUB_CHECKS.map(() => "Not measured"));
+  });
+
+  it("are neutral without the GitHub key and before the first reading", () => {
+    const verdicts = (hasKey: boolean) => githubCheckRows(null, hasKey, NOW).map((r) => r.verdict);
+    expect(verdicts(false)).toEqual(GITHUB_CHECKS.map(() => "off"));
+    expect(verdicts(true)).toEqual(GITHUB_CHECKS.map(() => "off"));
+    expect(githubCheckRows(null, false, NOW)[0]!.reason).toContain("Not set up");
   });
 
   it("the run fails when GitHub answered for none of them, and does nothing without the key", async () => {

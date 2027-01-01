@@ -2,9 +2,12 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 
-const { close } = vi.hoisted(() => ({ close: vi.fn(async (_db: unknown, _name: string, _through: string, _userId: number): Promise<number | null> => 2) }));
+const { close, list } = vi.hoisted(() => ({
+  list: vi.fn(async (_db: unknown, _name: string, _offset: number): Promise<{ rows: unknown[]; more: boolean } | null> => ({ rows: [], more: false })),
+  close: vi.fn(async (_db: unknown, _name: string, _through: string, _userId: number): Promise<number | null> => 2),
+}));
 vi.mock("../db/client", () => ({ getDb: () => ({}) }));
-vi.mock("../services/healthMeasures", async (orig) => ({ ...(await orig<object>()), closeQueueFailures: close }));
+vi.mock("../services/healthMeasures", async (orig) => ({ ...(await orig<object>()), closeQueueFailures: close, readQueueFailures: list }));
 
 import jobs from "./systemHealthJobs";
 
@@ -38,5 +41,17 @@ describe("marking what was not delivered as dealt with", () => {
     expect((await post(["*"], "/queues/email_outbox/close?through=2999-01-01T00:00:00Z")).status).toBe(400);
     close.mockResolvedValueOnce(null);
     expect((await post(["*"], `/queues/nope/close?through=${READ_AT}`)).status).toBe(404);
+  });
+});
+
+describe("the list of what was not delivered", () => {
+  const get = (path: string) => new Hono<{ Bindings: Env }>().route("/", jobs).request(path, {}, {} as Env);
+
+  it("is read a page at a time, and refused for a wrong page or a queue without a list", async () => {
+    expect(await (await get("/queues/email_outbox/failures?offset=100")).json()).toEqual({ ok: true, rows: [], more: false });
+    expect(list.mock.calls[0]!.slice(1)).toEqual(["email_outbox", 100]);
+    expect((await get("/queues/email_outbox/failures?offset=-1")).status).toBe(400);
+    list.mockResolvedValueOnce(null);
+    expect((await get("/queues/nope/failures")).status).toBe(404);
   });
 });

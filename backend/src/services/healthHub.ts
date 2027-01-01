@@ -89,8 +89,8 @@ export function emailCheck(outbox: QueueRow | undefined, hasKey: boolean): Healt
   if (!hasKey) return { ...base, value: "No key", status: "critical", summary: "RESEND_API_KEY is not set, so no email goes out." };
   if (!outbox) return { ...base, value: "—", status: "critical", summary: "Could not be checked." };
   if (!outbox.ok) return { ...base, value: "—", status: "critical", summary: "Could not be checked.", detail: scrubError(outbox.error) ?? undefined };
-  const waiting = `${outbox.waiting} waiting, ${outbox.failed} failed for good`;
-  if (outbox.verdict === "ok") return { ...base, value: "OK", status: "ok", summary: waiting };
+  const waiting = `${outbox.waiting} waiting, ${outbox.failed} failed for good${outbox.older ? `, ${outbox.older} older` : ""}`;
+  if (outbox.verdict === "ok" || outbox.verdict === "off") return { ...base, value: "OK", status: "ok", summary: waiting };
   return { ...base, value: String(outbox.waiting + outbox.failed), status: outbox.verdict, summary: outbox.reason, detail: waiting };
 }
 
@@ -114,19 +114,23 @@ export function jobsCheck(jobs: JobRow[]): HealthCheck {
   };
 }
 
-/** Pure: two cards from what GitHub told us. The database copy has its own, and is red unless a copy was really stored. */
+/** Pure: two cards from what GitHub told us. The database copy has its own, and is good only when a copy was really stored.
+ *  What was never set up is "off" and counts towards nothing. */
 export function githubCheckCards(rows: GithubCheckRow[]): HealthCheck[] {
-  const copy = rows.find((r) => r.file === BACKUP_FILE);
-  const others = rows.filter((r) => r.file !== BACKUP_FILE);
+  const copy = rows.find((r) => r.key === BACKUP_FILE);
+  const others = rows.filter((r) => r.key !== BACKUP_FILE && r.verdict !== "off");
+  const off = copy?.verdict === "off";
+  const offValue = rows.some((r) => r.reason.startsWith("Not set up")) ? "Not set up" : "Not measured";
   const backup: HealthCheck = {
     key: "backup",
     label: "Database copy",
-    value: !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Stored" : "No copy",
+    value: off ? offValue : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Stored" : "No copy",
     status: copy?.verdict ?? "warning",
-    summary: !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Last night's copy of the database was stored" : copy.reason,
+    summary: off ? copy.reason : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Last night's copy of the database was stored" : copy.reason,
     detail: copy?.last_good_at ? `Last good copy ${mytMinute(copy.last_good_at)} MYT` : "No good copy on record",
   };
   const base = { key: "github_checks", label: "Checks on GitHub" };
+  if (!others.length) return [backup, { ...base, value: offValue, status: "off", summary: rows[0]?.reason ?? "Not set up" }];
   const unmeasured = others.filter((r) => !r.measured);
   const bad = others.filter((r) => r.measured && r.verdict !== "ok");
   const all = [
@@ -144,7 +148,7 @@ export function queuesCheck(queues: QueueRow[]): HealthCheck {
   const others = queues.filter((q) => q.name !== "email_outbox");
   const unreadable = others.filter((q): q is Extract<QueueRow, { ok: false }> => !q.ok);
   const read = others.filter((q): q is Extract<QueueRow, { ok: true }> => q.ok);
-  const bad = read.filter((q) => q.verdict !== "ok");
+  const bad = read.filter((q) => q.verdict === "warning" || q.verdict === "critical");
   const all = [
     ...bad.filter((q) => q.verdict === "critical").map((q) => `${q.label}: ${q.reason}`),
     ...bad.filter((q) => q.verdict === "warning").map((q) => `${q.label}: ${q.reason}`),
@@ -478,10 +482,10 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
     checks.push(unchecked("jobs", "Background jobs"));
   }
   try {
-    checks.push(...githubCheckCards(githubCheckRows(await storedGithubReading(env), nowMs)));
+    checks.push(...githubCheckCards(githubCheckRows(await storedGithubReading(env), !!env.GITHUB_TOKEN, nowMs)));
   } catch {
     console.error("[health-hub] the GitHub checks could not be read");
-    checks.push(...githubCheckCards(githubCheckRows(null, nowMs)));
+    checks.push(unchecked("backup", "Database copy", "warning"), unchecked("github_checks", "Checks on GitHub", "warning"));
   }
   try {
     if (!db) throw new Error("no database");

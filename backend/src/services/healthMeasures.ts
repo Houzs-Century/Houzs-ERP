@@ -4,7 +4,9 @@ import type { Env } from "../types";
 import { isAutoCountSyncDisabled } from "./autocount";
 import { scrubError } from "./serviceHealth";
 import { transferItemLabel, type TransferName } from "./transferItems";
-import { AUTOCOUNT_SYNC_JOBS, JOB_CADENCE_MIN, RETIRED_JOBS, RUN_LIMIT_MIN, classifyJob, classifyQueue, type Verdict } from "./jobHealth";
+import {
+  AUTOCOUNT_SYNC_JOBS, FAILURES_FROM, JOB_CADENCE_MIN, RETIRED_JOBS, RUN_LIMIT_MIN, classifyJob, classifyQueue, setUpOf, setUpVerdict, type SetUp, type Verdict,
+} from "./jobHealth";
 
 
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
@@ -106,17 +108,42 @@ type Queue = {
   label: string;
   query: SQL;
   close: ((throughIso: string, userId: number) => SQL) | null;
+  list: SQL | null;
+  setUp: ((env: QueueEnv) => SetUp) | null;
+  forAPerson: boolean;
 };
 
-/** Every transfer that waits for its turn. A failed item has no time limit: it counts until it is delivered or closed.
- *  `close` marks failures up to a time as dealt with by a person; null = handled on its own page, or clears itself. */
+type QueueEnv = Pick<Env,
+  | "AUTOCOUNT_SYNC_DISABLED" | "HOUZS_OWNS_2990" | "CONNECT_WEBHOOK_URL" | "CONNECT_WEBHOOK_KEY" | "HRIS_ATTENDANCE_KEY"
+  | "BRIDGE_2990_SUPABASE_URL" | "BRIDGE_2990_ANON_KEY" | "BRIDGE_2990_API_URL" | "BRIDGE_2990_EMAIL" | "BRIDGE_2990_PASSWORD">;
+
+const isNew = (at: SQL) => sql`${at} >= ${FAILURES_FROM}::timestamptz`;
+const isOlder = (at: SQL) => sql`${at} < ${FAILURES_FROM}::timestamptz`;
+
+const EMAIL_AT = sql`coalesce(failed_at, created_at)`;
+const SCAN_OPEN = sql`status = 'error' AND closed_at IS NULL AND review_state IS DISTINCT FROM 'discarded'`;
+const VP_OPEN = sql`SELECT o.doc_no AS what, (array_agg(o.last_error ORDER BY o.updated_at DESC))[1] AS reason, max(o.updated_at) AS at
+                       FROM scm.venture_portal_outbox o
+                      WHERE (o.status = 'pending' AND o.queued_at IS NOT NULL)
+                         OR (o.status = 'failed' AND o.closed_at IS NULL AND NOT EXISTS (
+                              SELECT 1 FROM scm.venture_portal_outbox later
+                               WHERE later.doc_no = o.doc_no AND later.status IN ('sent', 'skipped')
+                                 AND coalesce(later.sent_at, later.updated_at) > o.updated_at))
+                      GROUP BY o.doc_no`;
+
+/** Every transfer that waits for its turn. A failed item has no time limit: it counts until it is delivered or closed. One
+ *  given up before FAILURES_FROM counts as `older`, which is listed but turns nothing yellow.
+ *  `close` marks failures up to a time as dealt with by a person; null = handled on its own page, or clears itself.
+ *  `list` gives the open failures as what / reason / at, never a name, phone or amount; null = there is no such list here.
+ *  `setUp` says whether its settings are there; null = it needs none of its own. `forAPerson`: see classifyQueue. */
 export const QUEUES: Queue[] = [
   {
     name: "email_outbox",
-    label: "Email outbox",
+    label: "Emails going out",
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT count(*) FILTER (WHERE status = 'pending')::int AS waiting,
-                      count(*) FILTER (WHERE status = 'failed')::int AS failed,
+                      count(*) FILTER (WHERE status = 'failed' AND ${isNew(EMAIL_AT)})::int AS failed,
+                      count(*) FILTER (WHERE status = 'failed' AND ${isOlder(EMAIL_AT)})::int AS older,
                       0 AS refused,
                       extract(epoch FROM now() - min(created_at) FILTER (WHERE status = 'pending'))::int AS oldest_s,
                       (SELECT created_at FROM public.email_log WHERE status = 'sent' ORDER BY id DESC LIMIT 1) AS last_success_at
@@ -124,6 +151,10 @@ export const QUEUES: Queue[] = [
                 WHERE status = 'pending' OR (status = 'failed' AND closed_at IS NULL)`,
     close: (through, userId) => sql`UPDATE public.email_outbox SET closed_at = now(), closed_by = ${userId}
                 WHERE status = 'failed' AND closed_at IS NULL AND coalesce(failed_at, created_at) <= ${through}`,
+    list: sql`SELECT 'Email: ' || replace(coalesce(purpose, 'no type'), '_', ' ') AS what, last_error AS reason, ${EMAIL_AT} AS at
+                FROM public.email_outbox WHERE status = 'failed' AND closed_at IS NULL`,
+    setUp: null,
+    forAPerson: false,
   },
   {
     name: "autocount_outbox",
@@ -137,6 +168,9 @@ export const QUEUES: Queue[] = [
                  FROM scm.autocount_outbox
                 WHERE archived_at IS NULL AND status IN ('pending', 'failed')`,
     close: null,
+    list: null,
+    setUp: null,
+    forAPerson: false,
   },
   {
     name: "venture_portal_outbox",
@@ -145,12 +179,8 @@ export const QUEUES: Queue[] = [
     // queued_at is set only when a given-up delivery is put back in the queue: it waits from then, and still counts as failed.
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT (SELECT count(*)::int FROM scm.venture_portal_outbox WHERE status = 'pending') AS waiting,
-                      (SELECT count(DISTINCT o.doc_no)::int FROM scm.venture_portal_outbox o
-                        WHERE (o.status = 'pending' AND o.queued_at IS NOT NULL)
-                           OR (o.status = 'failed' AND o.closed_at IS NULL AND NOT EXISTS (
-                                SELECT 1 FROM scm.venture_portal_outbox later
-                                 WHERE later.doc_no = o.doc_no AND later.status IN ('sent', 'skipped')
-                                   AND coalesce(later.sent_at, later.updated_at) > o.updated_at))) AS failed,
+                      (SELECT count(*)::int FROM (${VP_OPEN}) o WHERE ${isNew(sql`o.at`)}) AS failed,
+                      (SELECT count(*)::int FROM (${VP_OPEN}) o WHERE ${isOlder(sql`o.at`)}) AS older,
                       0 AS refused,
                       (SELECT extract(epoch FROM now() - min(coalesce(queued_at, created_at)))::int
                          FROM scm.venture_portal_outbox WHERE status = 'pending') AS oldest_s,
@@ -158,14 +188,18 @@ export const QUEUES: Queue[] = [
                         ORDER BY sent_at DESC LIMIT 1) AS last_success_at`,
     close: (through, userId) => sql`UPDATE scm.venture_portal_outbox SET closed_at = now(), closed_by = ${userId}
                 WHERE status = 'failed' AND closed_at IS NULL AND updated_at <= ${through}`,
+    list: VP_OPEN,
+    setUp: null,
+    forAPerson: false,
   },
   {
     name: "sync_command",
-    label: "Amendment commands (2990)",
+    label: "Order changes sent to 2990",
     // SENT is in flight to 2990 and not finished, so it counts as waiting.
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT count(*) FILTER (WHERE status IN ('PENDING', 'SENT'))::int AS waiting,
-                      count(*) FILTER (WHERE status = 'FAILED')::int AS failed,
+                      count(*) FILTER (WHERE status = 'FAILED' AND ${isNew(sql`updated_at`)})::int AS failed,
+                      count(*) FILTER (WHERE status = 'FAILED' AND ${isOlder(sql`updated_at`)})::int AS older,
                       0 AS refused,
                       extract(epoch FROM now() - min(created_at) FILTER (WHERE status IN ('PENDING', 'SENT')))::int AS oldest_s,
                       max(completed_at) FILTER (WHERE status IN ('DONE', 'CONVERGED')) AS last_success_at
@@ -173,10 +207,14 @@ export const QUEUES: Queue[] = [
                 WHERE status <> 'FAILED' OR closed_at IS NULL`,
     close: (through, userId) => sql`UPDATE scm.sync_command SET closed_at = now(), closed_by = ${userId}
                 WHERE status = 'FAILED' AND closed_at IS NULL AND updated_at <= ${through}`,
+    list: sql`SELECT entity_key || ', ' || action AS what, last_error AS reason, updated_at AS at
+                FROM scm.sync_command WHERE status = 'FAILED' AND closed_at IS NULL`,
+    setUp: (env) => setUpOf([env.BRIDGE_2990_SUPABASE_URL, env.BRIDGE_2990_ANON_KEY, env.BRIDGE_2990_API_URL, env.BRIDGE_2990_EMAIL, env.BRIDGE_2990_PASSWORD]),
+    forAPerson: false,
   },
   {
     name: "stock_allocation_recompute_queue",
-    label: "Stock allocation recompute",
+    label: "Working out which stock goes to which order",
     // company-scope: a single GLOBAL row with no company column.
     query: sql`SELECT count(*) FILTER (WHERE state = 'PENDING')::int AS waiting,
                       count(*) FILTER (WHERE state = 'DEAD')::int AS failed,
@@ -185,15 +223,18 @@ export const QUEUES: Queue[] = [
                       NULL::timestamptz AS last_success_at
                  FROM scm.stock_allocation_recompute_queue`,
     close: null,
+    list: null,
+    setUp: null,
+    forAPerson: false,
   },
   {
     name: "scan_jobs",
-    label: "Document scans (OCR)",
+    label: "Reading scanned documents",
     // A scan is waiting while queued or running; its failure status is 'error'.
     // company-scope: system-wide counts for IT health, no row data returned.
     query: sql`SELECT (SELECT count(*)::int FROM scm.scan_jobs WHERE status IN ('queued', 'running')) AS waiting,
-                      (SELECT count(*)::int FROM scm.scan_jobs WHERE status = 'error' AND closed_at IS NULL
-                          AND review_state IS DISTINCT FROM 'discarded') AS failed,
+                      (SELECT count(*)::int FROM scm.scan_jobs WHERE ${SCAN_OPEN} AND ${isNew(sql`updated_at`)}) AS failed,
+                      (SELECT count(*)::int FROM scm.scan_jobs WHERE ${SCAN_OPEN} AND ${isOlder(sql`updated_at`)}) AS older,
                       0 AS refused,
                       (SELECT extract(epoch FROM now() - min(created_at))::int
                          FROM scm.scan_jobs WHERE status IN ('queued', 'running')) AS oldest_s,
@@ -201,10 +242,16 @@ export const QUEUES: Queue[] = [
                         ORDER BY created_at DESC LIMIT 1) AS last_success_at`,
     close: (through, userId) => sql`UPDATE scm.scan_jobs SET closed_at = now(), closed_by = ${userId}
                 WHERE status = 'error' AND closed_at IS NULL AND updated_at <= ${through}`,
+    list: sql`SELECT CASE document_type WHEN 'SO' THEN 'Order slip' WHEN 'PI' THEN 'Supplier invoice' WHEN 'GR' THEN 'Goods received note'
+                       ELSE 'Document' END || coalesce(', ' || so_doc_no, '') AS what, error AS reason, updated_at AS at
+                FROM scm.scan_jobs WHERE ${SCAN_OPEN}`,
+    setUp: null,
+    forAPerson: false,
   },
   {
     name: "connect_payment_pushes",
     label: "Customer payments from Houzs Connect",
+    // A person books these, so a payment waiting since any day still counts: none is "older".
     // needs_manual: the money is known but not on an order, and Finance enters it there. Nothing here changes a payment.
     // Houzs Connect may send a failed one again: if that fails too it is newer than its closing, and counts again.
     // company-scope: system-wide counts for IT health, no row data returned.
@@ -216,6 +263,11 @@ export const QUEUES: Queue[] = [
                  FROM scm.connect_payment_pushes`,
     close: (through, userId) => sql`UPDATE scm.connect_payment_pushes SET closed_at = now(), closed_by = ${userId}
                 WHERE status IN ('failed', 'needs_manual') AND (closed_at IS NULL OR closed_at < updated_at) AND updated_at <= ${through}`,
+    list: sql`SELECT coalesce('Order ' || so_doc_no, 'No order found') AS what, error AS reason, updated_at AS at
+                FROM scm.connect_payment_pushes
+               WHERE status IN ('failed', 'needs_manual') AND (closed_at IS NULL OR closed_at < updated_at)`,
+    setUp: null,
+    forAPerson: true,
   },
   {
     name: "connect_signals",
@@ -223,6 +275,9 @@ export const QUEUES: Queue[] = [
     // company-scope: system-wide counts for IT health, no row data returned.
     query: transferCounts(["connect_signal", "connect_case_received"]),
     close: (through, userId) => closeTransfers(["connect_signal", "connect_case_received"], through, userId),
+    list: null,
+    setUp: (env) => setUpOf([env.CONNECT_WEBHOOK_URL, env.CONNECT_WEBHOOK_KEY]),
+    forAPerson: false,
   },
   {
     name: "hris_clock",
@@ -236,6 +291,9 @@ export const QUEUES: Queue[] = [
                         ORDER BY started_at DESC LIMIT 1) AS last_success_at
                  FROM scm.transfer_log WHERE transfer = 'hris_clock' AND status IN ('failed', 'refused')`,
     close: (through, userId) => closeTransfers(["hris_clock"], through, userId),
+    list: null,
+    setUp: (env) => setUpOf([env.HRIS_ATTENDANCE_KEY]),
+    forAPerson: false,
   },
   {
     name: "mail_inbox",
@@ -253,6 +311,9 @@ export const QUEUES: Queue[] = [
                                        THEN m || jsonb_build_object('closed_at', now(), 'closed_by', ${userId}::bigint) ELSE m END)::text
                    FROM jsonb_array_elements(s.failed_messages::jsonb) m)
                 WHERE coalesce(s.failed_messages, '[]') <> '[]'`,
+    list: null,
+    setUp: null,
+    forAPerson: false,
   },
 ];
 
@@ -284,9 +345,11 @@ export type QueueRow =
       waiting: number;
       failed: number;
       refused: number;
+      older: number;
       oldest_waiting_min: number | null;
       last_success_at: string | null;
       closable: boolean;
+      listed: boolean;
       verdict: Verdict;
       reason: string;
     }
@@ -295,16 +358,20 @@ export type QueueRow =
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Every queue, each on its own: one that cannot be read says so. Left out: AutoCount while its switch is off. */
-export async function readQueues(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">): Promise<QueueRow[]> {
+export async function readQueues(db: DB, env: QueueEnv): Promise<QueueRow[]> {
   const syncOff = isAutoCountSyncDisabled(env);
   return Promise.all(
-    QUEUES.filter((q) => !(syncOff && q.name === "autocount_outbox")).map(async ({ name, label, query, close }): Promise<QueueRow> => {
+    QUEUES.filter((q) => !(syncOff && q.name === "autocount_outbox")).map(async ({ name, label, query, close, list, setUp, forAPerson }): Promise<QueueRow> => {
       try {
         const [r] = await db.execute<{
-          waiting: number; failed: number; refused: number; oldest_s: number | null; last_success_at: string | null;
+          waiting: number; failed: number; refused: number; older?: number; oldest_s: number | null; last_success_at: string | null;
         }>(query);
         const oldestWaitingMin = r.oldest_s == null ? null : Math.round(r.oldest_s / 60);
         const { waiting, failed, refused } = r;
+        const older = r.older ?? 0;
+        const judged = classifyQueue({ oldestWaitingMin, failed, refused, forAPerson });
+        const stoppedOnPurpose = name === "sync_command" && env.HOUZS_OWNS_2990 === "true";
+        const missing = setUp && setUpVerdict(setUp(env), r.last_success_at !== null && !stoppedOnPurpose);
         return {
           name,
           label,
@@ -312,10 +379,12 @@ export async function readQueues(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED
           waiting,
           failed,
           refused,
+          older,
           oldest_waiting_min: oldestWaitingMin,
           last_success_at: iso(r.last_success_at),
           closable: close !== null,
-          ...classifyQueue({ oldestWaitingMin, failed, refused }),
+          listed: list !== null,
+          ...(judged.verdict === "ok" && missing ? missing : judged),
         };
       } catch (e) {
         return { name, label, ok: false, error: errMsg(e) };
@@ -331,6 +400,23 @@ export async function closeQueueFailures(db: DB, name: string, throughIso: strin
   if (!close) return null;
   const r = await db.execute(close(throughIso, userId));
   return (r as unknown as { count: number }).count;
+}
+
+export const FAILURES_PAGE = 100;
+export type FailureItem = { what: string; reason: string | null; at: string | null; older: boolean };
+
+/** One page of the open failures of a queue, newest first, or null for a queue without a list. */
+export async function readQueueFailures(db: DB, name: string, offset: number): Promise<{ rows: FailureItem[]; more: boolean } | null> {
+  const list = QUEUES.find((q) => q.name === name)?.list;
+  if (!list) return null;
+  // company-scope: IT health list across companies: a type or document number with the reason, no name, phone or amount
+  const rows = [...await db.execute<{ what: string; reason: string | null; at: string; older: boolean }>(sql`
+    SELECT what, left(reason, 200) AS reason, at, ${isOlder(sql`at`)} AS older FROM (${list}) f
+     ORDER BY at DESC, what LIMIT ${FAILURES_PAGE + 1} OFFSET ${offset}`)];
+  return {
+    rows: rows.slice(0, FAILURES_PAGE).map((r) => ({ what: r.what, reason: scrubError(r.reason), at: iso(r.at), older: r.older })),
+    more: rows.length > FAILURES_PAGE,
+  };
 }
 
 export type OpenTransferItem = { queue: string; what: string; status: "failed" | "refused"; reason: string | null; at: string | null };

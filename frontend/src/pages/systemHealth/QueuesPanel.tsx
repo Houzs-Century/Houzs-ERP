@@ -7,12 +7,10 @@ import { useDialog } from "../../hooks/useDialog";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { api } from "../../api/client";
-import { cn, relativeTime } from "../../lib/utils";
+import { cn, formatDate, relativeTime } from "../../lib/utils";
 import { writeFailed } from "../../vendor/scm/lib/mutation-error";
+import { FailureList } from "./FailureList";
 import { StatusPill, type Verdict } from "./JobsPanel";
-
-const TH = "px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-brand text-ink-muted";
-const TD = "px-2 py-1.5 text-[12px] text-ink";
 
 type QueueRow =
   | {
@@ -22,9 +20,11 @@ type QueueRow =
       waiting: number;
       failed: number;
       refused: number;
+      older: number;
       oldest_waiting_min: number | null;
       last_success_at: string | null;
       closable: boolean;
+      listed: boolean;
       verdict: Verdict;
       reason: string;
     }
@@ -34,6 +34,7 @@ type QueuesPayload = {
   ok: boolean;
   error?: string;
   read_at: string;
+  failures_from: string;
   queues: QueueRow[];
   items: { ok: true; rows: OpenItem[] } | { ok: false; error: string };
   failed_slip_scans: { ok: true; count_7d: number } | { ok: false; error: string };
@@ -54,17 +55,18 @@ export function QueuesPanel() {
   const dialog = useDialog();
   const toast = useToast();
   const [closing, setClosing] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
   const rows = q.data?.queues ?? [];
   const items = q.data?.items;
   const slips = q.data?.failed_slip_scans;
   const mayClose = can("*");
 
   async function markDealtWith(r: Extract<QueueRow, { ok: true }>, through: string) {
-    const count = r.failed + r.refused;
+    const count = r.failed + r.refused + r.older;
     const yes = await dialog.confirm({
       title: "Mark as dealt with",
       message:
-        `${r.label}: ${count} not delivered. This only takes them off this list. Nothing is sent again and no record is changed. ` +
+        `${r.label}: ${count} not delivered${r.older > 0 ? `, of which ${r.older} older` : ""}. This only takes them off this list. Nothing is sent again and no record is changed. ` +
         (r.name === PAYMENTS
           ? "Do this only after Finance has checked that each payment is on its order."
           : "Do this only after each one has been checked."),
@@ -91,10 +93,10 @@ export function QueuesPanel() {
           Transfers and waiting queues
         </div>
         {slips && (
-          <span className={cn("text-[10.5px]", slips.ok && slips.count_7d > 0 ? "text-err" : "text-ink-muted")}>
+          <span className="text-[10.5px] text-ink-muted">
             {slips.ok
-              ? `Failed order-slip scans, 7 days: ${slips.count_7d}`
-              : `Failed order-slip scans: could not load (${slips.error})`}
+              ? `Order slips that could not be read, last 7 days: ${slips.count_7d}`
+              : `Order slips that could not be read: could not load (${slips.error})`}
           </span>
         )}
       </div>
@@ -106,66 +108,64 @@ export function QueuesPanel() {
           Could not load queues{q.data?.error ? `: ${q.data.error}` : q.error ? `: ${q.error}` : ""}.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border">
-              <tr>
-                <th className={TH}>Transfer</th>
-                <th className={TH}>Status</th>
-                <th className={TH}>Last success</th>
-                <th className={TH}>Waiting</th>
-                <th className={TH}>Oldest waiting</th>
-                <th className={TH}>Failed for good</th>
-                <th className={TH}>Refused</th>
-                {mayClose && <th className={TH} />}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.name} className="border-b border-border/60 last:border-0">
-                  <td className={TD}>{r.label}</td>
-                  {r.ok ? (
-                    <>
-                      <td className={TD}>
-                        <StatusPill verdict={r.verdict} title={r.reason} />
-                      </td>
-                      <td className={cn(TD, "text-ink-muted")} title={r.last_success_at ?? undefined}>
-                        {r.last_success_at ? relativeTime(r.last_success_at) : "Not measured"}
-                      </td>
-                      <td className={TD}>{r.waiting}</td>
-                      <td className={TD}>{fmtAge(r.oldest_waiting_min)}</td>
-                      <td className={cn(TD, r.failed > 0 && "font-semibold text-err")}>{r.failed}</td>
-                      <td className={cn(TD, r.refused > 0 && "font-semibold text-err")}>{r.refused}</td>
-                      {mayClose && (
-                        <td className={cn(TD, "text-right")}>
-                          {r.closable && r.failed + r.refused > 0 && q.data && (
-                            <Button
-                              variant="secondary"
-                              disabled={closing !== null}
-                              onClick={() => void markDealtWith(r, q.data!.read_at)}
-                            >
-                              {closing === r.name ? "Saving…" : "Mark as dealt with"}
-                            </Button>
-                          )}
-                        </td>
+        <div className="divide-y divide-border/60">
+          {rows.map((r) => (
+            <div key={r.name} className="py-2.5 first:pt-0 last:pb-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 text-[12.5px] font-semibold text-ink">{r.label}</div>
+                {r.ok && <StatusPill verdict={r.verdict} />}
+              </div>
+              {!r.ok ? (
+                <div className="text-[12px] text-err">Could not read: {r.error}</div>
+              ) : (
+                <>
+                  {r.verdict !== "ok" && r.verdict !== "off" && <div className="text-[11.5px] text-ink-secondary">{r.reason}</div>}
+                  <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-ink-muted">
+                    {r.verdict !== "off" && (
+                      <>
+                        <span title={r.last_success_at ?? undefined}>
+                          Last success: {r.last_success_at ? relativeTime(r.last_success_at) : "not measured"}
+                        </span>
+                        <span>
+                          Waiting: {r.waiting}
+                          {r.oldest_waiting_min != null && r.waiting > 0 ? ` (oldest ${fmtAge(r.oldest_waiting_min)})` : ""}
+                        </span>
+                        <span className={cn(r.failed > 0 && "font-semibold text-ink")}>Failed for good: {r.failed}</span>
+                        <span className={cn(r.refused > 0 && "font-semibold text-ink")}>
+                          {r.name === PAYMENTS ? "Waiting for Finance" : "Refused"}: {r.refused}
+                        </span>
+                      </>
+                    )}
+                    {r.older > 0 && q.data && <span>Older, before {formatDate(q.data.failures_from)}: {r.older}</span>}
+                  </div>
+                  {r.failed + r.refused + r.older > 0 && (r.listed || (mayClose && r.closable)) && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {r.listed && (
+                        <Button variant="secondary" className="h-8 px-3 text-[12px]" aria-expanded={open === r.name}
+                          onClick={() => setOpen(open === r.name ? null : r.name)}>
+                          {open === r.name ? "Hide list" : "Show list"}
+                        </Button>
                       )}
-                    </>
-                  ) : (
-                    <td className={cn(TD, "text-err")} colSpan={mayClose ? 7 : 6}>
-                      Could not read: {r.error}
-                    </td>
+                      {mayClose && r.closable && q.data && (
+                        <Button variant="secondary" className="h-8 px-3 text-[12px]" disabled={closing !== null}
+                          onClick={() => void markDealtWith(r, q.data!.read_at)}>
+                          {closing === r.name ? "Saving…" : "Mark as dealt with"}
+                        </Button>
+                      )}
+                    </div>
                   )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  {open === r.name && <FailureList name={r.name} label={r.label} />}
+                </>
+              )}
+            </div>
+          ))}
         </div>
       )}
 
       {items && !items.ok && <div className="mt-4 text-[12px] text-err">Could not load the refused records: {items.error}</div>}
       {items?.ok && items.rows.length > 0 && (
         <div className="mt-4 border-t border-border pt-3">
-          <div className="mb-2 text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Not taken by the other system</div>
+          <div className="mb-2 text-[10px] font-semibold uppercase tracking-brand text-ink-muted">Records the other system did not take</div>
           <ul className="space-y-1.5">
             {items.rows.map((i) => (
               <li key={`${i.queue} ${i.what}`} className="text-[12px] text-ink">

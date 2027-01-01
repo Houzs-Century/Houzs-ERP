@@ -54,9 +54,11 @@ const queue = (over: Partial<Extract<QueueRow, { ok: true }>>): QueueRow => ({
   waiting: 0,
   failed: 0,
   refused: 0,
+  older: 0,
   oldest_waiting_min: null,
   last_success_at: null,
   closable: true,
+  listed: false,
   verdict: "ok",
   reason: "",
   ...over,
@@ -92,6 +94,10 @@ describe("emailCheck", () => {
     ).toMatchObject({ status: "warning", value: "7", summary: "Oldest waiting item is 45 min old" });
   });
 
+  it("names older failures without a warning", () => {
+    expect(emailCheck(outbox({ older: 1800 }), true)).toMatchObject({ status: "ok", summary: "0 waiting, 0 failed for good, 1800 older" });
+  });
+
   it("says when the outbox could not be read", () => {
     expect(emailCheck({ name: "email_outbox", label: "Email outbox", ok: false, error: "boom" }, true)).toMatchObject({ status: "critical", summary: "Could not be checked." });
     expect(emailCheck(undefined, true).status).toBe("critical");
@@ -120,6 +126,10 @@ describe("queuesCheck", () => {
       queue({ waiting: 3 }),
     ]);
     expect(c).toMatchObject({ status: "ok", summary: "3 waiting across 1 queue" });
+  });
+
+  it("counts neither a transfer that was never set up nor older failures", () => {
+    expect(queuesCheck([queue({ verdict: "off", reason: "Not set up" }), queue({ older: 1800 })])).toMatchObject({ status: "ok" });
   });
 
   it("turns red for a critical or unreadable queue", () => {
@@ -288,8 +298,8 @@ describe("servicesCheck", () => {
     ]).status).toBe("ok");
   });
   it("says why a service judged without counting sends needs a look", () => {
-    const quiet = row({ key: "gps_itrack", name: "Lorry GPS (iTrack)", status: "warning", attempts_24h: null, failures_24h: null, note: "no lorry has sent a position for 4 working hours" });
-    expect(servicesCheck([quiet])).toMatchObject({ status: "warning", summary: "Lorry GPS (iTrack): no lorry has sent a position for 4 working hours" });
+    const quiet = row({ key: "gps_itrack", name: "Lorry GPS (iTrack)", status: "warning", attempts_24h: null, failures_24h: null, note: "No lorry has sent a position for 4 working hours" });
+    expect(servicesCheck([quiet])).toMatchObject({ status: "warning", summary: "Lorry GPS (iTrack): No lorry has sent a position for 4 working hours" });
   });
 });
 
@@ -297,12 +307,12 @@ describe("githubCheckCards", () => {
   const reading = (over: Record<string, unknown>, file: string) => ({
     read_at: new Date(NOW).toISOString(),
     checks: GITHUB_CHECKS.map((c) => ({
-      file: c.file, read: true, last_run_at: new Date(NOW - 3_600_000).toISOString(), last_result: "success",
-      last_good_at: new Date(NOW - 3_600_000).toISOString(), ...(c.file === file ? over : {}),
+      key: c.key, read: true, set_up: "all" as const, last_run_at: new Date(NOW - 3_600_000).toISOString(), last_result: "success",
+      last_good_at: new Date(NOW - 3_600_000).toISOString(), ...(c.key === file ? over : {}),
     })),
   });
   const cards = (over: Record<string, unknown>, file = "nightly-db-backup.yml") =>
-    Object.fromEntries(githubCheckCards(githubCheckRows(reading(over, file), NOW)).map((c) => [c.key, c]));
+    Object.fromEntries(githubCheckCards(githubCheckRows(reading(over, file), true, NOW)).map((c) => [c.key, c]));
 
   it("is green only when a copy was really stored", () => {
     expect(cards({}).backup).toMatchObject({ status: "ok", value: "Stored" });
@@ -312,9 +322,18 @@ describe("githubCheckCards", () => {
   });
 
   it("calls what was not read not measured, never OK", () => {
-    const [backup, checks] = githubCheckCards(githubCheckRows(null, NOW));
+    const [backup, checks] = githubCheckCards(githubCheckRows(reading({}, ""), true, NOW + 86_400_000));
     expect(backup).toMatchObject({ status: "warning", value: "Not measured" });
     expect(checks).toMatchObject({ status: "warning", value: "Not measured" });
+  });
+
+  it("a copy or a comparison that was never set up is off, so the report stays good and the other checks are not touched", () => {
+    const never = { set_up: "none", last_good_at: null };
+    expect(cards(never).backup).toMatchObject({ status: "off", value: "Not set up" });
+    expect(cards(never, "2990-amendments").github_checks).toMatchObject({ status: "ok", summary: `${GITHUB_CHECKS.length - 2} checks passed on time` });
+    const both = githubCheckCards(githubCheckRows(null, false, NOW));
+    expect(both.map((c) => [c.status, c.value])).toEqual([["off", "Not set up"], ["off", "Not set up"]]);
+    expect(buildHealthReport({ nowMs: NOW, db: { ok: true, latency_ms: 1 }, checks: both, problems: [], counts: {} }).ok).toBe(true);
   });
 
   it("names a check that failed", () => {
@@ -411,8 +430,8 @@ describe("sendHealthReportToHub", () => {
       "email:critical",
       "queues:critical",
       "jobs:critical",
-      "backup:warning",
-      "github_checks:warning",
+      "backup:off",
+      "github_checks:off",
       "ai:critical",
       "crashes:warning",
       "logins:warning",

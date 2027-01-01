@@ -2,12 +2,13 @@ import { Hono } from "hono";
 import { sql } from "drizzle-orm";
 import type { Env } from "../types";
 import { getDb } from "../db/client";
-import { closeQueueFailures, readJobs, readOpenTransferItems, readQueues, type OpenTransferItem } from "../services/healthMeasures";
+import { closeQueueFailures, readJobs, readOpenTransferItems, readQueueFailures, readQueues, type OpenTransferItem } from "../services/healthMeasures";
 import { githubCheckRows, storedGithubReading } from "../services/githubChecks";
 import { requirePermission } from "../middleware/auth";
 import { HEALTH_HUB_JOB } from "../services/healthHub";
 import { hubTarget } from "../services/itHub";
 import { scrubError } from "../services/serviceHealth";
+import { FAILURES_FROM } from "../services/jobHealth";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -53,7 +54,20 @@ app.get("/queues", async (c) => {
     failedSlipScans = { ok: false, error: errMsg(e) };
   }
 
-  return c.json({ ok: true, read_at: readAt, queues, items, failed_slip_scans: failedSlipScans });
+  return c.json({ ok: true, read_at: readAt, failures_from: FAILURES_FROM, queues, items, failed_slip_scans: failedSlipScans });
+});
+
+app.get("/queues/:name/failures", async (c) => {
+  const offset = Number(c.req.query("offset") ?? "0");
+  if (!Number.isSafeInteger(offset) || offset < 0) return c.json({ error: "Reload the page and try again." }, 400);
+  try {
+    const page = await readQueueFailures(getDb(c.env), c.req.param("name"), offset);
+    if (page === null) return c.json({ error: "There is no list for this one." }, 404);
+    return c.json({ ok: true, ...page });
+  } catch (e) {
+    console.error("[system-health] list failures", e);
+    return c.json({ error: "Could not load the list. Please try again." }, 500);
+  }
 });
 
 app.post("/queues/:name/close", requirePermission("*"), async (c) => {
@@ -74,7 +88,7 @@ app.post("/queues/:name/close", requirePermission("*"), async (c) => {
 app.get("/github-checks", async (c) => {
   try {
     const reading = await storedGithubReading(c.env);
-    return c.json({ ok: true, read_at: reading?.read_at ?? null, data: githubCheckRows(reading, Date.now()) });
+    return c.json({ ok: true, read_at: reading?.read_at ?? null, data: githubCheckRows(reading, !!c.env.GITHUB_TOKEN, Date.now()) });
   } catch (e) {
     return c.json({ ok: false, error: errMsg(e), read_at: null, data: [] });
   }

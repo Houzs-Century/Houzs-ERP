@@ -4,12 +4,13 @@ import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { todayMyt } from "../scm/lib/my-time";
 import { scrubError, serviceVerdict } from "../services/serviceHealth";
+import { FAILURES_FROM, setUpOf, setUpVerdict, type SetUp } from "../services/jobHealth";
 import { aiServiceQuery, connectServiceQuery } from "../services/healthMeasures";
 import { readHolidayToday, workingDay, type WorkingDay } from "../services/workingDay";
 import { MAIL_SYNC_LATE_MINUTES, inboundStoppedSince } from "../lib/mail-sync-state";
 
 
-type Status = "ok" | "warning" | "critical" | "not_tracked" | "not_tracked_yet" | "unknown";
+type Status = "ok" | "warning" | "critical" | "not_set_up" | "not_tracked_yet" | "unknown";
 
 export type ServiceRow = {
   key: string;
@@ -45,6 +46,15 @@ const empty = (key: string, name: string): ServiceRow => ({
   attempts_24h: null, failures_24h: null,
 });
 
+/** Missing settings say more than the sends do. The send counts are dropped, so the row is judged by its note. */
+function withSetUp(row: ServiceRow, setUp: SetUp): ServiceRow {
+  const missing = row.ok ? setUpVerdict(setUp, row.last_success_at !== null) : null;
+  if (!missing) return row;
+  return { ...row, status: missing.verdict === "off" ? "not_set_up" : "warning", note: missing.reason, attempts_24h: null, failures_24h: null };
+}
+
+const sinceFrom = (at: string | null) => (at !== null && Date.parse(at) >= Date.parse(FAILURES_FROM) ? at : null);
+
 type PgError = { code?: string; message?: string; cause?: { code?: string; message?: string } };
 
 const isMissingTable = (e: PgError | null): boolean =>
@@ -68,7 +78,7 @@ async function measure(
     const v = serviceVerdict(
       {
         lastSuccessAt: row.last_success_at,
-        lastFailureAt: row.last_failure_at,
+        lastFailureAt: sinceFrom(row.last_failure_at),
         attempts24h: row.attempts_24h,
         failures24h: row.failures_24h,
       },
@@ -109,16 +119,17 @@ export function gpsNewestQuery(vendor: GpsVendor): SQL {
       ORDER BY recorded_at DESC LIMIT 1`;
 }
 
-async function gpsRow(db: DB, vendor: GpsVendor, setUp: boolean, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
+async function gpsRow(db: DB, vendor: GpsVendor, setUp: SetUp, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
   const row = empty(`gps_${vendor}`, GPS_NAMES[vendor]);
-  if (!setUp) return { ...row, status: "not_tracked", note: "Not set up" };
+  if (setUp === "none") return { ...row, status: "not_set_up", note: "Not set up" };
   try {
     const day = workingDay(nowMs, await holiday());
     const [newest] = await db.execute<{ recorded_at: unknown }>(gpsNewestQuery(vendor));
     row.last_success_at = iso((newest as { recorded_at: unknown } | undefined)?.recorded_at);
     const quiet = gpsQuiet(row.last_success_at, day, nowMs);
     row.status = quiet ? "warning" : "ok";
-    row.note = quiet ? `no lorry has sent a position for ${GPS_QUIET_HOURS} working hours` : null;
+    row.note = quiet ? `No lorry has sent a position for ${GPS_QUIET_HOURS} working hours` : null;
+    return withSetUp(row, setUp);
   } catch (e) {
     row.ok = false;
     row.error = scrubError((e as Error).message) ?? "query failed";
@@ -147,7 +158,9 @@ async function mailRow(db: DB, nowMs: number): Promise<ServiceRow> {
   return row;
 }
 
-type ServiceEnv = Pick<Env, "VELOCITY_REFRESH_TOKEN" | "VELOCITY_CUSTOMER_ID" | "ITRACK_ACCOUNT" | "ITRACK_PASSWORD">;
+type ServiceEnv = Pick<Env,
+  | "VELOCITY_REFRESH_TOKEN" | "VELOCITY_CUSTOMER_ID" | "ITRACK_ACCOUNT" | "ITRACK_PASSWORD" | "CONNECT_WEBHOOK_URL" | "CONNECT_WEBHOOK_KEY"
+  | "APNS_TEAM_ID" | "APNS_KEY_ID" | "APNS_PRIVATE_KEY">;
 
 /** One verdict row per outside service, as GET /services returns them. */
 export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Promise<ServiceRow[]> {
@@ -155,6 +168,7 @@ export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Prom
   const holiday = () => (holidayRead ??= readHolidayToday(db, nowMs));
   const cutoff = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
   const pushCutoffDay = todayMyt(-1);
+  const connect = setUpOf([env.CONNECT_WEBHOOK_URL, env.CONNECT_WEBHOOK_KEY]);
 
   const services = await Promise.all([
     measure(db, "email", "Email (Resend)",
@@ -168,9 +182,9 @@ export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Prom
             count(*) FILTER (WHERE status = 'error' AND created_at >= ${cutoff})::int AS failures_24h
           FROM email_log`),
 
-    measure(db, "whatsapp", "WhatsApp to customers (Houzs Connect)", connectServiceQuery("messages", cutoff)),
+    measure(db, "whatsapp", "WhatsApp to customers (Houzs Connect)", connectServiceQuery("messages", cutoff)).then((r) => withSetUp(r, connect)),
 
-    measure(db, "connect_contacts", "Contacts copied to Houzs Connect", connectServiceQuery("contacts", cutoff)),
+    measure(db, "connect_contacts", "Contacts copied to Houzs Connect", connectServiceQuery("contacts", cutoff)).then((r) => withSetUp(r, connect)),
 
     // company-scope: system-wide IT health aggregate over push_devices
     measure(db, "push", "iPhone notifications (APNs)",
@@ -188,7 +202,7 @@ export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Prom
           const n = Number(a.devices_with_error ?? 0);
           return n > 0 ? `${n} device(s) carry an untimed send error` : null;
         },
-      }),
+      }).then((r) => withSetUp(r, setUpOf([env.APNS_TEAM_ID, env.APNS_KEY_ID, env.APNS_PRIVATE_KEY]))),
 
     measure(db, "venture_portal", "Venture Portal",
       // company-scope: system-wide IT health aggregates plus one scrubbed error string
@@ -208,8 +222,8 @@ export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Prom
       { missingTable: "AI calls are not recorded yet." }),
 
     mailRow(db, nowMs),
-    gpsRow(db, "velocity", !!(env.VELOCITY_REFRESH_TOKEN && env.VELOCITY_CUSTOMER_ID), holiday, nowMs),
-    gpsRow(db, "itrack", !!(env.ITRACK_ACCOUNT && env.ITRACK_PASSWORD), holiday, nowMs),
+    gpsRow(db, "velocity", setUpOf([env.VELOCITY_REFRESH_TOKEN]), holiday, nowMs),
+    gpsRow(db, "itrack", setUpOf([env.ITRACK_ACCOUNT, env.ITRACK_PASSWORD]), holiday, nowMs),
   ]);
 
   return services;

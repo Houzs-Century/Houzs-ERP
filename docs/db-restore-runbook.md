@@ -16,9 +16,11 @@ GitHub machine before it is sent anywhere. Someone who stole the R2 password
 would get only scrambled bytes; opening a copy needs the owner's private key,
 which never leaves the owner.
 
-**Until setup is done, there is no backup, and it shows red.** The job fails with
-`no backup was stored: <names> missing` and reads nothing. System Health shows
-"Nightly copy of the database" in red until a night's copy is really stored.
+**Until setup is done, there is no backup.** While none of the settings of
+Part 1 is there, the job copies nothing and its run summary says "Not set up,
+nothing stored". System Health shows "Nightly copy of the database" as "Not set
+up", without an alarm. With only some of the settings there, it is a warning.
+Once all are there, a night that fails or stores nothing is red.
 
 The job: `.github/workflows/nightly-db-backup.yml`. The check that stops
 anyone removing the lock: `scripts/check-workflow-dump-artifacts.mjs`.

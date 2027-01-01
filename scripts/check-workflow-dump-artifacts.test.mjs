@@ -91,19 +91,36 @@ const ALL = {
   BACKUP_R2_SECRET_ACCESS_KEY: "x", BACKUP_R2_BUCKET: "x", BACKUP_PUBKEY: "x",
 };
 
-test("no secrets set: the run fails and names what is missing, every later step skipped", { skip: process.platform === "win32" }, () => {
+const onPosix = { skip: process.platform === "win32" };
+const stepNamed = (name) => backupWf.split("\n      - ").find((s) => s.startsWith(`name: ${name}\n`)) ?? "";
+
+test("never set up: the run says so, fails nothing, and the job that copies the database is skipped", onPosix, () => {
   const r = runConfigStep({ DATABASE_URL: "x" });
-  assert.equal(r.status, 1);
-  assert.equal(r.stdout.trim(), "::error::no backup was stored: BACKUP_R2_ACCOUNT_ID BACKUP_R2_ACCESS_KEY_ID BACKUP_R2_SECRET_ACCESS_KEY BACKUP_R2_BUCKET BACKUP_PUBKEY missing");
-  assert.equal(r.output.trim(), "configured=false");
-  const later = backupWf.split("\n      - ").slice(2);
-  assert.ok(later.length >= 6);
-  for (const step of later) assert.match(step, /if: steps\.cfg\.outputs\.configured == 'true'/);
+  assert.deepEqual([r.status, r.stdout.trim(), r.output.trim()], [0, "", "state=none"]);
+  assert.match(stepNamed("Not set up, nothing stored"), /if: steps\.cfg\.outputs\.state == 'none'\n[\s\S]*GITHUB_STEP_SUMMARY/);
+  assert.match(backupWf, /\n  backup:\n    needs: settings\n    if: needs\.settings\.outputs\.state == 'ready'\n/);
+  assert.ok(backupWf.indexOf("pg_dump \"$DATABASE_URL\"") > backupWf.indexOf("\n  backup:\n"));
 });
 
-test("all secrets set: configured, nothing printed", { skip: process.platform === "win32" }, () => {
+test("partly set up: a warning names what is missing", onPosix, () => {
+  const { BACKUP_PUBKEY: _key, ...some } = ALL;
+  const r = runConfigStep(some);
+  assert.deepEqual([r.status, r.output.trim()], [0, "state=part"]);
+  assert.equal(r.stdout.trim(), "::warning::the backup is only partly set up, nothing stored: BACKUP_PUBKEY missing");
+  assert.equal(runConfigStep({ ...ALL, DATABASE_URL: "" }).output.trim(), "state=part");
+  assert.match(stepNamed("Only partly set up, nothing stored"), /if: steps\.cfg\.outputs\.state == 'part'\n[\s\S]*GITHUB_STEP_SUMMARY/);
+});
+
+test("all secrets set: ready, nothing printed", onPosix, () => {
   const r = runConfigStep(ALL);
-  assert.equal(r.status, 0);
-  assert.equal(r.stdout.trim(), "");
-  assert.equal(r.output.trim(), "configured=true");
+  assert.deepEqual([r.status, r.stdout.trim(), r.output.trim()], [0, "", "state=ready"]);
+});
+
+test("the steps System Health reads by name exist in the two workflows", () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const code = fs.readFileSync(path.join(root, "backend/src/services/githubChecks.ts"), "utf8");
+  const named = (c) => new RegExp(`export const ${c} = "([^"]+)"`).exec(code)[1];
+  for (const c of ["BACKUP_UPLOAD_STEP", "BACKUP_NOT_SET_UP_STEP", "BACKUP_PARTLY_SET_UP_STEP"]) assert.ok(backupWf.includes(`- name: ${named(c)}\n`), c);
+  const mirror = fs.readFileSync(path.join(root, ".github/workflows/mirror-sentinel.yml"), "utf8");
+  assert.ok(mirror.includes(`- name: ${named("AMENDMENTS_STEP")}\n        if: env.COMPARES_ORDER_CHANGES == 'true'\n`));
 });

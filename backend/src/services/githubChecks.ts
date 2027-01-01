@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import type { Verdict } from "./jobHealth";
+import { setUpVerdict, type SetUp, type Verdict } from "./jobHealth";
 
 const KV_KEY = "health:github-checks";
 const TIMEOUT_MS = 10_000;
@@ -9,21 +9,29 @@ export const READING_MAX_AGE_MS = 3 * HOUR_MS;
 export const BACKUP_FILE = "nightly-db-backup.yml";
 export const BACKUP_UPLOAD_STEP = "Upload the encrypted files to R2";
 
+export const BACKUP_NOT_SET_UP_STEP = "Not set up, nothing stored";
+export const BACKUP_PARTLY_SET_UP_STEP = "Only partly set up, nothing stored";
+export const MIRROR_FILE = "mirror-sentinel.yml";
+export const AMENDMENTS_KEY = "2990-amendments";
+export const AMENDMENTS_STEP = "Compare the 2990 order changes";
+
 /** The daily and hourly checks that run on GitHub. lateAfterH allows for GitHub starting scheduled work hours late. */
-export const GITHUB_CHECKS: ReadonlyArray<{ file: string; label: string; lateAfterH: number }> = [
-  { file: BACKUP_FILE, label: "Nightly copy of the database", lateAfterH: 36 },
-  { file: "mirror-sentinel.yml", label: "2990 orders match between the two systems", lateAfterH: 24 },
-  { file: "do-link-sentinel.yml", label: "Delivery orders keep their sales order", lateAfterH: 24 },
-  { file: "check-2990-retail-price-sentinel.yml", label: "2990 selling prices", lateAfterH: 36 },
-  { file: "check-do-out-unconsumed-lot.yml", label: "Delivered goods left the stock", lateAfterH: 36 },
-  { file: "diag-po-receipt-drift.yml", label: "Received quantity on purchase orders", lateAfterH: 36 },
-  { file: "nightly-restamp-so-cost.yml", label: "Product cost on sales orders", lateAfterH: 36 },
-  { file: "pos2990-vendor-drift.yml", label: "2990 commission rules", lateAfterH: 36 },
+export const GITHUB_CHECKS: ReadonlyArray<{ key: string; file: string; label: string; lateAfterH: number }> = [
+  { key: BACKUP_FILE, file: BACKUP_FILE, label: "Nightly copy of the database", lateAfterH: 36 },
+  { key: MIRROR_FILE, file: MIRROR_FILE, label: "2990 orders match between the two systems", lateAfterH: 24 },
+  { key: AMENDMENTS_KEY, file: MIRROR_FILE, label: "2990 order changes match between the two systems", lateAfterH: 24 },
+  { key: "do-link-sentinel.yml", file: "do-link-sentinel.yml", label: "Delivery orders keep their sales order", lateAfterH: 24 },
+  { key: "check-2990-retail-price-sentinel.yml", file: "check-2990-retail-price-sentinel.yml", label: "2990 selling prices", lateAfterH: 36 },
+  { key: "check-do-out-unconsumed-lot.yml", file: "check-do-out-unconsumed-lot.yml", label: "Delivered goods left the stock", lateAfterH: 36 },
+  { key: "diag-po-receipt-drift.yml", file: "diag-po-receipt-drift.yml", label: "Received quantity on purchase orders", lateAfterH: 36 },
+  { key: "nightly-restamp-so-cost.yml", file: "nightly-restamp-so-cost.yml", label: "Product cost on sales orders", lateAfterH: 36 },
+  { key: "pos2990-vendor-drift.yml", file: "pos2990-vendor-drift.yml", label: "2990 commission rules", lateAfterH: 36 },
 ];
 
 export type CheckReading = {
-  file: string;
+  key: string;
   read: boolean;
+  set_up: SetUp;
   last_run_at: string | null;
   last_result: string | null;
   last_good_at: string | null;
@@ -32,7 +40,7 @@ export type CheckReading = {
 export type GithubReading = { read_at: string; checks: CheckReading[] };
 
 export type GithubCheckRow = {
-  file: string;
+  key: string;
   label: string;
   last_run_at: string | null;
   last_good_at: string | null;
@@ -61,30 +69,52 @@ async function github<T>(env: Env, path: string, fetchFn: typeof fetch): Promise
   }
 }
 
-async function copyStored(env: Env, runId: number, fetchFn: typeof fetch): Promise<boolean | null> {
-  const r = await github<{ jobs: Array<{ steps?: Array<{ name: string; conclusion: string | null }> }> }>(env, `runs/${runId}/jobs`, fetchFn);
-  if (!r) return null;
-  return r.jobs.some((j) => (j.steps ?? []).some((s) => s.name === BACKUP_UPLOAD_STEP && s.conclusion === "success"));
+type Step = { name: string; conclusion: string | null };
+
+async function stepsOf(env: Env, runId: number, fetchFn: typeof fetch): Promise<Step[] | null> {
+  const r = await github<{ jobs: Array<{ steps?: Step[] }> }>(env, `runs/${runId}/jobs`, fetchFn);
+  return r && r.jobs.flatMap((j) => j.steps ?? []);
 }
 
-async function readCheck(env: Env, file: string, before: CheckReading | undefined, fetchFn: typeof fetch): Promise<CheckReading> {
-  const unread: CheckReading = { file, read: false, last_run_at: null, last_result: null, last_good_at: before?.last_good_at ?? null };
-  const r = await github<{ workflow_runs: Run[] }>(env, `workflows/${file}/runs?status=completed&branch=main&per_page=10`, fetchFn);
+/** Pure: what the steps of one backup run say. A run from before the two "set up" steps existed skipped the upload and
+ *  finished green when its settings were missing. */
+export function backupRun(steps: Step[], conclusion: string | null): { stored: boolean; setUp: SetUp } {
+  const ended = (name: string) => steps.find((s) => s.name === name)?.conclusion ?? null;
+  if (ended(BACKUP_UPLOAD_STEP) === "success") return { stored: true, setUp: "all" };
+  if (ended(BACKUP_PARTLY_SET_UP_STEP) === "success") return { stored: false, setUp: "part" };
+  const skippedGreen = conclusion === "success" && ended(BACKUP_UPLOAD_STEP) === "skipped";
+  return { stored: false, setUp: ended(BACKUP_NOT_SET_UP_STEP) === "success" || skippedGreen ? "none" : "all" };
+}
+
+async function readCheck(env: Env, of: (typeof GITHUB_CHECKS)[number], before: CheckReading | undefined, fetchFn: typeof fetch): Promise<CheckReading> {
+  const known = before?.last_good_at ?? null;
+  const unread: CheckReading = { key: of.key, read: false, set_up: "all", last_run_at: null, last_result: null, last_good_at: known };
+  const r = await github<{ workflow_runs: Run[] }>(env, `workflows/${of.file}/runs?status=completed&branch=main&per_page=10`, fetchFn);
   if (!r) return unread;
   const runs = r.workflow_runs.filter((x) => x.conclusion !== "cancelled" && x.conclusion !== "skipped");
   const last = runs.at(0);
   const good = runs.find((x) => x.conclusion === "success");
-  let lastResult = last?.conclusion ?? null;
-  let goodAt = good?.created_at ?? before?.last_good_at ?? null;
-  if (file === BACKUP_FILE && good) {
-    const stored = await copyStored(env, good.id, fetchFn);
-    if (stored === null) return unread;
-    if (!stored) {
-      goodAt = before?.last_good_at ?? null;
-      if (good === last) lastResult = "nothing_stored";
-    }
+  const reading: CheckReading = {
+    ...unread, read: true, last_run_at: last?.created_at ?? null, last_result: last?.conclusion ?? null, last_good_at: good?.created_at ?? known,
+  };
+  if (!last || (of.key !== BACKUP_FILE && of.key !== AMENDMENTS_KEY)) return reading;
+
+  const steps = await stepsOf(env, last.id, fetchFn);
+  if (steps === null) return unread;
+  if (of.key === AMENDMENTS_KEY) {
+    const compared = steps.some((s) => s.name === AMENDMENTS_STEP && s.conclusion === "success");
+    return { ...reading, set_up: compared ? "all" : "none", last_good_at: compared && last.conclusion === "success" ? last.created_at : known };
   }
-  return { file, read: true, last_run_at: last?.created_at ?? null, last_result: lastResult, last_good_at: goodAt };
+  const newest = backupRun(steps, last.conclusion);
+  if (newest.stored) return { ...reading, last_good_at: last.created_at };
+  const green = good && good !== last ? await stepsOf(env, good.id, fetchFn) : [];
+  if (green === null) return unread;
+  return {
+    ...reading,
+    set_up: newest.setUp,
+    last_result: last.conclusion === "success" ? "nothing_stored" : last.conclusion,
+    last_good_at: good && backupRun(green, good.conclusion).stored ? good.created_at : known,
+  };
 }
 
 /** The 30-minute job: asks GitHub how each check went and keeps one small note, so no screen asks GitHub itself. */
@@ -92,7 +122,7 @@ export async function readGithubChecks(env: Env, nowMs: number, fetchFn: typeof 
   if (!env.GITHUB_TOKEN || !env.SESSION_CACHE) return { skipped: true };
   const before = await env.SESSION_CACHE.get<GithubReading>(KV_KEY, "json");
   const checks = await Promise.all(
-    GITHUB_CHECKS.map((c) => readCheck(env, c.file, before?.checks.find((b) => b.file === c.file), fetchFn)),
+    GITHUB_CHECKS.map((c) => readCheck(env, c, before?.checks.find((b) => b.key === c.key), fetchFn)),
   );
   const read = checks.filter((c) => c.read).length;
   if (read === 0) throw new Error("GitHub did not answer for any of the checks");
@@ -107,8 +137,14 @@ export async function storedGithubReading(env: Pick<Env, "SESSION_CACHE">): Prom
 const hoursAgo = (iso: string, nowMs: number) => Math.round((nowMs - Date.parse(iso)) / HOUR_MS);
 
 function judge(of: (typeof GITHUB_CHECKS)[number], c: CheckReading, nowMs: number): { verdict: Verdict; reason: string } {
-  const backup = of.file === BACKUP_FILE;
+  const backup = of.key === BACKUP_FILE;
   const bad: Verdict = backup ? "critical" : "warning";
+  const missing = setUpVerdict(c.set_up, c.last_good_at !== null);
+  if (missing) {
+    if (!backup) return missing;
+    const lost = c.set_up === "none" && c.last_good_at !== null;
+    return { verdict: lost ? "critical" : missing.verdict, reason: `${missing.reason}. No copy is stored` };
+  }
   if (c.last_result === "nothing_stored") return { verdict: bad, reason: "The last run stored no copy" };
   if (c.last_result !== "success") {
     return { verdict: bad, reason: c.last_result === null ? "No finished run found" : backup ? "The last run failed, so no copy was stored" : "The last run failed or found a difference" };
@@ -118,19 +154,23 @@ function judge(of: (typeof GITHUB_CHECKS)[number], c: CheckReading, nowMs: numbe
   return { verdict: "ok", reason: "" };
 }
 
-/** Pure: one row per check. What GitHub did not tell us reads "Not measured", never as a good result. */
-export function githubCheckRows(reading: GithubReading | null, nowMs: number): GithubCheckRow[] {
+/** Pure: one row per check. What GitHub did not tell us reads "Not measured", never as a good result. Without a GitHub key,
+ *  or before the first reading, there is nothing to judge yet; if that first reading fails, its own job says so. */
+export function githubCheckRows(reading: GithubReading | null, hasKey: boolean, nowMs: number): GithubCheckRow[] {
   const fresh = reading !== null && nowMs - Date.parse(reading.read_at) <= READING_MAX_AGE_MS;
   return GITHUB_CHECKS.map((of) => {
-    const c = reading?.checks.find((x) => x.file === of.file);
+    const c = reading?.checks.find((x) => x.key === of.key);
     const measured = fresh && c?.read === true;
+    const blank = reading !== null
+      ? { verdict: "warning" as const, reason: "Not measured" }
+      : { verdict: "off" as const, reason: hasKey ? "The first reading comes within 30 minutes" : "Not set up: the system has no key to ask GitHub" };
     return {
-      file: of.file,
+      key: of.key,
       label: of.label,
       last_run_at: c?.last_run_at ?? null,
       last_good_at: c?.last_good_at ?? null,
       measured,
-      ...(measured ? judge(of, c, nowMs) : { verdict: "warning" as const, reason: "Not measured" }),
+      ...(measured ? judge(of, c, nowMs) : blank),
     };
   });
 }

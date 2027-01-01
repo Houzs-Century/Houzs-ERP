@@ -1,5 +1,28 @@
 
-export type Verdict = "ok" | "warning" | "critical";
+/** "off": never set up, so there is nothing to judge. It is not a warning and never an alarm. */
+export type Verdict = "ok" | "warning" | "critical" | "off";
+
+/** Items given up before this moment are older than the lights: they are listed on their own and turn nothing yellow. */
+export const FAILURES_FROM = "2027-01-01T00:00:00+08:00";
+
+export type SetUp = "all" | "part" | "none";
+
+/** How much of what a feature needs is there. */
+export function setUpOf(values: Array<string | undefined>): SetUp {
+  const there = values.filter((v) => (v ?? "").trim() !== "").length;
+  if (there === 0) return "none";
+  return there === values.length ? "all" : "part";
+}
+
+/** What missing settings mean, or null when all are there. Never used and not set up is not a fault; a feature that worked
+ *  before and lost its settings is. */
+export function setUpVerdict(setUp: SetUp, everWorked: boolean): { verdict: Verdict; reason: string } | null {
+  if (setUp === "all") return null;
+  if (setUp === "part") return { verdict: "warning", reason: "Only partly set up: some settings are missing" };
+  return everWorked
+    ? { verdict: "warning", reason: "It worked before, but its settings are now missing" }
+    : { verdict: "off", reason: "Not set up" };
+}
 
 const DAY = 24 * 60;
 
@@ -170,19 +193,20 @@ export function classifyJob(f: JobFacts): { verdict: Verdict; reason: string } {
   return { verdict: "ok", reason: "" };
 }
 
-/** Failed and refused items count until they are delivered or a person marks them as dealt with. */
-export function classifyQueue(q: { oldestWaitingMin: number | null; failed: number; refused: number }): {
+/** Failed and refused items count until they are delivered or a person marks them as dealt with. `forAPerson`: the items wait
+ *  for somebody to handle them, which is work and not a fault, so never more than a warning. */
+export function classifyQueue(q: { oldestWaitingMin: number | null; failed: number; refused: number; forAPerson: boolean }): {
   verdict: Verdict;
   reason: string;
 } {
   const age = q.oldestWaitingMin ?? 0;
   const open = [
     q.failed > 0 ? `${q.failed} failed for good` : "",
-    q.refused > 0 ? `${q.refused} refused` : "",
+    q.refused > 0 ? `${q.refused} ${q.forAPerson ? "waiting for a person" : "refused"}` : "",
   ].filter(Boolean).join(", ");
   const wait = age > 30 ? `Oldest waiting item is ${fmtMin(age)} old` : "";
   const reason = [wait, open].filter(Boolean).join("; ");
-  if (age > 120) return { verdict: "critical", reason };
+  if (age > 120 && !q.forAPerson) return { verdict: "critical", reason };
   return { verdict: reason ? "warning" : "ok", reason };
 }
 

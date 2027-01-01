@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyJob, classifyQueue, missedAfterMin, type JobFacts } from "./jobHealth";
+import { classifyJob, classifyQueue, missedAfterMin, setUpOf, setUpVerdict, type JobFacts } from "./jobHealth";
 
 const NOW = Date.parse("2026-10-05T10:00:00Z");
 const minAgo = (m: number) => NOW - m * 60000;
@@ -117,20 +117,40 @@ describe("classifyJob", () => {
 
 describe("classifyQueue", () => {
   it("is ok when nothing waits long and nothing failed", () => {
-    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 0 }).verdict).toBe("ok");
-    expect(classifyQueue({ oldestWaitingMin: 30, failed: 0, refused: 0 }).verdict).toBe("ok");
+    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 0, forAPerson: false }).verdict).toBe("ok");
+    expect(classifyQueue({ oldestWaitingMin: 30, failed: 0, refused: 0, forAPerson: false }).verdict).toBe("ok");
   });
 
   it("warns past 30 minutes and is critical past 2 hours", () => {
-    expect(classifyQueue({ oldestWaitingMin: 31, failed: 0, refused: 0 }).verdict).toBe("warning");
-    expect(classifyQueue({ oldestWaitingMin: 121, failed: 0, refused: 0 }).verdict).toBe("critical");
+    expect(classifyQueue({ oldestWaitingMin: 31, failed: 0, refused: 0, forAPerson: false }).verdict).toBe("warning");
+    expect(classifyQueue({ oldestWaitingMin: 121, failed: 0, refused: 0, forAPerson: false }).verdict).toBe("critical");
   });
 
   it("warns on any failed or refused item, and keeps saying so beside an old wait", () => {
-    expect(classifyQueue({ oldestWaitingMin: 1, failed: 1, refused: 0 })).toEqual({ verdict: "warning", reason: "1 failed for good" });
-    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 2 })).toEqual({ verdict: "warning", reason: "2 refused" });
-    expect(classifyQueue({ oldestWaitingMin: 180, failed: 1, refused: 2 })).toEqual({
+    expect(classifyQueue({ oldestWaitingMin: 1, failed: 1, refused: 0, forAPerson: false })).toEqual({ verdict: "warning", reason: "1 failed for good" });
+    expect(classifyQueue({ oldestWaitingMin: null, failed: 0, refused: 2, forAPerson: false })).toEqual({ verdict: "warning", reason: "2 refused" });
+    expect(classifyQueue({ oldestWaitingMin: 180, failed: 1, refused: 2, forAPerson: false })).toEqual({
       verdict: "critical", reason: "Oldest waiting item is 3 h old; 1 failed for good, 2 refused",
     });
+  });
+});
+
+describe("items that wait for a person", () => {
+  it("are a warning however long they wait, never an alarm", () => {
+    expect(classifyQueue({ oldestWaitingMin: 9000, failed: 1, refused: 2, forAPerson: true })).toEqual({
+      verdict: "warning", reason: "Oldest waiting item is 6 d old; 1 failed for good, 2 waiting for a person",
+    });
+  });
+});
+
+describe("a feature without its settings", () => {
+  it("is not a fault when it was never used, a warning when only part is there or when it worked before", () => {
+    expect(setUpOf([undefined, " "])).toBe("none");
+    expect(setUpOf(["a", ""])).toBe("part");
+    expect(setUpOf(["a", "b"])).toBe("all");
+    expect(setUpVerdict("none", false)).toEqual({ verdict: "off", reason: "Not set up" });
+    expect(setUpVerdict("none", true)?.verdict).toBe("warning");
+    expect(setUpVerdict("part", false)?.verdict).toBe("warning");
+    expect(setUpVerdict("all", false)).toBeNull();
   });
 });
