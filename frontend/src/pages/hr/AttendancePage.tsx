@@ -1,3 +1,4 @@
+import { RefusedClockIns } from "./RefusedClockIns";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -151,6 +152,7 @@ export function AttendancePage() {
         }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
+        {canManage && <RefusedClockIns />}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {STATUS.map((s) => {
             const list = todayRows.filter((r) => r.state === s.key);

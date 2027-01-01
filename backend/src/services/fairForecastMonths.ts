@@ -75,8 +75,8 @@ export function addUpFairMonths(events: ReadonlyArray<{ start_date: string | nul
 async function readLive(env: Env, companyId: number): Promise<ProjectRow[]> {
   const rows = await env.DB.prepare(
     `SELECT p.id, p.company_id, p.code, p.name, p.brand, p.organizer, p.venue, p.start_date, p.end_date,
-            (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
-            COALESCE((SELECT SUM(l.amount) FROM project_finance_lines l
+            (SELECT CAST(f.total_sales AS DOUBLE PRECISION) FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales,
+            COALESCE((SELECT SUM(CAST(l.amount AS DOUBLE PRECISION)) FROM project_finance_lines l
                        WHERE l.project_id = p.id AND l.archived_at IS NULL AND l.kind = 'income'), 0) AS income
        FROM projects p
       WHERE p.company_id = ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled' AND ${notShowroomSql('p')}`,

@@ -56,7 +56,7 @@ export async function findLastEvent(db: Db, current: BaselineCandidate): Promise
   if (current.company_id == null || !current.organizer?.trim() || !current.venue?.trim() || !current.brand?.trim() || !current.start_date) return null;
   const res = await db.prepare(
     `SELECT p.id, p.company_id, p.organizer, p.venue, p.start_date, p.code, p.name, p.brand,
-            (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales
+            (SELECT CAST(f.total_sales AS DOUBLE PRECISION) FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS total_sales
        FROM projects p
       WHERE p.company_id = ? AND p.id <> ? AND p.archived_at IS NULL AND COALESCE(p.status, '') <> 'cancelled' AND ${notShowroomSql('p')}
         AND lower(trim(p.organizer)) = lower(trim(?)) AND lower(trim(p.venue)) = lower(trim(?)) AND lower(trim(p.brand)) = lower(trim(?))

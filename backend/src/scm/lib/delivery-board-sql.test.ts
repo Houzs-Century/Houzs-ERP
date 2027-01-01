@@ -4,7 +4,7 @@ import { fakeSb, type Row } from './fake-postgrest';
 import { boardDeliverableByDoc } from './board-deliverable';
 import { planningPoNosByDoc } from './planning-po-nos';
 import { chunkIn } from './paginate-all';
-import { BOARD_DATA_SQL, BOARD_HEAD_SQL, SO_COUNT_LIST, SO_LIST, chunkRank, foldDeliverable, foldPoNos } from './delivery-board-sql';
+import { BOARD_DATA_SQL, BOARD_HEAD_SQL, SO_COUNT_LIST, SO_LIST, chunkRank, foldDeliverable, foldPoNos, openItems } from './delivery-board-sql';
 import { fromArrays } from './list-sql';
 import { diffBoardRows, parseBoardSource } from './delivery-board-source';
 
@@ -94,11 +94,11 @@ describe('foldPoNos = planningPoNosByDoc', () => {
     });
     const engine = await planningPoNosByDoc(sb, [{ doc_no: 'A', company_id: 1 }, { doc_no: 'B', company_id: 2 }]);
     const folded = foldPoNos([
-      { cid: 1, doc_no: 'A', po_id: 'p10', po_number: 'PO-10', status: 'ISSUED' },
-      { cid: 1, doc_no: 'A', po_id: 'p9', po_number: 'PO-9', status: 'DRAFT' },
-      { cid: 1, doc_no: 'A', po_id: 'p10', po_number: 'PO-10', status: 'ISSUED' },
-      { cid: 1, doc_no: 'A', po_id: 'px', po_number: 'PO-1', status: 'CANCELLED' },
-      { cid: 2, doc_no: 'B', po_id: 'p2', po_number: 'PO-2', status: 'ISSUED' },
+      { cid: 1, doc_no: 'A', po_number: 'PO-10', status: 'ISSUED' },
+      { cid: 1, doc_no: 'A', po_number: 'PO-9', status: 'DRAFT' },
+      { cid: 1, doc_no: 'A', po_number: 'PO-10', status: 'ISSUED' },
+      { cid: 1, doc_no: 'A', po_number: 'PO-1', status: 'CANCELLED' },
+      { cid: 2, doc_no: 'B', po_number: 'PO-2', status: 'ISSUED' },
     ], [1, 2]);
     expect(Object.fromEntries(folded)).toEqual(Object.fromEntries(engine));
     expect(folded.get('A')).toEqual(['PO-9', 'PO-10']);
@@ -170,5 +170,18 @@ describe('positional rows (pooler egress, 3 Dec)', () => {
     expect(BOARD_DATA_SQL).not.toMatch(/json_build_object|to_jsonb/);
     const arrays = BOARD_HEAD_SQL.match(/json_build_array\(([^)]*)\)/g)!.map((a) => a.split(',').length);
     expect(arrays).toEqual([SO_COUNT_LIST.length, SO_COUNT_LIST.length, SO_LIST.length, SO_LIST.length]);
+  });
+});
+
+describe('openItems', () => {
+  const row = { n: 7, doc_at: 2, item_group: 'SOFA', code_at: 1, stock_status: null, qty: 3, warehouse_at: 1, branding: 'B' };
+  it('puts the order, item code and warehouse back, and keeps an empty one empty', () => {
+    expect(openItems([row, { ...row, n: 8, doc_at: 1, code_at: null, warehouse_at: null }], ['A', 'B'], ['C-1'], ['w1'])).toEqual([
+      { id: '7', doc_no: 'B', item_group: 'SOFA', item_code: 'C-1', stock_status: null, qty: 3, warehouse_id: 'w1', branding: 'B' },
+      { id: '8', doc_no: 'A', item_group: 'SOFA', item_code: null, stock_status: null, qty: 3, warehouse_id: null, branding: 'B' },
+    ]);
+  });
+  it('throws rather than show a line with a missing order, code or warehouse', () => {
+    for (const bad of [{ doc_at: 3 }, { doc_at: 0 }, { code_at: 2 }, { warehouse_at: 2 }]) expect(() => openItems([{ ...row, ...bad }], ['A', 'B'], ['C-1'], ['w1'])).toThrow('board data');
   });
 });

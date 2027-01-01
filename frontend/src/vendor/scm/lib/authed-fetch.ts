@@ -14,6 +14,7 @@ import { sendWhenSignedIn } from '../../../lib/sessionHold';
 import {
   consumeCorrelated,
   correlateError,
+  aroundUpgrade,
   correlatedFetch,
   requestIdFromError,
   requestIdFromResponse,
@@ -357,7 +358,7 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
       /* HC-0002: the SO / DO screens all read through here, not api/client.ts,
          so without this the slow-request baseline never saw the slowest pages. */
       const ms = Math.round(performance.now() - startedAt);
-      if (ms >= SLOW_FETCH_MS) {
+      if (ms >= SLOW_FETCH_MS && !aroundUpgrade(res)) {
         const m = String(init?.method ?? 'GET').toUpperCase();
         console.warn(`[perf] slow ${m} /api/scm${path} - ${ms}ms id=${requestIdFromResponse(res)}`);
         try { reportSlowRequest(m, scmTelemetryPath(path), ms); } catch { }
@@ -495,7 +496,7 @@ async function sendAuthed<T>(path: string, init?: RequestInit): Promise<T> {
        500 into two failures. */
     try {
       const m = String(init?.method ?? 'GET').toUpperCase();
-      if (res.status >= 500) reportServerFailure(m, scmTelemetryPath(path), res.status);
+      if (res.status >= 500 && !aroundUpgrade(res)) reportServerFailure(m, scmTelemetryPath(path), res.status);
       else if (res.status === 403) reportAccessDenied(m, scmTelemetryPath(path));
     } catch { }
     // Plain-language message for the operator (Wei Siang 2026-06-08: every error

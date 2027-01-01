@@ -62,6 +62,7 @@ const tx = (employeeId: number, workDate: string, lateMin: number): AttendanceTr
 });
 const useTx = vi.hoisted(() => vi.fn());
 
+vi.mock("./RefusedClockIns", () => ({ RefusedClockIns: () => null }));
 vi.mock("./hrApi", () => ({
   HR: "/api/hr",
   useAttendanceTransactions: useTx,

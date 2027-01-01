@@ -328,9 +328,11 @@ describe("githubCheckCards", () => {
     expect(checks).toMatchObject({ status: "warning", value: "Not measured" });
   });
 
-  it("a copy or a comparison that was never set up is off, so the report stays good and the other checks are not touched", () => {
+  it("a copy that was never set up is an alarm; a comparison that was never set up is off and the other checks are not touched", () => {
     const never = { set_up: "none", last_good_at: null };
-    expect(cards(never).backup).toMatchObject({ status: "off", value: "Not set up" });
+    const unset = githubCheckCards(githubCheckRows(reading(never, "nightly-db-backup.yml"), true, NOW));
+    expect(unset[0]).toMatchObject({ status: "critical", value: "No copy", summary: "Not set up. No copy is stored", detail: "No good copy on record" });
+    expect(buildHealthReport({ nowMs: NOW, db: { ok: true, latency_ms: 1 }, checks: unset, problems: [], counts: {} }).ok).toBe(false);
     expect(cards(never, "2990-amendments").github_checks).toMatchObject({ status: "ok", summary: `${GITHUB_CHECKS.length - 2} checks passed on time` });
     const both = githubCheckCards(githubCheckRows(null, false, NOW));
     expect(both.map((c) => [c.status, c.value])).toEqual([["off", "Not set up"], ["off", "Not set up"]]);

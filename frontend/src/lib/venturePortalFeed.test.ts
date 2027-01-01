@@ -62,6 +62,7 @@ const status = (over: {
         ? null
         : { doc_no: "HC-SO-1", created_at: over.oldestPendingAt, attempts: 1, last_error: null },
   },
+  retail: { urlProblem: null, companies: [] },
   canManage: true,
 });
 

@@ -118,8 +118,8 @@ export function jobsCheck(jobs: JobRow[]): HealthCheck {
   };
 }
 
-/** Pure: two cards from what GitHub told us. The database copy has its own, and is good only when a copy was really stored.
- *  What was never set up is "off" and counts towards nothing. */
+/** Pure: two cards from what GitHub told us. The database copy has its own, and is good only when a copy was really stored:
+ *  a copy that was never set up is critical. Another check that was never set up is "off" and counts towards nothing. */
 export function githubCheckCards(rows: GithubCheckRow[]): HealthCheck[] {
   const copy = rows.find((r) => r.key === BACKUP_FILE);
   const others = rows.filter((r) => r.key !== BACKUP_FILE && r.verdict !== "off");

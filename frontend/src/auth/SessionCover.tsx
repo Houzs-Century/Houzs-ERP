@@ -10,7 +10,7 @@ import { ForcedPasswordChangeScreen, ForgotPasswordScreen, LoginScreen } from ".
 import type { SignInScreen } from "./endedSession";
 
 const HIDE_THE_PAGE =
-  "body > :not([data-session-cover]), body > :not([data-session-cover]) * { visibility: hidden !important; }";
+  "body > :not([data-session-cover], [data-system-upgrade]), body > :not([data-session-cover], [data-system-upgrade]) * { visibility: hidden !important; }";
 const KEYS = ["keydown", "keyup", "keypress", "paste"] as const;
 
 function Screens({ Phone }: { Phone: SignInScreen | null }) {

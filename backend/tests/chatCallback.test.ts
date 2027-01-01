@@ -144,7 +144,7 @@ describe("one secret, the companies of its number", () => {
     const src = route();
     expect(src).toMatch(/companyId:\s*t\.companyId,/);
     expect(src).toMatch(
-      /recordAssrChatTap\(c\.env,\s*sb,\s*\{\s*companyIds:\s*orderCompanyIds\.length\s*\?\s*orderCompanyIds\s*:\s*null,/,
+      /recordAssrChatTap\(env,\s*sb,\s*\{\s*companyIds:\s*orderCompanyIds\.length\s*\?\s*orderCompanyIds\s*:\s*null,/,
     );
     expect(src).not.toMatch(/keyCompanies\[0\]|CHAT_KEY_COMPANIES\[0\]/);
   });

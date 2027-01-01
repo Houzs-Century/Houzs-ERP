@@ -6,6 +6,7 @@ import type { AuthUser } from "../types";
 
 const h = vi.hoisted(() => ({ paths: [] as string[], listFails: false }));
 
+vi.mock("../components/keptAnswers/KeptAnswersPanel", () => ({ KeptAnswersPanel: () => null }));
 vi.mock("../vendor/scm/lib/authed-fetch", async (original) => ({
   ...(await original<typeof import("../vendor/scm/lib/authed-fetch")>()),
   authedFetch: async (path: string) => {

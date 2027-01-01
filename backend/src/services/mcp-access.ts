@@ -27,6 +27,8 @@ export const MCP_BLOCKED_PREFIXES = [
   "/api/assr-form-intake",
   "/api/delivery-sheet",
   "/api/scm/hr/pos-2990",
+  "/api/system-upgrade",
+  "/api/scm/kept-answers",
 ] as const;
 
 /** Why each blocked prefix stays closed to reads (audit of 405e09a34, owner decisions 2026-12-17). */
@@ -57,6 +59,8 @@ export const MCP_BLOCKED_REASONS: Readonly<Record<(typeof MCP_BLOCKED_PREFIXES)[
   "/api/assr-form-intake": "the public service-case form",
   "/api/delivery-sheet": "public delivery sheets",
   "/api/scm/hr/pos-2990": "a proxy that forwards the caller's bearer to 2990's API (api.2990shome.com): a connector token never leaves the ERP",
+  "/api/system-upgrade": "the maintenance switch and the clock-ins it refused, settled by a person in the app",
+  "/api/scm/kept-answers": "customer answers kept during maintenance, settled by a person on Sales Orders",
 };
 
 /** Exact paths open under a blocked prefix; the route's own gates still decide. */
