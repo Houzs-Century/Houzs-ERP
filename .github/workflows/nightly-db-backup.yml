@@ -13,10 +13,10 @@ name: Nightly database backup (encrypted, to private R2)
 #   - scripts/check-workflow-dump-artifacts.mjs fails CI if a bucket upload in
 #     a job that dumps a database has no encryption step before it.
 #
-# NOT SET UP = NOTHING TO DO. While none of the BACKUP_ secrets below is set, the
-# `backup` job is skipped and the run summary says "Not set up, nothing stored".
-# With only some of them set it is skipped with a warning. With all of them set,
-# a run that does not store a copy fails. System Health reads the step names
+# NOT SET UP = A FAILED NIGHT. While any of the BACKUP_ secrets below is missing,
+# the `backup` job is skipped, nothing is stored, and the scheduled run FAILS with
+# one line saying so (a run started by hand only reports it). With all of them
+# set, a run that does not store a copy fails. System Health reads the step names
 # (backend/src/services/githubChecks.ts), so change them in both places.
 #   DATABASE_URL                 existing, the production connection string
 #   BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint host)
@@ -32,6 +32,10 @@ name: Nightly database backup (encrypted, to private R2)
 #
 # Schema scope: public + scm + connect (Houzs Connect keeps its own data there). Supabase's own
 # schemas (auth, storage) are managed by Supabase and not part of this app.
+#
+# Each copy carries manifest.tsv: the row count of every table, read in the same
+# snapshot as the dump. The monthly restore-drill.yml restores the newest copy
+# into a scratch Postgres and fails on any table whose count differs.
 
 on:
   schedule:
@@ -78,11 +82,25 @@ jobs:
 
       - name: Not set up, nothing stored
         if: steps.cfg.outputs.state == 'none'
-        run: echo "Not set up, nothing stored. To set it up, follow docs/db-restore-runbook.md." | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "Not set up, nothing stored. To set it up, follow docs/db-restore-runbook.md." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = "schedule" ]; then
+            echo "::error::the nightly backup is not set up, so no copy of the database was stored (docs/db-restore-runbook.md, Part 1)"
+            exit 1
+          fi
 
       - name: Only partly set up, nothing stored
         if: steps.cfg.outputs.state == 'part'
-        run: echo "Only partly set up, nothing stored. The warning on this run names the missing settings." | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          echo "Only partly set up, nothing stored. The warning on this run names the missing settings." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$EVENT" = "schedule" ]; then
+            echo "::error::the nightly backup is only partly set up, so no copy of the database was stored (docs/db-restore-runbook.md, Part 1)"
+            exit 1
+          fi
 
   backup:
     needs: settings
@@ -114,7 +132,8 @@ jobs:
       # --format=custom is already compressed, so no separate gzip, and it is
       # what pg_restore reads (one table at a time if needed). With --schema,
       # pg_dump leaves extensions out, so their names go in beside the dump for
-      # the restore to create first.
+      # the restore to create first. The dump and the row counts of manifest.tsv
+      # read one exported snapshot, so they describe the same moment.
       - name: Dump the database (read-only)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -126,10 +145,26 @@ jobs:
           psql "$DATABASE_URL" -At -c "select e.extname || '|' || n.nspname from pg_extension e
             join pg_namespace n on n.oid = e.extnamespace where e.extname <> 'plpgsql' order by 1" \
             > backup/extensions.txt
-          pg_dump "$DATABASE_URL" --format=custom --compress=6 \
-            --schema=public --schema=scm --schema=connect --no-owner --no-privileges \
-            --file="backup/houzs-erp-$stamp.dump"
-          echo "dump size: $(stat -c%s "backup/houzs-erp-$stamp.dump") bytes, extensions: $(wc -l < backup/extensions.txt)"
+          export DUMP_FILE="backup/houzs-erp-$stamp.dump"
+          psql "$DATABASE_URL" -X -q -At -F "$(printf '\t')" -v ON_ERROR_STOP=1 <<'SQL'
+          begin isolation level repeatable read, read only;
+          set local idle_in_transaction_session_timeout = 0;
+          select pg_export_snapshot() as snap \gset
+          \setenv DUMP_SNAPSHOT :snap
+          \! pg_dump "$DATABASE_URL" --snapshot="$DUMP_SNAPSHOT" --format=custom --compress=6 --schema=public --schema=scm --schema=connect --no-owner --no-privileges --file="$DUMP_FILE" && touch backup/dumped
+          \o backup/manifest.tsv
+          select format('select %L, %L, count(*) from %I.%I', n.nspname, c.relname, n.nspname, c.relname)
+            from pg_class c join pg_namespace n on n.oid = c.relnamespace
+           where c.relkind in ('r', 'p') and n.nspname in ('public', 'scm', 'connect')
+             and not exists (select 1 from pg_depend d where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
+           order by n.nspname, c.relname \gexec
+          \o
+          commit;
+          SQL
+          [ -f backup/dumped ] || { echo "::error::pg_dump did not finish, nothing stored"; exit 1; }
+          rm backup/dumped
+          [ -s backup/manifest.tsv ] || { echo "::error::no table was counted, so a restore could not be checked"; exit 1; }
+          echo "dump size: $(stat -c%s "$DUMP_FILE") bytes, tables counted: $(wc -l < backup/manifest.tsv), extensions: $(wc -l < backup/extensions.txt)"
 
       - name: Encrypt the dump to the owner's key
         uses: ./.github/actions/seal-artifact

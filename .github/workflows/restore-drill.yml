@@ -1,0 +1,127 @@
+name: Monthly restore drill (newest backup into a scratch Postgres)
+
+# A backup nobody has restored is a hope, not a backup. On the 1st of every
+# month this job takes the NEWEST copy the nightly job stored in the private R2
+# bucket (nightly-db-backup.yml), unlocks it, restores it into a scratch
+# Postgres that lives and dies with this run, and compares every table's row
+# count with the manifest written when the copy was taken. Any difference, a
+# missing copy, or a copy older than 3 days fails the run.
+#
+# THIS REPOSITORY IS PUBLIC. The unlocked copy never leaves the runner: it is
+# never uploaded, never printed, and the log carries table names and how many
+# tables differ, never a row or a count.
+#
+# BACKUP_PRIVKEY is read by this job ONLY. It is the base64 (one line) of the
+# private key PEM whose public half is BACKUP_PUBKEY. Anyone who can change
+# this workflow on main can read it, which is why the nightly job never sees it.
+# Without it (or without the BACKUP_R2_ secrets) the run fails with one line.
+#
+# Production is Postgres 17. scripts/backup-restore-drill.sh refuses a scratch
+# database of another major version than the one the copy was dumped from, so a
+# production upgrade shows up here as a failed drill: change both 17s below.
+
+on:
+  schedule:
+    - cron: '0 21 1 * *'   # 05:00 Malaysia on the 1st, after that night's backup
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: restore-drill
+  cancel-in-progress: false
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: drill
+          POSTGRES_DB: drill
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      R2_ACCOUNT: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+      R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+    steps:
+      - name: Check the settings are there
+        env:
+          BACKUP_PRIVKEY: ${{ secrets.BACKUP_PRIVKEY }}
+        run: |
+          missing=()
+          for v in R2_ACCOUNT AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY R2_BUCKET BACKUP_PRIVKEY; do
+            if [ -z "${!v}" ]; then missing+=("$v"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::the restore drill is not set up, so no backup was proven restorable: ${missing[*]} missing (docs/db-restore-runbook.md, Part 3)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch the newest copy from R2
+        run: |
+          set -euo pipefail
+          endpoint="https://${R2_ACCOUNT}.r2.cloudflarestorage.com"
+          night=$(aws s3 ls "s3://${R2_BUCKET}/houzs-erp/" --endpoint-url "$endpoint" \
+            | awk '$1=="PRE"{print $2}' | tr -d '/' | sort | tail -1)
+          [ -n "$night" ] || { echo "::error::the bucket holds no copy under houzs-erp/, nothing to restore"; exit 1; }
+          if [ "$night" \< "$(date -u -d '3 days ago' +%Y-%m-%d)" ]; then
+            echo "::error::the newest copy is from $night, more than 3 days old: the nightly backup has stopped"
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/locked"
+          newest=$(aws s3api list-objects-v2 --bucket "$R2_BUCKET" --prefix "houzs-erp/${night}/" \
+            --endpoint-url "$endpoint" --query 'Contents[].Key' --output text | tr '\t' '\n' | grep '\.tgz\.enc$' | sort | tail -1)
+          [ -n "$newest" ] || { echo "::error::no encrypted copy under houzs-erp/${night}/"; exit 1; }
+          for key in "$newest" "${newest%.tgz.enc}.key.enc"; do
+            aws s3api get-object --bucket "$R2_BUCKET" --key "$key" --endpoint-url "$endpoint" \
+              "$RUNNER_TEMP/locked/$(basename "$key")" > /dev/null
+          done
+          echo "fetched the copy of $night (2 encrypted files)"
+
+      - name: Unlock it with the private key
+        env:
+          BACKUP_PRIVKEY: ${{ secrets.BACKUP_PRIVKEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          echo "$BACKUP_PRIVKEY" | base64 -d > drill-private.pem
+          trap 'rm -f drill-private.pem drill-data.key' EXIT
+          openssl pkeyutl -decrypt -inkey drill-private.pem -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 -in locked/*.key.enc -out drill-data.key
+          mkdir unlocked
+          openssl enc -d -aes-256-cbc -pbkdf2 -pass file:drill-data.key -in locked/*.tgz.enc | tar xz -C unlocked
+
+      - name: Restore into the scratch database and compare row counts
+        env:
+          DRILL_DATABASE_URL: postgresql://postgres:drill@localhost:5432/drill
+        run: bash scripts/backup-restore-drill.sh "$RUNNER_TEMP/unlocked/backup"
+
+      - name: Remove the unlocked copy
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/unlocked" "$RUNNER_TEMP/locked" "$RUNNER_TEMP/drill-private.pem" "$RUNNER_TEMP/drill-data.key"
