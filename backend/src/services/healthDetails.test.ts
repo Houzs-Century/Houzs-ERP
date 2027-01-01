@@ -121,6 +121,7 @@ describe("sections", () => {
     expect(backupsSection([{ ...check, verdict: "warning", reason: "Not measured" }], AT, [])).toMatchObject({ status: "not_measured", summary: "Copy: Not measured" });
     const service = { key: "s", name: "Push", status: "not_set_up" as const, ok: true, note: null, last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: null, failures_24h: null };
     expect(servicesSection([service, { ...service, status: "ok" }], INSIDE, AT).status).toBe("ok");
+    expect(servicesSection([{ ...service, status: "ok", last_failure_at: AT, last_error: "no box a@b.example" }], INSIDE, AT).rows[0]!.note).toMatch(/^Last failure .+\. no box \[email address\]$/);
     expect(servicesSection([{ ...service, ok: false }], INSIDE, AT).rows[0]).toMatchObject({ status: "not_measured", note: "Could not be read" });
   });
 

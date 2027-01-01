@@ -181,7 +181,7 @@ export function servicesSection(services: ServiceRow[] | null, inside: Inside | 
     name: s.name,
     status: serviceStatus(s),
     value: s.attempts_24h === null ? "" : `${s.attempts_24h} in 24 hours, ${s.failures_24h ?? 0} failed`,
-    note: s.ok ? [s.note, s.status === "warning" || s.status === "critical" ? hidePersonal(s.last_error) : "", s.last_failure_at ? `Last failure ${malaysiaTime(s.last_failure_at)}` : ""].filter(Boolean).join(". ") : "Could not be read",
+    note: s.ok ? [s.note, s.last_failure_at ? `Last failure ${malaysiaTime(s.last_failure_at)}` : "", hidePersonal(s.last_error)].filter(Boolean).join(". ") : "Could not be read",
     last_at: s.last_success_at,
   }));
   const rows = [
