@@ -6,10 +6,11 @@ import { scrubError, serviceVerdict, type ServiceStats } from "./serviceHealth";
 import { hubTarget } from "./itHub";
 import { IS_SCREEN_CRASH } from "./clientErrors";
 import { failedLoginsSummary, type LoginsVerdict } from "./failedLogins";
-import { readDatabaseLoad } from "../routes/systemHealthDatabase";
+import { readDatabaseLoad, type DatabaseLoad } from "../routes/systemHealthDatabase";
 import { readMemoryNow, type MemoryNow } from "./databaseMemory";
 import { readServices, type ServiceRow } from "../routes/systemHealthServices";
 import { BACKUP_FILE, githubCheckRows, storedGithubReading, type GithubCheckRow } from "./githubChecks";
+import { largestTablesDue, sendHealthDetails } from "./healthDetails";
 import { readHolidayToday, workingDay, type WorkingDay } from "./workingDay";
 
 export const HEALTH_HUB_JOB = "health-hub";
@@ -435,8 +436,19 @@ async function readDocumentsWritten(db: DB, cutoffIso: string, openIso: string) 
   return { in24h: Number(r.in_24h), sinceOpen: Number(r.since_open) };
 }
 
+export interface HealthReadings {
+  jobs: JobRow[] | null;
+  queues: QueueRow[] | null;
+  github: GithubCheckRow[] | null;
+  logins: Awaited<ReturnType<typeof failedLoginsSummary>> | null;
+  load: DatabaseLoad | null;
+  memory: MemoryNow | null;
+  services: ServiceRow[] | null;
+}
+
 /** Measures with whatever still works: a failed part becomes a red card. Never throws. */
-export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubHealthReport> {
+export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ report: HubHealthReport; readings: HealthReadings }> {
+  const readings: HealthReadings = { jobs: null, queues: null, github: null, logins: null, load: null, memory: null, services: null };
   let db: DB | null = null;
   try {
     db = getDb(env);
@@ -464,6 +476,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   try {
     if (!db) throw new Error("no database");
     queues = await readQueues(db, env);
+    readings.queues = queues;
     const outbox = queues.find((q) => q.name === "email_outbox");
     if (outbox?.ok) counts.email_waiting = outbox.waiting;
     checks.push(emailCheck(outbox, !!env.RESEND_API_KEY));
@@ -475,6 +488,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   try {
     if (!db) throw new Error("no database");
     jobs = await readJobs(db, env, nowMs);
+    readings.jobs = jobs.filter((j) => j.job !== HEALTH_HUB_JOB);
     checks.push(jobsCheck(jobs));
     counts.jobs_failing = jobs.filter((j) => j.job !== HEALTH_HUB_JOB && j.verdict !== "ok").length;
   } catch {
@@ -482,7 +496,8 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
     checks.push(unchecked("jobs", "Background jobs"));
   }
   try {
-    checks.push(...githubCheckCards(githubCheckRows(await storedGithubReading(env), !!env.GITHUB_TOKEN, nowMs)));
+    readings.github = githubCheckRows(await storedGithubReading(env), !!env.GITHUB_TOKEN, nowMs);
+    checks.push(...githubCheckCards(readings.github));
   } catch {
     console.error("[health-hub] the GitHub checks could not be read");
     checks.push(unchecked("backup", "Database copy", "warning"), unchecked("github_checks", "Checks on GitHub", "warning"));
@@ -509,6 +524,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   try {
     if (!db) throw new Error("no database");
     const logins = await failedLoginsSummary(env);
+    readings.logins = logins;
     checks.push(loginsCheck(logins));
     counts.failed_logins_24h = logins.failed_24h;
   } catch {
@@ -517,21 +533,24 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
   }
   try {
     if (!db) throw new Error("no database");
-    const load = await readDatabaseLoad(db);
+    const load = await readDatabaseLoad(db, await largestTablesDue(env, nowMs));
+    readings.load = load;
     checks.push(databaseCheck(load), databaseSizeCheck(load.databaseSize));
   } catch {
     console.error("[health-hub] database load could not be read");
     checks.push(unchecked("db_load", "Database load", "warning"), databaseSizeCheck({ ok: false }));
   }
   try {
-    checks.push(databaseMemoryCheck(await readMemoryNow(env, nowMs)));
+    readings.memory = await readMemoryNow(env, nowMs);
+    checks.push(databaseMemoryCheck(readings.memory));
   } catch {
     console.error("[health-hub] database memory could not be read");
     checks.push(databaseMemoryCheck({ ok: false, error: "The record could not be read" }));
   }
   try {
     if (!db) throw new Error("no database");
-    checks.push(servicesCheck(await readServices(db, env, nowMs)));
+    readings.services = await readServices(db, env, nowMs);
+    checks.push(servicesCheck(readings.services));
   } catch {
     console.error("[health-hub] outside services could not be read");
     checks.push(unchecked("services", "Outside services", "warning"));
@@ -547,7 +566,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
     checks.push(unchecked("traffic", "Documents (24 h)", "warning"));
   }
 
-  return buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts });
+  return { report: buildHealthReport({ nowMs, db: dbState, checks, problems: healthProblems(ai?.failed ?? [], jobs), counts }), readings };
 }
 
 /** The 5-minute cron job. Not set up => { sent: false }, nothing measured, nothing
@@ -556,7 +575,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<HubH
 export async function sendHealthReportToHub(env: Env, nowMs: number): Promise<{ sent: false } | { sent: true; ok: boolean; checks: number }> {
   const target = hubTarget(env);
   if (!target) return { sent: false };
-  const report = await measureHealthForHub(env, nowMs);
+  const { report, readings } = await measureHealthForHub(env, nowMs);
   const res = await fetch(`${target.base}/api/v1/sys/health`, {
     method: "POST",
     headers: { Authorization: `Bearer ${target.key}`, "Content-Type": "application/json" },
@@ -564,5 +583,6 @@ export async function sendHealthReportToHub(env: Env, nowMs: number): Promise<{ 
     signal: AbortSignal.timeout(HUB_TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`hub answered HTTP ${res.status}: ${scrubError((await res.text()).slice(0, 200)) ?? ""}`);
+  await sendHealthDetails(env, target, report, readings, nowMs);
   return { sent: true, ok: report.ok, checks: report.checks.length };
 }

@@ -16,6 +16,7 @@ export interface JobRow {
   cadence_min: number | null;
   last_start: string | null;
   last_status: "running" | "ok" | "error" | null;
+  last_good_at: string | null;
   last_error: string | null;
   duration_ms: number | null;
   runs_24h: number;
@@ -93,6 +94,7 @@ export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">
       cadence_min: cadenceMin,
       last_start: lastStart,
       last_status: r?.status ?? null,
+      last_good_at: iso(r?.last_ok_at) ?? (r?.status === "ok" ? lastStart : null),
       last_error: r?.error ?? null,
       duration_ms: r?.duration_ms ?? null,
       runs_24h: r?.runs_24h ?? 0,
@@ -107,7 +109,7 @@ type Queue = {
   name: string;
   label: string;
   query: SQL;
-  close: ((throughIso: string, userId: number) => SQL) | null;
+  close: ((throughIso: string, userId: number | null) => SQL) | null;
   list: SQL | null;
   setUp: ((env: QueueEnv) => SetUp) | null;
   forAPerson: boolean;
@@ -332,7 +334,7 @@ function transferCounts(transfers: TransferName[]): SQL {
               WHERE ${mine} AND status IN ('pending', 'failed', 'refused')`;
 }
 
-function closeTransfers(transfers: TransferName[], through: string, userId: number): SQL {
+function closeTransfers(transfers: TransferName[], through: string, userId: number | null): SQL {
   return sql`UPDATE scm.transfer_log SET status = 'closed', closed_at = now(), closed_by = ${userId}, updated_at = now()
               WHERE ${transferIn(transfers)} AND status IN ('failed', 'refused') AND updated_at <= ${through}`;
 }
@@ -396,7 +398,7 @@ export async function readQueues(db: DB, env: QueueEnv): Promise<QueueRow[]> {
 
 /** A person says the failures of one queue up to `throughIso` are dealt with. Nothing is sent again. Returns how many, or
  *  null for a queue that cannot be closed here. */
-export async function closeQueueFailures(db: DB, name: string, throughIso: string, userId: number): Promise<number | null> {
+export async function closeQueueFailures(db: DB, name: string, throughIso: string, userId: number | null): Promise<number | null> {
   const close = QUEUES.find((q) => q.name === name)?.close;
   if (!close) return null;
   const r = await db.execute(close(throughIso, userId));
@@ -406,7 +408,7 @@ export async function closeQueueFailures(db: DB, name: string, throughIso: strin
 export const FAILURES_PAGE = 100;
 export type FailureItem = { what: string; reason: string | null; at: string | null; older: boolean };
 
-const listedReason = (reason: string | null) =>
+export const listedReason = (reason: string | null) =>
   scrubError(reason)?.replace(/\bRM\s*-?[\d,]+(\.\d+)?/g, "RM [hidden]").replace(/[^\s<>"'(]+@[^\s<>"'),]+/g, "[email address]") ?? null;
 
 /** One page of the open failures of a queue, newest first, or null for a queue without a list. */
