@@ -245,7 +245,10 @@ if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pat
   if (mobileShellEnabled(isMobileViewportNow())) {
     preloadMobileApp();
     if (window.location.pathname === "/") {
-      void import("./mobile/firstTabStart").then((m) => m.startFirstTab(primed)).catch(headStartFailed);
+      void Promise.all([import("./mobile/calendarMonth"), primed])
+        .then(([m, user]) => user && m.startCalendarEarly(user))
+        .catch(headStartFailed);
+      void import("./mobile/ordersStart").then((m) => m.startOrders(primed)).catch(headStartFailed);
     }
   } else {
     preloadRouteChunks(window.location.pathname);

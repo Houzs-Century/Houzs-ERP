@@ -27,8 +27,7 @@ async function askForOrders(): Promise<void> {
   for (const stock of listMrpChunkQueries(SO_LIST_MRP, docNos, () => false)) void queryClient.prefetchQuery(stock);
 }
 
-/** Ask for the first orders, then their stock figures, and the Orders code while the phone app is still loading. */
-export function startOrdersEarly(user: AuthUser): Promise<unknown> | undefined {
+function startOrdersEarly(user: AuthUser): Promise<unknown> | undefined {
   if (opensOn(user) !== "orders") return undefined;
   const { pathname, search, hash } = window.location;
   const place = readPhonePlace(`${pathname}${search}${hash}`, `${user.id}:${getActiveCompanyId()}`);
@@ -36,4 +35,11 @@ export function startOrdersEarly(user: AuthUser): Promise<unknown> | undefined {
   const asked = new URLSearchParams(search);
   if (!asked.has("status") && !asked.has(SO_FILTER_PARAM)) void askForOrders();
   return MobileSalesOrders.preload();
+}
+
+/** Ask for the first orders, then their stock figures, and the Orders code while the phone app is still loading. `named` answers once the server has said who this is. */
+export async function startOrders(named: Promise<AuthUser | null>): Promise<void> {
+  startOrdersCodeIfSeen();
+  const user = await named;
+  if (user) await startOrdersEarly(user);
 }

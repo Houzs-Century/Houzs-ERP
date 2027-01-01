@@ -26,9 +26,8 @@ import { queryClient } from "../lib/queryClient";
 import { savePhonePlace } from "../lib/phonePlace";
 import { ConfirmProvider } from "../vendor/scm/components/ConfirmDialog";
 import { NotifyProvider } from "../vendor/scm/components/NotifyDialog";
-import { startFirstTab } from "./firstTabStart";
 import { OPENING_VIEW, ordersListQuery } from "./ordersList";
-import { MobileSalesOrders, startOrdersCodeIfSeen } from "./ordersStart";
+import { MobileSalesOrders, startOrders, startOrdersCodeIfSeen } from "./ordersStart";
 
 const LIST = "/mfg-sales-orders?page=0&pageSize=30&sort=so_date%3Adesc&lines=0";
 const STOCK = "/mfg-sales-orders/list-mrp-enrichment?docNos=SAMPLE-1%2CSAMPLE-2";
@@ -49,7 +48,7 @@ const settled = async () => {
   vi.useRealTimers();
 };
 const start = async (user: AuthUser | null) => {
-  await startFirstTab(Promise.resolve(user));
+  await startOrders(Promise.resolve(user));
   await settled();
 };
 
