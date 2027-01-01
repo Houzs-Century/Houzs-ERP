@@ -37,9 +37,9 @@ describe('a blocked SKU rename', () => {
   test('the bulk save keeps the link for the row that failed', async () => {
     const b = skuSaveBlocker(conflictBody)!;
     const { failures } = await saveStagedEdits({ 'sku-1': { code: 'DREAM MATT (Q)' } }, async () => {
-      throw new SaveFailedError(b.message, b.links, b.group);
+      throw new SaveFailedError(b.message, b.links, b.group, b.clashes ?? []);
     });
-    expect(failures).toEqual([{ id: 'sku-1', message: b.message, links: b.links, group: b.group, newCode: 'DREAM MATT (Q)' }]);
+    expect(failures).toEqual([{ id: 'sku-1', message: b.message, links: b.links, group: b.group, clashes: [], newCode: 'DREAM MATT (Q)' }]);
   });
 });
 

@@ -7,7 +7,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useCallback, useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import type { MfgProductRow } from '../../../vendor/scm/lib/mfg-products-queries';
-import { ProductRow, stageRowEdit, type ProductEditPatch } from './SkuEditRow';
+import { skuSaveBlocker } from '../../../vendor/scm/lib/save-blocker';
+import { ProductRow, ontoCurrentPrices, stageRowEdit, upsertHeightTier, type ProductEditPatch } from './SkuEditRow';
 
 const baseRow: MfgProductRow = {
   id: 'mfg-1',
@@ -116,7 +117,7 @@ describe('stageRowEdit — the Save count means real changes', () => {
   });
 
   it('a cleared price or branding is a change', () => {
-    expect(stageRowEdit({}, baseRow, 'mfg-1', { basePriceSen: null })).toEqual({ 'mfg-1': { basePriceSen: null } });
+    expect(stageRowEdit({}, baseRow, 'mfg-1', { basePriceSen: null })).toEqual({ 'mfg-1': { basePriceSen: null, was: { basePriceSen: 5000, costPctBp: null } } });
     expect(stageRowEdit({}, baseRow, 'mfg-1', { branding: null })).toEqual({ 'mfg-1': { branding: null } });
   });
 
@@ -197,9 +198,50 @@ describe('Cost % on the edit row', () => {
   });
 
   it('stages a % with the fixed cost cleared, and a price with the % cleared', () => {
-    expect(stageRowEdit({}, fixedRow, 'dt-1', { costPctBp: 5000 })).toEqual({ 'dt-1': { costPctBp: 5000, basePriceSen: null, price1Sen: null } });
-    expect(stageRowEdit({}, pctRow, 'dt-2', { basePriceSen: 25000 })).toEqual({ 'dt-2': { basePriceSen: 25000, costPctBp: null } });
+    expect(stageRowEdit({}, fixedRow, 'dt-1', { costPctBp: 5000 })).toEqual({ 'dt-1': { costPctBp: 5000, basePriceSen: null, price1Sen: null, was: { costPctBp: null, basePriceSen: 30800, price1Sen: 20000 } } });
+    expect(stageRowEdit({}, pctRow, 'dt-2', { basePriceSen: 25000 })).toEqual({ 'dt-2': { basePriceSen: 25000, costPctBp: null, was: { basePriceSen: null, costPctBp: 5000 } } });
     expect(stageRowEdit({}, pctRow, 'dt-2', { costPctBp: 5000 })).toEqual({});
-    expect(stageRowEdit({}, pctRow, 'dt-2', { costPctBp: null })).toEqual({ 'dt-2': { costPctBp: null } });
+    expect(stageRowEdit({}, pctRow, 'dt-2', { costPctBp: null })).toEqual({ 'dt-2': { costPctBp: null, was: { costPctBp: 5000 } } });
+  });
+});
+
+describe('two people on one product', () => {
+  it.each(['sofa', 'mattress'] as const)('a price somebody else saved shows after the list is read again, and leaving the %s cell does not put the old one back', (view) => {
+    const reread: MfgProductRow = { ...baseRow, base_price_sen: 110000, seat_height_prices: upsertHeightTier(baseRow.seat_height_prices, '24', 'PRICE_2', 110000) };
+    const staged: ProductEditPatch[] = [];
+    const table = (row: MfgProductRow) => (
+      <table><tbody>
+        <ProductRow row={row} editMode isSofaView={view === 'sofa'} isMattressView={view === 'mattress'} sofaSizes={['24']} tier="PRICE_2"
+          selected={false} onToggleSelected={() => {}} brandingPool={[]} onStage={(id, patch) => { staged.push(stageRowEdit({}, row, id, patch)[id] ?? {}); }} />
+      </tbody></table>
+    );
+    const { rerender } = render(table(baseRow));
+    rerender(table(reread));
+    const cell = screen.getByRole('spinbutton');
+    fireEvent.blur(cell);
+    expect(cell).toHaveValue(1100);
+    expect(staged).toEqual([{}]);
+  });
+
+  const seats = baseRow.seat_height_prices ?? [];
+  const typed = upsertHeightTier(seats, '24', 'PRICE_2', 120000);
+
+  it('keeps what the row showed when the price was typed, even when the list is read again before Save', () => {
+    const first = stageRowEdit({}, baseRow, 'mfg-1', { seatHeightPrices: typed });
+    const reread: MfgProductRow = { ...baseRow, base_price_sen: 7000, seat_height_prices: upsertHeightTier(seats, '24', 'PRICE_2', 110000) };
+    const second = stageRowEdit(first, reread, 'mfg-1', { basePriceSen: 8000 });
+    expect(second['mfg-1']!.was).toEqual({ seatHeightPrices: seats, basePriceSen: 7000, costPctBp: null });
+  });
+
+  it('after a refusal keeps the typed price and takes the price there now as what it replaces', () => {
+    const blocker = skuSaveBlocker(JSON.stringify({
+      error: 'price_changed', reason: 'The cost for seat 24 at Price 2 is now RM 1,100.00.',
+      clashes: [{ field: 'seatHeightPrices', height: '24', tier: 'PRICE_2', part: 'priceSen', current: 110000 }, { field: 'basePriceSen', current: 7000 }],
+    }))!;
+    expect(blocker.message).toContain('is now RM 1,100.00. Press Save again to use your price instead');
+    const edit = stageRowEdit({}, baseRow, 'mfg-1', { seatHeightPrices: typed, basePriceSen: 8000 })['mfg-1']!;
+    const again = ontoCurrentPrices(edit, blocker.clashes!);
+    expect(again).toMatchObject({ seatHeightPrices: typed, basePriceSen: 8000, was: { basePriceSen: 7000 } });
+    expect(again.was!.seatHeightPrices!.find((s) => s.height === '24' && s.tier === 'PRICE_2')?.priceSen).toBe(110000);
   });
 });

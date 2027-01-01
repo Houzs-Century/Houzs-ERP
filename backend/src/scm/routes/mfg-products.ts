@@ -30,6 +30,10 @@ import { loadProductCategories } from '../lib/product-category-registry';
 import { hasFixedCost, isCostPctBp } from '../lib/so-line-cost-pct';
 import { mfgProductMerge } from './mfg-product-merge';
 import { mergePosTierPrices } from '../lib/pos-tier-prices';
+import {
+  MAX_SAVE_TRIES, PRODUCT_BUSY, flatPriceClashes, levelPriceClashes, mergeSeatChanges, nextUpdatedAt, priceChangedBody, seatKeyOf, updateOntoLatestSeats,
+  type PricesSeen, type SeatSlot,
+} from '../lib/product-price-save';
 
 export const mfgProducts = new Hono<{ Bindings: Env; Variables: Variables }>();
 mfgProducts.use('*', supabaseAuth);
@@ -354,7 +358,7 @@ export const batchImportMfgProductsHandler = async (c: AppContext) => {
      *
      * The existence read moved UP for this; the write branch below reuses it. */
     const { data: existing } = await supabase.from('mfg_products')
-      .select('id, seat_height_prices').eq('code', code).eq('company_id', activeCompanyId(c)).maybeSingle();
+      .select('id').eq('code', code).eq('company_id', activeCompanyId(c)).maybeSingle();
 
     if (categoryCell && !category) {
       failures.push({
@@ -435,15 +439,17 @@ export const batchImportMfgProductsHandler = async (c: AppContext) => {
     }
     let error;
     if (existing) {
+      const ownRow = <Q,>(q: Q): Q => scopeToCompanyId((q as { eq(col: string, val: string): Q }).eq('code', code), co.companyId);
       if (incomingSeat.length > 0) {
         const incomingTiers = new Set(incomingSeat.map(tierOf));
-        const existingSeat = (Array.isArray((existing as { seat_height_prices?: unknown }).seat_height_prices)
-          ? (existing as { seat_height_prices: SeatEntry[] }).seat_height_prices
-          : []);
-        const kept = existingSeat.filter((e) => !incomingTiers.has(tierOf(e)));
-        row.seat_height_prices = mergeRetailOntoDerivedSeatGrid(existingSeat, [...kept, ...incomingSeat]);
+        ({ error } = await updateOntoLatestSeats(supabase, ownRow, (stored) => {
+          const existingSeat = (Array.isArray(stored) ? stored : []) as SeatEntry[];
+          const kept = existingSeat.filter((e) => !incomingTiers.has(tierOf(e)));
+          return { ...row, seat_height_prices: mergeRetailOntoDerivedSeatGrid(existingSeat, [...kept, ...incomingSeat]) };
+        }));
+      } else {
+        ({ error } = await ownRow(supabase.from('mfg_products').update({ ...row, updated_at: new Date().toISOString() })));
       }
-      ({ error } = await supabase.from('mfg_products').update(row).eq('code', code).eq('company_id', activeCompanyId(c)));
     } else {
       if (incomingSeat.length > 0) row.seat_height_prices = incomingSeat;
       // Every NEW SKU belongs to a Model (owner 2026-09-18). name + category are
@@ -597,11 +603,8 @@ mfgProducts.get('/:id', async (c) => {
   return c.json({ product, deptConfig: cfg ?? null });
 });
 
-export const patchMfgProductHandler = async (c: AppContext) => {
-  const gate = await requireRole(c);
-  if (!gate.ok) return gate.res;
-  const id = c.req.param('id');
-  let body: {
+type ProductPatch = {
+    was?: PricesSeen;
     basePriceSen?: number | null;
     price1Sen?: number | null;
     costPriceSen?: number | null;
@@ -626,28 +629,45 @@ export const patchMfgProductHandler = async (c: AppContext) => {
     name?: string;
     barcode?: string | null;
     category?: string;
-  };
+};
+
+export const patchMfgProductHandler = async (c: AppContext) => {
+  const gate = await requireRole(c);
+  if (!gate.ok) return gate.res;
+  let body: ProductPatch;
   try {
-    body = (await c.req.json()) as typeof body;
+    body = (await c.req.json()) as ProductPatch;
   } catch {
     return c.json({ error: 'invalid_json' }, 400);
   }
-
-  const supabase = c.get('supabase');
-  const user = c.get('user');
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  for (let attempt = 0; attempt < MAX_SAVE_TRIES; attempt += 1) {
+    const res = await saveProductPatch(c, body, co);
+    if (res !== 'changed_meanwhile') return res;
+  }
+  return c.json(PRODUCT_BUSY, 409);
+};
+
+async function saveProductPatch(c: AppContext, body: ProductPatch, co: { companyId: number }): Promise<Response | 'changed_meanwhile'> {
+  const id = c.req.param('id');
+  const supabase = c.get('supabase');
+  const user = c.get('user');
 
   const { data: current, error: loadErr } = await scopeToCompanyId(supabase
     .from('mfg_products')
-    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, pos_tier_prices, default_variants, seat_height_prices')
+    .select('code, category, model_id, base_price_sen, price1_sen, cost_price_sen, cost_pct_bp, sell_price_sen, pwp_price_sen, pos_tier_prices, default_variants, seat_height_prices, updated_at')
     .eq('id', id), co.companyId)
     .maybeSingle();
   if (loadErr) return c.json({ error: 'load_failed', reason: loadErr.message }, 500);
   if (!current) return c.json(NOT_THIS_COMPANY, 404);
 
-  const updates: Record<string, unknown> = { updated_at: new Date().toISOString() };
+  const savedAt = nextUpdatedAt(current.updated_at);
+  const updates: Record<string, unknown> = { updated_at: savedAt };
   const priceChanges: Array<{ field: string; oldValueSen: number | null; newValueSen: number | null }> = [];
+  const was = body.was ?? {};
+  const clearsPct = body.costPctBp === undefined && hasFixedCost({ base_price_sen: body.basePriceSen ?? null, price1_sen: body.price1Sen ?? null, cost_price_sen: body.costPriceSen ?? null });
+  const clashes = flatPriceClashes(was, clearsPct ? { ...body, costPctBp: null } : body, current);
 
   if (body.basePriceSen !== undefined && body.basePriceSen !== current.base_price_sen) {
     updates.base_price_sen = body.basePriceSen;
@@ -672,6 +692,7 @@ export const patchMfgProductHandler = async (c: AppContext) => {
     }
     const merged = mergePosTierPrices(current.pos_tier_prices as Parameters<typeof mergePosTierPrices>[0], body.posTierPrices);
     if (!merged) return c.json({ error: 'invalid_pos_tier_prices', reason: 'Each price must be a whole number of sen at a level other than Price 2, or blank.' }, 400);
+    if (was.posTierPrices !== undefined) clashes.push(...levelPriceClashes(was.posTierPrices, merged.changes));
     if (merged.changes.length > 0) {
       updates.pos_tier_prices = merged.prices;
       priceChanges.push(...merged.changes);
@@ -736,21 +757,24 @@ export const patchMfgProductHandler = async (c: AppContext) => {
         return c.json({ error: 'invalid_selling_price' }, 400);
       }
     }
-    type Slot = { height: string; priceSen: number; tier?: SofaPriceTier; sellingPriceSen?: number };
-    const oldArr = (Array.isArray(current.seat_height_prices)
-      ? (current.seat_height_prices as Slot[])
-      : []);
-    const newArr = body.seatHeightPrices as Slot[];
-    const keyOf = (s: Slot) => `${s.height}|${s.tier ?? 'PRICE_2'}`;
+    const oldArr = (Array.isArray(current.seat_height_prices) ? current.seat_height_prices : []) as SeatSlot[];
+    const newArr = body.seatHeightPrices as SeatSlot[];
+    const keyOf = seatKeyOf;
 
-    const oldByKey = new Map(oldArr.map((s) => [keyOf(s), s] as const));
-    const mergedArr: Slot[] = newArr.map((s) => ({ ...oldByKey.get(keyOf(s)), ...s }));
-
-    const incomingKeys = new Set(newArr.map(keyOf));
-    for (const s of oldArr) {
-      if (incomingKeys.has(keyOf(s))) continue;
-      if (s.sellingPriceSen == null) continue;
-      mergedArr.push({ height: s.height, tier: s.tier ?? 'PRICE_2', sellingPriceSen: s.sellingPriceSen } as Slot);
+    let mergedArr: SeatSlot[];
+    if (was.seatHeightPrices !== undefined) {
+      const merged = mergeSeatChanges(oldArr, was.seatHeightPrices ?? [], newArr);
+      mergedArr = merged.slots;
+      clashes.push(...merged.clashes);
+    } else {
+      const oldByKey = new Map(oldArr.map((s) => [keyOf(s), s] as const));
+      mergedArr = newArr.map((s) => ({ ...oldByKey.get(keyOf(s)), ...s }));
+      const incomingKeys = new Set(newArr.map(keyOf));
+      for (const s of oldArr) {
+        if (incomingKeys.has(keyOf(s))) continue;
+        if (s.sellingPriceSen == null) continue;
+        mergedArr.push({ height: s.height, tier: s.tier ?? 'PRICE_2', sellingPriceSen: s.sellingPriceSen });
+      }
     }
     updates.seat_height_prices = mergedArr;
 
@@ -774,6 +798,8 @@ export const patchMfgProductHandler = async (c: AppContext) => {
       }
     }
   }
+
+  if (clashes.length > 0) return c.json(priceChangedBody(clashes, canViewScmProductCost(c)), 409);
 
   /* Cost % (owner 2026-12-10, lib/so-line-cost-pct.ts): a product costs a fixed
      amount OR a % of what it sells for, never both. A fixed cost above 0 clears
@@ -830,9 +856,9 @@ export const patchMfgProductHandler = async (c: AppContext) => {
      the active company via scopeToCompanyId — company A's rename must never
      rewrite company B's snapshots. */
   const cascadeCounts: Record<string, number> = {};
+  const oldCode = current.code as string;
+  const newCode = typeof updates.code === 'string' ? updates.code : null;
   {
-    const oldCode = current.code as string;
-    const newCode = typeof updates.code === 'string' ? (updates.code as string) : null;
     if (newCode && newCode !== oldCode) {
       const { data: dup, error: dupErr } = await scopeToCompanyId(
         supabase.from('mfg_products').select('id').eq('code', newCode).neq('id', id),
@@ -867,42 +893,24 @@ export const patchMfgProductHandler = async (c: AppContext) => {
           conflicts: clash.conflicts,
         }, 409);
       }
-      for (const t of PRODUCT_CODE_CASCADE) {
-        let q = scopeToCompanyId(
-          supabase.from(t.table)
-            .update({ [t.col]: newCode }, { count: 'exact' })
-            .eq(t.col, oldCode),
-          co.companyId,
-        );
-        if (t.kind) q = q.eq('material_kind', 'mfg_product');
-        const { error: cErr, count } = t.table === 'inventory_lot_consumptions'
-          ? await renameCompanyLotConsumptions(supabase, co.companyId, oldCode, newCode)
-          : await q;
-        if (cErr) {
-          if (/does not exist/i.test(cErr.message)) continue;
-          if (cErr.code === '23505') {
-            return c.json({ error: 'rename_code_taken', reason: renameTakenReason(newCode, t.table), table: t.table }, 409);
-          }
-          return c.json({
-            error: 'rename_cascade_failed',
-            reason: `${t.table}.${t.col}: ${cErr.message}. Nothing is lost — the SKU still has its old code; retry the rename.`,
-          }, 500);
-        }
-        if (count) cascadeCounts[`${t.table}.${t.col}`] = count;
-      }
     }
   }
 
-  const { error: updErr } = await scopeToCompanyId(supabase.from('mfg_products').update(updates).eq('id', id), co.companyId);
-  if (updErr) {
-    if (updErr.code === '42501' || /permission denied/i.test(updErr.message)) {
-      return c.json({ error: 'forbidden', reason: updErr.message }, 403);
+  const refused = (error: { code?: string; message: string }) => {
+    if (error.code === '42501' || /permission denied/i.test(error.message)) {
+      return c.json({ error: 'forbidden', reason: error.message }, 403);
     }
-    if (updErr.code === '23505') {
+    if (error.code === '23505') {
       return c.json({ error: 'duplicate_code', reason: 'Another SKU already uses that code.' }, 409);
     }
-    return c.json({ error: 'update_failed', reason: updErr.message }, 500);
-  }
+    return c.json({ error: 'update_failed', reason: error.message }, 500);
+  };
+  const { code: _renamedLast, ...values } = updates;
+  const { data: saved, error: updErr } = await scopeToCompanyId(
+    supabase.from('mfg_products').update(values).eq('id', id).eq('updated_at', current.updated_at), co.companyId,
+  ).select('id');
+  if (updErr) return refused(updErr);
+  if (saved.length === 0) return 'changed_meanwhile';
 
   const costFieldChanged = priceChanges.some(
     (ch) =>
@@ -910,9 +918,8 @@ export const patchMfgProductHandler = async (c: AppContext) => {
       ch.field === 'price1_sen' ||
       ch.field.startsWith('seat_height:'),
   );
-  const finalCode = typeof updates.code === 'string' ? (updates.code as string) : (current.code as string);
   if (costFieldChanged && !(await autoDeriveEnabled(supabase, activeCompanyId(c)))) {
-    await syncAnchorBindingFromProduct(supabase, finalCode, {
+    await syncAnchorBindingFromProduct(supabase, oldCode, {
       base_price_sen: 'base_price_sen' in updates
         ? (updates.base_price_sen as number | null)
         : current.base_price_sen,
@@ -929,13 +936,42 @@ export const patchMfgProductHandler = async (c: AppContext) => {
     if (!PRICE_FIELDS.has(ch.field) && !ch.field.startsWith('seat_height') && !ch.field.startsWith('pos_tier_')) continue;
     await supabase.from('master_price_history').insert({
       company_id: activeCompanyId(c),
-      item_code: finalCode,
+      item_code: oldCode,
       field: ch.field,
       old_value_sen: ch.oldValueSen,
       new_value_sen: ch.newValueSen,
+      changed_at: savedAt,
       reason: body.notes ?? null,
       changed_by: user.id,
     });
+  }
+
+  if (newCode && newCode !== oldCode) {
+    for (const t of PRODUCT_CODE_CASCADE) {
+      let q = scopeToCompanyId(
+        supabase.from(t.table)
+          .update({ [t.col]: newCode }, { count: 'exact' })
+          .eq(t.col, oldCode),
+        co.companyId,
+      );
+      if (t.kind) q = q.eq('material_kind', 'mfg_product');
+      const { error: cErr, count } = t.table === 'inventory_lot_consumptions'
+        ? await renameCompanyLotConsumptions(supabase, co.companyId, oldCode, newCode)
+        : await q;
+      if (cErr) {
+        if (/does not exist/i.test(cErr.message)) continue;
+        if (cErr.code === '23505') {
+          return c.json({ error: 'rename_code_taken', reason: renameTakenReason(newCode, t.table), table: t.table }, 409);
+        }
+        return c.json({
+          error: 'rename_cascade_failed',
+          reason: `${t.table}.${t.col}: ${cErr.message}. Nothing is lost — the SKU still has its old code; retry the rename.`,
+        }, 500);
+      }
+      if (count) cascadeCounts[`${t.table}.${t.col}`] = count;
+    }
+    const { error: renameErr } = await scopeToCompanyId(supabase.from('mfg_products').update({ code: newCode }).eq('id', id), co.companyId);
+    if (renameErr) return refused(renameErr);
   }
 
   return c.json({
