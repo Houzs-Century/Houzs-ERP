@@ -20,6 +20,9 @@ export const WORDS = {
   write: "You can still write to us here. We keep it and read it when the system opens.",
   rate: "You can still rate our service here. We keep your answer.",
   kept: "Thank you. We have it. There is no need to send it again.",
+  openAgain: "We are open again",
+  unsent: "What you wrote here is not sent yet. Press Send, or close this.",
+  closeBox: "Close without sending",
   photoTypes: "Please send a JPG, PNG or WEBP photo.",
   photoTooBig: "This photo is larger than 10 MB. Please send a smaller one.",
 } as const;

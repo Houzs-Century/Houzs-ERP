@@ -62,4 +62,15 @@ describe("a call kept during maintenance, put into the real ERP", () => {
     const made = await env.DB.prepare(`SELECT complained_date, created_at, stage_entered_at FROM assr_cases WHERE id = ?`).bind(id).first();
     expect(made).toEqual({ complained_date: "2026-03-01", created_at: "2026-03-01T15:59:07Z", stage_entered_at: ARRIVED });
   });
+
+  test("a visit date of the sheet carries its time, and never replaces what somebody changed since", async () => {
+    const at = async (when: string) => { await env.DB.prepare(`UPDATE assr_cases SET updated_at = ? WHERE id = ?`).bind(when, caseId).run(); };
+    const { assr_no } = (await env.DB.prepare(`SELECT assr_no FROM assr_cases WHERE id = ?`).bind(caseId).first<{ assr_no: string }>())!;
+    const plan = async (updates: { job: string; date: string }[]) => (await (await putIn("POST", "/api/assr-form-intake/delivery-dates", JSON.stringify({ updates: updates.map((u) => ({ ...u, assr_no })) }), { "X-Intake-Key": FORM_KEY, "Content-Type": "application/json" })).json<{ results: unknown[] }>()).results;
+    await at("2026-03-01 09:00:00");
+    expect(await plan([{ job: "PICKUP", date: "2026/03/05" }, { job: "SERVICE", date: "2026/03/09" }])).toMatchObject([{ ok: true }, { ok: true }]);
+    expect((await history()).map((h) => h.created_at)).toEqual(["2026-03-01T15:59:07Z", "2026-03-01T15:59:07Z"]);
+    await at("2026-03-01 16:30:00");
+    expect(await plan([{ job: "PICKUP", date: "2026/03/05" }, { job: "SERVICE", date: "2026/03/10" }])).toMatchObject([{ ok: true, unchanged: true }, { skipped: "changed_later" }]);
+  });
 });

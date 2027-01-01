@@ -82,3 +82,9 @@ test("an older price never replaces the one already on the case", async () => {
   expect(row.retry).toBe(false);
   expect((await ask(`/${row.id}/again`, [2], "POST")).status).toBe(409);
 });
+
+test("a visit date names its case, which Houzs looks for", async () => {
+  await needsAPerson(call({ door: "case-dates", path: "/api/assr-form-intake/delivery-dates", link: null, body: JSON.stringify({ updates: [{ assr_no: "MADE-UP-9", job: "PICKUP", date: "2030/03/02" }] }) }));
+  expect(await rows([2])).toEqual([]);
+  expect((await rows([1]))[0]).toMatchObject({ what: "Visit date from the Delivery sheet", orders: ["MADE-UP-9"], details: [{ label: "MADE-UP-9 pickup", value: "2030-03-02" }] });
+});

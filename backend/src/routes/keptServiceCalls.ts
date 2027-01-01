@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Env } from "../types";
-import { provisionalCase, readBody, type DoorName, type KeptCall } from "../lib/kept-calls";
+import { provisionalCase, readBody, visitDatesOf, type DoorName, type KeptCall } from "../lib/kept-calls";
 import { upgradeCode } from "../lib/system-upgrade";
 import { failedAnswer, failedAnswers, openFile, settleFailed, type FailedItem } from "../lib/system-upgrade-held";
 import { requirePermission } from "../middleware/auth";
@@ -16,6 +16,7 @@ const WHAT: Record<Exclude<DoorName, "sheet">, string> = {
   "form-case": "New service case from the Google Form",
   "form-file": "Photo or file from the Google Form",
   "form-file-by-order": "Photo or file from the Google Form",
+  "case-dates": "Visit date from the Delivery sheet",
   survey: "Customer's rating",
   "customer-page": "Customer's message or photo",
   "supplier-page": "Supplier's answer",
@@ -45,6 +46,7 @@ function mayHandle(c: Context, found: Case | null): boolean {
 }
 
 function detailsOf(call: KeptCall): { label: string; value: string }[] {
+  if (call.door === "case-dates") return visitDatesOf(call).map(({ assrNo, job, date }) => ({ label: `${assrNo} ${job.toLowerCase()}`, value: date ?? "No date" }));
   const body = readBody(call.body) ?? {};
   const said = typeof body.values === "object" && body.values !== null ? body.values as Record<string, unknown> : body;
   const words = Object.entries(said).flatMap(([key, raw]) => {
@@ -78,7 +80,7 @@ app.get("/", async (c) => {
     if (!mayHandle(c, found)) continue;
     const newer = replacesNewer(call, found);
     rows.push({
-      id: item.id, at: item.at, why: newer ? "The case already has one. Compare the two yourself." : item.why, event: null, orders: found ? [found.assr_no] : [],
+      id: item.id, at: item.at, why: newer ? "The case already has one. Compare the two yourself." : item.why, event: null, orders: found ? [found.assr_no] : call.door === "case-dates" ? [...new Set(visitDatesOf(call).map((row) => row.assrNo))] : [],
       what: WHAT[call.door], details: detailsOf(call), file: call.file !== null, newer: false, retry: !newer,
     });
   }

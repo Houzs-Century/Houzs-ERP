@@ -28,7 +28,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/assr.ts` | 74 | 2810 |
 | `backend/src/routes/assrAccess.ts` | 0 | 93 |
 | `backend/src/routes/assrDeliveryIssue.ts` | 0 | 61 |
-| `backend/src/routes/assrFormIntake.ts` | 6 | 715 |
+| `backend/src/routes/assrFormIntake.ts` | 6 | 699 |
 | `backend/src/routes/assrPortal.ts` | 14 | 459 |
 | `backend/src/routes/assrQuality.ts` | 1 | 87 |
 | `backend/src/routes/assr_print.ts` | 1 | 1309 |
@@ -63,7 +63,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/hr.ts` | 15 | 496 |
 | `backend/src/routes/inbox.ts` | 1 | 458 |
 | `backend/src/routes/itSupport.ts` | 10 | 271 |
-| `backend/src/routes/keptServiceCalls.ts` | 3 | 107 |
+| `backend/src/routes/keptServiceCalls.ts` | 3 | 109 |
 | `backend/src/routes/lib/actor-company-gate.ts` | 0 | 82 |
 | `backend/src/routes/lib/assr-export-csv.ts` | 0 | 41 |
 | `backend/src/routes/lib/assr-overview-filter.ts` | 0 | 34 |
@@ -489,7 +489,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6962 files, 1305977 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6963 files, 1306067 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

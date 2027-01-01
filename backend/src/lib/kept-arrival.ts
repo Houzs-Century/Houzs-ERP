@@ -8,3 +8,9 @@ export const arrivalStamp = (env: Pick<Env, "KEPT_ARRIVED_AT">): string => `${ar
 
 /** As `datetime('now')` writes it: 2030-01-15 02:00:00. */
 export const arrivalSqlTime = (env: Pick<Env, "KEPT_ARRIVED_AT">): string => arrivedAt(env).toISOString().slice(0, 19).replace("T", " ");
+
+/** Whether a row was changed after a kept call arrived. `updatedAt` is UTC text, to the second, with or without a zone. */
+export function changedSince(updatedAt: string | null, arrived: string): boolean {
+  const text = (updatedAt ?? "").trim().replace(" ", "T").slice(0, 19);
+  return text > arrived.slice(0, 19);
+}

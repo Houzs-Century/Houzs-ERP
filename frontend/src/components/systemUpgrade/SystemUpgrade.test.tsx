@@ -249,6 +249,28 @@ it("a customer on their own page can still write; on any other page there is onl
   window.history.replaceState({}, "", "/");
 });
 
+it("words a customer has not sent yet survive the opening: the box stays until the customer closes it", async () => {
+  status = window_(T0 - MIN, "closed");
+  window.history.replaceState({}, "", `/portal/case/MADE-UP/${"L".repeat(32)}`);
+  mount();
+  await pass(1_000);
+  fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Made-up words" } });
+  status = { state: "open", changedAt: T0 };
+  await pass(60_000);
+  expect(screen.getByLabelText("Message")).toHaveValue("Made-up words");
+  expect(screen.getByRole("heading", { name: "We are open again" })).toBeTruthy();
+  expect(cover()).toBeNull();
+  expect(screen.getByRole("button", { name: "Close without sending" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await pass(1_000);
+  expect(asked).toContain("POST /api/portal/case/comments");
+  expect(screen.getByText("Thank you. We have it. There is no need to send it again.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await pass(1_000);
+  expect(screen.queryByRole("heading")).toBeNull();
+  window.history.replaceState({}, "", "/");
+});
+
 describe("the line days ahead", () => {
   const DAY = 24 * 60 * MIN;
   const START = T0 + 3 * DAY;

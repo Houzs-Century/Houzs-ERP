@@ -45,11 +45,14 @@ function Tester({ ask }: { ask: () => Promise<UpgradeAnswer | undefined> }) {
   );
 }
 
-function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: number; ask: () => Promise<UpgradeAnswer | undefined> }) {
+type CoverProps = { answer: UpgradeAnswer | undefined; now: number; ask: () => Promise<UpgradeAnswer | undefined>; openAgain: boolean; onUnsent: (unsent: boolean) => void; onClose: () => void };
+
+function Cover({ answer, now, ask, openAgain, onUnsent, onClose }: CoverProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [signedIn] = useState(() => readAuthToken() !== "");
   const [page] = useState(() => customerPage(window.location.pathname));
+  const [unsent, setUnsent] = useState(false);
   const [onPhone] = useState(() => window.innerWidth < 1024);
 
   useEffect(() => pinPlace(), []);
@@ -88,20 +91,21 @@ function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: n
     <dialog ref={ref} className="hz-upgrade-cover" aria-labelledby={title}>
       <div className="hz-upgrade-name">{SYSTEM_NAME}</div>
       <div className="hz-upgrade-main">
-        <h1 id={title} tabIndex={-1}>{WORDS.title}</h1>
-        {end !== null && (
+        <h1 id={title} tabIndex={-1}>{openAgain ? WORDS.openAgain : WORDS.title}</h1>
+        {!openAgain && end !== null && (
           <div className="hz-upgrade-back" data-long={back?.includes(",") || undefined}>
             {back ? <><div>{WORDS.back}</div><strong>{back}</strong></> : WORDS.late}
           </div>
         )}
-        {answer?.note && <p className="hz-upgrade-note">{answer.note}</p>}
-        <p>{WORDS.text}</p>
+        {!openAgain && answer?.note && <p className="hz-upgrade-note">{answer.note}</p>}
+        {!openAgain && <p>{WORDS.text}</p>}
+        {openAgain && unsent && <p role="status">{WORDS.unsent}</p>}
         {signedIn && !page && <p className="hz-upgrade-strong">{WORDS.typed}</p>}
         {signedIn && pressRefused() && <p className="hz-upgrade-strong">{WORDS.refused}</p>}
         {signedIn && onPhone && <p>{WORDS.clockIn}</p>}
-        {page && <CustomerBox page={page} />}
+        {page && <CustomerBox page={page} open={openAgain} onUnsent={(left) => { setUnsent(left); onUnsent(left); }} />}
       </div>
-      <Tester ask={ask} />
+      {openAgain ? <button type="button" className="hz-upgrade-link" onClick={onClose}>{unsent ? WORDS.closeBox : "Close"}</button> : <Tester ask={ask} />}
     </dialog>
   );
 }
@@ -137,6 +141,7 @@ export function SystemUpgrade() {
   });
   const [ticking, setTicking] = useState(false);
   const [, setSeen] = useState(0);
+  const [unsentAtOpening, setUnsentAtOpening] = useState(false);
   const clock = useQuery({ queryKey: ["system-upgrade-clock"], queryFn: () => Date.now(), refetchInterval: ticking ? TICK_MS : false });
   const answer = status.data;
   const now = Math.max(clock.data ?? 0, answer?.askedAt ?? 0);
@@ -147,7 +152,10 @@ export function SystemUpgrade() {
     return asked.isError ? undefined : asked.data;
   };
 
-  if (screen === "covered") return <Cover answer={answer} now={now} ask={ask} />;
+  const covered = screen === "covered";
+  if (covered || unsentAtOpening) {
+    return <Cover answer={answer} now={now} ask={ask} openAgain={!covered} onUnsent={(unsent) => { if (covered) setUnsentAtOpening(unsent); }} onClose={() => { setUnsentAtOpening(false); }} />;
+  }
   if (screen === "reopened") return readAuthToken() ? <Bar key="reopened" strong={WORDS.reopened} more={null} press={null} /> : null;
   if (screen === "testing") {
     return <Bar key="testing" strong={WORDS.testing} more={null} press={{ label: "Leave testing", go: () => { dropTesterCode(); void ask(); } }} />;

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { portalApi } from "../../portal/portalApi";
 import { prepareImageForUpload } from "../../lib/imagePipeline";
 import { WORDS } from "./upgradeWords";
@@ -31,7 +31,8 @@ async function sendWords(page: CustomerPage, text: string, rating: number): Prom
   else await portalApi.post("/api/portal/case/comments", page.token, { text });
 }
 
-export function CustomerBox({ page }: { page: CustomerPage }) {
+/** `open`: the system is open again. `onUnsent`: whether something typed or chosen here has not reached us yet. */
+export function CustomerBox({ page, open, onUnsent }: { page: CustomerPage; open: boolean; onUnsent: (unsent: boolean) => void }) {
   const [text, setText] = useState("");
   const [rating, setRating] = useState(0);
   const [photos, setPhotos] = useState<File[]>([]);
@@ -42,6 +43,11 @@ export function CustomerBox({ page }: { page: CustomerPage }) {
   const files = useId();
   const survey = page.kind === "survey";
   const ready = survey ? rating > 0 : text.trim() !== "" || photos.length > 0;
+
+  const unsent = busy || text.trim() !== "" || photos.length > 0 || (rating > 0 && !sent);
+  const tell = useRef(onUnsent);
+  useEffect(() => { tell.current = onUnsent; });
+  useEffect(() => { tell.current(unsent); }, [unsent]);
 
   const send = async (e: FormEvent) => {
     e.preventDefault();
@@ -70,7 +76,7 @@ export function CustomerBox({ page }: { page: CustomerPage }) {
   if (survey && sent) return <p role="status" className="hz-upgrade-strong">{WORDS.kept}</p>;
   return (
     <form className="hz-upgrade-box" onSubmit={(e) => void send(e)}>
-      <p className="hz-upgrade-strong">{survey ? WORDS.rate : WORDS.write}</p>
+      {!open && <p className="hz-upgrade-strong">{survey ? WORDS.rate : WORDS.write}</p>}
       {survey && (
         <fieldset>
           <legend>Rating, 5 is the best</legend>

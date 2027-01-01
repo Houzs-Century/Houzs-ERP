@@ -1,5 +1,6 @@
 import type { Env } from "../types";
 import { timingSafeEqualStr } from "../services/auth";
+import { readVisitDate, VISIT_DATES_MAX } from "./case-visit-dates";
 import { normSheetDate, UPDATES_MAX } from "./delivery-sheet-feed";
 import type { PutBackResult } from "./system-upgrade-held";
 
@@ -20,7 +21,7 @@ export interface KeptCall {
   sheetCompany: "HOUZS" | "2990" | null;
 }
 
-export type DoorName = "form-case" | "form-file" | "form-file-by-order" | "sheet" | "survey" | "customer-page" | "supplier-page";
+export type DoorName = "form-case" | "form-file" | "form-file-by-order" | "case-dates" | "sheet" | "survey" | "customer-page" | "supplier-page";
 
 type Said = { status: number; body: Record<string, unknown> };
 type Reply = { status: number; body: Record<string, unknown> };
@@ -73,6 +74,8 @@ const SHEETS = [
 const withKey = (request: Request, expected: string | undefined): boolean =>
   !!expected && timingSafeEqualStr(request.headers.get("X-Intake-Key") ?? "", expected);
 const fromForm = (request: Request, _path: string, env: Env) => (withKey(request, env.FORM_INTAKE_KEY) ? { link: null, sheetCompany: null } : null);
+const fromCaseSheet = (request: Request, _path: string, env: Env) =>
+  (withKey(request, env.SHEET_SYNC_KEY) || withKey(request, env.FORM_INTAKE_KEY) ? { link: null, sheetCompany: null } : null);
 const fromLink = (request: Request) => {
   const link = /^Bearer (.+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "";
   return LINK.test(link) ? { link, sheetCompany: null } : null;
@@ -127,6 +130,28 @@ function sheetResult(said: Said, call: KeptCall): PutBackResult {
   };
 }
 
+const visitRows = (body: string | null): unknown[] => {
+  const { updates } = readBody(body) ?? {};
+  return Array.isArray(updates) ? updates : [];
+};
+const readable = (row: unknown): boolean => {
+  const { assrNo, col, date } = readVisitDate(row);
+  return !!(assrNo && col && date);
+};
+export const visitDatesOf = (call: KeptCall) => visitRows(call.body).map(readVisitDate).filter((row) => row.assrNo);
+
+function visitResult(said: Said, call: KeptCall): PutBackResult {
+  const rows = visitRows(call.body);
+  const results = Array.isArray(said.body.results) ? said.body.results as { ok?: unknown; skipped?: unknown }[] : null;
+  if (said.status !== 200 || results?.length !== rows.length) return { finished: false, why: NOT_SAVED, retry: true };
+  const open = rows.map((row, i) => ({ row, changed: results[i].skipped === "changed_later", saved: results[i].ok === true })).filter(({ row, saved }) => !saved && readable(row));
+  if (open.length === 0) return { finished: true };
+  return {
+    finished: false, retry: open.some(({ changed }) => !changed), left: { ...call, body: JSON.stringify({ updates: open.map(({ row }) => row) }) },
+    why: [open.some(({ changed }) => changed) && "Somebody changed this service case after the sheet did. Nothing was overwritten.", open.some(({ changed }) => !changed) && "The service case was not found."].filter(Boolean).join(" "),
+  };
+}
+
 const exactly = (method: string, path: string) => (m: string, p: string): boolean => m === method && p === path;
 const noFile = (): null => null;
 
@@ -152,6 +177,21 @@ const DOORS: readonly Door[] = [
     reply: (_body, id) => ({ status: 201, body: { ok: true, id, held: true } }),
     refs: () => [],
     result: plainResult,
+  },
+  {
+    name: "case-dates", takes: exactly("POST", "/api/assr-form-intake/delivery-dates"), sender: fromCaseSheet, isPublic: false, fileFor: noFile, inOrder: true, repeatable: true,
+    reply: (body) => {
+      const rows = visitRows(body);
+      if (rows.length === 0) return { status: 400, body: { error: "updates array is required" } };
+      if (rows.length > VISIT_DATES_MAX) return { status: 413, body: { error: "too many updates in one call" } };
+      const results = rows.map((row) => {
+        const { assrNo, col, date } = readVisitDate(row);
+        return assrNo && col && date ? { assr_no: assrNo, ok: true, held: true, [col]: date } : { assr_no: assrNo || null, skipped: "bad_input" };
+      });
+      return { status: 200, body: { ok: true, results } };
+    },
+    refs: (call) => visitDatesOf(call).map((row) => `visit:${row.assrNo}`),
+    result: visitResult,
   },
   {
     name: "sheet", takes: exactly("POST", "/api/delivery-sheet/updates"), isPublic: false, fileFor: noFile, inOrder: true, repeatable: true,
@@ -214,7 +254,7 @@ export function doorOf(call: KeptCall): Door {
 /** The key goes on again when the call is put back; only the link of a customer or supplier was stored with it. */
 export function headersOf(call: KeptCall, env: Env): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": call.type };
-  const key = call.door.startsWith("form-") ? env.FORM_INTAKE_KEY : SHEETS.find((s) => s.company === call.sheetCompany)?.keyOf(env);
+  const key = call.door === "case-dates" ? env.SHEET_SYNC_KEY || env.FORM_INTAKE_KEY : call.door.startsWith("form-") ? env.FORM_INTAKE_KEY : SHEETS.find((s) => s.company === call.sheetCompany)?.keyOf(env);
   if (key) headers["X-Intake-Key"] = key;
   if (call.link && call.door !== "survey") headers.Authorization = `Bearer ${call.link}`;
   return headers;

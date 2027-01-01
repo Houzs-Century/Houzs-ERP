@@ -22,7 +22,7 @@ describe("writing to us while the system is closed", () => {
   });
 
   it("a rating and a comment are sent once", async () => {
-    render(<CustomerBox page={{ kind: "survey", token: LINK }} />);
+    render(<CustomerBox page={{ kind: "survey", token: LINK }} open={false} onUnsent={() => {}} />);
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
     fireEvent.click(screen.getByRole("radio", { name: "4" }));
     fireEvent.change(screen.getByLabelText("Comment (optional)"), { target: { value: " Made-up words " } });
@@ -34,7 +34,7 @@ describe("writing to us while the system is closed", () => {
 
   it("a message and a photo; what did not go stays to be sent again, what went is not sent twice", async () => {
     const photo = Object.assign(new File(["x"], "a.jpg", { type: "image/jpeg" }), { arrayBuffer: async () => new ArrayBuffer(1) });
-    render(<CustomerBox page={{ kind: "case", token: LINK }} />);
+    render(<CustomerBox page={{ kind: "case", token: LINK }} open={false} onUnsent={() => {}} />);
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Made-up words" } });
     fireEvent.change(screen.getByLabelText("Photos (optional)"), { target: { files: [photo] } });
     putBinary.mockRejectedValueOnce(new Error("No line"));
@@ -49,7 +49,7 @@ describe("writing to us while the system is closed", () => {
   });
 
   it("a supplier's words go to the supplier's door", async () => {
-    render(<CustomerBox page={{ kind: "supplier", token: LINK }} />);
+    render(<CustomerBox page={{ kind: "supplier", token: LINK }} open={false} onUnsent={() => {}} />);
     fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Made-up words" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/api/supplier-portal/remarks", LINK, { note: "Made-up words" }));

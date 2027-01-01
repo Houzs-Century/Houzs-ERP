@@ -205,6 +205,37 @@ describe("the Delivery sheet", () => {
   });
 });
 
+describe("visit dates of service cases from the sheet", () => {
+  const visits = (rows: unknown[], key = SHEET_KEY) => json("POST", "/api/assr-form-intake/delivery-dates", { updates: rows }, { "X-Intake-Key": key });
+
+  test("are kept in order, and only a case that is not there goes to a person", async () => {
+    expect((await visits([], SHEET_KEY)).status).toBe(400);
+    expect((await visits([{ assr_no: "MADE-1" }], SHEET_2990)).status).toBe(503);
+    expect(await (await visits([{ assr_no: "MADE-1", job: "pickup", date: "2/3/2030" }, { assr_no: "GONE", job: "SERVICE", date: "2030-03-04" }, { assr_no: "MADE-2", job: "OTHER", date: "2030-03-04" }])).json()).toEqual({
+      ok: true, results: [{ assr_no: "MADE-1", ok: true, held: true, sched_pickup_date: "2030-03-02" }, { assr_no: "GONE", ok: true, held: true, sched_delivery_date: "2030-03-04" }, { assr_no: "MADE-2", skipped: "bad_input" }],
+    });
+    await reopen();
+    expect(await (await visits([{ assr_no: "MADE-1", job: "PICKUP", date: "2030-03-09" }], FORM_KEY)).json()).toMatchObject({ results: [{ held: true }] });
+    erp = async (r) => Response.json({ ok: true, results: (await r.json<{ updates: { assr_no: string; job: string }[] }>()).updates.map((u) => (u.job === "OTHER" ? { skipped: "bad_input" } : u.assr_no === "GONE" ? { skipped: "no_case" } : { ok: true })) });
+    await putBack();
+    await putBack();
+    const sent = arrived.map((a) => (JSON.parse(new TextDecoder().decode(a.body)) as { updates: { assr_no: string; date: string }[] }).updates.map((u) => `${u.assr_no} ${u.date}`));
+    expect(sent).toEqual([["MADE-1 2/3/2030", "GONE 2030-03-04", "MADE-2 2030-03-04"], ["GONE 2030-03-04"], ["MADE-1 2030-03-09"]]);
+    expect(arrived.every((a) => a.key === SHEET_KEY)).toBe(true);
+    const [item] = await failedAnswers(env(), code);
+    expect(item).toMatchObject({ why: "The service case was not found.", call: { door: "case-dates" } });
+  });
+
+  test("one changed in the ERP since goes to a person, with nothing to try again", async () => {
+    await visits([{ assr_no: "MADE-1", job: "PICKUP", date: "2030-03-02" }]);
+    await reopen();
+    erp = async () => Response.json({ ok: true, results: [{ assr_no: "MADE-1", skipped: "changed_later" }] });
+    await putBack();
+    expect(arrived).toHaveLength(1);
+    expect((await failedAnswers(env(), code))[0]).toMatchObject({ why: "Somebody changed this service case after the sheet did. Nothing was overwritten." });
+  });
+});
+
 describe("pages of customers and suppliers", () => {
   test("a comment, a photo, a rating and a supplier's word are kept and put in with their time", async () => {
     const sentAt = new Date().toISOString();
