@@ -159,8 +159,8 @@ describe('goods lines with no warehouse', () => {
 });
 
 describe('2990 selling prices', () => {
-  const run = (seat, guardRows = 0) => verdict({
-    companyId: 2, flat: [], flags: [], guard: { present: true, rows: guardRows, newest: null },
+  const run = (seat, guardRows = []) => verdict({
+    companyId: 2, flat: [], flags: [], guard: { present: true, rows: guardRows },
     seat: { history_rows: 10, missing: 0, sku_deleted: 0, disagreeing: 0, unaudited: 0, ...seat },
   });
 
@@ -173,6 +173,6 @@ describe('2990 selling prices', () => {
 
   it('stays red for a lost price and for a price the database had to put back', () => {
     expect(run({ missing: 1 }).ok).toBe(false);
-    expect(run({}, 1).ok).toBe(false);
+    expect(run({}, [{ at: '2027-01-02T00:00:00Z' }]).ok).toBe(false);
   });
 });

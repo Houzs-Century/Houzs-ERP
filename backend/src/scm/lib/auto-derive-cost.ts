@@ -7,6 +7,7 @@ import {
 import { readMfgProductBindings } from './supplier-bindings';
 import { hasFixedCost } from './so-line-cost-pct';
 import { todayMyt } from './my-time';
+import { updateOntoLatestSeats } from './product-price-save';
 
 /** app_config key holding the on/off switch. Row absent / any non-on value =
  *  OFF (today's behaviour). */
@@ -224,17 +225,13 @@ export function makeSupabaseDerivedCostIO(sb: Sb): DerivedCostIO {
       if ('base_price_sen' in patch) update.base_price_sen = patch.base_price_sen ?? null;
       if ('price1_sen' in patch) update.price1_sen = patch.price1_sen ?? null;
       if (hasFixedCost({ base_price_sen: patch.base_price_sen ?? null, price1_sen: patch.price1_sen ?? null, cost_price_sen: null })) update.cost_pct_bp = null;
-      if (patch.seat_height_prices !== undefined) {
-        const { data: stored, error } = await sb
-          .from('mfg_products')
-          .select('seat_height_prices')
-          .eq('id', productId)
-          .maybeSingle();
-        if (error) throw new Error(`seat grid read failed for ${productId}: ${error.message}`);
-        update.seat_height_prices = mergeRetailOntoDerivedSeatGrid(
-          (stored as { seat_height_prices?: unknown } | null)?.seat_height_prices,
-          patch.seat_height_prices,
-        );
+      const seats = patch.seat_height_prices;
+      if (seats !== undefined) {
+        const { error } = await updateOntoLatestSeats(sb, (q) => (q as { eq(col: string, val: string): typeof q }).eq('id', productId), (stored) => ({
+          ...update, seat_height_prices: mergeRetailOntoDerivedSeatGrid(stored, seats),
+        }));
+        if (error) throw new Error(`seat prices not saved for ${productId}: ${error.message}`);
+        return;
       }
       await sb.from('mfg_products').update(update).eq('id', productId);
     },

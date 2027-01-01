@@ -32,7 +32,8 @@ see `docs/generated/route-capability-matrix.csv`). The response carries
    SKU is bound to already has a binding under the new code, 409
    `rename_binding_conflict` with `conflicts: [{ supplierId, supplierName, bindingId, itemCode }]`
    (one binding per supplier per item, HC-0298). The SKU master's save message
-   links to that supplier's SKU Pricing tab. Nothing has been written yet.
+   links to that supplier's SKU Pricing tab. Nothing has been written yet. Other
+   changes in the same save (name, prices) are then written under the old code.
 3. For each column in `PRODUCT_CODE_CASCADE`
    (`backend/src/scm/lib/product-code-rename.ts`): `UPDATE ... SET col = new WHERE col = old AND company_id = active`,
    plus `material_kind = 'mfg_product'` on tables that also hold fabrics and raw
@@ -40,9 +41,16 @@ see `docs/generated/route-capability-matrix.csv`). The response carries
    (meant for a fresh database without the table; it would also skip a missing
    column, which is why the guard in section 5 checks every column exists on
    production). A unique clash aborts with 409 `rename_code_taken` (plain reason);
-   any other error aborts with 500 `rename_cascade_failed`, both BEFORE
-   the SKU row changes.
+   any other error aborts with 500 `rename_cascade_failed`, both before
+   `mfg_products.code` changes.
 4. Updates `scm.mfg_products.code` last.
+
+Two saves of one product (`backend/src/scm/lib/product-price-save.ts`): a save is
+written only if the row is unchanged since it was read, else it is worked out again
+on the newer row. A caller sends `was`, the prices it showed before typing; only
+prices that differ from `was` change. If somebody else changed the same price
+meanwhile: 409 `price_changed`, with `clashes` and the price there now. Without
+`was`, a seat price missing from the list is kept, but an old value in it is written.
 
 Not transactional (supabase-js), but retryable: the SKU keeps its old code until
 step 4, and a retry finds already-renamed rows matching nothing.
