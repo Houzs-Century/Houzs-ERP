@@ -82,6 +82,10 @@ describePg('what was not delivered stays on System Health until a person handles
       expect(verdicts).toMatchObject({ email_outbox: 'warning', scan_jobs: 'ok', connect_payment_pushes: 'warning', sync_command: 'warning' });
       const retired = (await readQueues(db, { AUTOCOUNT_SYNC_DISABLED: 'true', HOUZS_OWNS_2990: 'true' })).find((r) => r.name === 'sync_command');
       expect(retired).toMatchObject({ verdict: 'off', older: 1 });
+      const leftOver = { AUTOCOUNT_SYNC_DISABLED: 'true', BRIDGE_2990_SUPABASE_URL: 'https://old.example.test' };
+      const rowOf = async (env: Parameters<typeof readQueues>[1]) => (await readQueues(db, env)).find((r) => r.name === 'sync_command');
+      expect(await rowOf({ ...leftOver, HOUZS_OWNS_2990: 'true' })).toMatchObject({ verdict: 'off', reason: 'Not set up' });
+      expect(await rowOf(leftOver)).toMatchObject({ verdict: 'warning', reason: 'Only partly set up: some settings are missing' });
       expect(await readQueueFailures(db, 'email_outbox', 0)).toMatchObject({
         more: false,
         rows: [{ what: 'Email: no type', reason: null, older: false }, { what: 'Email: password reset', reason: 'HTTP 403', older: true }],
