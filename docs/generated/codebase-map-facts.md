@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2214 endpoint registrations.
+451 route modules (171 in `backend/src/routes`, 280 in `backend/src/scm/routes`), 2215 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -178,7 +178,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/supplierPortal.ts` | 9 | 342 |
 | `backend/src/routes/survey.ts` | 2 | 108 |
 | `backend/src/routes/systemHealth.ts` | 9 | 759 |
-| `backend/src/routes/systemHealthDatabase.ts` | 1 | 254 |
+| `backend/src/routes/systemHealthDatabase.ts` | 2 | 264 |
 | `backend/src/routes/systemHealthJobs.ts` | 5 | 110 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
@@ -479,14 +479,14 @@ scripts, never assumed: each runner declares its own directory, and
 
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
-| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 196 | `196_users_can_grant_full_access.sql` (196) | no | yes |
+| `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 197 | `197_email_outbox_closed.sql` (197) | no | yes |
 | `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 854 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6922 files, 1299894 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6925 files, 1300604 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

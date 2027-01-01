@@ -100,3 +100,21 @@ describe("GET /database", () => {
     expect(body.tempFiles).toMatchObject({ ok: true, verdict: "ok" });
   });
 });
+
+describe("GET /database/memory", () => {
+  const sample = { at: "2026-12-28T04:37:00.000Z", tight: true, memory: { ok: false, error: "x" }, sessions: null };
+  const SESSION_CACHE = {
+    get: async (key: string) => (key === "dbmem:at:2026-12-28T04:37" ? sample : null),
+    list: async ({ prefix }: { prefix: string }) => ({ keys: prefix === "dbmem:at:2026-12-28T04:" ? [{ name: "dbmem:at:2026-12-28T04:37" }] : [] }),
+  };
+
+  it("sits behind the IT-pages gate", async () => {
+    expect((await appAs(["scm.access"]).request("/database/memory", {}, { SESSION_CACHE })).status).toBe(403);
+  });
+
+  it("gives one hour of records without asking the database, and refuses a malformed hour", async () => {
+    const res = await appAs(["it.view"]).request("/database/memory?hour=2026-12-28T04", {}, { SESSION_CACHE });
+    expect(await res.json()).toEqual({ now: { ok: false, error: "Nothing has been recorded yet" }, samples: [sample] });
+    expect((await appAs(["it.view"]).request("/database/memory?hour=dbmem", {}, { SESSION_CACHE })).status).toBe(400);
+  });
+});
