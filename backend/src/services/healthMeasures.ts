@@ -405,6 +405,10 @@ export async function closeQueueFailures(db: DB, name: string, throughIso: strin
 export const FAILURES_PAGE = 100;
 export type FailureItem = { what: string; reason: string | null; at: string | null; older: boolean };
 
+/** The reason as listed: the senders write some with an amount or an email address in them. */
+const listedReason = (reason: string | null) =>
+  scrubError(reason)?.replace(/\bRM\s*-?[\d,]+(\.\d+)?/g, "RM [hidden]").replace(/[^\s<>"'(]+@[^\s<>"'),]+/g, "[email address]") ?? null;
+
 /** One page of the open failures of a queue, newest first, or null for a queue without a list. */
 export async function readQueueFailures(db: DB, name: string, offset: number): Promise<{ rows: FailureItem[]; more: boolean } | null> {
   const list = QUEUES.find((q) => q.name === name)?.list;
@@ -414,7 +418,7 @@ export async function readQueueFailures(db: DB, name: string, offset: number): P
     SELECT what, left(reason, 200) AS reason, at, ${isOlder(sql`at`)} AS older FROM (${list}) f
      ORDER BY at DESC, what LIMIT ${FAILURES_PAGE + 1} OFFSET ${offset}`)];
   return {
-    rows: rows.slice(0, FAILURES_PAGE).map((r) => ({ what: r.what, reason: scrubError(r.reason), at: iso(r.at), older: r.older })),
+    rows: rows.slice(0, FAILURES_PAGE).map((r) => ({ what: r.what, reason: listedReason(r.reason), at: iso(r.at), older: r.older })),
     more: rows.length > FAILURES_PAGE,
   };
 }
