@@ -3,7 +3,7 @@ import { webcrypto } from "node:crypto";
 import { fakeBucket } from "./helpers/fakeBucket";
 import type { Env } from "../src/types";
 import worker, { app } from "../src/index";
-import { heldCounts, putBackHeld, type PutBackResult } from "../src/lib/system-upgrade-held";
+import { heldCounts, holdAnswer, putBackHeld, type PutBackResult } from "../src/lib/system-upgrade-held";
 
 const TESTER = "a-long-made-up-tester-code-for-this-window";
 const CHAT_KEY = "made-up-chat-key";
@@ -131,6 +131,17 @@ test("the status address answers when closed, and never carries the tester hash"
   expect(res.status).toBe(200);
   expect(JSON.parse(text)).toMatchObject({ state: "closed", covered: true, tester: true, ready: true, missing: [], held: 0, failed: 0, note: { en: "Made-up note" }, planned: null, cancelled: null, forcedOpen: false, forcedOpenUntil: null });
   expect(text).not.toContain(await sha256(TESTER));
+});
+
+test("a server nobody used for a while asks again, so a covered page does not open in the middle", async () => {
+  const closed = state;
+  state = { changedAt: 1, on: false };
+  const first = (await (await call("/api/system-upgrade")).json()) as { state: string };
+  state = closed;
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockReturnValue(now + 20_000);
+  const second = (await (await call("/api/system-upgrade")).json()) as { state: string };
+  expect([first.state, second.state]).toEqual(["open", "closed"]);
 });
 
 test("the detail says in words what is missing, and never counts nothing when it could not count", async () => {
@@ -267,6 +278,16 @@ describe("timers and the queue", () => {
       await worker.scheduled({ cron, scheduledTime: Date.now(), noRetry: () => {} } as unknown as ScheduledController, env({ DB: { prepare } as unknown as D1Database }), ctx);
     }
     expect(prepare).not.toHaveBeenCalled();
+  });
+
+  test("the staging timer looks at the kept answers and does no other work", async () => {
+    state = null;
+    await holdAnswer(env(), code, JSON.stringify({ event: "confirm", ref: "SO-TEST-1" }));
+    const prepare = vi.fn((_sql: string) => { throw new Error("no database in this test"); });
+    await worker.scheduled({ cron: "*/2 * * * *", scheduledTime: Date.now(), noRetry: () => {} } as unknown as ScheduledController, env({ DB: { prepare } as unknown as D1Database }), ctx);
+    await Promise.all(later);
+    expect(prepare.mock.calls).toEqual([["SELECT 1 AS ok"]]);
+    expect(files("held/")).toHaveLength(1);
   });
 
   test("queued work is sent to wait again, so it does not use up its tries", async () => {

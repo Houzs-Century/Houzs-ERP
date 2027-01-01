@@ -148,11 +148,18 @@ export async function correlatedFetch(input: RequestInfo | URL, init: RequestIni
   return onRefused && aroundUpgrade(response) ? onRefused(response, input, init) : response;
 }
 
+function testerCodeForOtherHost(address: string): string | null {
+  const kept = /(?:^|;\s*)hz_tester=([^;]+)/.exec(document.cookie)?.[1];
+  return kept && new URL(address, window.location.href).origin !== window.location.origin ? decodeURIComponent(kept) : null;
+}
+
 async function fetchOnce(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   const clientRequestId = createRequestId();
   const headers = new Headers(init.headers);
   headers.set("X-Request-Id", clientRequestId);
   const address = String(input instanceof Request ? input.url : input);
+  const tester = testerCodeForOtherHost(address);
+  if (tester) headers.set("X-Tester-Pass", tester);
   const ended = OWN_REPORT.test(address) ? undefined : countAsRequest();
   const arrived = NOBODY_WAITS_FOR.test(address) ? undefined : sendOff(input, init);
   try {

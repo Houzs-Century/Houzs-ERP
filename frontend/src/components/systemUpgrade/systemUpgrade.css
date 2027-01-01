@@ -126,6 +126,11 @@ body:has(> [data-system-upgrade] > .hz-upgrade-bar) > #root .h-dvh { height: 100
     transform: translateZ(0);
   }
 }
+@media screen and (min-width: 1024px) {
+  .hz-upgrade-bar { min-height: 68px; }
+  body:has(> [data-system-upgrade] > .hz-upgrade-bar) :is(.fixed.inset-0, .fixed.inset-y-0, .fixed.top-0):not([class*="lg:relative"]) { top: 68px; }
+  body:has(> [data-system-upgrade] > .hz-upgrade-bar) .fixed.top-0.h-full { height: calc(100% - 68px); }
+}
 @media print {
   [data-system-upgrade] { display: none; }
 }

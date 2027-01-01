@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,7 +42,7 @@ beforeEach(() => {
   asked.length = 0;
   writeAuthToken("made-up-token", false);
   vi.stubGlobal("fetch", (input: string, init: RequestInit) => {
-    if (input.endsWith("/api/system-upgrade")) return Promise.resolve(Response.json({ ...status, now: iso(Date.now()), ...(document.cookie.includes("hz_tester=good") ? { tester: true } : {}) }));
+    if (input.endsWith("/api/system-upgrade")) return Promise.resolve(Response.json({ ...status, now: iso(Date.now()), ...(new Headers(init.headers).get("X-Tester-Pass") === "good" ? { tester: true } : {}) }));
     asked.push(`${init.method ?? "GET"} ${input.replace(/^https?:\/\/[^/]+/, "")}`);
     if (server === "closed") return Promise.resolve(refusal());
     if (slowSave && init.method === "POST") return new Promise<Response>((answer) => { saves.push(answer); });
@@ -222,6 +223,14 @@ describe("the maintenance screen", () => {
     expect(cover()).toBeNull();
     expect(screen.getByRole("status")).toHaveTextContent("Testing during maintenance. Changes are real.");
   });
+});
+
+it("on a computer, windows and drawers over the page start under the line; the side menu stays where it is", () => {
+  const css = readFileSync("src/components/systemUpgrade/systemUpgrade.css", "utf8");
+  const moved = /hz-upgrade-bar\) (:is\([^{]+) \{ top: 68px; \}/.exec(css)?.[1] ?? "";
+  const at = (className: string) => Object.assign(document.createElement("div"), { className }).matches(moved);
+  expect(["fixed inset-0 z-50", "fixed inset-y-0 right-0", "fixed right-0 top-0 h-full"].map(at)).toEqual([true, true, true]);
+  expect(at("fixed inset-y-0 left-0 lg:relative")).toBe(false);
 });
 
 describe("the line days ahead", () => {

@@ -1,7 +1,7 @@
 import type { Env } from "../types";
 
 const HUB_STATE_URL = "https://support.houzscentury.com/api/system-upgrade/state";
-const FRESH_MS = 15_000;
+export const FRESH_MS = 15_000;
 /** A save is not let in on an "open" the hub said longer ago than this. */
 export const SAVE_ASKS_AFTER_MS = 90_000;
 const HUB_LIMIT_MS = 1_500;

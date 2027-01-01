@@ -17,7 +17,7 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 ## Rules that must not break
 
 - A closing planned for later changes nothing until 15 minutes before it: the answer is `open`, and the line is the only sign of it.
-- A page that is read uses the last answer of the hub, whatever its age. A save asks the hub first when that answer is older than 90 seconds, and waits 1.5 seconds at most; no reply means the last answer stands. Opening is seen within 30 seconds.
+- A page that is read uses the last answer of the hub, whatever its age. A save asks the hub first when that answer is older than 90 seconds, and waits 1.5 seconds at most; no reply means the last answer stands. The status address the covered pages ask does the same when its answer is older than 15 seconds, so an old `open` does not uncover a page in the middle. Opening is seen within 30 seconds.
 - The line never shows to a customer, on the sign-in page or on the till.
 - The gate is the first thing in `fetch`, before the database, sign-in, routes and the duplicate-save record. A new route is closed without doing anything.
 - Open while closed: preflight, `/`, `/health`, `/health/db`, `GET /api/auth/status`, the status address, and the two reads `backend/scripts/smoke-check.mjs` makes with `DASHBOARD_API_KEY`. A new release check must be added to `system-upgrade-gate.ts`, or a release during maintenance fails.
@@ -42,5 +42,8 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 
 - A server copy that believes `open` answers at once and asks in the background, so after the closing it can still answer one more read, and a save for up to 90 seconds. Wait for "Safe to start" in the hub.
 - A service case sent through the Google Form while closed is refused, because its script needs the new case number to send the photos. The answer stays in the form's own sheet. Whether the script sends it again is not in this repo: compare the sheet after the opening.
-- These do not go through the Worker and go on during maintenance: the deploy watchdog and database jobs (`pg_cron`). The nightly cost restamp on GitHub asks the status address first and skips the night when the ERP is closed, closes within two hours, or does not answer.
+- Dates and remarks typed in the HC Delivery sheet are sent by the sheet's own script every 5 minutes, and are refused while closed. Whether the script sends the same rows again is not in this repo: after the opening, look for rows that are still PENDING or show ERR.
+- These do not go through the Worker and go on during maintenance: the deploy watchdog and database jobs (`pg_cron`). The nightly cost restamp on GitHub asks the status address first and skips the night when the ERP is closed, closes within 30 minutes, or does not answer.
+- Staging has one timer, every 2 minutes, which only puts kept answers back. It sends nothing else.
+- The staging pages ask a server at another address, where the browser sends no cookie, so there the tester code travels in `X-Tester-Pass`.
 - The 1, 5, 15 and 30 minute timers catch up by themselves. The daily ones (00:05 and 10:10) do not: run them by hand if the window covered them.

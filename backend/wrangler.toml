@@ -401,8 +401,8 @@ dompurify = "./src/lib/pdf-optional-stub.ts"
 
 # ── Staging environment (isolated from prod) ──────────────────────────────
 # Separate Worker on its own Hyperdrive -> the staging Supabase
-# (minnapsemfzjmtvnnvdd). No crons (staging must never pull AutoCount or run
-# prod jobs). Used to build + verify the stack upgrade before promoting.
+# (minnapsemfzjmtvnnvdd). One cron of its own, which only puts customer answers
+# kept during maintenance back (staging must never pull AutoCount or run prod jobs). Used to build + verify the stack upgrade before promoting.
 [env.staging]
 name = "autocount-sync-api-staging"
 compatibility_date = "2024-12-01"
@@ -497,7 +497,7 @@ binding = "SESSION_CACHE"
 id = "5f33988b7dc64e96837a1d76eec615e8"
 
 [env.staging.triggers]
-crons = []
+crons = ["*/2 * * * *"]
 
 # ── Store-review copy (src/review/). Deployed only by the workflow "Store review
 # copy (rebuild)", mode apply, together with its database. Its Supabase project

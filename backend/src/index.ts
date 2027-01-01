@@ -600,6 +600,17 @@ async function putQueueOff(batch: MessageBatch<ScanQueueMessage>, env: Env): Pro
   }
 }
 
+async function putAnswersBack(env: Env): Promise<void> {
+  try {
+    const r = await putBackHeldAnswers(env);
+    if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`);
+  } catch (e) {
+    console.error("[cron held-answers]", e instanceof Error ? e.message : e);
+  }
+}
+
+const STAGING_ONLY_CRON = "*/2 * * * *";
+
 setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
@@ -615,6 +626,10 @@ export default {
     env = withPgDb(withStagingFiles(env));
     if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
       console.log(`[system-upgrade] timer ${event.cron} skipped: the system is under maintenance`);
+      return;
+    }
+    if (event.cron === STAGING_ONLY_CRON) {
+      await putAnswersBack(env);
       return;
     }
     const track = jobTracker(env);
@@ -633,11 +648,7 @@ export default {
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      ctx.waitUntil(
-        putBackHeldAnswers(env)
-          .then((r) => { if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`); })
-          .catch((e) => console.error("[cron held-answers]", e instanceof Error ? e.message : e))
-      );
+      ctx.waitUntil(putAnswersBack(env));
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
       );

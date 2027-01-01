@@ -5,7 +5,7 @@ import { sidFor } from "../services/session-revocation";
 import { verifySessionToken } from "../services/session-token";
 import { storedTokenKey } from "../services/storedToken";
 import { anyHeld, canKeepAnswers, heldCounts, holdAnswer, MAX_HELD_BYTES, noteRefusedClockIn } from "./system-upgrade-held";
-import { noticeOf, SAVE_ASKS_AFTER_MS, upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
+import { FRESH_MS, noticeOf, SAVE_ASKS_AFTER_MS, upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
 
 export const UPGRADE_HEADER = "X-System-Upgrade";
 export const UPGRADE_MESSAGE =
@@ -86,7 +86,7 @@ async function detail(env: Env, code: string | null): Promise<Record<string, unk
 async function ownStatus(request: Request, url: URL, env: Env, keepAlive: KeepAlive | null, allowed: OriginAllowed): Promise<Response> {
   const code = upgradeCode(env);
   const full = url.searchParams.get("detail") === "1";
-  const status: UpgradeStatus = code ? await upgradeStatus(env, code, keepAlive, full ? 0 : null) : { phase: "open", window: null, forcedOpenUntil: null };
+  const status: UpgradeStatus = code ? await upgradeStatus(env, code, keepAlive, full ? 0 : FRESH_MS) : { phase: "open", window: null, forcedOpenUntil: null };
   const { phase } = status;
   const shown = phase === "open" ? null : status.window;
   return answer(request, allowed, 200, {
