@@ -6,8 +6,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { splitSqlStatements } from '../scripts/lib/split-sql.mjs';
 import { assertDisposableTestDatabase } from './lib/doc-no-fixture';
 
-/* EXECUTES *_scm_vp_retail_prices.sql, *_scm_vp_retail_levels.sql and
- * *_scm_vp_resend_2990_orders.sql: 2990's retail price list as the Venture Portal
+/* EXECUTES *_scm_vp_retail_prices.sql, *_scm_vp_retail_levels.sql,
+ * *_scm_vp_retail_promotions.sql and *_scm_vp_resend_2990_orders.sql: 2990's retail price list as the Venture Portal
  * receives it — never a cost, never another company's — and which orders are
  * queued to be sent again.
  * Every cost in the fixture is 777xx, so one search proves none got out. */
@@ -34,14 +34,15 @@ const DROP_FIXTURE = `
   DROP VIEW IF EXISTS scm.mfg_sales_orders_with_payment_totals CASCADE;
   DROP TABLE IF EXISTS scm.mfg_products, scm.product_models, scm.pos_sofa_combos, scm.special_addons,
     scm.fabric_tier_addon_config, scm.model_fabric_tier_overrides, scm.compartment_fabric_tier_overrides,
-    scm.maintenance_config_history, scm.mfg_sales_orders, scm.fabric_trackings, scm.fabric_library, scm.fabric_colours CASCADE;
+    scm.maintenance_config_history, scm.mfg_sales_orders, scm.fabric_trackings, scm.fabric_library, scm.fabric_colours,
+    scm.pwp_rules, scm.free_item_campaigns, scm.model_default_free_gifts, scm.special_delivery_fee_rules, scm.delivery_fee_config, scm.addons CASCADE;
 `;
 const build = async (co: number) => (await sql`SELECT scm.vp_build_retail(${co}::bigint) AS b`)[0]!.b as Obj | null;
 const digest = async (co: number) => (await sql`SELECT scm.vp_retail_digest(${co}::bigint) AS d`)[0]!.d as string | null;
 const list = (b: Obj | null, k: string) => (b?.[k] ?? []) as Obj[];
 const levels = (b: Obj | null, id: string) => list(b, 'products').find((p) => p.id === id)?.levelPrices;
 const combo = (b: Obj | null, id: string) => list(b, 'combos').find((c) => String(c.id).endsWith(id))!;
-const ADDED = { body: ['fabrics'], product: ['levelPrices'], combo: ['pickOrder', 'includes', 'levelPricesSen', 'levelPwpPricesSen'] };
+const ADDED = { body: ['fabrics', 'promotions', 'delivery', 'orderAddOns'], product: ['levelPrices'], combo: ['pickOrder', 'includes', 'levelPricesSen', 'levelPwpPricesSen'] };
 const without = (o: Obj, keys: string[]): Obj => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 const asSentBefore = (b: Obj | null) => ({
   ...without(b ?? {}, ADDED.body),
@@ -56,6 +57,36 @@ const keyPaths = (v: unknown, at = ''): string[] => {
   return Object.entries(v).flatMap(([k, x]) => keyPaths(x, `${at}.${data ? '*' : k}`));
 };
 let before: Obj | null = null;
+let withLevels: Obj | null = null;
+const model = (n: number) => `00000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`;
+/** One Model of each kind on the POS, one off it, and rules of every shape the POS can save. */
+const PROMOTIONS = `
+  INSERT INTO scm.product_models (id, name, active, company_id, category) VALUES ('${model(1)}', 'MATT ONE', true, 2, 'MATTRESS'), ('${model(2)}', 'BED ONE', true, 2, 'BEDFRAME'), ('${model(3)}', 'BED OFF', true, 2, 'BEDFRAME'),
+    ('${model(4)}', 'SOFA ONE', true, 2, 'SOFA'), ('${model(5)}', 'PILLOW', true, 2, 'ACCESSORY');
+  INSERT INTO scm.mfg_products (id, code, name, category, model_id, status, pos_active, cost_price_sen, company_id) VALUES ('p1', 'M1-(K)', 'MATT ONE K', 'MATTRESS', '${model(1)}', 'ACTIVE', true, 77740, 2), ('p2', 'B1-(K)', 'BED ONE K', 'BEDFRAME', '${model(2)}', 'ACTIVE', true, 77741, 2),
+    ('p3', 'B2-(K)', 'BED OFF K', 'BEDFRAME', '${model(3)}', 'ACTIVE', false, 77742, 2), ('p4', 'S1-2A', 'SOFA ONE 2A', 'SOFA', '${model(4)}', 'ACTIVE', true, 77743, 2), ('p5', 'PILLOW', 'SOFT PILLOW', 'ACCESSORY', '${model(5)}', 'ACTIVE', true, 77744, 2);
+  INSERT INTO scm.pwp_rules (id, company_id, trigger_category, trigger_eligible_model_ids, trigger_combo_ids, trigger_size_codes, trigger_compartments, reward_category, eligible_reward_model_ids, reward_combo_ids, reward_size_codes, qty_per_trigger, type, active, created_at, created_by) VALUES
+    ('${model(21)}', 2, 'MATTRESS', '["${model(1)}"]', '[]', '["K","Q"]', '[]', 'BEDFRAME', '["${model(2)}","${model(3)}"]', '[]', '[]', 2, 'pwp', true, '2026-01-01', 'STAFF NAME'),
+    ('${model(22)}', 2, 'MATTRESS', '["${model(1)}"]', '[]', '[]', '[]', 'BEDFRAME', '["${model(2)}"]', '[]', '[]', 1, 'pwp', false, '2026-01-02', 'STAFF NAME'),
+    ('${model(23)}', 2, 'SOFA', '["${model(4)}"]', '[]', '[]', '["CNR"]', 'MATTRESS', '[]', '[]', '["K"]', 1, NULL, true, '2026-01-03', 'STAFF NAME'),
+    ('${model(24)}', 2, 'SOFA', '[]', '["00000000-0000-4000-8000-0000000000a1"]', '[]', '[]', 'SOFA', '[]', '["00000000-0000-4000-8000-0000000000a1","00000000-0000-4000-8000-0000000000b1"]', '[]', 1, 'promo', true, '2026-01-04', 'STAFF NAME'),
+    ('${model(25)}', 2, 'MATTRESS', '["${model(1)}"]', '[]', '[]', '[]', 'BEDFRAME', '["${model(3)}"]', '[]', '[]', 1, 'pwp', true, '2026-01-05', 'STAFF NAME'),
+    ('${model(26)}', 1, 'MATTRESS', '[]', '[]', '[]', '[]', 'MATTRESS', '[]', '[]', '[]', 1, 'pwp', true, '2026-01-06', 'STAFF NAME');
+  INSERT INTO scm.free_item_campaigns (id, company_id, name, active, max_free_qty, eligible, created_by) VALUES
+    ('${model(31)}', 2, 'Draw', true, 3, '[{"modelId":"${model(5)}","scope":"model"},{"modelId":"${model(1)}","scope":"variant","sizeCodes":["S"]},{"modelId":"${model(2)}","scope":"variant","sizeCodes":[]}]', 'STAFF NAME'),
+    ('${model(32)}', 2, 'TEST ONE', false, 1, '[{"modelId":"${model(5)}","scope":"model"}]', 'STAFF NAME');
+  INSERT INTO scm.model_default_free_gifts (model_id, company_id, gifts, updated_by) VALUES
+    ('${model(1)}', 2, '[{"giftProductId":"p5","qty":2,"campaignName":null,"condition":{"scope":"variant","sizeCodes":["K"]}},{"giftProductId":"gone","qty":1},{"giftProductId":"p5","qty":1,"campaignName":"Opening week"}]', 'STAFF NAME'),
+    ('${model(3)}', 2, '[{"giftProductId":"p5","qty":9}]', 'STAFF NAME');
+  INSERT INTO scm.delivery_fee_config VALUES (1, 2, 250, 125, 'STAFF NAME'), (2, 1, 9, 9, 'STAFF NAME');
+  INSERT INTO scm.special_delivery_fee_rules VALUES ('${model(41)}', 2, '[{"modelId":"${model(1)}","scope":"model"}]', 500, 250, NULL, 'STAFF NAME'),
+    ('${model(42)}', 2, '[{"modelId":"${model(4)}","scope":"compartment","compartments":["CNR"]},{"modelId":"${model(3)}","scope":"model"}]', 400, 0, 'Corner sofas', 'STAFF NAME'),
+    ('${model(43)}', 2, '[{"modelId":"${model(3)}","scope":"model"}]', 999, 999, NULL, 'STAFF NAME'), ('${model(44)}', 2, '[{"modelId":"${model(1)}","scope":"model"}]', 0, 0, NULL, 'STAFF NAME'),
+    ('${model(45)}', 1, '[{"modelId":"${model(1)}","scope":"model"}]', 8, 8, NULL, 'STAFF NAME');
+  INSERT INTO scm.addons (id, label, description, kind, price, per_floor_item, unit, enabled, sort_order, company_id) VALUES ('take-away', 'Take the old one away', 'Any size', 'qty', 70, NULL, 'piece', true, 1, 2),
+    ('stairs', 'Carry up the stairs', ' ', 'floors_items', 0, 90, 'floor', true, 2, 2), ('once', 'Evening slot', NULL, 'flat', 60, NULL, NULL, true, 3, 2), ('free', 'Free thing', NULL, 'qty', 0, NULL, NULL, true, 4, 2),
+    ('aaaa', 'testing', NULL, 'flat', 200, NULL, NULL, false, 5, 2), ('other', 'Houzs add-on', NULL, 'flat', 50, NULL, NULL, true, 1, 1);
+`;
 
 describePg('2990`s retail prices for the Venture Portal', () => {
   beforeAll(async () => {
@@ -66,7 +97,15 @@ describePg('2990`s retail prices for the Venture Portal', () => {
       CREATE SCHEMA IF NOT EXISTS scm; ${DROP_FIXTURE}
       ${madeCompanies ? 'CREATE TABLE public.companies (id bigint PRIMARY KEY, code text UNIQUE, name text);' : ''}
       INSERT INTO public.companies (id, code, name) VALUES (1, 'HOUZS', 'Houzs'), (2, '2990', '2990') ON CONFLICT DO NOTHING;
-      CREATE TABLE scm.product_models (id uuid PRIMARY KEY, name text, active boolean NOT NULL DEFAULT true, company_id bigint);
+      CREATE TABLE scm.product_models (id uuid PRIMARY KEY, name text, active boolean NOT NULL DEFAULT true, company_id bigint, category text);
+      CREATE TABLE scm.pwp_rules (id uuid PRIMARY KEY, company_id bigint, trigger_category text, trigger_eligible_model_ids jsonb NOT NULL DEFAULT '[]', trigger_combo_ids jsonb NOT NULL DEFAULT '[]', reward_category text,
+        eligible_reward_model_ids jsonb NOT NULL DEFAULT '[]', reward_combo_ids jsonb NOT NULL DEFAULT '[]', trigger_size_codes jsonb NOT NULL DEFAULT '[]', trigger_compartments jsonb NOT NULL DEFAULT '[]',
+        reward_size_codes jsonb NOT NULL DEFAULT '[]', reward_compartments jsonb NOT NULL DEFAULT '[]', qty_per_trigger integer NOT NULL DEFAULT 1, type text, active boolean NOT NULL, created_at timestamptz NOT NULL, created_by text);
+      CREATE TABLE scm.free_item_campaigns (id uuid PRIMARY KEY, company_id bigint, name text NOT NULL, active boolean NOT NULL, max_free_qty integer NOT NULL DEFAULT 1, eligible jsonb NOT NULL DEFAULT '[]', created_by text);
+      CREATE TABLE scm.model_default_free_gifts (model_id uuid PRIMARY KEY, company_id bigint, gifts jsonb NOT NULL DEFAULT '[]', updated_by text);
+      CREATE TABLE scm.special_delivery_fee_rules (id uuid PRIMARY KEY, company_id bigint, target jsonb NOT NULL DEFAULT '[]', standalone_fee integer NOT NULL DEFAULT 0, cross_cat_followup_fee integer NOT NULL DEFAULT 0, label text, updated_by text);
+      CREATE TABLE scm.delivery_fee_config (id integer, company_id bigint, base_fee integer NOT NULL, cross_category_fee integer NOT NULL, updated_by text);
+      CREATE TABLE scm.addons (id text PRIMARY KEY, label text NOT NULL, description text, kind text NOT NULL, price integer NOT NULL, per_floor_item integer, unit text, stock integer, enabled boolean NOT NULL, service_sku text, sort_order integer NOT NULL DEFAULT 0, company_id bigint);
       CREATE TABLE scm.mfg_products (id text PRIMARY KEY, code text, name text, category text, base_model text, size_label text, model_id uuid,
         status text, pos_active boolean, sell_price_sen integer, pwp_price_sen integer, cost_price_sen integer, base_price_sen integer,
         price1_sen integer, seat_height_prices jsonb, pos_tier_prices jsonb NOT NULL DEFAULT '{}', company_id bigint);
@@ -144,6 +183,10 @@ describePg('2990`s retail prices for the Venture Portal', () => {
     before = await build(CO);
     await applyMigration('_scm_vp_retail_levels.sql');
     await applyMigration('_scm_vp_retail_levels.sql');
+    withLevels = await build(CO);
+    await applyMigration('_scm_vp_retail_promotions.sql');
+    await applyMigration('_scm_vp_retail_promotions.sql');
+    await sql.unsafe(PROMOTIONS);
     await applyMigration('_scm_vp_resend_2990_orders.sql');
     await applyMigration('_scm_vp_resend_2990_orders.sql');
   });
@@ -181,8 +224,12 @@ describePg('2990`s retail prices for the Venture Portal', () => {
   test('what was sent before the price levels is sent the same: the 2990 Sales page reads it', async () => {
     const now = await build(CO);
     expect(before).not.toBeNull();
-    expect(asSentBefore(now)).toEqual(before);
+    const old = new Set(list(before, 'products').map((p) => p.id));
+    expect({ ...asSentBefore(now), products: (asSentBefore(now).products as Obj[]).filter((p) => old.has(p.id)) }).toEqual(before);
     expect(Object.keys(now!).sort()).toEqual([...Object.keys(before!), ...ADDED.body].sort());
+    const levelsOnly = without(now!, ['promotions', 'delivery', 'orderAddOns']);
+    const known = new Set(list(withLevels, 'products').map((p) => p.id));
+    expect({ ...levelsOnly, products: list(now, 'products').filter((p) => known.has(p.id)) }).toEqual(withLevels);
   });
 
   test('a sofa module at each level it is sold at: no row where the price is blank or 0, and no other level in its place', async () => {
@@ -235,19 +282,70 @@ describePg('2990`s retail prices for the Venture Portal', () => {
     ]);
   });
 
+  test('the promotions running now, named as the POS names them, with what is not on the POS left out', async () => {
+    const one = { category: 'MATTRESS', modelId: model(1), model: 'MATT ONE' };
+    const bed = { category: 'BEDFRAME', modelId: model(2), model: 'BED ONE' };
+    const pillow = { category: 'ACCESSORY', modelId: model(5), model: 'PILLOW' };
+    const gift = [{ code: 'PILLOW', name: 'SOFT PILLOW' }];
+    expect(list(await build(CO), 'promotions')).toEqual([
+      { id: `${model(1)}:1`, name: 'Free gift with MATT ONE', type: 'free_gift', active: true, buy: [{ ...one, sizes: ['K'] }], get: gift, qty: 2 },
+      { id: `${model(1)}:3`, name: 'Opening week', type: 'free_gift', active: true, buy: [one], get: gift, qty: 1 },
+      { id: model(31), name: 'Draw', type: 'free_item', active: true, buy: [], get: [{ ...one, sizes: ['S'] }, pillow], qty: 3 },
+      { id: model(24), name: 'Promo 1', type: 'promo', active: true, qty: 1,
+        buy: [{ category: 'SOFA', comboId: '00000000-0000-4000-8000-0000000000a1', baseModel: 'BOAAT', modules: [['2A'], ['L']] }],
+        get: [{ category: 'SOFA', comboId: '00000000-0000-4000-8000-0000000000b1', baseModel: 'SOFAX', modules: [['2A(LHF)', '2A(RHF)'], ['L(LHF)', 'L(RHF)']] }] },
+      { id: model(21), name: 'PWP 1', type: 'pwp', active: true, buy: [{ ...one, sizes: ['K', 'Q'] }], get: [bed], qty: 2 },
+      { id: model(23), name: 'PWP 3', type: 'pwp', active: true, buy: [{ category: 'SOFA', modelId: model(4), model: 'SOFA ONE', compartments: ['CNR'] }], get: [{ category: 'MATTRESS', sizes: ['K'] }], qty: 1 },
+    ]);
+  });
+
+  test('the delivery fees, and the products with one of their own; a fee of 0 in a rule is the normal fee', async () => {
+    expect((await build(CO))!.delivery).toEqual({
+      baseSen: 25000, crossCategorySen: 12500, rules: [
+        { id: model(41), on: [{ category: 'MATTRESS', modelId: model(1), model: 'MATT ONE' }], feeSen: 50000, crossCategorySen: 25000 },
+        { id: model(42), label: 'Corner sofas', on: [{ category: 'SOFA', modelId: model(4), model: 'SOFA ONE', compartments: ['CNR'] }], feeSen: 40000 },
+      ] });
+  });
+
+  test('the order add-ons that are on and cost something, stairs with the floors that are free', async () => {
+    expect(list(await build(CO), 'orderAddOns')).toEqual([
+      { id: 'take-away', name: 'Take the old one away', about: 'Any size', priceSen: 7000, per: 'piece' },
+      { id: 'stairs', name: 'Carry up the stairs', priceSen: 9000, per: 'floor_item', freeFloors: 2 },
+      { id: 'once', name: 'Evening slot', priceSen: 6000, per: 'order' },
+    ]);
+  });
+
+  test('a rule switched off, or a product taken off the POS, leaves with the next list', async () => {
+    const d = await digest(CO);
+    await sql`UPDATE scm.pwp_rules SET active = false WHERE id = ${model(21)}`;
+    await sql`UPDATE scm.mfg_products SET pos_active = false WHERE id = 'p4'`;
+    const b = await build(CO);
+    expect(list(b, 'promotions').map((p) => p.name)).toEqual(['Free gift with MATT ONE', 'Opening week', 'Draw', 'Promo 1']);
+    expect(list((b!.delivery as Obj), 'rules').map((r) => r.id)).toEqual([model(41)]);
+    expect(await digest(CO)).not.toBe(d);
+    await sql`UPDATE scm.pwp_rules SET active = true WHERE id = ${model(21)}`;
+    await sql`UPDATE scm.mfg_products SET pos_active = true WHERE id = 'p4'`;
+    expect(await digest(CO)).toBe(d);
+  });
+
   test('only the keys named here leave: a new one has to be added to this list by hand', async () => {
     expect([...new Set(keyPaths(await build(CO)))].sort()).toEqual([
       '.combos[].baseModel', '.combos[].effectiveFrom', '.combos[].id', '.combos[].includes[].model', '.combos[].includes[].modelId', '.combos[].includes[].qty',
       '.combos[].levelPricesSen.*.*', '.combos[].levelPwpPricesSen.*.*', '.combos[].modules[][]', '.combos[].pickOrder', '.combos[].pricesSen.*', '.combos[].tier', '.companyId',
       '.extras[].group', '.extras[].label', '.extras[].priceSen', '.extras[].when', '.fabric[].on', '.fabric[].priceSen', '.fabric[].ref', '.fabric[].tier',
       '.fabrics[].active', '.fabrics[].bedframeAddOn', '.fabrics[].bedframeLevel', '.fabrics[].code', '.fabrics[].name', '.fabrics[].series', '.fabrics[].sofaAddOn', '.fabrics[].sofaLevel',
+      '.delivery.baseSen', '.delivery.crossCategorySen', '.delivery.rules[].crossCategorySen', '.delivery.rules[].feeSen', '.delivery.rules[].id', '.delivery.rules[].label',
+      ...['.delivery.rules[].on[]', '.promotions[].buy[]', '.promotions[].get[]'].flatMap((at) => ['category', 'compartments[]', 'model', 'modelId', 'sizes[]'].map((k) => `${at}.${k}`)).filter((k) => !['.delivery.rules[].on[].sizes[]', '.promotions[].get[].compartments[]'].includes(k)),
+      ...['buy', 'get'].flatMap((side) => ['baseModel', 'comboId', 'modules[][]'].map((k) => `.promotions[].${side}[].${k}`)), '.promotions[].get[].code', '.promotions[].get[].name',
+      '.promotions[].active', '.promotions[].id', '.promotions[].name', '.promotions[].qty', '.promotions[].type',
+      '.orderAddOns[].about', '.orderAddOns[].freeFloors', '.orderAddOns[].id', '.orderAddOns[].name', '.orderAddOns[].per', '.orderAddOns[].priceSen',
       '.products[].baseModel', '.products[].category', '.products[].code', '.products[].id', '.products[].levelPrices[].height', '.products[].levelPrices[].level', '.products[].levelPrices[].priceSen', '.products[].levelPrices[].pwpPriceSen',
       '.products[].modelId', '.products[].name', '.products[].onSale', '.products[].priceSen', '.products[].seatPrices[].height', '.products[].seatPrices[].priceSen', '.products[].seatPrices[].tier', '.products[].size',
     ].sort());
   });
 
   test('no cost and no supplier leaves, and no other company has a list', async () => {
-    expect(JSON.stringify(await build(CO))).not.toMatch(/777\d\d|cost|suppl|SUP-77/i);
+    expect(JSON.stringify(await build(CO))).not.toMatch(/777\d\d|cost|suppl|SUP-77|STAFF NAME|testing|TEST ONE|Houzs add-on/i);
     expect(await build(HOUZS)).toBeNull();
     expect(await digest(HOUZS)).toBeNull();
   });

@@ -266,9 +266,14 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
   CNR the `sofa with` amount replaces the normal one.
 - `combos[].pickOrder`: when several sets fit a sofa the POS takes the smallest. It must
   stay `rankComboMatches`' own order. `includes`: cushions the price covers and needs.
+- `promotions`: only the ones switched on, with Models that are not on the POS left out. `pwp`
+  without a PWP price cannot be used; `promo` without one is free. `delivery.rules`: the fee
+  replaces the base fee, the highest wins. `orderAddOns` `floor_item`: the first
+  `freeFloors` are free. Never a customer, an order, a voucher code or a staff name; home
+  vouchers are not in this database.
 - **A 200 is a delivery only when the answer says the new parts were kept**
-  (`levelPrices`, `comboLevelPrices`, `fabrics`): a receiver older than the list drops what
-  it does not know. Otherwise `retry`, and the list goes again every five minutes.
+  (`VP_RETAIL_COUNTS`): a receiver older than the list drops what it does not know.
+  Otherwise `retry`, and the list goes again every five minutes.
 - *Send price list again* on the feed page (`POST /retail/send`, the manage keys) sends it
   also when unchanged or refused.
 

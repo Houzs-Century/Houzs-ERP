@@ -16,7 +16,8 @@ const FORBIDDEN: ReadonlyArray<[what: string, pattern: RegExp]> = [
   ['Houzs`s cost sets', /\bsofa_combo_pricing\b|(?<![a-z_])prices_by_height\b/],
   ['a supplier', /supplier/i],
   ['a whole row', /row_to_json|to_jsonb?\(\s*[a-z]+\s*\)/i],
-  ['a whole JSON column', /'\w+',\s*\w+\.(seat_height_prices|pos_tier_prices|tier_prices|config|option_groups|compartment_prices)\b/],
+  ['a whole JSON column', /'\w+',\s*\w+\.(seat_height_prices|pos_tier_prices|tier_prices|config|option_groups|compartment_prices|gifts|eligible|target)\b/],
+  ['a customer, an order, a voucher code or a staff name', /customer|sales_order|pwp_codes|\bcreated_by|\bupdated_by|\bstaff\b/i],
 ];
 const reads = (sql: string): string[] => FORBIDDEN.filter(([, pattern]) => pattern.test(sql)).map(([what]) => what);
 
@@ -47,6 +48,9 @@ describe('2990`s price list for the Venture Portal reads no cost', () => {
     "'pricesSen', k.prices_by_height FROM scm.sofa_combo_pricing k",
     "'madeBy', t.supplier_code",
     'to_jsonb(p)',
+    "'eligible', f.eligible",
+    "'by', r.created_by",
+    'FROM scm.pwp_codes v',
     "'seatPrices', p.seat_height_prices",
   ])('would stop %s', (line) => {
     expect(reads(line)).not.toEqual([]);

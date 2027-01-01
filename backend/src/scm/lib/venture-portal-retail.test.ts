@@ -19,8 +19,11 @@ const BODY_WITH_LEVELS: Row = {
   products: [{ code: 'A', levelPrices: [{ height: '24', level: 'PRICE_2', priceSen: 1 }, { height: '24', level: 'PRICE_4', priceSen: 2 }] }, { code: 'B' }],
   combos: [{ id: 'k', levelPricesSen: { PRICE_2: { 24: 3, 30: 4 }, PRICE_4: { 24: 5 } } }],
   fabrics: [{ code: 'AA-05' }],
+  promotions: [{ id: 'r1' }, { id: 'r2' }],
+  delivery: { baseSen: 1, crossCategorySen: 1, rules: [{ id: 's1' }] },
+  orderAddOns: [{ id: 'a1' }],
 };
-const KEPT_ALL = { ok: true, outcome: 'applied', levelPrices: 2, comboLevelPrices: 3, fabrics: 1 };
+const KEPT_ALL = { ok: true, outcome: 'applied', levelPrices: 2, comboLevelPrices: 3, fabrics: 1, promotions: 2, deliveryRules: 1, orderAddOns: 1 };
 
 function db(opts: { flag?: string; state?: Row[]; digest?: string | null; url?: string; body?: Row } = {}) {
   const sb = fakeSb({
@@ -73,12 +76,18 @@ describe('the 2990 retail price push', () => {
     currentSb = db({ body: BODY_WITH_LEVELS, state: [{ company_id: 2, delivered_digest: 'd-old', last_digest: 'd-old', last_outcome: 'sent' }] });
     const older = answer(200, { ok: true, outcome: 'applied', products: 2, combos: 1 });
     const [r] = (await pushVenturePortalRetail(env, older)).companies;
-    expect(r).toMatchObject({ action: 'retry', httpStatus: 200, note: expect.stringContaining('did not keep levelPrices, comboLevelPrices, fabrics') });
+    expect(r).toMatchObject({ action: 'retry', httpStatus: 200, note: expect.stringContaining('did not keep levelPrices, comboLevelPrices, fabrics, promotions, deliveryRules, orderAddOns') });
     expect(state()[0]).toMatchObject({ delivered_digest: null, last_outcome: 'retry' });
     const ready = answer(200, KEPT_ALL);
     expect((await pushVenturePortalRetail(env, ready)).companies[0]).toMatchObject({ action: 'sent', note: null });
     expect(ready).toHaveBeenCalledTimes(1);
     expect(state()[0]).toMatchObject({ delivered_digest: 'd-new', last_outcome: 'sent', last_error: null, portal_result: KEPT_ALL });
+  });
+
+  test('a part with nothing in it is not waited for: no promotion running is a delivery too', async () => {
+    currentSb = db({ body: { ...BODY_WITH_LEVELS, promotions: [], delivery: null, orderAddOns: [] } });
+    const answered = { ok: true, outcome: 'applied', levelPrices: 2, comboLevelPrices: 3, fabrics: 1, promotions: 0, deliveryRules: 0, orderAddOns: 0 };
+    expect((await pushVenturePortalRetail(env, answer(200, answered))).companies[0]).toMatchObject({ action: 'sent', note: null });
   });
 
   test('parts the portal kept fewer of are delivered, and the record says how many', async () => {
