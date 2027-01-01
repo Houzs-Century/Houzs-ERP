@@ -69,7 +69,7 @@ export function onForbidden(fn: ForbiddenListener): () => void {
  *
  * This exists because the window-level crash capture is blind to the two things
  * staff actually report. A slow request still RESOLVES, and a failed one is
- * turned into a toast — neither reaches `window.onerror`, so System Health
+ * turned into a toast — neither reaches `window.onerror`, so IT Support
  * could only ever show crashes, never "it's slow" or "it failed to load".
  */
 export type RequestTelemetry =

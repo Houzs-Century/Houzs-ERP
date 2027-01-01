@@ -18,7 +18,7 @@ import { scmAreaEnforced } from "../auth/scmAreaEnforced";
  * identical logic — otherwise a gated entry leaks into one surface but not the
  * other. The mobile copy silently drifted: it checked only `perm` / `anyPerm`
  * / `hidePerm` and ignored `pageAccess`, `pageAccessFull`, `requireFinanceViewer`
- * and every sales gate. So `pageAccess`-only items (Projects, System Health)
+ * and every sales gate. So `pageAccess`-only items (Projects)
  * and `hideForSales` items (Delivery Returns) rendered for denied users at
  * `<lg` widths and bounced them to <Forbidden> — the exact "render-then-deny"
  * the "off, not hide" rule forbids at the nav layer. Extracting the filter here

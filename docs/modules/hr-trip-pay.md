@@ -99,7 +99,7 @@ copy in `frontend/src/vendor/shared/hr-trip-pay.ts`), `backend/src/routes/lib/hr
 
 ## Nightly read
 
-- Cron `5 16 * * *` (00:05 MYT), job `hr-trip-sync` in System Health; every company.
+- Cron `5 16 * * *` (00:05 MYT), job `hr-trip-sync` in IT Support; every company.
 - Months: yesterday's trip month and the one before; locked months skipped; a month with
   pasted rows skipped (HR chose the sheet).
 - Days touched (`selectSyncDays`): yesterday; older days whose source changed since the

@@ -1,6 +1,6 @@
 # AI Usage
 
-IT-only page (`/ai-usage`) showing what the Anthropic API costs each month, by feature and by company. Same gate as System Health: `it.view` on the server (`requireItPages`), `it.pages.view` capability on the client.
+IT-only page (`/ai-usage`) showing what the Anthropic API costs each month, by feature and by company. Same gate as the other IT pages: `it.view` on the server (`requireItPages`), `it.pages.view` capability on the client.
 
 ## What is recorded
 

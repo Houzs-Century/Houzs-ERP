@@ -211,7 +211,7 @@ export function loginsCheck(s: { verdict: LoginsVerdict; failed_24h: number; rat
     value: String(s.failed_24h),
     status: s.verdict,
     summary: `${plural(s.failed_24h, "failed sign-in")} in 24h, ${s.rate_limited_24h} stopped by the rate limit`,
-    ...(s.verdict === "ok" ? {} : { detail: "Open System Health, Failed sign-ins, to see which account is being tried" }),
+    ...(s.verdict === "ok" ? {} : { detail: "The list of failed sign-ins shows which account is being tried" }),
   };
 }
 
@@ -596,7 +596,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ re
 
 /** The 5-minute cron job. Not set up => { sent: false }, nothing measured, nothing
  *  thrown. A hub that refuses throws, so job_runs records the failure and the
- *  System Health page shows it. */
+ *  job alarm tells IT. */
 export async function sendHealthReportToHub(env: Env, nowMs: number): Promise<{ sent: false } | { sent: true; ok: boolean; checks: number }> {
   const target = hubTarget(env);
   if (!target) return { sent: false };

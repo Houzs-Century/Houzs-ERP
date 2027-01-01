@@ -53,7 +53,8 @@ const Meetings = lazyPage(() => import("./pages/Meetings").then((m) => ({ defaul
 const Settings = lazyPage(() => import("./pages/Settings").then((m) => ({ default: m.Settings })));
 const PosAdmin = lazyPage(() => import("./pages/PosAdmin").then((m) => ({ default: m.PosAdmin })));
 const Team = lazyPage(() => import("./pages/Team").then((m) => ({ default: m.Team })));
-const SystemHealth = lazyPage(() => import("./pages/SystemHealth").then((m) => ({ default: m.SystemHealth })));
+const SystemHealthMoved = lazyPage(() => import("./pages/SystemHealthMoved").then((m) => ({ default: m.SystemHealthMoved })));
+const ChangeHistory = lazyPage(() => import("./pages/ChangeHistory").then((m) => ({ default: m.ChangeHistory })));
 const AiUsage = lazyPage(() => import("./pages/AiUsage").then((m) => ({ default: m.AiUsage })));
 const OcrDashboard = lazyPage(() => import("./pages/OcrDashboard").then((m) => ({ default: m.OcrDashboard })));
 const AutoCountSync = lazyPage(() => import("./pages/AutoCountSync").then((m) => ({ default: m.AutoCountSync })));
@@ -593,7 +594,15 @@ const APP_ROUTES = (
           path="/system-health"
           element={
             <ItPagesGuard>
-              <SystemHealth />
+              <SystemHealthMoved />
+            </ItPagesGuard>
+          }
+        />
+        <Route
+          path="/change-history"
+          element={
+            <ItPagesGuard>
+              <ChangeHistory />
             </ItPagesGuard>
           }
         />

@@ -18,7 +18,7 @@ which never leaves the owner.
 
 **Until setup is done, there is no backup.** While none of the settings of
 Part 1 is there, the job copies nothing and its run summary says "Not set up,
-nothing stored". System Health shows "Nightly copy of the database" as "Not set
+nothing stored". IT Support (System health) shows "Nightly copy of the database" as "Not set
 up", without an alarm. With only some of the settings there, it is a warning.
 Once all are there, a night that fails or stores nothing is red.
 

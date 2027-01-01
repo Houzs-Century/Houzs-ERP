@@ -75,7 +75,7 @@ const NEVER_PATH = [
   [/^\/api\/meetings\/(links(\/|$)|meet-link$)/, "it makes a link that people outside the company can open, so only a person makes it"],
   [/^(?!\/api\/scm\/(mfg-purchase-orders|purchase-consignment-orders)\/:id\/send-to-supplier$).*\/(send|send-to-[a-z-]+|[a-z-]+-send)(\/|$)/, "it sends a message or document outside the company; the AI writes emails only through its own email steps, which you approve (propose_email, propose_mail_reply)"],
   [/\/(device|devices)\/(register|pair)|\/(pairing|pair|register-device)(\/|$)/, "a phone, till or other device is connected only by a person at that device"],
-  [/^\/api\/admin\/health\/autocount\//, "sending to or from AutoCount by hand is for IT only, on the System Health page"],
+  [/^\/api\/admin\/health\/autocount\//, "sending to or from AutoCount by hand is for IT only"],
   [/^\/api\/scm\/sofa-combos\/retire$/, "it removes sofa combos, which only a person does"],
   [/geoapify/, "each route plan costs money and only 5 a day are allowed, so a person starts it"],
   [/^\/api\/mail-center\/(compose|threads\/:[^/]+\/reply|outbox\/:[^/]+\/resend)$/, "the AI writes emails only through its own email steps, which you approve (propose_email, propose_mail_reply)"],

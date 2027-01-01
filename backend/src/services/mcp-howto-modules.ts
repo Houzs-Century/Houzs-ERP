@@ -289,10 +289,10 @@ export const MODULES: ModuleOverview[] = [
     id: "it",
     name: "IT",
     sidebar: "IT",
-    keywords: ["IT", "system health", "AI usage", "OCR", "系统", "资讯科技", "sistem"],
-    purpose: "IT's own pages: System Health, AI Usage and OCR.",
+    keywords: ["IT", "change history", "system health", "AI usage", "OCR", "系统", "资讯科技", "sistem"],
+    purpose: "IT's own pages: Change History, AI Usage and OCR. System Health is in IT Support (support.houzscentury.com).",
     keyPages: [
-      { path: "/system-health", label: "System Health", what: "Health of the ERP's services." },
+      { path: "/change-history", label: "Change History", what: "Who changed accounts, rights, settings and orders." },
       { path: "/ai-usage", label: "AI Usage", what: "AI usage and cost." },
       { path: "/ocr", label: "OCR", what: "Document reading jobs." },
     ],

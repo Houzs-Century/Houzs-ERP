@@ -3758,19 +3758,6 @@
     ]
    }
   },
-  "/system-health": {
-   "file": "system-health.webp",
-   "w": 1200,
-   "h": 750,
-   "boxes": {
-    "Refresh": [
-     947,
-     7,
-     71,
-     30
-    ]
-   }
-  },
   "/team": {
    "file": "team.webp",
    "w": 1200,

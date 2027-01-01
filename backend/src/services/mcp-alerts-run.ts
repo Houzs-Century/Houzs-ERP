@@ -57,7 +57,7 @@ export async function visibleFor(userId: number, fresh: readonly AlertItem[], ro
 
 const OWNER_ALERTS_JOB = "mcp-owner-alerts";
 
-/** Runs the sending under its own job name, so System Health times it against other sends. */
+/** Runs the sending under its own job name, so IT Support times it against other sends. */
 export type RecordRun = (send: () => Promise<void>) => Promise<void>;
 
 /**
@@ -69,7 +69,7 @@ export async function runOwnerAlerts(env: Env, execCtx: unknown, nowMs: number, 
   const { day, hour } = mytDay(nowMs);
   const q = dbRead(env.DB);
   const out: OwnerAlertsSummary = { ran: false, day, items: 0, people: 0, done: 0, sent: 0, deferred: 0, duplicates: 0, hidden: 0, noAccess: 0, left: 0, problems: [] };
-  // PR #7189: a run with nothing to send is still recorded, once, or System Health reads the job as missed.
+  // PR #7189: a run with nothing to send is still recorded, once, or IT Support reads the job as missed.
   const recordIdle = async (since: string) => {
     const ran = await q("SELECT 1 AS ran FROM job_runs WHERE job = ? AND started_at >= ? LIMIT 1", [OWNER_ALERTS_JOB, since]);
     if (!ran.length) await opts.record(async () => {});
