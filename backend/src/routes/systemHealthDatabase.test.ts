@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Hono } from "hono";
 
 import health from "./systemHealth";
-import { connectionsVerdict, connectionVerdict, lockWaitVerdict, longTransactionVerdict, POOLER_CONNECTION_CAP } from "./systemHealthDatabase";
+import { connectionsVerdict, connectionVerdict, lockWaitVerdict, longTransactionVerdict, POOLER_CONNECTION_CAP, serverVerdict } from "./systemHealthDatabase";
 
 const { rows } = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown> | Error> }));
 vi.mock("../db/client", () => ({
@@ -36,6 +36,13 @@ describe("database load verdicts", () => {
     expect(lockWaitVerdict(4, 60)).toBe("warning");
     expect(lockWaitVerdict(5, 1)).toBe("critical");
     expect(lockWaitVerdict(1, 61)).toBe("critical");
+  });
+
+  it("server: a restart in the last 24 h or a slow trivial answer warns", () => {
+    const day = 24 * 3_600_000;
+    expect(serverVerdict(20, 3 * day)).toBe("ok");
+    expect(serverVerdict(20, day - 1)).toBe("warning");
+    expect(serverVerdict(2500, 3 * day)).toBe("warning");
   });
 
   it("connections: above 70% of the limit warns, above 90% is critical", () => {
@@ -72,6 +79,7 @@ describe("GET /database", () => {
 
   it("assembles every metric, flags hidden sessions, and isolates a failed read", async () => {
     rows.push(
+      { startedAt: "2026-10-01T00:00:00Z", upMs: 3_600_000 },
       { hidden: 2, count: 1, top: JSON.stringify([{ seconds: 400, state: "idle in transaction", waitEventType: null, query: "x" }]) },
       new Error("canceling statement due to statement timeout"),
       { used: 50, hidden: 2, maxConnections: 100, accounts: JSON.stringify([{ account: "houzs_connect", used: 45 }, { account: "postgres", used: 5 }]) },
@@ -84,6 +92,7 @@ describe("GET /database", () => {
     expect(res.status).toBe(200);
     expect(body.limitedVisibility).toBe(true);
     expect(body.visibilityNote).toContain("2 other session");
+    expect(body.server).toMatchObject({ ok: true, verdict: "warning", restartedRecently: true, startedAt: "2026-10-01T00:00:00Z" });
     expect(body.longTransactions).toMatchObject({ ok: true, value: 1, verdict: "critical" });
     expect(body.lockWaits).toEqual({ ok: false, error: "canceling statement due to statement timeout" });
     expect(body.connections).toMatchObject({ ok: true, value: 50, limit: 100, verdict: "warning", maxConnections: 100 });

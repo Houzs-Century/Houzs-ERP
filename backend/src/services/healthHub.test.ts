@@ -197,20 +197,37 @@ describe("loginsCheck", () => {
 
 describe("databaseCheck", () => {
   const ok = { ok: true as const, verdict: "ok" as const, value: 20, maxConnections: 90, poolerCap: 60, accounts: [{ account: "postgres", used: 10 }] };
+  const server = { ok: true as const, verdict: "ok" as const, value: 12, startedAt: "2026-11-01T06:29:40Z", restartedRecently: false };
   it("takes the worst verdict", () => {
-    expect(databaseCheck({ longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({ key: "db_load", status: "ok" });
+    expect(databaseCheck({ server, longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({ key: "db_load", status: "ok" });
     expect(
-      databaseCheck({ longTransactions: { ok: true, verdict: "warning" }, lockWaits: { ok: true, verdict: "critical" }, connections: ok }),
-    ).toMatchObject({ status: "critical", summary: "Waiting on locks: critical", detail: "Long-running transactions: warning" });
+      databaseCheck({ server, longTransactions: { ok: true, verdict: "warning" }, lockWaits: { ok: true, verdict: "critical" }, connections: ok }),
+    ).toMatchObject({
+      status: "critical", summary: "Waiting on locks: critical",
+      detail: "Long-running transactions: warning; Answered in 12 ms; last database restart 2026-11-01 14:29 MYT",
+    });
+  });
+  it("records the answer time and last restart in Malaysia time", () => {
+    expect(databaseCheck({ server, longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({
+      status: "ok", detail: "Answered in 12 ms; last database restart 2026-11-01 14:29 MYT",
+    });
+  });
+  it("warns the same day about a restart or a slow answer", () => {
+    const restarted = { ...server, verdict: "warning" as const, restartedRecently: true };
+    expect(databaseCheck({ server: restarted, longTransactions: ok, lockWaits: ok, connections: ok })).toMatchObject({
+      status: "warning", summary: "Database restarted in the last 24 h (2026-11-01 14:29 MYT)",
+    });
+    const slow = { ...server, verdict: "warning" as const, value: 13200 };
+    expect(databaseCheck({ server: slow, longTransactions: ok, lockWaits: ok, connections: ok }).summary).toBe("Database slow to answer (13.2 s)");
   });
   it("treats an unreadable metric as a warning, not a page", () => {
-    expect(databaseCheck({ longTransactions: ok, lockWaits: { ok: false }, connections: ok })).toMatchObject({
+    expect(databaseCheck({ server, longTransactions: ok, lockWaits: { ok: false }, connections: ok })).toMatchObject({
       status: "warning", summary: "Waiting on locks: could not be checked",
     });
   });
   it("says how many connections were in use when it warns about them", () => {
     const busy = { ...ok, verdict: "warning" as const, value: 66, accounts: [{ account: "postgres", used: 44 }] };
-    expect(databaseCheck({ longTransactions: ok, lockWaits: ok, connections: busy }).summary).toBe("Connections in use: warning (66 of 90; postgres 44 of 60)");
+    expect(databaseCheck({ server, longTransactions: ok, lockWaits: ok, connections: busy }).summary).toBe("Connections in use: warning (66 of 90; postgres 44 of 60)");
   });
 });
 

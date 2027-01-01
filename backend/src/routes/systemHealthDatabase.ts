@@ -13,6 +13,8 @@ export const LOCK_WAIT_CRITICAL_COUNT = 5;
 export const LOCK_WAIT_CRITICAL_SECONDS = 60;
 export const CONNECTION_WARNING_RATIO = 0.7;
 export const CONNECTION_CRITICAL_RATIO = 0.9;
+export const SLOW_ANSWER_MS = 2500;
+export const RECENT_RESTART_MS = 24 * 3_600_000;
 
 export type Verdict = "ok" | "warning" | "critical";
 
@@ -44,6 +46,11 @@ export function connectionsVerdict(used: number, maxConnections: number, busiest
   return verdicts.includes("warning") ? "warning" : "ok";
 }
 
+/** A restart in the last day, or a trivial question that takes long to answer: how a stall shows from inside. */
+export function serverVerdict(answerMs: number, upMs: number): Verdict {
+  return upMs < RECENT_RESTART_MS || answerMs >= SLOW_ANSWER_MS ? "warning" : "ok";
+}
+
 const HIDDEN_QUERY = "<insufficient privilege>";
 
 const CLIENT_SESSIONS = sql`pid <> pg_backend_pid()
@@ -69,6 +76,24 @@ async function readRow<T extends Record<string, unknown>>(db: DB, query: SQL): P
 }
 
 type LongTxSession = { seconds: number; state: string | null; waitEventType: string | null; query: string | null };
+
+async function server(db: DB) {
+  const t0 = Date.now();
+  const row = await readRow<{ startedAt: string; upMs: number }>(
+    db,
+    sql`SELECT to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "startedAt",
+               (EXTRACT(EPOCH FROM now() - pg_postmaster_start_time()) * 1000)::float8 AS "upMs"`,
+  );
+  const answerMs = Date.now() - t0;
+  return {
+    value: answerMs,
+    limit: null,
+    threshold: "Warning when the database restarted in the last 24 h, or a trivial question takes 2.5 s or more",
+    verdict: serverVerdict(answerMs, row.upMs),
+    startedAt: row.startedAt,
+    restartedRecently: row.upMs < RECENT_RESTART_MS,
+  };
+}
 
 async function longTransactions(db: DB) {
   const row = await readRow<{ hidden: number; count: number; top: string }>(
@@ -187,6 +212,7 @@ async function tempFiles(db: DB) {
 
 /** Every database load metric, each measured on its own, as GET /database returns them. */
 export async function readDatabaseLoad(db: DB) {
+  const srv = await measure(() => server(db));
   const longTx = await measure(() => longTransactions(db));
   const locks = await measure(() => lockWaits(db));
   const conns = await measure(() => connections(db));
@@ -204,6 +230,7 @@ export async function readDatabaseLoad(db: DB) {
           "They are still counted as connections, and lock waits are read from a table everyone can see, " +
           "but a long-running transaction in one of those sessions cannot be detected, so that count may be low."
         : null,
+    server: srv,
     longTransactions: longTx,
     lockWaits: locks,
     connections: conns,

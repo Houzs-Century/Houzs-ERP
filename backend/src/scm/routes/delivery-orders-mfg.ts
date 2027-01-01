@@ -141,6 +141,7 @@ import { withSoRefDocNos } from '../lib/so-ref-search';
 import { stockTxFor, type StockTx } from '../lib/stock-post-tx'; import { cancelDoAtomically, doCancelStockFailureBody, isDoCancelFlipMiss, type DoCancelFlipResult } from '../lib/do-cancel-atomic'; import { doShipCoreFailure, doShipFailureResponse, keepCreatedDoAsDraft, type DoShipFlip, type DoShipTail } from '../lib/do-ship-atomic';
 import { hasUnreadableLines, ReadFailedError, unreadableMovementError } from '../lib/failed-read-refusal'; import { readFailure, readFailureError } from '../lib/read-failure'; import { noteResyncReadFailure, revertShipOnUnreadLines } from '../lib/do-read-guards'; import { reshipAfterRevert } from '../lib/do-stock-cycle';
 import { stepClock, timed } from '../../lib/step-timing';
+import { UUID_RE } from '../lib/po-line-import-classify';
 
 export const deliveryOrdersMfg = new Hono<{ Bindings: Env; Variables: Variables }>();
 deliveryOrdersMfg.use('*', supabaseAuth);
@@ -1771,7 +1772,13 @@ deliveryOrdersMfg.get('/so-source/:docNo', async (c) => {
 });
 
 deliveryOrdersMfg.get('/:id', async (c) => {
-  const sb = c.get('supabase'); const id = c.req.param('id');
+  const sb = c.get('supabase'); let id = c.req.param('id');
+  if (!UUID_RE.test(id)) {
+    const byNo = await scopeToCompany(sb.from('delivery_orders').select('id').eq('do_number', id), c).maybeSingle();
+    if (byNo.error) return c.json({ error: 'load_failed', reason: byNo.error.message }, 500);
+    if (!byNo.data) return c.json({ error: 'not_found' }, 404);
+    id = (byNo.data as { id: string }).id;
+  }
   const [h, i] = await Promise.all([
     // Company-scoped (owner 2026-08-10 audit) — a bare uuid must not read
     // another company's delivery order.
