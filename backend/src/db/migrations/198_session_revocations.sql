@@ -1,4 +1,4 @@
--- 197_session_revocations -- D1 test mirror of
+-- 198_session_revocations -- D1 test mirror of
 -- migrations-pg/20270101T1500_session_revocations.
 
 CREATE TABLE IF NOT EXISTS session_revocations (
