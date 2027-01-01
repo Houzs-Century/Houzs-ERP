@@ -13,7 +13,8 @@
 // Every read fails closed: "could not tell" is never "not taken".
 // ----------------------------------------------------------------------------
 
-import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
+import { paginateAll } from '../scm/lib/paginate-all';
+import { rowsOfPayments } from './rows-of-payments';
 import type { resolveRoles } from './rules';
 
 export const BANK_CARD_TABLE = 'acc_bank_card_settlements';
@@ -51,22 +52,12 @@ export async function loadBankCardKeys(
     for (const r of all.data ?? []) keys.add(keyOf(String(r.payment_source), String(r.payment_id)));
     return { ok: true, keys };
   }
-  const idsBySource = new Map<string, Set<string>>();
-  for (const p of payments) {
-    const ids = idsBySource.get(p.source) ?? new Set<string>();
-    ids.add(String(p.id));
-    idsBySource.set(p.source, ids);
-  }
-  const reads = await Promise.all([...idsBySource].map(([source, ids]) => chunkIn<{ payment_source: string; payment_id: string }>(
-    [...ids], (batch, f, t) => sb
-      .from(BANK_CARD_TABLE).select('payment_source, payment_id')
-      .eq('company_id', companyId).eq('payment_source', source).in('payment_id', batch)
-      .order('id').range(f, t),
-  )));
-  for (const r of reads) {
-    if (r.error) return { ok: false, reason: `card payments the bank took in: ${r.error.message}` };
-    for (const m of r.data) keys.add(keyOf(String(m.payment_source), String(m.payment_id)));
-  }
+  const taken = await rowsOfPayments<{ payment_source: string; payment_id: string }>(payments, (only, f, t) => {
+    const q = sb.from(BANK_CARD_TABLE).select('payment_source, payment_id').eq('company_id', companyId);
+    return (only ? q.eq('payment_source', only.source).in('payment_id', only.ids) : q).order('id').range(f, t);
+  });
+  if (taken.error) return { ok: false, reason: `card payments the bank took in: ${taken.error.message}` };
+  for (const m of taken.data ?? []) keys.add(keyOf(String(m.payment_source), String(m.payment_id)));
   return { ok: true, keys };
 }
 
