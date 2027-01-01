@@ -4,7 +4,7 @@ import { useQuery } from "../../hooks/useQuery";
 import { api } from "../../api/client";
 import { cn, relativeTime } from "../../lib/utils";
 
-export type Verdict = "ok" | "warning" | "critical";
+export type Verdict = "ok" | "warning" | "critical" | "off";
 
 type JobRow = {
   job: string;
@@ -24,13 +24,14 @@ const PILL: Record<Verdict, { label: string; cls: string }> = {
   ok: { label: "OK", cls: "border-synced/40 bg-synced/10 text-synced" },
   warning: { label: "Warning", cls: "border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300" },
   critical: { label: "Critical", cls: "border-err/40 bg-err/10 text-err" },
+  off: { label: "Not set up", cls: "border-border bg-surface text-ink-muted" },
 };
 
 export function StatusPill({ verdict, title }: { verdict: Verdict; title?: string }) {
   const p = PILL[verdict];
   return (
     <span
-      className={cn("inline-block rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", p.cls)}
+      className={cn("inline-block shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 text-[10.5px] font-semibold", p.cls)}
       title={title || undefined}
     >
       {p.label}
@@ -38,11 +39,12 @@ export function StatusPill({ verdict, title }: { verdict: Verdict; title?: strin
   );
 }
 
-const TH = "px-2 py-1.5 text-left text-[10px] font-semibold uppercase tracking-brand text-ink-muted";
-const TD = "px-2 py-1.5 text-[12px] text-ink";
+function plainName(job: string): string {
+  const words = job.replace(/[-_:]+/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
-function fmtMs(ms: number | null): string {
-  if (ms == null) return "—";
+function fmtMs(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
 }
 
@@ -59,7 +61,7 @@ export function JobsPanel() {
         </div>
         {q.data?.ok && (
           <span className="text-[10.5px] text-ink-muted">
-            {rows.length} jobs · {bad} need attention
+            {rows.length} jobs, {bad === 0 ? "all fine" : `${bad} to look at`}
           </span>
         )}
       </div>
@@ -71,39 +73,24 @@ export function JobsPanel() {
           Could not load background jobs{q.data?.error ? `: ${q.data.error}` : q.error ? `: ${q.error}` : ""}.
         </div>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="border-b border-border">
-              <tr>
-                <th className={TH}>Job</th>
-                <th className={TH}>Status</th>
-                <th className={TH}>Last start</th>
-                <th className={TH}>Took</th>
-                <th className={TH}>Runs 24h</th>
-                <th className={TH}>Failed 24h</th>
-                <th className={TH}>Last error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.job} className="border-b border-border/60 last:border-0">
-                  <td className={cn(TD, "font-mono text-[11px]")}>{r.job}</td>
-                  <td className={TD}>
-                    <StatusPill verdict={r.verdict} title={r.reason} />
-                  </td>
-                  <td className={cn(TD, "text-ink-muted")} title={r.last_start ?? undefined}>
-                    {relativeTime(r.last_start)}
-                  </td>
-                  <td className={TD}>{fmtMs(r.duration_ms)}</td>
-                  <td className={TD}>{r.runs_24h}</td>
-                  <td className={cn(TD, r.failures_24h > 0 && "font-semibold text-err")}>{r.failures_24h}</td>
-                  <td className={cn(TD, "max-w-[320px] truncate text-ink-muted")} title={r.last_error ?? undefined}>
-                    {r.last_error ?? r.reason}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="divide-y divide-border/60">
+          {[...rows.filter((r) => r.verdict !== "ok"), ...rows.filter((r) => r.verdict === "ok")].map((r) => (
+            <div key={r.job} className="py-2 first:pt-0 last:pb-0">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 break-words text-[12.5px] font-semibold text-ink" title={r.job}>{plainName(r.job)}</div>
+                <StatusPill verdict={r.verdict} title={r.reason} />
+              </div>
+              {r.reason && <div className="break-words text-[11.5px] text-ink-secondary">{r.reason}</div>}
+              {r.last_error && <div className="line-clamp-2 break-words text-[11.5px] text-ink-muted" title={r.last_error}>{r.last_error}</div>}
+              <div className="mt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-ink-muted">
+                <span title={r.last_start ?? undefined}>Last run: {r.last_start ? relativeTime(r.last_start) : "none on record"}</span>
+                {r.duration_ms != null && <span>Took {fmtMs(r.duration_ms)}</span>}
+                <span className={cn(r.failures_24h > 0 && "font-semibold text-ink")}>
+                  Failed in 24 h: {r.failures_24h} of {r.runs_24h}
+                </span>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

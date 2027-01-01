@@ -68,7 +68,7 @@ describePg('email outbox claim on Postgres (B14)', () => {
       ADD COLUMN IF NOT EXISTS company_code text, ADD COLUMN IF NOT EXISTS cc_address text,
       ADD COLUMN IF NOT EXISTS bcc_address text, ADD COLUMN IF NOT EXISTS from_address text,
       ADD COLUMN IF NOT EXISTS headers text, ADD COLUMN IF NOT EXISTS attachments text,
-      ADD COLUMN IF NOT EXISTS provider_id text`);
+      ADD COLUMN IF NOT EXISTS provider_id text, ADD COLUMN IF NOT EXISTS failed_at timestamptz`);
     await admin.unsafe(`CREATE TABLE email_log (id serial PRIMARY KEY, purpose text NOT NULL, ref_type text, ref_id integer,
       to_addr text NOT NULL, subject text, status text NOT NULL, provider_id text, error text, created_at timestamptz DEFAULT now())`);
     await admin.unsafe(`CREATE TABLE app_settings (key text PRIMARY KEY, value text NOT NULL)`);
@@ -117,6 +117,16 @@ describePg('email outbox claim on Postgres (B14)', () => {
     const rows = await admin`SELECT status, attempts, claimed_at FROM email_outbox`;
     expect(rows).toHaveLength(ROWS);
     for (const r of rows) expect(r).toEqual({ status: 'sent', attempts: 1, claimed_at: null });
+  });
+
+  test('a mail given up after its last try is marked failed with the time', async () => {
+    await admin`INSERT INTO email_outbox (id, to_address, subject, purpose, status, attempts, created_at) VALUES
+      ('last', 'a@test.local', 'last', 'generic', 'pending', 2, now() - interval '3 days'),
+      ('first', 'b@test.local', 'first', 'generic', 'pending', 0, now() - interval '3 days')`;
+    vi.stubGlobal('fetch', async () => new Response('{"message":"invalid address"}', { status: 422 }));
+    await drainEmailOutbox(envOver(connect()));
+    expect(await admin`SELECT id, status, failed_at > now() - interval '5 minutes' AS just_now FROM email_outbox ORDER BY id`)
+      .toMatchObject([{ id: 'first', status: 'pending', just_now: null }, { id: 'last', status: 'failed', just_now: true }]);
   });
 
   test('ten claimers racing one row on ten connections: exactly one wins', async () => {

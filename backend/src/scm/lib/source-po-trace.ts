@@ -863,11 +863,13 @@ async function loadReadyBuckets(
   const grnIds = lots
     .filter((l) => !l.batch_no && (l.source_doc_type ?? '').toUpperCase() === 'GRN' && l.source_doc_id)
     .map((l) => l.source_doc_id as string);
-  const poByGrn = await poNumbersByGrnId(sb, grnIds);
-  const origins: Map<string, LotOrigin> = companyId == null ? new Map() : await loadLotOrigins(sb, companyId, lots.map((l) => ({
-    id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
-    source_doc_type: l.source_doc_type, source_doc_id: l.source_doc_id, source_doc_no: l.source_doc_no,
-  })));
+  const [poByGrn, origins] = await Promise.all([
+    poNumbersByGrnId(sb, grnIds),
+    companyId == null ? new Map<string, LotOrigin>() : loadLotOrigins(sb, companyId, lots.map((l) => ({
+      id: l.id, item_code: l.item_code, variant_key: l.variant_key, batch_no: l.batch_no,
+      source_doc_type: l.source_doc_type, source_doc_id: l.source_doc_id, source_doc_no: l.source_doc_no,
+    }))),
+  ]);
 
   const pcrByLot = companyId == null ? new Map<string, string>() : await pcReceiveByConsignmentBatch(sb, companyId, lots.filter((l) => {
     const o = origins.get(l.id);

@@ -115,22 +115,21 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
 
   const deliverableProm = eager(soDeliveredCounts(sb, visibleDocNos));
 
-  const categoryByCode = new Map<string, string>();
-  {
+  const categoriesProm = eager((async () => {
+    const byCode = new Map<string, string>();
     const codes = [...new Set(items.map((i) => i.item_code).filter((x): x is string => !!x))];
     for (let i = 0; i < codes.length; i += 300) {
-      const chunk = codes.slice(i, i + 300);
-      if (chunk.length === 0) continue;
       const { data, error } = await scopeToCompany(
-        pgrestIn(sb.from('mfg_products').select('code, category'), 'code', chunk),
+        pgrestIn(sb.from('mfg_products').select('code, category'), 'code', codes.slice(i, i + 300)),
         c,
       );
       if (error) break;
       for (const p of (data ?? []) as Array<{ code: string; category: string | null }>) {
-        if (p.category) categoryByCode.set(p.code, normCategory(p.category));
+        if (p.category) byCode.set(p.code, normCategory(p.category));
       }
     }
-  }
+    return byCode;
+  })());
 
   const { result: mrp, meta: mrpMeta } = await listMrp;
   const readyByItem = await soLineReadySourcePos(sb, companyId, mrp, readyItems);
@@ -159,7 +158,7 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
     docNos: visibleDocNos,
     items,
     coverage: mrp ? mrpLineCoverage(mrp) : null,
-    categoryByCode,
+    categoryByCode: (await categoriesProm)(),
     readyByItem,
     fullyShippedItemIds,
     headers,
