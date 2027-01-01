@@ -25,42 +25,15 @@
 // into the notification that was missing.
 import "./lib/public-log-guard.mjs";
 import postgres from "postgres";
+import { growthAlarm, knownLines } from "./lib/known-allowed.mjs";
+import { PO_DRIFT_SQL, judgePoDrift } from "./lib/po-receipt-drift.mjs";
 
 const DST = process.env.DATABASE_URL;
 if (!DST) { console.error("need DATABASE_URL"); process.exit(2); }
 const db = postgres(DST, { ssl: "require", prepare: false, max: 1 });
 
 async function main() {
-  /* Truth = live GRN lines, netted for returns and clamped at 0 — the exact rule
-     recomputePoReceived applies (grns.ts). DRAFT GRNs have committed no receipt,
-     CANCELLED ones have had theirs reversed; neither counts. */
-  const rows = await db`
-    WITH live AS (
-      SELECT gi.purchase_order_item_id AS poi_id,
-             SUM(GREATEST(0, COALESCE(gi.qty_accepted, 0) - COALESCE(gi.returned_qty, 0))) AS recv
-      FROM scm.grn_items gi
-      JOIN scm.grns g ON g.id = gi.grn_id
-      WHERE gi.purchase_order_item_id IS NOT NULL
-        AND g.status NOT IN ('CANCELLED', 'DRAFT')
-      GROUP BY gi.purchase_order_item_id
-    )
-    SELECT po.company_id,
-           po.po_number,
-           po.status::text AS po_status,
-           SUM(poi.qty)::int AS ordered,
-           SUM(COALESCE(poi.received_qty, 0))::int AS stored_recv,
-           SUM(COALESCE(l.recv, 0))::int AS live_recv,
-           (CASE WHEN bool_and(COALESCE(l.recv, 0) >= poi.qty) THEN 'RECEIVED'
-                 WHEN bool_or(COALESCE(l.recv, 0) > 0) THEN 'PARTIALLY_RECEIVED'
-                 ELSE 'SUBMITTED' END) AS should_be,
-           po.total_sen
-    FROM scm.purchase_order_items poi
-    JOIN scm.purchase_orders po ON po.id = poi.purchase_order_id
-    LEFT JOIN live l ON l.poi_id = poi.id
-    WHERE po.status <> 'CANCELLED'
-    GROUP BY po.id, po.company_id, po.po_number, po.status, po.total_sen
-    HAVING SUM(COALESCE(poi.received_qty, 0)) <> SUM(COALESCE(l.recv, 0))
-    ORDER BY po.company_id, po.po_number`;
+  const { fresh, known, grew } = judgePoDrift(await db.unsafe(PO_DRIFT_SQL));
 
   /* Second signal, independent of the first: the recount now leaves a row when it
      fails. A hit here without matching drift above means a failure that later
@@ -87,41 +60,41 @@ async function main() {
     console.log("");
   }
 
-  if (rows.length === 0) {
-    console.log("=== PO receipt drift: NONE ===");
-    console.log("  every PO line's received_qty agrees with its live GRN lines.");
-    // A recorded failure that left no drift is a warning, not an alarm: the
-    // damage it would have caused is not there. Say so, exit clean.
+  console.log("=== PO receipt drift: cases a written rule allows ===");
+  for (const line of knownLines(known)) console.log(line);
+  console.log("");
+
+  if (fresh.length === 0 && grew.length === 0) {
+    console.log("=== PO receipt drift: NOTHING NEW ===");
+    console.log("  every other PO line's received_qty agrees with its live GRN lines.");
     if (auditRows.length > 0) {
-      console.log("  (recount failures WERE recorded above — they did not leave drift behind.)");
+      console.log("  (recount failures WERE recorded above; they did not leave drift behind.)");
     }
     return 0;
   }
 
-  console.error(`=== PO receipt drift: ${rows.length} purchase order(s) ===`);
-  console.error("  received_qty disagrees with the GRN lines that received against it.");
-  console.error("");
-  let strandedSen = 0;
-  for (const r of rows) {
-    const wrongStatus = r.po_status !== r.should_be;
-    if (wrongStatus && r.should_be === "RECEIVED") strandedSen += Number(r.total_sen ?? 0);
-    console.error(
-      `  co=${r.company_id}  ${r.po_number}` +
-        `  ordered=${r.ordered}  stored=${r.stored_recv}  actual=${r.live_recv}` +
-        `  status=${r.po_status}${wrongStatus ? ` -> should be ${r.should_be}` : ""}`,
-    );
+  for (const k of grew) {
+    console.error(`=== ${growthAlarm(k)} ===`);
+    printLines(k.rows);
+  }
+  if (fresh.length > 0) {
+    const orders = new Set(fresh.map((r) => `${r.company_id}/${r.po_number}`)).size;
+    console.error(`=== PO receipt drift: ${fresh.length} line(s) on ${orders} purchase order(s) that no rule explains ===`);
+    console.error("  received_qty disagrees with the GRN lines that received against it.");
+    printLines(fresh);
   }
   console.error("");
-  if (strandedSen > 0) {
-    console.error(
-      `  RM ${(strandedSen / 100).toLocaleString("en-MY", { minimumFractionDigits: 2 })} ` +
-        "of fully-received POs are still counted as outstanding.",
-    );
-  }
-  console.error("  FIX: re-run the recount. migrations-pg/0230_po_received_qty_backfill.sql is");
-  console.error("       convergent and safe to replay as a new migration — it recomputes from");
-  console.error("       the ledger rather than hardcoding rows.");
+  console.error("  FIX: recount only the orders listed here. Do NOT replay 0230_po_received_qty_backfill.sql:");
+  console.error("       it zeroes the received quantities copied from AutoCount (docs/autocount-remigration-runbook.md 5.4).");
   return 1;
+}
+
+function printLines(rows) {
+  for (const r of rows) {
+    console.error(
+      `  co=${r.company_id}  ${r.po_number}  ordered=${r.ordered}  stored=${r.stored}  actual=${r.live}  status=${r.po_status}`,
+    );
+  }
 }
 
 let code = 2;
