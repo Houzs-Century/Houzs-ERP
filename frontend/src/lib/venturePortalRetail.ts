@@ -33,6 +33,7 @@ const COUNTED: ReadonlyArray<[key: string, name: string]> = [
   ["products", "products"],
   ["combos", "sofa sets"],
   ["fabrics", "fabrics"],
+  ["promotions", "promotions"],
 ];
 
 /** What the portal said it kept: "717 products, 113 sofa sets, 192 fabrics". */

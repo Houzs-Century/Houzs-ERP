@@ -43,6 +43,9 @@ const VP_RETAIL_COUNTS: Readonly<Record<string, (body: Record<string, unknown>) 
   levelPrices: (b) => objects(b.products).reduce((n, p) => n + objects(p.levelPrices).length, 0),
   comboLevelPrices: (b) => objects(b.combos).reduce((n, c) => n + objects(c.levelPricesSen).reduce((m, at) => m + Object.keys(at).length, 0), 0),
   fabrics: (b) => objects(b.fabrics).length,
+  promotions: (b) => objects(b.promotions).length,
+  deliveryRules: (b) => objects((b.delivery as Record<string, unknown> | null | undefined)?.rules).length,
+  orderAddOns: (b) => objects(b.orderAddOns).length,
 };
 
 /**

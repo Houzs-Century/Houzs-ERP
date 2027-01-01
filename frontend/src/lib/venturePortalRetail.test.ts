@@ -5,7 +5,7 @@ import { vpRetailSendNote, vpRetailState, type VpRetailRow } from "./venturePort
 const row = (over: Partial<VpRetailRow> = {}): VpRetailRow => ({
   company_id: 2,
   delivered_at: "2026-12-31T16:10:38.206Z",
-  portal_result: { ok: true, products: 1717, combos: 113, fabrics: 192, priced: 377 },
+  portal_result: { ok: true, products: 1717, combos: 113, fabrics: 192, promotions: 37, priced: 377 },
   last_outcome: "sent",
   last_error: null,
   ...over,
@@ -21,7 +21,7 @@ const status = (companies: VpRetailRow[], over: { enabled?: boolean; urlProblem?
 describe("where 2990's price list stands", () => {
   it("delivered: when, and what the portal said it kept", () => {
     const s = vpRetailState(status([row()]));
-    expect(s).toMatchObject({ tone: "good", detail: "1,717 products, 113 sofa sets, 192 fabrics", technical: null });
+    expect(s).toMatchObject({ tone: "good", detail: "1,717 products, 113 sofa sets, 192 fabrics, 37 promotions", technical: null });
     expect(s.headline).toMatch(/^Delivered 2027\/01\/01/);
   });
 
