@@ -1,10 +1,11 @@
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { scmAreaWritable } from '../middleware/area-guard';
-import { requireActiveCompanyId } from '../lib/companyScope';
+import { companyCodeMap, requireActiveCompanyId } from '../lib/companyScope';
 import { canViewAllSalesOrders, hasHouzsPerm } from '../lib/houzs-perms';
 import { dpRowKey } from '../lib/dp-delivery-message';
 import { formatLegKey, parseLegKey } from '../lib/assr-extra-legs';
+import { doorOf, sheetRowsOf } from '../../lib/kept-calls';
 import { upgradeCode } from '../../lib/system-upgrade';
 import { failedAnswer, failedAnswers, settleFailed, type FailedItem } from '../../lib/system-upgrade-held';
 import { answeredSince, sameQuestion } from '../../lib/chat-answer-landed';
@@ -40,6 +41,21 @@ function detailsOf(said: Said): { label: string; value: string }[] {
 }
 
 type Db = Variables['supabase'];
+
+const forOrders = (items: FailedItem[]): FailedItem[] => items.filter((i) => i.call === null || i.call.door === 'sheet');
+
+function sheetRow(item: FailedItem, codes: Map<number, string>, companyId: number) {
+  const { call } = item;
+  if (!call || codes.get(companyId) !== call.sheetCompany) return null;
+  return {
+    id: item.id, at: item.at, why: item.why, event: 'sheet', orders: doorOf(call).refs(call).map((r) => r.replace(/^order:/, '')),
+    details: sheetRowsOf(call).flatMap((row) => [
+      ...(row.expiryDate ? [{ label: `${row.docNo} new delivery date`, value: row.expiryDate }] : []),
+      ...(row.remark4 === null ? [] : [{ label: `${row.docNo} remark`, value: row.remark4 || 'Cleared' }]),
+    ]),
+    newer: false, retry: false,
+  };
+}
 
 async function docsOf(env: Env, sb: Db, items: FailedItem[]): Promise<Map<string, Doc[]>> {
   const legItems = items.filter((i) => saidBy(i).leg !== undefined);
@@ -101,19 +117,25 @@ keptAnswers.get('/', async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const code = upgradeCode(c.env);
   if (!code || !canViewAllSalesOrders(c) || !scmAreaWritable(c.get('houzsUser'), AREA)) return c.json({ rows: [] });
-  const all = await failedAnswers(c.env, code);
-  if (all.length === 0) return c.json({ rows: [] });
+  const list = forOrders(await failedAnswers(c.env, code));
+  if (list.length === 0) return c.json({ rows: [] });
+  const all = list.filter((i) => i.call === null);
   const sb = c.get('supabase');
   const docs = await docsOf(c.env, sb, all);
   const isIt = hasHouzsPerm(c, '*');
   const rows = [];
-  for (const item of all) {
+  for (const item of list) {
+    if (item.call) {
+      const row = sheetRow(item, companyCodeMap(c), co.companyId);
+      if (row) rows.push(row);
+      continue;
+    }
     const named = docs.get(item.id) ?? [];
     const here = mine(named, co.companyId, isIt);
     if (!here) continue;
     rows.push({
       id: item.id, at: item.at, why: item.why, event: eventOf(item) || null, orders: here.map((d) => d.ref),
-      details: detailsOf(saidBy(item)), newer: await hasNewer(sb, item, named, all),
+      details: detailsOf(saidBy(item)), newer: await hasNewer(sb, item, named, all), retry: true,
     });
   }
   return c.json({ rows });
@@ -126,9 +148,21 @@ keptAnswers.post('/:id/:how{again|settled}', async (c) => {
   const code = upgradeCode(c.env);
   const id = c.req.param('id');
   const item = code ? await failedAnswer(c.env, code, id) : null;
-  if (!code || !item) return c.json(GONE, 404);
+  if (!code || !item || forOrders([item]).length === 0) return c.json(GONE, 404);
+  if (item.call) {
+    const row = sheetRow(item, companyCodeMap(c), co.companyId);
+    if (!row) return c.json(GONE, 404);
+    if (c.req.param('how') === 'again') return c.json({ error: 'Type the change in the order yourself, then take it off the list.' }, 409);
+    if (!(await settleFailed(c.env, code, id, false))) return c.json(GONE, 404);
+    const by = c.get('houzsUser');
+    await writeAudit(c.env, {
+      action: 'held_answer.settled', entityType: 'held_answer', entityId: id, summary: row.orders.join(', '), meta: { companyId: co.companyId, from: 'delivery sheet' },
+      actorId: by?.id ?? null, actorEmail: by?.email ?? null,
+    });
+    return c.json({ ok: true });
+  }
   const sb = c.get('supabase');
-  const all = await failedAnswers(c.env, code);
+  const all = (await failedAnswers(c.env, code)).filter((i) => i.call === null);
   const docs = await docsOf(c.env, sb, all);
   const named = docs.get(id) ?? [];
   const here = mine(named, co.companyId, hasHouzsPerm(c, '*'));

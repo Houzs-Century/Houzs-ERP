@@ -23,6 +23,9 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 - Open while closed: preflight, `/`, `/health`, `/health/db`, `GET /api/auth/status`, the status address, and the two reads `backend/scripts/smoke-check.mjs` makes with `DASHBOARD_API_KEY`. A new release check must be added to `system-upgrade-gate.ts`, or a release during maintenance fails.
 - Timers and the scan queue ask the hub before they start and stop from `startsAt`. Queued work is sent to wait again, so it does not use up its tries.
 - `POST /api/chat-callback` is the incoming call whose sender is known never to send again. It is kept encrypted in `POD_BUCKET` and put back by `services/heldAnswers.ts`, one at a time, by waiting for the work and reading whether the order carries the answer. Only that removes it. One that did not finish is tried once more in the next round, then goes to the list on Sales Orders. While some still wait, a new answer waits behind them.
+- Every other outside sender that may not send again is kept in the same box, encrypted, with the time it arrived (`lib/kept-calls.ts` lists the doors and how each result is read, `services/heldCalls.ts` puts them in). After the opening the ERP calls itself with the kept call and `KEPT_ARRIVED_AT`, so dates, history lines and link expiry follow the arrival, not the opening.
+- A call that would be written twice if sent twice is marked before it is put in. Found marked again, it goes to a person. Delivery sheet rows may be repeated; only the rows that did not go in are tried again, and a row whose order somebody changed in the ERP afterwards goes to a person.
+- A new outside sender needs a door in `lib/kept-calls.ts`, unless it is proven to send again by itself. Without one it is refused.
 - An older answer never replaces a newer one to the same question. A delivery job that staff changed after the customer answered goes to the list, not over their change.
 - A refused Clock In or Out leaves one line (time, system, sign-in reference) for the Attendance screen. It is not a clock-in. A line that matches no employee of any company is shown to every company's HR, so it is never lost silently.
 - The cover never reloads or unmounts the page. A refused read waits behind it and is asked again on opening; a refused save comes back at once and is not repeated.
@@ -31,18 +34,21 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 ## Settings
 
 - `SYSTEM_UPGRADE_CODE`: `HC` live, `HC-TEST` staging. Missing means the gate is off, and it says so in the log.
-- `SYSTEM_UPGRADE_HOLD_KEYS` (secret): `1:<32 bytes, base64>`; add `2:...` to change keys and keep the old one until nothing waits. Without it customer answers are refused during maintenance and lost.
+- `SYSTEM_UPGRADE_HOLD_KEYS` (secret): `1:<32 bytes, base64>`; add `2:...` to change keys and keep the old one until nothing waits. Without it everything from outside is refused during maintenance, and lost where the sender does not send again.
 - `SYSTEM_UPGRADE_FORCE_OPEN_UNTIL`: a time at most 24 hours ahead. Opens the ERP whatever the hub says.
 
 ## Permissions
 
-- Kept answers (`/api/scm/kept-answers`, on Sales Orders, computer and phone): people who see every order and may edit Sales Orders, for the company they are in. An answer whose order belongs to no company: `*` only. Refused clock-ins: `hr.employees.read` to read, `hr.employees.manage` to clear. The AI connector reaches none of it.
+- Kept answers and Delivery sheet rows (`/api/scm/kept-answers`, on Sales Orders, computer and phone): people who see every order and may edit Sales Orders, for the company they are in. An answer whose order belongs to no company: `*` only. What came from the Google Form, customers' pages and suppliers' pages (`/api/system-upgrade/service-calls`, on Service Cases, computer and phone): `service_cases.write`, for the companies of that person; without a case yet, Houzs. Refused clock-ins: `hr.employees.read` to read, `hr.employees.manage` to clear. The AI connector reaches none of it.
 
 ## Gotchas
 
 - A server copy that believes `open` answers at once and asks in the background, so after the closing it can still answer one more read, and a save for up to 90 seconds. Wait for "Safe to start" in the hub.
-- A service case sent through the Google Form while closed is refused, because its script needs the new case number to send the photos. The answer stays in the form's own sheet. Whether the script sends it again is not in this repo: compare the sheet after the opening.
-- Dates and remarks typed in the HC Delivery sheet are sent by the sheet's own script every 5 minutes, and are refused while closed. Whether the script sends the same rows again is not in this repo: after the opening, look for rows that are still PENDING or show ERR.
+- The Google Form gets a stand-in case number (9 000 000 000 000 and up) while closed, so its script can send the photos. The real number is kept under `case-numbers/` and a photo that comes later, also after the opening, finds its case by it.
+- The Delivery sheet script never sends a row again after an error, so its rows are answered `ok` and kept. This does not switch the sheet on: it only matters while the sheet sends.
+- The pages of customers and suppliers keep showing the cover, with a box to write in (`CustomerBox.tsx`). A look-up cannot be kept, so `/track`, `/3pl`, the driver's `/d/` page and the calendars only show the cover. Guest meeting rooms (`/api/public/meetings/`) stay open: the IT Hub keeps them.
+- One address may send 40 things in 15 minutes from a public page, and public pages stop being kept at 4,000 waiting items. A link that was never given out is dropped when it is put in, with a line in the log.
+- Refused, because the sender sends again by itself: `/api/sync/*`, `/api/connect/payments`, `/api/delivery-sheet/em-transporter-updates` and `/po-dates`, and the till. Mail is read again by the mail timer.
 - These do not go through the Worker and go on during maintenance: the deploy watchdog and database jobs (`pg_cron`). The nightly cost restamp on GitHub asks the status address first and skips the night when the ERP is closed, closes within 30 minutes, or does not answer.
 - Staging has one timer, every 2 minutes, which only puts kept answers back. It sends nothing else.
 - The staging pages ask a server at another address, where the browser sends no cookie, so there the tester code travels in `X-Tester-Pass`.

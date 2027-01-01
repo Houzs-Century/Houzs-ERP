@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Env } from "../types";
 import { customerStatusFor } from "../services/caseTracking";
 import { assrAttachmentKey, saveAttachment, ALL_STAGES } from "../services/assr";
+import { arrivalStamp } from "../lib/kept-arrival";
 import { checkRateLimit } from "../middleware/rateLimit";
 
 
@@ -152,10 +153,10 @@ app.post("/case/comments", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO assr_activity
-       (assr_id, action, from_value, to_value, note, customer_id, source, user_id)
-     VALUES (?, ?, NULL, NULL, ?, NULL, ?, NULL)`
+       (assr_id, action, from_value, to_value, note, customer_id, source, user_id, created_at)
+     VALUES (?, ?, NULL, NULL, ?, NULL, ?, NULL, ?)`
   )
-    .bind(assr_id, asSales ? "sales_comment" : "customer_comment", text, asSales ? "sales" : "customer")
+    .bind(assr_id, asSales ? "sales_comment" : "customer_comment", text, asSales ? "sales" : "customer", arrivalStamp(c.env))
     .run();
   return c.json({ ok: true });
 });
@@ -209,10 +210,10 @@ app.put("/case/attachments", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO assr_activity
-       (assr_id, action, from_value, to_value, note, customer_id, source, user_id)
-     VALUES (?, ?, NULL, ?, ?, NULL, ?, NULL)`
+       (assr_id, action, from_value, to_value, note, customer_id, source, user_id, created_at)
+     VALUES (?, ?, NULL, ?, ?, NULL, ?, NULL, ?)`
   )
-    .bind(assr_id, asSales ? "sales_upload" : "customer_upload", String(attId), fileName, asSales ? "sales" : "customer")
+    .bind(assr_id, asSales ? "sales_upload" : "customer_upload", String(attId), fileName, asSales ? "sales" : "customer", arrivalStamp(c.env))
     .run();
 
   return c.json({ id: attId }, 201);

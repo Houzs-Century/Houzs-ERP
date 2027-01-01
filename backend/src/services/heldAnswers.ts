@@ -2,6 +2,8 @@ import type { Env } from "../types";
 import { applyChatCallback } from "../routes/chatCallback";
 import { NEWER_ANSWER } from "../lib/chat-answer-landed";
 import { parseCallbackRefs } from "../lib/chat-request-patch";
+import { doorOf } from "../lib/kept-calls";
+import { applyKeptCall, type SendInside } from "./heldCalls";
 import { putBackHeld, type PutBackResult } from "../lib/system-upgrade-held";
 import { SAVE_ASKS_AFTER_MS, upgradeCode, upgradeStatus } from "../lib/system-upgrade";
 
@@ -41,12 +43,17 @@ async function databaseAnswers(env: Env): Promise<boolean> {
 }
 
 /** Runs after reopening: nothing is touched while the system is closing or closed, or the database does not answer. */
-export async function putBackHeldAnswers(env: Env): Promise<{ finished: number; waiting: number; failed: number }> {
+export async function putBackHeldAnswers(env: Env, send: SendInside): Promise<{ finished: number; waiting: number; failed: number }> {
   const code = upgradeCode(env);
   if (!code) return { finished: 0, waiting: 0, failed: 0 };
   const ready = async () => (await upgradeStatus(env, code, null, SAVE_ASKS_AFTER_MS)).phase === "open" && databaseAnswers(env);
   return putBackHeld(env, code, ready, {
     refsOf: answerRefs,
     apply: async (body, at) => answerFinished(await applyChatCallback(env, body, at)),
+    calls: {
+      refsOf: (call) => doorOf(call).refs(call),
+      repeatable: (call) => doorOf(call).repeatable,
+      apply: (call, item) => applyKeptCall(env, code, send, call, item),
+    },
   });
 }

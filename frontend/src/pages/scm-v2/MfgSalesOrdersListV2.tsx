@@ -1440,7 +1440,7 @@ export function MfgSalesOrdersListV2() {
           selected ? "md:pr-[540px]" : ""
         )}
       >
-      <KeptAnswersPanel className="mb-3" />
+      <KeptAnswersPanel kind="orders" className="mb-3" />
       <div className="mb-3 flex items-start justify-between gap-3 md:hidden">
         <div className="min-w-0">
           <h1 data-phone-title="" className="font-display text-[22px] font-extrabold leading-tight tracking-tight text-ink">

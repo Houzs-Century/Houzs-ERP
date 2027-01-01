@@ -429,6 +429,18 @@ ORDER BY t.so_date, t.doc_no`;
  * line date (HC-SO-012526: header 30/10, lines 15/09). A re-sent unchanged
  * date leaves the lines alone, as an unchanged header save does.
  */
+/** The sheet's order numbers whose remark or delivery date somebody changed in the ERP after the bound time. The sheet's own edits leave no history line. */
+export function changedLaterSql(rowCount: number): string {
+  return `
+SELECT DISTINCT v.sheet_doc_no
+  FROM (VALUES ${Array.from({ length: rowCount }, () => "(?::text)").join(", ")}) AS v(sheet_doc_no)
+  JOIN scm.mfg_sales_orders so ON so.linked_ac_docno = v.sheet_doc_no OR so.doc_no = v.sheet_doc_no
+  JOIN scm.mfg_so_audit_log l ON l.so_doc_no = so.doc_no
+ WHERE so.company_id = ?
+   AND l.created_at > ?::timestamptz
+   AND l.field_changes::text ~* 'remark_{0,1}4|customer_{0,1}delivery_{0,1}date'`;
+}
+
 export function updateFromSheetSql(rowCount: number): string {
   const values = Array.from({ length: rowCount }, () => "(?::text, ?::text, ?::date)").join(", ");
   return `

@@ -231,6 +231,7 @@ import { systemUpgradeGate, UPGRADE_HEADER } from "./lib/system-upgrade-gate";
 import { timersPaused } from "./lib/system-upgrade";
 import { putBackHeldAnswers } from "./services/heldAnswers";
 import systemUpgradeItems from "./routes/systemUpgradeItems";
+import keptServiceCalls from "./routes/keptServiceCalls";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -439,6 +440,7 @@ setFleetDayDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 
+app.route("/api/system-upgrade/service-calls", keptServiceCalls);
 app.route("/api/system-upgrade", systemUpgradeItems);
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
@@ -600,9 +602,9 @@ async function putQueueOff(batch: MessageBatch<ScanQueueMessage>, env: Env): Pro
   }
 }
 
-async function putAnswersBack(env: Env): Promise<void> {
+async function putAnswersBack(env: Env, ctx: ExecutionContext): Promise<void> {
   try {
-    const r = await putBackHeldAnswers(env);
+    const r = await putBackHeldAnswers(env, async (request, own) => app.fetch(request, own, ctx));
     if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`);
   } catch (e) {
     console.error("[cron held-answers]", e instanceof Error ? e.message : e);
@@ -629,7 +631,7 @@ export default {
       return;
     }
     if (event.cron === STAGING_ONLY_CRON) {
-      await putAnswersBack(env);
+      await putAnswersBack(env, ctx);
       return;
     }
     const track = jobTracker(env);
@@ -648,7 +650,7 @@ export default {
       return;
     }
     if (event.cron === "*/5 * * * *") {
-      ctx.waitUntil(putAnswersBack(env));
+      ctx.waitUntil(putAnswersBack(env, ctx));
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
       );

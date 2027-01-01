@@ -233,6 +233,22 @@ it("on a computer, windows and drawers over the page start under the line; the s
   expect(at("fixed inset-y-0 left-0 lg:relative")).toBe(false);
 });
 
+it("a customer on their own page can still write; on any other page there is only the cover", async () => {
+  status = window_(T0 - MIN, "closed");
+  window.history.replaceState({}, "", `/portal/case/MADE-UP/${"L".repeat(32)}`);
+  const first = mount();
+  await pass(1_000);
+  expect(screen.getByLabelText("Message")).toBeTruthy();
+  expect(screen.queryByText(/What you typed/)).toBeNull();
+  first.unmount();
+  window.history.replaceState({}, "", "/track");
+  mount();
+  await pass(1_000);
+  expect(cover()).not.toBeNull();
+  expect(screen.queryByLabelText("Message")).toBeNull();
+  window.history.replaceState({}, "", "/");
+});
+
 describe("the line days ahead", () => {
   const DAY = 24 * 60 * MIN;
   const START = T0 + 3 * DAY;

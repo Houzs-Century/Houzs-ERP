@@ -4,7 +4,9 @@ import { sessionSigningSecret } from "../services/session-pass";
 import { sidFor } from "../services/session-revocation";
 import { verifySessionToken } from "../services/session-token";
 import { storedTokenKey } from "../services/storedToken";
-import { anyHeld, canKeepAnswers, heldCounts, holdAnswer, MAX_HELD_BYTES, noteRefusedClockIn } from "./system-upgrade-held";
+import { visitorIp } from "../middleware/rateLimit";
+import { doorFor, newProvisional, provisionalCase, readBody, type KeptCall } from "./kept-calls";
+import { anyHeld, canKeepAnswers, heldCounts, holdAnswer, holdCall, holdFile, MAX_HELD_BYTES, newItem, noteRefusedClockIn } from "./system-upgrade-held";
 import { FRESH_MS, noticeOf, SAVE_ASKS_AFTER_MS, upgradeCode, upgradeStatus, type KeepAlive, type UpgradeStatus } from "./system-upgrade";
 
 export const UPGRADE_HEADER = "X-System-Upgrade";
@@ -15,6 +17,7 @@ const STATUS_PATH = "/api/system-upgrade";
 const ANSWER_PATH = "/api/chat-callback";
 const PUNCH_PATH = "/api/attendance/punch";
 const OPEN_PATHS = new Set(["/", "/health", "/health/db"]);
+const HUB_PAGES = "/api/public/meetings/";
 const RELEASE_CHECK_PATHS = new Set(["/api/scm/suppliers", "/api/scm/mrp-lead-times"]);
 
 type OriginAllowed = (origin: string | null) => string | undefined;
@@ -23,7 +26,7 @@ const bearer = (request: Request): string => /^Bearer (.+)$/.exec(request.header
 const isRead = (request: Request): boolean => request.method === "GET" || request.method === "HEAD";
 
 function alwaysOpen(request: Request, path: string, env: Env): boolean {
-  if (request.method === "OPTIONS" || OPEN_PATHS.has(path)) return true;
+  if (request.method === "OPTIONS" || OPEN_PATHS.has(path) || path.startsWith(HUB_PAGES)) return true;
   if (!isRead(request)) return false;
   if (path === "/api/auth/status") return true;
   return RELEASE_CHECK_PATHS.has(path) && !!env.DASHBOARD_API_KEY && timingSafeEqualStr(bearer(request), env.DASHBOARD_API_KEY);
@@ -130,6 +133,70 @@ async function keepAnswer(request: Request, env: Env, code: string, allowed: Ori
   }
 }
 
+const MOST_WORDS = 1024 * 1024;
+const PUBLIC_MOST = 40;
+const PUBLIC_WINDOW_MS = 15 * 60_000;
+const PUBLIC_BOX_FULL = 4_000;
+let publicCalls = new Map<string, number>();
+let publicSince = 0;
+
+function tooMany(address: string): boolean {
+  if (Date.now() - publicSince > PUBLIC_WINDOW_MS) {
+    publicCalls = new Map();
+    publicSince = Date.now();
+  }
+  const n = (publicCalls.get(address) ?? 0) + 1;
+  publicCalls.set(address, n);
+  return n > PUBLIC_MOST;
+}
+
+const TOO_MANY = { error: "Too many attempts. Please wait a few minutes and try again." };
+
+interface KeepOffer {
+  provisional: boolean;
+  inOrder: boolean;
+  keep: () => Promise<Response | null>;
+}
+
+function outsideCall(request: Request, url: URL, env: Env, code: string, allowed: OriginAllowed): KeepOffer | null {
+  const path = url.pathname.replace(/\/$/, "");
+  const door = doorFor(request.method, path);
+  const sender = door?.sender(request, path, env);
+  if (!door || !sender) return null;
+  const say = (said: { status: number; body: unknown }): Response => answer(request, allowed, said.status, said.body, {});
+  const keep = async (): Promise<Response | null> => {
+    try {
+      if (!canKeepAnswers(env)) return null;
+      if (door.isPublic) {
+        if (tooMany(visitorIp({ req: { header: (name) => request.headers.get(name) ?? undefined } }))) return say({ status: 429, body: TOO_MANY });
+        if ((await heldCounts(env, code)).held >= PUBLIC_BOX_FULL) return null;
+      }
+      const most = door.fileFor(request.method, path);
+      const body = most === null ? await request.clone().text() : null;
+      if (body !== null && (body.length > (door.isPublic ? MAX_HELD_BYTES : MOST_WORDS) || !readBody(body || null))) return null;
+      const provisional = newProvisional();
+      const reply = door.reply(body || null, provisional);
+      if (reply.status >= 400) return say(reply);
+      const item = newItem();
+      let file: KeptCall["file"] = null;
+      if (most !== null) {
+        if (!request.body) return say({ status: 400, body: { error: "empty body" } });
+        file = await holdFile(env, code, item.id, request.body, most);
+        if (!file) return say({ status: 413, body: { error: `File exceeds ${most / 1024 / 1024}MB limit` } });
+      }
+      await holdCall(env, code, item, {
+        door: door.name, method: request.method, path: path + url.search, type: request.headers.get("Content-Type") ?? "application/json",
+        body: body || null, file, provisional, ...sender,
+      });
+      return say(reply);
+    } catch (e) {
+      console.error(`[system-upgrade] a call to ${door.name} could not be kept`, e instanceof Error ? e.message : e);
+      return null;
+    }
+  };
+  return { provisional: provisionalCase(url.pathname + url.search) !== null, inOrder: door.inOrder, keep };
+}
+
 async function signInReference(request: Request, env: Env, token: string): Promise<string> {
   const secret = sessionSigningSecret(env);
   const pass = request.headers.get("X-Session-Pass");
@@ -160,12 +227,17 @@ export async function systemUpgradeGate(request: Request, env: Env, keepAlive: K
   if (!code) return null;
   const status = await upgradeStatus(env, code, keepAlive, isRead(request) ? null : SAVE_ASKS_AFTER_MS);
   const customerAnswer = isCustomerAnswer(request, path, env);
+  const outside = outsideCall(request, url, env, code, allowed);
   if (status.phase !== "closed") {
+    if (outside && (outside.provisional || (outside.inOrder && (await anyHeld(env, code).catch(() => false))))) {
+      return (await outside.keep()) ?? refusal(request, allowed, status);
+    }
     if (!customerAnswer || !(await anyHeld(env, code).catch(() => false))) return null;
     return keepAnswer(request, env, code, allowed);
   }
   if (await isTester(request, status)) return null;
   if (customerAnswer) return (await keepAnswer(request, env, code, allowed)) ?? refusal(request, allowed, status);
+  if (outside) return (await outside.keep()) ?? refusal(request, allowed, status);
   if (request.method === "POST" && path === PUNCH_PATH) await listForHr(request, env, code);
   return refusal(request, allowed, status);
 }

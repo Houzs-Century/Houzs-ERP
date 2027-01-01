@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-453 route modules (172 in `backend/src/routes`, 281 in `backend/src/scm/routes`), 2220 endpoint registrations.
+454 route modules (173 in `backend/src/routes`, 281 in `backend/src/scm/routes`), 2223 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -28,7 +28,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/assr.ts` | 74 | 2810 |
 | `backend/src/routes/assrAccess.ts` | 0 | 93 |
 | `backend/src/routes/assrDeliveryIssue.ts` | 0 | 61 |
-| `backend/src/routes/assrFormIntake.ts` | 6 | 707 |
+| `backend/src/routes/assrFormIntake.ts` | 6 | 715 |
 | `backend/src/routes/assrPortal.ts` | 14 | 459 |
 | `backend/src/routes/assrQuality.ts` | 1 | 87 |
 | `backend/src/routes/assr_print.ts` | 1 | 1309 |
@@ -44,7 +44,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/companies.ts` | 1 | 18 |
 | `backend/src/routes/connect-payments.ts` | 1 | 270 |
 | `backend/src/routes/content-reports.ts` | 6 | 272 |
-| `backend/src/routes/deliverySheetSync.ts` | 13 | 733 |
+| `backend/src/routes/deliverySheetSync.ts` | 13 | 742 |
 | `backend/src/routes/departments.ts` | 4 | 267 |
 | `backend/src/routes/documentRefs.ts` | 5 | 131 |
 | `backend/src/routes/fieldPinAdmin.ts` | 3 | 195 |
@@ -63,6 +63,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/hr.ts` | 15 | 496 |
 | `backend/src/routes/inbox.ts` | 1 | 458 |
 | `backend/src/routes/itSupport.ts` | 10 | 271 |
+| `backend/src/routes/keptServiceCalls.ts` | 3 | 107 |
 | `backend/src/routes/lib/actor-company-gate.ts` | 0 | 82 |
 | `backend/src/routes/lib/assr-export-csv.ts` | 0 | 41 |
 | `backend/src/routes/lib/assr-overview-filter.ts` | 0 | 34 |
@@ -144,7 +145,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/notifications.ts` | 1 | 281 |
 | `backend/src/routes/ocrDashboard.ts` | 1 | 24 |
 | `backend/src/routes/pageSpeed.ts` | 1 | 91 |
-| `backend/src/routes/portal.ts` | 6 | 287 |
+| `backend/src/routes/portal.ts` | 6 | 288 |
 | `backend/src/routes/pos-admin.ts` | 37 | 1040 |
 | `backend/src/routes/pos-device.ts` | 12 | 248 |
 | `backend/src/routes/pos.ts` | 10 | 574 |
@@ -175,10 +176,10 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/search.ts` | 1 | 789 |
 | `backend/src/routes/settings.ts` | 4 | 87 |
 | `backend/src/routes/stockItems.ts` | 1 | 18 |
-| `backend/src/routes/supplierPortal.ts` | 9 | 342 |
-| `backend/src/routes/survey.ts` | 2 | 108 |
+| `backend/src/routes/supplierPortal.ts` | 9 | 344 |
+| `backend/src/routes/survey.ts` | 2 | 109 |
 | `backend/src/routes/systemHealth.ts` | 9 | 759 |
-| `backend/src/routes/systemHealthDatabase.ts` | 2 | 264 |
+| `backend/src/routes/systemHealthDatabase.ts` | 2 | 268 |
 | `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
 | `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
@@ -339,7 +340,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/inventory-adjustments.ts` | 7 | 774 |
 | `backend/src/scm/routes/inventory-valuation.ts` | 0 | 64 |
 | `backend/src/scm/routes/inventory.ts` | 17 | 1433 |
-| `backend/src/scm/routes/kept-answers.ts` | 2 | 151 |
+| `backend/src/scm/routes/kept-answers.ts` | 2 | 185 |
 | `backend/src/scm/routes/linked-so-amendments.ts` | 0 | 102 |
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
@@ -488,14 +489,14 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6953 files, 1304300 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6962 files, 1305977 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
 |---|---|
 | `backend/src/scm/routes/mfg-sales-orders.ts` | 9182 |
 | `backend/src/services/autocount-sofa-corpus.ts` | 8581 |
-| `frontend/src/pages/ServiceCases.tsx` | 7601 |
+| `frontend/src/pages/ServiceCases.tsx` | 7605 |
 | `frontend/src/pages/Projects.tsx` | 7014 |
 | `frontend/src/pages/Team.tsx` | 5345 |
 | `backend/src/routes/projects.ts` | 4636 |
@@ -506,7 +507,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `backend/src/scm/routes/mfg-purchase-orders.ts` | 3415 |
 | `frontend/src/pages/scm-v2/SalesOrderDetail.tsx` | 3389 |
 | `frontend/src/pages/scm-v2/SupplierDetail.tsx` | 3330 |
-| `frontend/src/mobile/MobileServiceCase.tsx` | 2977 |
+| `frontend/src/mobile/MobileServiceCase.tsx` | 2979 |
 | `frontend/src/mobile/MobileNewSO.tsx` | 2967 |
 | `backend/src/routes/assr.ts` | 2810 |
 | `backend/src/services/projects.ts` | 2799 |
@@ -876,7 +877,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileScanInvoice.tsx` | 142 |
 | `frontend/src/mobile/MobileScanInvoiceLauncher.tsx` | 17 |
 | `frontend/src/mobile/MobileSearch.tsx` | 280 |
-| `frontend/src/mobile/MobileServiceCase.tsx` | 2977 |
+| `frontend/src/mobile/MobileServiceCase.tsx` | 2979 |
 | `frontend/src/mobile/MobileSkuPicker.tsx` | 263 |
 | `frontend/src/mobile/MobileSoActionBar.tsx` | 163 |
 | `frontend/src/mobile/MobileSoCardStatus.tsx` | 90 |

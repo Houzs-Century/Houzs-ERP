@@ -15,6 +15,7 @@ export type Env = {
   ANTHROPIC_API_KEY?: string;
   TOTP_ENCRYPTION_KEY?: string;
   FORM_INTAKE_KEY?: string;
+  KEPT_ARRIVED_AT?: string;
   POS_APP_ORIGIN?: string;
   SHEET_SYNC_KEY?: string;
   SHEET_SYNC_KEY_2990?: string;

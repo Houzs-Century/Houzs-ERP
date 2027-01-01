@@ -17,6 +17,11 @@ export const WORDS = {
   testing: "Testing during maintenance. Changes are real.",
   wrongCode: "This code does not work for this maintenance.",
   noAnswer: "No answer. Please try again.",
+  write: "You can still write to us here. We keep it and read it when the system opens.",
+  rate: "You can still rate our service here. We keep your answer.",
+  kept: "Thank you. We have it. There is no need to send it again.",
+  photoTypes: "Please send a JPG, PNG or WEBP photo.",
+  photoTooBig: "This photo is larger than 10 MB. Please send a smaller one.",
 } as const;
 
 const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { readAuthToken } from "../../lib/authToken";
 import { pinPlace } from "../../lib/leaveGuard";
 import { cancelledOn, clockTime, minutesLeft, oneTime, plannedOn, startsAtWords, SYSTEM_NAME, WORDS } from "./upgradeWords";
+import { CustomerBox, customerPage } from "./CustomerBox";
 import { noticeSeen, upgradeNotice } from "./upgradeNotice";
 import { askUpgrade, dropTesterCode, keepTesterCode, needsClock, nextAskIn, pressRefused, upgradeScreen, type UpgradeAnswer } from "./upgradeState";
 import "./systemUpgrade.css";
@@ -48,6 +49,7 @@ function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: n
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   const [signedIn] = useState(() => readAuthToken() !== "");
+  const [page] = useState(() => customerPage(window.location.pathname));
   const [onPhone] = useState(() => window.innerWidth < 1024);
 
   useEffect(() => pinPlace(), []);
@@ -94,9 +96,10 @@ function Cover({ answer, now, ask }: { answer: UpgradeAnswer | undefined; now: n
         )}
         {answer?.note && <p className="hz-upgrade-note">{answer.note}</p>}
         <p>{WORDS.text}</p>
-        {signedIn && <p className="hz-upgrade-strong">{WORDS.typed}</p>}
+        {signedIn && !page && <p className="hz-upgrade-strong">{WORDS.typed}</p>}
         {signedIn && pressRefused() && <p className="hz-upgrade-strong">{WORDS.refused}</p>}
         {signedIn && onPhone && <p>{WORDS.clockIn}</p>}
+        {page && <CustomerBox page={page} />}
       </div>
       <Tester ask={ask} />
     </dialog>

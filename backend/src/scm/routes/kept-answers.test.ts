@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeBucket } from '../../../tests/helpers/fakeBucket';
 import { fakeSb } from '../lib/fake-postgrest';
-import { holdAnswer, putBackHeld } from '../../lib/system-upgrade-held';
+import { holdAnswer, holdCall, newItem, putBackHeld } from '../../lib/system-upgrade-held';
+import type { KeptCall } from '../../lib/kept-calls';
 import type { Env } from '../../types';
 
 const audited = vi.hoisted(() => vi.fn(async () => {}));
@@ -36,7 +37,7 @@ beforeEach(() => {
 const ask = (path: string, companyId = 1, user = HANDLER, method = 'GET') => {
   const app = new Hono<{ Variables: Record<string, unknown> }>();
   app.use('*', async (c, next) => {
-    for (const [k, v] of Object.entries({ houzsUser: user, supabase: sb, companyId })) c.set(k, v);
+    for (const [k, v] of Object.entries({ houzsUser: user, supabase: sb, companyId, companies: [{ id: 1, code: 'HOUZS' }, { id: 2, code: '2990' }] })) c.set(k, v);
     await next();
   });
   app.route('/kept-answers', keptAnswers);
@@ -48,7 +49,7 @@ const fail = async (...bodies: Record<string, unknown>[]) => {
     await holdAnswer(env, CODE, JSON.stringify(body));
     vi.setSystemTime(Date.now() + 3);
   }
-  await putBackHeld(env, CODE, async () => true, { refsOf: () => [], apply: async () => ({ finished: false, why: 'Made-up reason.', retry: false }) });
+  await putBackHeld(env, CODE, async () => true, { refsOf: () => [], calls: null, apply: async () => ({ finished: false, why: 'Made-up reason.', retry: false }) });
 };
 const confirm = (ref: string, more: Record<string, unknown> = {}) => ({ callback_id: ref, event: 'confirm', ref, ...more });
 
@@ -99,6 +100,28 @@ describe('customer answers that need a person, on Sales Orders', () => {
     expect((await rows(1)).map((r) => r.event)).toEqual(['property']);
   });
 
+  test('rows typed in the Delivery sheet: only for the company of that sheet, and typed by a person, never put in again', async () => {
+    const call: KeptCall = {
+      door: 'sheet', method: 'POST', path: '/api/delivery-sheet/updates', type: 'application/json', file: null, link: null, provisional: null, sheetCompany: '2990',
+      body: JSON.stringify({ updates: [{ DocNo: 'SO-TEST-2', Remark4: '', ExpiryDate: '20/01/2030' }] }),
+    };
+    await holdCall(env, CODE, newItem(), call);
+    await putBackHeld(env, CODE, async () => true, {
+      refsOf: () => [], apply: async () => ({ finished: true }),
+      calls: { refsOf: () => [], repeatable: () => true, apply: async () => ({ finished: false, why: 'Made-up reason.', retry: false }) },
+    });
+    expect(await rows(1)).toEqual([]);
+    const [row] = await rows(2);
+    expect(row).toMatchObject({
+      event: 'sheet', orders: ['SO-TEST-2'], retry: false,
+      details: [{ label: 'SO-TEST-2 new delivery date', value: '20/01/2030' }, { label: 'SO-TEST-2 remark', value: 'Cleared' }],
+    });
+    expect((await ask(`/${row.id}/settled`, 1, HANDLER, 'POST')).status).toBe(404);
+    expect((await ask(`/${row.id}/again`, 2, HANDLER, 'POST')).status).toBe(409);
+    expect((await ask(`/${row.id}/settled`, 2, HANDLER, 'POST')).status).toBe(200);
+    expect(await rows(2)).toEqual([]);
+  });
+
   test('put in again goes back to wait, and the press is written down', async () => {
     await fail(confirm('SO-TEST-1'));
     const [{ id }] = await rows(1);
@@ -106,7 +129,7 @@ describe('customer answers that need a person, on Sales Orders', () => {
     expect(await rows(1)).toEqual([]);
     expect(audited).toHaveBeenCalledWith(env, expect.objectContaining({ action: 'held_answer.put_back', entityId: id, actorId: 7 }));
     const seen = vi.fn(async () => ({ finished: true as const }));
-    await putBackHeld(env, CODE, async () => true, { refsOf: () => [], apply: seen });
+    await putBackHeld(env, CODE, async () => true, { refsOf: () => [], calls: null, apply: seen });
     expect(seen).toHaveBeenCalledTimes(1);
   });
 });

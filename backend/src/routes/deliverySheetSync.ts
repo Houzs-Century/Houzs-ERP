@@ -43,6 +43,7 @@ import {
   FEED_READY_OPEN_SQL,
   FEED_SINCE_SQL,
   UPDATES_MAX,
+  changedLaterSql,
   updateFromSheetSql,
   feedLinesSql,
   feedByDocNosSql,
@@ -530,6 +531,14 @@ app.post("/updates", async (c) => {
   if (rows.length) {
     const byDoc = new Map<string, (typeof rows)[number]>();
     for (const r of rows) byDoc.set(r.docNo, r);
+    if (c.env.KEPT_ARRIVED_AT) {
+      const later = await c.env.DB.prepare(changedLaterSql(byDoc.size)).bind(...byDoc.keys(), co.id, c.env.KEPT_ARRIVED_AT).all<{ sheet_doc_no: string }>();
+      for (const { sheet_doc_no } of later.results) {
+        byDoc.delete(sheet_doc_no);
+        for (const r of rows) if (r.docNo === sheet_doc_no) results[r.i] = { DocNo: r.docNo, skipped: "changed_later" };
+      }
+      if (byDoc.size === 0) return c.json({ count: results.length, written: 0, results });
+    }
     const batch = [...byDoc.values()];
     const binds: unknown[] = [];
     for (const r of batch) binds.push(r.docNo, r.remark4, r.expiry);

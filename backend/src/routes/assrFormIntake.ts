@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { createAssrCase, assrAttachmentKey, saveAttachment } from "../services/assr";
 import { timingSafeEqualStr } from "../services/auth";
 import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { arrivalStamp } from "../lib/kept-arrival";
 import { intakeCompany } from "../lib/intake-company";
 import { ASSR_SHEET_STATUS } from "../scm/shared/assr-stage-labels";
 import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
@@ -127,6 +128,13 @@ app.post("/", async (c) => {
       `Submitted via Google Form${submitter ? ` by ${submitter}` : ""}${body.row ? ` (sheet row ${body.row})` : ""}${responseId ? ` [gform:${responseId}]` : ""}`
     )
     .run();
+
+  if (c.env.KEPT_ARRIVED_AT) {
+    const at = arrivalStamp(c.env);
+    // company-scope: `id` is the case this request made a few lines up.
+    await c.env.DB.prepare(`UPDATE assr_cases SET created_at = ? WHERE id = ?`).bind(at, id).run();
+    await c.env.DB.prepare(`UPDATE assr_activity SET created_at = ? WHERE assr_id = ?`).bind(at, id).run();
+  }
 
   return c.json({ ok: true, id, assr_no }, 201);
 });

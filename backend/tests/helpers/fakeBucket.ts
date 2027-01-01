@@ -1,7 +1,7 @@
 type Cond = { etagMatches?: string; etagDoesNotMatch?: string };
 
 export function fakeBucket() {
-  const files = new Map<string, { text: string; etag: string }>();
+  const files = new Map<string, { text: string; bytes: Uint8Array | null; etag: string }>();
   let n = 0;
   const state = { down: false, reads: 0, writes: 0 };
   const check = () => { if (state.down) throw new Error("file store down"); };
@@ -10,9 +10,9 @@ export function fakeBucket() {
       check();
       state.reads += 1;
       const f = files.get(key);
-      return f ? { key, etag: f.etag, text: async () => f.text, json: async () => JSON.parse(f.text) as unknown } : null;
+      return f ? { key, etag: f.etag, text: async () => f.text, json: async () => JSON.parse(f.text) as unknown, arrayBuffer: async () => (f.bytes ?? new TextEncoder().encode(f.text)).slice().buffer } : null;
     },
-    async put(key: string, value: string, options?: { onlyIf?: Cond }) {
+    async put(key: string, value: string | Uint8Array, options?: { onlyIf?: Cond }) {
       check();
       const f = files.get(key);
       const cond = options?.onlyIf;
@@ -20,7 +20,7 @@ export function fakeBucket() {
       if (cond?.etagDoesNotMatch === "*" && f) return null;
       state.writes += 1;
       n += 1;
-      files.set(key, { text: value, etag: `e${n}` });
+      files.set(key, { text: typeof value === "string" ? value : "", bytes: typeof value === "string" ? null : value, etag: `e${n}` });
       return { key, etag: `e${n}` };
     },
     async delete(keys: string | string[]) {

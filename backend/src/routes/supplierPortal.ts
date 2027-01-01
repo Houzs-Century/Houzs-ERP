@@ -32,6 +32,7 @@
  */
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { arrivalSqlTime, arrivalStamp } from "../lib/kept-arrival";
 import { checkRateLimit } from "../middleware/rateLimit";
 import { assrAttachmentKey, saveAttachment } from "../services/assr";
 import { fmtSen } from '../scm/shared/format';
@@ -135,15 +136,15 @@ app.post("/accept", async (c) => {
     return c.json({ ok: true, accepted_at: existing.supplier_accepted_at });
   }
   await c.env.DB.prepare(
-    `UPDATE assr_cases SET supplier_accepted_at = datetime('now') WHERE id = ?`
+    `UPDATE assr_cases SET supplier_accepted_at = ? WHERE id = ?`
   )
-    .bind(assr_id)
+    .bind(arrivalSqlTime(c.env), assr_id)
     .run();
   await c.env.DB.prepare(
-    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel)
-     VALUES (?, 'note', 'Supplier accepted the job', 'supplier', 'supplier_portal')`
+    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel, created_at)
+     VALUES (?, 'note', 'Supplier accepted the job', 'supplier', 'supplier_portal', ?)`
   )
-    .bind(assr_id)
+    .bind(assr_id, arrivalStamp(c.env))
     .run();
   const row = await c.env.DB.prepare(
     `SELECT supplier_accepted_at FROM assr_cases WHERE id = ?`
@@ -172,18 +173,19 @@ app.post("/quote", async (c) => {
     `UPDATE assr_cases
         SET supplier_quote_labour = ?,
             supplier_quote_materials = ?,
-            supplier_quote_at = datetime('now')
+            supplier_quote_at = ?
       WHERE id = ?`
   )
-    .bind(labour, materials, assr_id)
+    .bind(labour, materials, arrivalSqlTime(c.env), assr_id)
     .run();
   await c.env.DB.prepare(
-    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel)
-     VALUES (?, 'note', ?, 'supplier', 'supplier_portal')`
+    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel, created_at)
+     VALUES (?, 'note', ?, 'supplier', 'supplier_portal', ?)`
   )
     .bind(
       assr_id,
-      `Supplier quote: labour ${fmtSen(Math.round(labour * 100))} + materials ${fmtSen(Math.round(materials * 100))} = ${fmtSen(Math.round((labour + materials) * 100))}`
+      `Supplier quote: labour ${fmtSen(Math.round(labour * 100))} + materials ${fmtSen(Math.round(materials * 100))} = ${fmtSen(Math.round((labour + materials) * 100))}`,
+      arrivalStamp(c.env)
     )
     .run();
   return c.json({ ok: true });
@@ -200,10 +202,10 @@ app.post("/remarks", async (c) => {
   if (!note) return c.json({ error: "note is required" }, 400);
   const clipped = note.slice(0, 2000);
   await c.env.DB.prepare(
-    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel)
-     VALUES (?, 'note', ?, 'supplier', 'supplier_portal')`
+    `INSERT INTO assr_activity (assr_id, action, note, category, source_channel, created_at)
+     VALUES (?, 'note', ?, 'supplier', 'supplier_portal', ?)`
   )
-    .bind(assr_id, clipped)
+    .bind(assr_id, clipped, arrivalStamp(c.env))
     .run();
   await c.env.DB.prepare(
     `UPDATE assr_cases SET action_remark = ? WHERE id = ?`
@@ -271,10 +273,10 @@ app.put("/attachments", async (c) => {
 
   await c.env.DB.prepare(
     `INSERT INTO assr_activity
-       (assr_id, action, from_value, to_value, note, category, source_channel)
-     VALUES (?, 'supplier_upload', NULL, ?, ?, ?, 'supplier_portal')`
+       (assr_id, action, from_value, to_value, note, category, source_channel, created_at)
+     VALUES (?, 'supplier_upload', NULL, ?, ?, ?, 'supplier_portal', ?)`
   )
-    .bind(assr_id, String(attId), fileName, category)
+    .bind(assr_id, String(attId), fileName, category, arrivalStamp(c.env))
     .run();
 
   return c.json({ id: attId, category }, 201);

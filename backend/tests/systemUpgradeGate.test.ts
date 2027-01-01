@@ -33,7 +33,7 @@ const call = (path: string, init: RequestInit = {}, extra: Partial<Env> = {}) =>
   worker.fetch(new Request(`https://api.test${path}`, init), env(extra), ctx);
 const answerPost = (body: unknown, key = CHAT_KEY): RequestInit =>
   ({ method: "POST", headers: { "X-Chat-Key": key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const box = (apply: (body: unknown, at: string) => Promise<PutBackResult>) => ({ refsOf: (body: unknown) => [(body as { ref: string }).ref], apply });
+const box = (apply: (body: unknown, at: string) => Promise<PutBackResult>) => ({ refsOf: (body: unknown) => [(body as { ref: string }).ref], apply, calls: null });
 const files = (part: string) => [...store.files].filter(([k]) => k.includes(`/${code}/${part}`));
 
 beforeEach(async () => {
@@ -67,7 +67,7 @@ describe("while closed, nothing reaches the app", () => {
   test("every mounted route refuses a read and a save", async () => {
     const leaked: string[] = [];
     for (const path of mounted) {
-      if (OPEN.has(path)) continue;
+      if (OPEN.has(path) || path.startsWith("/api/public/meetings/")) continue;
       for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
         const res = await call(path, { method });
         if (res.status !== 503 || res.headers.get("X-System-Upgrade") !== "closed") leaked.push(`${method} ${path}`);
