@@ -16,6 +16,7 @@ const {
   kickVenturePortalDrain,
   mintVpSecret,
   readVpConfig,
+  reconcileVenturePortalOutbox,
   resetVpKick,
   vpUrlAllowed,
   vpKickSweepAgain,
@@ -972,5 +973,44 @@ describe('the app-store demo company', () => {
     expect(r.outOfScope).toBe(1);
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(outbox(sb)[0].status).toBe('skipped');
+  });
+});
+
+describe('deliveries parked because the portal did not answer', () => {
+  const parked = (over: Row): Row => ({
+    id: 'p', doc_no: 'SO-A', op: 'UPDATE', status: 'failed', attempts: 6, revision: 0,
+    last_error: 'http 0 The operation was aborted due to timeout (gave up after 6 attempts)',
+    created_at: '2026-09-12T01:00:00Z', updated_at: '2026-09-12T01:05:00Z', ...over,
+  });
+  const run = async (rows: Row[]) => {
+    const sb = db({ flag: '1', outbox: rows });
+    sb.rpcHandlers.vp_requeue_undelivered = () => 0;
+    currentSb = sb;
+    const r = await reconcileVenturePortalOutbox(env, { includeFailed: false });
+    return { r, rows: outbox(sb) };
+  };
+
+  test('an order delivered before whose later change timed out is queued again', async () => {
+    const { r, rows } = await run([
+      parked({ id: 'old', status: 'sent', last_error: null, sent_at: '2026-09-11T00:00:00Z' }),
+      parked({ id: 'stuck' }),
+    ]);
+    expect(r.requeued).toBe(1);
+    expect(rows.find((x) => x.id === 'stuck')).toMatchObject({ status: 'pending', attempts: 0, op: 'RECONCILE' });
+  });
+
+  test('a refusal, a fresh failure and an order already carried stay as they are', async () => {
+    const { r, rows } = await run([
+      parked({ id: 'refused', doc_no: 'SO-B', last_error: 'http 422 — the portal could not read this delivery' }),
+      parked({ id: 'fresh', doc_no: 'SO-C', updated_at: new Date().toISOString() }),
+      parked({ id: 'healed', doc_no: 'SO-D' }),
+      parked({ id: 'later', doc_no: 'SO-D', status: 'sent', last_error: null, sent_at: '2026-09-13T00:00:00Z' }),
+      parked({ id: 'waiting', doc_no: 'SO-E' }),
+      parked({ id: 'next', doc_no: 'SO-E', status: 'pending', attempts: 0, last_error: null }),
+    ]);
+    expect(r.requeued).toBe(0);
+    for (const id of ['refused', 'fresh', 'healed', 'waiting']) {
+      expect(rows.find((x) => x.id === id)?.status).toBe('failed');
+    }
   });
 });

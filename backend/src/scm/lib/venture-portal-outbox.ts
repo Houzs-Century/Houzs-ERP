@@ -472,7 +472,56 @@ export async function reconcileVenturePortalOutbox(
     p_include_failed: opts.includeFailed,
   });
   if (error) return { skipped: 'requeue_failed', requeued: 0 };
-  return { requeued: Number(data ?? 0) };
+  return { requeued: Number(data ?? 0) + await releaseParkedVpRows(sb, Date.now()) };
+}
+
+/** A parked delivery the portal never answered is tried again after this long. */
+export const VP_PARKED_RETRY_MS = 60 * 60_000;
+
+const VP_UNANSWERED = /^http (0|5\d\d)\b/;
+
+/**
+ * Put back in the queue the deliveries parked because the portal did not answer
+ * (timeout or 5xx), unless a later row already carries the order. A refusal
+ * (400 / 422) stays parked for a person. Returns rows released.
+ */
+export async function releaseParkedVpRows(sb: ScmClient, nowMs: number): Promise<number> {
+  const { data, error } = await sb
+    .from('venture_portal_outbox')
+    .select('id, doc_no, last_error, updated_at')
+    .eq('status', 'failed')
+    .lt('updated_at', new Date(nowMs - VP_PARKED_RETRY_MS).toISOString())
+    .order('updated_at', { ascending: false })
+    .limit(500);
+  if (error) return 0;
+  const parked = ((data as { id: string; doc_no: string; last_error: string | null; updated_at: string }[] | null) ?? [])
+    .filter((r) => VP_UNANSWERED.test(r.last_error ?? ''));
+  if (!parked.length) return 0;
+
+  const docNos = [...new Set(parked.map((r) => r.doc_no))];
+  const oldest = parked[parked.length - 1].updated_at;
+  const [waiting, delivered] = await Promise.all([
+    sb.from('venture_portal_outbox').select('doc_no').eq('status', 'pending').in('doc_no', docNos),
+    sb.from('venture_portal_outbox').select('doc_no, sent_at').eq('status', 'sent').in('doc_no', docNos)
+      .gt('sent_at', oldest).order('sent_at', { ascending: false }),
+  ]);
+  if (waiting.error || delivered.error) return 0;
+  const queued = new Set(((waiting.data as { doc_no: string }[] | null) ?? []).map((r) => r.doc_no));
+  const sent = (delivered.data as { doc_no: string; sent_at: string }[] | null) ?? [];
+
+  let released = 0;
+  for (const row of parked) {
+    if (queued.has(row.doc_no)) continue;
+    if (sent.some((s) => s.doc_no === row.doc_no && Date.parse(s.sent_at) > Date.parse(row.updated_at))) continue;
+    queued.add(row.doc_no);
+    const { error: updErr } = await sb
+      .from('venture_portal_outbox')
+      .update({ status: 'pending', op: VP_RECONCILE_OP, attempts: 0, updated_at: new Date(nowMs).toISOString() })
+      .eq('id', row.id)
+      .eq('status', 'failed');
+    if (!updErr) released += 1;
+  }
+  return released;
 }
 
 // ---------------------------------------------------------------------------
