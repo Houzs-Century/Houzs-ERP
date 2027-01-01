@@ -16,6 +16,7 @@ const sb = Object.assign(
   }),
   { rpc: async () => ({ data: null, error: null }) },
 );
+const refusedIds: unknown[] = [];
 const from = sb.from.bind(sb);
 sb.from = ((table: string) => {
   const q = from(table);
@@ -23,6 +24,7 @@ sb.from = ((table: string) => {
   const eq = q.eq.bind(q);
   q.eq = (col: string, val: unknown) => {
     if (col === 'id' && !/^[0-9a-f-]{36}$/.test(String(val))) {
+      refusedIds.push(val);
       const refused = { data: null, error: { code: '22P02', message: 'invalid input syntax for type uuid' } };
       q.maybeSingle = async () => refused;
     }
@@ -56,6 +58,7 @@ describe('a delivery order read by its number', () => {
 
   it('is not found, not a server error, for a number that does not exist', async () => {
     expect(await read('DO-999')).toEqual({ status: 404, body: { error: 'not_found' } });
+    expect(refusedIds).toEqual([]);
   });
 
   it("is not found for another company's number", async () => {

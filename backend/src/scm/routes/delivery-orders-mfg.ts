@@ -1776,7 +1776,8 @@ deliveryOrdersMfg.get('/:id', async (c) => {
   if (!UUID_RE.test(id)) {
     const byNo = await scopeToCompany(sb.from('delivery_orders').select('id').eq('do_number', id), c).maybeSingle();
     if (byNo.error) return c.json({ error: 'load_failed', reason: byNo.error.message }, 500);
-    if (byNo.data) id = (byNo.data as { id: string }).id;
+    if (!byNo.data) return c.json({ error: 'not_found' }, 404);
+    id = (byNo.data as { id: string }).id;
   }
   const [h, i] = await Promise.all([
     // Company-scoped (owner 2026-08-10 audit) — a bare uuid must not read
@@ -1786,7 +1787,7 @@ deliveryOrdersMfg.get('/:id', async (c) => {
       .order('line_no', { ascending: true, nullsFirst: false })
       .order('created_at'),
   ]);
-  if (h.error && h.error.code !== '22P02') return c.json({ error: 'load_failed', reason: h.error.message }, 500);
+  if (h.error) return c.json({ error: 'load_failed', reason: h.error.message }, 500);
   if (!h.data) return c.json({ error: 'not_found' }, 404);
   if (i.error) return c.json(readFailure('do_lines', i.error), 500);
   {

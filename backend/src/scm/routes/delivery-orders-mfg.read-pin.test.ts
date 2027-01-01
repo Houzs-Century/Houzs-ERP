@@ -385,7 +385,7 @@ describe('GET /:id — pinned source PO and rack', () => {
   };
 
   it('answers the same lines', async () => {
-    const r = await call('GET', '/do-7', undefined, sourcesWorld);
+    const r = await call('GET', '/DO-2611-007', undefined, sourcesWorld);
     expect(r.status).toBe(200);
     const items = (r.body as { items: Row[] }).items.map((it) => ({
       id: it.id, warehouse_id: it.warehouse_id, source_pos: it.source_pos, source_adj: it.source_adj, racks: it.racks, source_state: it.source_state,
