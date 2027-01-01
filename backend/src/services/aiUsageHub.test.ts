@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildHubUsageReport, lastUtcDays, sendAiUsageToHub, type HubAggRow } from "./aiUsageHub";
 import type { Env } from "../types";
 
-const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+const zero = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWrite1hTokens: 0 };
 const row = (over: Partial<HubAggRow>): HubAggRow => ({
   day: "2026-10-27",
   companyCode: "HOUZS",
