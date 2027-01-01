@@ -94,7 +94,7 @@ describe("the other checks", () => {
     expect((await rowsAfter(env))[AMENDMENTS_KEY]).toMatchObject({ verdict: "warning" });
   });
 
-  it("read as not measured when GitHub did not answer, the or the reading is old", async () => {
+  it("read as not measured when GitHub did not answer or the reading is old", async () => {
     const env = envWith();
     await readGithubChecks(env, NOW, githubAnswers({ uploadStep: "success", runs: (f) => (f === "mirror-sentinel.yml" ? null : good) }));
     expect((await rowsAfter(env))["mirror-sentinel.yml"]).toMatchObject({ measured: false, verdict: "warning", reason: "Not measured" });

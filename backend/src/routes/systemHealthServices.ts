@@ -46,7 +46,6 @@ const empty = (key: string, name: string): ServiceRow => ({
   attempts_24h: null, failures_24h: null,
 });
 
-/** Missing settings say more than the sends do. The send counts are dropped, so the row is judged by its note. */
 function withSetUp(row: ServiceRow, setUp: SetUp): ServiceRow {
   const missing = row.ok ? setUpVerdict(setUp, row.last_success_at !== null) : null;
   if (!missing) return row;
