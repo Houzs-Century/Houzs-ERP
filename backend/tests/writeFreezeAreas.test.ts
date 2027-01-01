@@ -95,13 +95,15 @@ describe('the areas the owner named resolve to the routers he means', () => {
     });
   }
 
-  it('sales orders is TWELVE routers, not just the SO API', () => {
+  it('sales orders is THIRTEEN routers, not just the SO API', () => {
     /* The owner asks for "sales orders"; the key he must type also carries
        amendments, the salesperson handover, quotes, the PWP codes, the three
        scan/slip intake routes, the SO and payment original scans and the
-       payment backdate-request inbox, and Order costs (owner 2026-12-18). That is
+       payment backdate-request inbox, Order costs (owner 2026-12-18) and the customer answers kept during
+       maintenance (owner 2027-01-01). That is
        what the lift will actually open, and the runbook says so. */
     expect(prefixesForArea('scm.sales.orders').sort()).toEqual([
+      '/kept-answers/*',
       '/mfg-sales-orders/*',
       '/order-costs/*',
       '/payment-backdate-requests/*',

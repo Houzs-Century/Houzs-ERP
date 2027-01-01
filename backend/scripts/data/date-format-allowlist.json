@@ -391,6 +391,11 @@
       "file": "backend/src/services/assrAlerts.ts",
       "text": "const utcDay = new Date().toISOString().slice(0, 10);",
       "why": "Not shown to anyone: the SQL lower bound for announcements.created_at, stored as UTC ISO text. The digest runs at 02:00 and 02:30 UTC, so the UTC day and the Malaysia day are the same date there."
+    },
+    {
+      "file": "frontend/src/components/systemUpgrade/upgradeWords.ts",
+      "text": "const MONTHS = [\"Jan\", \"Feb\", \"Mar\", \"Apr\", \"May\", \"Jun\", \"Jul\", \"Aug\", \"Sep\", \"Oct\", \"Nov\", \"Dec\"] as const;",
+      "why": "The maintenance line and cover name the weekday and the month in a sentence ('Maintenance on Sat 9 Jan, 10:00 pm to 1:00 am.'), the same words in every system of the group, so nobody can read the day and the month the wrong way round."
     }
   ]
 }

@@ -10,6 +10,7 @@ import { isPdfAttachment, openAssrAttachment } from "../lib/assrAttachmentOpen";
 import { UploadDropZone, clipboardFiles, useStrayFileDropGuard } from "../lib/uploadDropZone";
 import { loadThumbFirst } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { usePeopleNames } from "../hooks/peopleReads";
 import { isSalesStaff, isSalesNonDirector } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
@@ -444,6 +445,7 @@ function CaseList({
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
+        {can("service_cases.write") && <KeptAnswersPanel kind="cases" className="mb-3" />}
         {listRead.loading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
         {listRead.failed && <div style={{ textAlign: "center", fontSize: 12, padding: "26px 0" }}><PhoneRetry text="Couldn't load service cases." retrying={listRead.retrying} onRetry={listRead.retry} /></div>}
         {!listRead.loading && !listRead.failed && (

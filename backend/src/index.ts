@@ -228,6 +228,11 @@ import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRun
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 import { healthDb } from "./services/healthDb";
+import { systemUpgradeGate, UPGRADE_HEADER } from "./lib/system-upgrade-gate";
+import { timersPaused } from "./lib/system-upgrade";
+import { putBackHeldAnswers } from "./services/heldAnswers";
+import systemUpgradeItems from "./routes/systemUpgradeItems";
+import keptServiceCalls from "./routes/keptServiceCalls";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -271,7 +276,7 @@ function corsOriginAllowed(origin: string | undefined | null): string | undefine
    browser hides is a renewal that silently never happens. It carries no secret:
    the pass is signed, token-bound and revocable, and the client already holds it.
    docs/bugs/0593-*. */
-app.use("*", cors({ origin: corsOriginAllowed, exposeHeaders: ["X-Request-Id", "X-Company-Code", "X-Session-Pass", "Server-Timing"] }));
+app.use("*", cors({ origin: corsOriginAllowed, exposeHeaders: ["X-Request-Id", "X-Company-Code", "X-Session-Pass", "Server-Timing", UPGRADE_HEADER] }));
 
 app.use(
   "*",
@@ -436,6 +441,8 @@ setFleetDayDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 
+app.route("/api/system-upgrade/service-calls", keptServiceCalls);
+app.route("/api/system-upgrade", systemUpgradeItems);
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
 app.use("/api/mcp-admin/*", noticeDecided);
@@ -583,18 +590,51 @@ app.onError((err, c) => {
   return res;
 });
 
+const QUEUE_WAIT_SECONDS = 300;
+async function putQueueOff(batch: MessageBatch<ScanQueueMessage>, env: Env): Promise<void> {
+  for (const msg of batch.messages) {
+    try {
+      if (!env.SCAN_QUEUE) throw new Error("no queue");
+      await env.SCAN_QUEUE.send(msg.body, { delaySeconds: QUEUE_WAIT_SECONDS });
+      msg.ack();
+    } catch {
+      msg.retry({ delaySeconds: QUEUE_WAIT_SECONDS });
+    }
+  }
+}
+
+async function putAnswersBack(env: Env, ctx: ExecutionContext): Promise<void> {
+  try {
+    const r = await putBackHeldAnswers(env, async (request, own) => app.fetch(request, own, ctx));
+    if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`);
+  } catch (e) {
+    console.error("[cron held-answers]", e instanceof Error ? e.message : e);
+  }
+}
+
+const STAGING_ONLY_CRON = "*/2 * * * *";
+
 setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
 
 export default {
-  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+  fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
     watchOutsideCalls(env);
-    return app.fetch(request, withStagingFiles(env), ctx);
+    const own = withStagingFiles(env);
+    return (await systemUpgradeGate(request, own, (work) => ctx.waitUntil(work), corsOriginAllowed)) ?? app.fetch(request, own, ctx);
   },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
+    if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
+      console.log(`[system-upgrade] timer ${event.cron} skipped: the system is under maintenance`);
+      return;
+    }
+    if (event.cron === STAGING_ONLY_CRON) {
+      await putAnswersBack(env, ctx);
+      return;
+    }
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
       ctx.waitUntil(
@@ -611,6 +651,7 @@ export default {
       return;
     }
     if (event.cron === "*/5 * * * *") {
+      ctx.waitUntil(putAnswersBack(env, ctx));
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
       );
@@ -1238,9 +1279,13 @@ export default {
       );
     }
   },
-  async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
+  async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, ctx: ExecutionContext) {
     watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
+    if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
+      await putQueueOff(batch, env);
+      return;
+    }
     for (const msg of batch.messages) {
       const body = msg.body;
       if (body && "distill" in body) {

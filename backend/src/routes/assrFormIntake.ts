@@ -3,6 +3,8 @@ import type { Env } from "../types";
 import { createAssrCase, assrAttachmentKey, saveAttachment } from "../services/assr";
 import { timingSafeEqualStr } from "../services/auth";
 import { checkRateLimit, clientIp } from "../middleware/rateLimit";
+import { arrivalSqlTime, arrivalStamp, changedSince } from "../lib/kept-arrival";
+import { readVisitDate, VISIT_DATES_MAX } from "../lib/case-visit-dates";
 import { intakeCompany } from "../lib/intake-company";
 import { ASSR_SHEET_STATUS } from "../scm/shared/assr-stage-labels";
 import { getSupabaseService, isSupabaseConfigured } from "../db/supabase";
@@ -127,6 +129,13 @@ app.post("/", async (c) => {
       `Submitted via Google Form${submitter ? ` by ${submitter}` : ""}${body.row ? ` (sheet row ${body.row})` : ""}${responseId ? ` [gform:${responseId}]` : ""}`
     )
     .run();
+
+  if (c.env.KEPT_ARRIVED_AT) {
+    const at = arrivalStamp(c.env);
+    // company-scope: `id` is the case this request made a few lines up.
+    await c.env.DB.prepare(`UPDATE assr_cases SET created_at = ? WHERE id = ?`).bind(at, id).run();
+    await c.env.DB.prepare(`UPDATE assr_activity SET created_at = ? WHERE assr_id = ?`).bind(at, id).run();
+  }
 
   return c.json({ ok: true, id, assr_no }, 201);
 });
@@ -435,25 +444,6 @@ app.get("/status-export", async (c) => {
   return c.body(body, 200, { "Content-Type": "application/json" });
 });
 
-
-const SCHED_COL: Record<string, "sched_inspection_date" | "sched_pickup_date" | "sched_delivery_date"> = {
-  INSPECTION: "sched_inspection_date",
-  PICKUP: "sched_pickup_date",
-  SERVICE: "sched_delivery_date",
-};
-
-function normSheetDate(raw: unknown): string | null {
-  const s = String(raw ?? "").trim();
-  if (!s) return null;
-  let m = s.match(/^(\d{4})[/-](\d{1,2})[/-](\d{1,2})/);
-  if (m) return `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
-  m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
-  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-  const d = new Date(s);
-  if (!isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  return null;
-}
-
 app.post("/delivery-dates", async (c) => {
   // company-scope: scoped, but by string-built SQL the checker cannot see. :620 builds `AND company_id = <resolved>` and refuses with company_unresolved when it cannot; :639 applies it to the READ; :654 writes on the id that scoped read returned. Verified 2026-08-19.
   const keyCompanyCode = intakeKeyCompanyCode(c);
@@ -477,26 +467,24 @@ app.post("/delivery-dates", async (c) => {
   const coSql = keyCo.id != null ? ` AND company_id = ${keyCo.id}` : "";
 
   const body = await c.req
-    .json<{ updates?: Array<{ assr_no?: string; job?: string; date?: string }> }>()
+    .json<{ updates?: unknown[] }>()
     .catch(() => null);
   const updates = Array.isArray(body?.updates) ? body!.updates! : [];
   if (!updates.length) return c.json({ error: "updates array is required" }, 400);
-  if (updates.length > 300) return c.json({ error: "too many updates in one call" }, 413);
+  if (updates.length > VISIT_DATES_MAX) return c.json({ error: "too many updates in one call" }, 413);
 
   const results: Array<Record<string, unknown>> = [];
   for (const u of updates) {
-    const assrNo = String(u.assr_no ?? "").trim();
-    const col = SCHED_COL[String(u.job ?? "").trim().toUpperCase()];
-    const date = normSheetDate(u.date);
+    const { assrNo, job: jobWord, col, date } = readVisitDate(u);
     if (!assrNo || !col || !date) {
       results.push({ assr_no: assrNo || null, skipped: "bad_input" });
       continue;
     }
     const row = await c.env.DB.prepare(
-      `SELECT id, ${col} AS cur FROM assr_cases WHERE assr_no = ?${coSql}`
+      `SELECT id, ${col} AS cur, updated_at FROM assr_cases WHERE assr_no = ?${coSql}`
     )
       .bind(assrNo)
-      .first<{ id: number; cur: string | null }>();
+      .first<{ id: number; cur: string | null; updated_at: string | null }>();
     if (!row) {
       results.push({ assr_no: assrNo, skipped: "no_case" });
       continue;
@@ -505,21 +493,25 @@ app.post("/delivery-dates", async (c) => {
       results.push({ assr_no: assrNo, ok: true, unchanged: true });
       continue;
     }
+    if (c.env.KEPT_ARRIVED_AT && changedSince(row.updated_at, c.env.KEPT_ARRIVED_AT)) {
+      results.push({ assr_no: assrNo, skipped: "changed_later" });
+      continue;
+    }
     await c.env.DB.prepare(
-      `UPDATE assr_cases SET ${[`${col} = ?`, ...reopenedLegSets({ [col]: row.cur }, { [col]: date })].join(", ")}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
+      `UPDATE assr_cases SET ${[`${col} = ?`, ...reopenedLegSets({ [col]: row.cur }, { [col]: date })].join(", ")}, updated_at = ? WHERE id = ?`
     )
-      .bind(date, row.id)
+      .bind(date, arrivalSqlTime(c.env), row.id)
       .run();
-    const jobWord = String(u.job).trim().toUpperCase();
     await c.env.DB.prepare(
-      `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, category, source_channel)
-       VALUES (?, 'note', ?, ?, ?, 'system', 'sheet_sync')`
+      `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, category, source_channel, created_at)
+       VALUES (?, 'note', ?, ?, ?, 'system', 'sheet_sync', ?)`
     )
       .bind(
         row.id,
         row.cur,
         date,
-        `Delivery sheet scheduled ${jobWord} on ${date}${row.cur ? ` (was ${row.cur.slice(0, 10)})` : ""}`
+        `Delivery sheet scheduled ${jobWord} on ${date}${row.cur ? ` (was ${row.cur.slice(0, 10)})` : ""}`,
+        arrivalStamp(c.env)
       )
       .run();
     results.push({ assr_no: assrNo, ok: true, [col]: date });

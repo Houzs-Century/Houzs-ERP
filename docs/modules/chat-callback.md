@@ -53,6 +53,8 @@ Delivery Planning's Send Message (`POST /api/scm/delivery-messages/send`) posts 
 - An insert failure here must answer 500, not a soft-fail 200 — unlike the outbound send path (which logs best-effort because the WhatsApp message has already left), the row here IS the record of the customer's answer; a 200 with nothing written would hide the loss: chat calls once and never retries, so the failed status in its run log is the only trace.
 - `POST /api/scm/delivery-messages/statuses` must keep filtering to `source = 'delivery-planning'` when taking the latest message per document — without it, an answered (inbound) row being newer than its outbound send would make every answered message misreport itself as freshly sent.
 
+- While the ERP is under maintenance the answer is not refused: it is kept encrypted and put back after opening, oldest first, never over a newer answer; what cannot be put back is listed on Sales Orders (`maintenance-switch.md`). Connect never sends twice, so a refusal there would lose the answer.
+
 ## Gotchas
 
 - The endpoint 401s every request until the `CHAT_CALLBACK_KEY` Worker secret actually exists — deploying the route alone does not turn it on. The same value must be set on the Connect worker as `ERP_CALLBACK_KEY`, or every callback 401s and the tap is only visible in Connect's run log.

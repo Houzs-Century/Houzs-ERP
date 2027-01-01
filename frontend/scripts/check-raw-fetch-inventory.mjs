@@ -63,7 +63,7 @@ export const EXPECTED_RAW_FETCH_CALLS = [
   },
   {
     file: "lib/requestCorrelation.ts",
-    functionName: "correlatedFetch",
+    functionName: "fetchOnce",
     callee: "fetch",
     argument: "input",
   },
