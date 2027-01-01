@@ -17,7 +17,7 @@ beforeAll(async () => {
     `CREATE TABLE IF NOT EXISTS email_threads (id TEXT PRIMARY KEY, mailbox_address TEXT, subject TEXT, counterparty_email TEXT, counterparty_name TEXT, status TEXT NOT NULL DEFAULT 'open', assigned_to_user_id INTEGER, assigned_to_name TEXT, last_message_at TEXT, last_direction TEXT, last_snippet TEXT, message_count INTEGER NOT NULL DEFAULT 0, unread INTEGER NOT NULL DEFAULT 1, starred INTEGER NOT NULL DEFAULT 0, labels TEXT, trashed_at TEXT, last_inbound_at TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1)`,
     `CREATE TABLE IF NOT EXISTS email_messages (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, direction TEXT NOT NULL, message_id TEXT, in_reply_to TEXT, reference_ids TEXT, from_address TEXT, from_name TEXT, to_addresses TEXT, cc_addresses TEXT, subject TEXT, text_body TEXT, html_body TEXT, sent_at TEXT, received_at TEXT, sent_by_user_id INTEGER, sent_by_name TEXT, provider_message_id TEXT, outbox_id TEXT, needs_ack INTEGER NOT NULL DEFAULT 0, ack_escalated_at TEXT, delivery_status TEXT, created_at TEXT, company_id INTEGER NOT NULL DEFAULT 1, skipped_attachments TEXT)`,
     `CREATE TABLE IF NOT EXISTS email_attachments (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, filename TEXT, content_type TEXT, size_bytes INTEGER, storage_path TEXT, content_id TEXT, created_at TEXT)`,
-    `CREATE TABLE IF NOT EXISTS mail_sync_state (account TEXT PRIMARY KEY, last_attempt_at TEXT, last_success_at TEXT, last_error TEXT, alerted_at TEXT, created_at TEXT)`,
+    `CREATE TABLE IF NOT EXISTS mail_sync_state (account TEXT PRIMARY KEY, last_attempt_at TEXT, last_success_at TEXT, last_error TEXT, alerted_at TEXT, created_at TEXT, failed_messages TEXT)`,
   ];
   for (const s of schema) await env.DB.prepare(s).run();
 });
@@ -84,15 +84,45 @@ describe("the sync asks which mail the ERP already has before downloading it", (
 
 describe("the ERP remembers each account's last finished pull", () => {
   test("a success is read back; a later failure keeps it and records the error", async () => {
-    expect((await (await post("/sync-state", { account: ACCOUNT })).json()) as unknown).toEqual({ lastSuccessAt: null });
+    expect((await (await post("/sync-state", { account: ACCOUNT })).json()) as unknown).toEqual({ lastSuccessAt: null, retry: [] });
     expect((await post("/sync-report", { account: ACCOUNT, ok: true })).status).toBe(200);
     const first = await readMailSyncState(env.DB, "Shared@Example.test");
     expect(first.lastSuccessAt).toBeTruthy();
 
-    await reportMailSync(env.DB, { account: ACCOUNT, ok: false, error: "Connection not available" }, new Date(Date.now() + 60_000));
+    await reportMailSync(env.DB, { account: ACCOUNT, ok: false, error: "Connection not available", failed: null }, new Date(Date.now() + 60_000));
     expect((await readMailSyncState(env.DB, ACCOUNT)).lastSuccessAt).toBe(first.lastSuccessAt);
     const row = await env.DB.prepare(`SELECT last_error FROM mail_sync_state WHERE account = ?`).bind(ACCOUNT).first<{ last_error: string }>();
     expect(row?.last_error).toBe("Connection not available");
+  });
+});
+
+describe("a mail that could not be saved is asked for again until it is", () => {
+  const retry = async () => (await readMailSyncState(env.DB, ACCOUNT)).retry;
+  const report = (failed: unknown, ok = true) => post("/sync-report", { account: ACCOUNT, ok, failed });
+
+  test("it stays on the list however old it is, and leaves it once a pull saved it", async () => {
+    await report(["INBOX|7|41", "INBOX|7|42"]);
+    expect(await retry()).toEqual(["INBOX|7|41", "INBOX|7|42"]);
+    await report(["INBOX|7|42"]);
+    expect(await retry()).toEqual(["INBOX|7|42"]);
+    await report([]);
+    expect(await retry()).toEqual([]);
+  });
+
+  test("a pull that did not finish, or a job that sends no list, changes nothing", async () => {
+    await report(["INBOX|7|41"]);
+    await report(null, false);
+    await post("/sync-report", { account: ACCOUNT, ok: true });
+    expect(await retry()).toEqual(["INBOX|7|41"]);
+  });
+
+  test("one a person marked as dealt with is not asked for again, and an address is never stored", async () => {
+    await report(["INBOX|7|41", "someone@example.com"]);
+    expect(await retry()).toEqual(["INBOX|7|41"]);
+    await env.DB.prepare(`UPDATE mail_sync_state SET failed_messages = ?`)
+      .bind(JSON.stringify([{ key: "INBOX|7|41", at: "2027-01-01T00:00:00Z", closed_at: "2027-01-01T01:00:00Z" }])).run();
+    await report(["INBOX|7|41"]);
+    expect(await retry()).toEqual([]);
   });
 });
 
@@ -112,7 +142,7 @@ describe("a mailbox that stops syncing is flagged once per outage", () => {
   });
 
   test("the cron check marks a stale account as flagged so it is not repeated every five minutes", async () => {
-    await reportMailSync(env.DB, { account: ACCOUNT, ok: true, error: null }, new Date(now.getTime() - 45 * 60_000));
+    await reportMailSync(env.DB, { account: ACCOUNT, ok: true, error: null, failed: null }, new Date(now.getTime() - 45 * 60_000));
     expect(await alertStaleMailSync(inboundEnv, now)).toEqual({ alerted: 1 });
     expect(await alertStaleMailSync(inboundEnv, new Date(now.getTime() + 5 * 60_000))).toEqual({ alerted: 0 });
   });

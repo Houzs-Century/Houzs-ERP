@@ -12,6 +12,7 @@
   "POST /api/content-reports/project-chat": { "tier": "never", "reason": "a report about a colleague is made by the person, in the chat" },
   "POST /api/content-reports/assistant": { "tier": "never", "reason": "reporting an AI answer is the person's own act, not the AI's" },
   "POST /api/content-reports/:id/done": { "tier": "never", "reason": "a manager decides a staff report on the Staff reports page" },
+  "POST /api/admin/health/queues/:name/close": { "tier": "never", "reason": "a person says they have checked what was not delivered, on the System Health page" },
   "PATCH /api/scm/mfg-sales-orders/:docNo": {
    "body": [
     "address1",

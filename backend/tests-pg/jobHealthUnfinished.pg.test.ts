@@ -29,6 +29,12 @@ describePg('System Health and a run that never finished', () => {
       await run('cut-then-finished', 10, 'ok');
       await run('still-running', 14, 'running');
       await run('cut-off', 16, 'running');
+      await run('keepwarm', 11, 'ok');
+      await run('keepwarm', 6, 'error');
+      await run('email-outbox', 12, 'ok');
+      await run('email-outbox', 9, 'error');
+      await run('email-outbox', 6, 'error');
+      await run('email-outbox', 1, 'error');
       const db = {
         execute: (q: Parameters<PgDialect['sqlToQuery']>[0]) => {
           const compiled = dialect.sqlToQuery(q);
@@ -39,6 +45,6 @@ describePg('System Health and a run that never finished', () => {
       verdicts = Object.fromEntries(jobs.map((j) => [j.job, j.verdict]));
       throw UNDO;
     }).catch((e) => { if (e !== UNDO) throw e; });
-    expect(verdicts).toMatchObject({ 'cut-then-finished': 'warning', 'still-running': 'ok', 'cut-off': 'critical' });
+    expect(verdicts).toMatchObject({ 'cut-then-finished': 'warning', 'still-running': 'ok', 'cut-off': 'critical', keepwarm: 'ok', 'email-outbox': 'critical' });
   });
 });

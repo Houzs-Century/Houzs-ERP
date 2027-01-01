@@ -24,6 +24,7 @@ import { cn, relativeTime } from "../lib/utils";
 import { JobsPanel } from "./systemHealth/JobsPanel";
 import { KeptAnswersPanel } from "./systemHealth/KeptAnswersPanel";
 import { QueuesPanel } from "./systemHealth/QueuesPanel";
+import { GithubChecksPanel } from "./systemHealth/GithubChecksPanel";
 import { ServicesPanel } from "./systemHealth/ServicesPanel";
 import { DatabasePanel } from "./systemHealth/DatabasePanel";
 import { LoginsPanel } from "./systemHealth/LoginsPanel";
@@ -474,6 +475,7 @@ export function SystemHealth() {
             <JobsPanel />
             <QueuesPanel />
             <KeptAnswersPanel />
+            <GithubChecksPanel />
             <ServicesPanel />
             <DatabasePanel />
             <LoginsPanel />

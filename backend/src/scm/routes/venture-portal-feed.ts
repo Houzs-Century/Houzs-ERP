@@ -491,13 +491,17 @@ venturePortalFeed.post('/rows/:id/requeue', async (c) => {
   if (status === 'sent') return c.json({ error: 'already_delivered' }, 409);
   if (status === 'pending') return c.json({ ok: true, unchanged: 'already_pending' });
 
+  const now = new Date().toISOString();
   const { error: updErr } = await sb
     .from('venture_portal_outbox')
     .update({
       status: 'pending',
       attempts: 0,
       last_error: null,
-      updated_at: new Date().toISOString(),
+      updated_at: now,
+      queued_at: now,
+      closed_at: null,
+      closed_by: null,
     })
     .eq('id', id)
     .eq('status', status);

@@ -17,9 +17,9 @@ name: DO->SO link orphan sentinel (read-only)
 # channel mirror-sentinel.yml uses, and the only notifier this repo has.
 #
 # Alarm conditions (see backend/scripts/do-link-orphan-sentinel.mjs):
-#   - orphan count above the committed baseline of 1 (the one deliberately
-#     refused pillow on 2990-DO-2607-013). Do NOT raise that number to get
-#     green: it counts the orphans we have an ANSWER for, not a tolerance.
+#   - any orphan no written rule explains, or a known group that grew. The rules
+#     and their limits are in backend/scripts/lib/do-link-orphans.mjs. Do NOT
+#     raise a limit to get green: it counts reviewed cases, not a tolerance.
 #   - any line with no per-line link AND no so_doc_no on its header, against
 #     which stock actually moved — neither coverage reading can see those, so
 #     MRP is wrong about them right now.

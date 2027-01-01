@@ -4,10 +4,13 @@ import type { Env } from "../types";
 import { getDb, type DB } from "../db/client";
 import { todayMyt } from "../scm/lib/my-time";
 import { scrubError, serviceVerdict } from "../services/serviceHealth";
-import { aiServiceQuery, whatsappServiceQuery } from "../services/healthMeasures";
+import { FAILURES_FROM, setUpOf, setUpVerdict, type SetUp } from "../services/jobHealth";
+import { aiServiceQuery, connectServiceQuery } from "../services/healthMeasures";
+import { readHolidayToday, workingDay, type WorkingDay } from "../services/workingDay";
+import { MAIL_SYNC_LATE_MINUTES, inboundStoppedSince } from "../lib/mail-sync-state";
 
 
-type Status = "ok" | "warning" | "critical" | "not_tracked" | "not_tracked_yet" | "unknown";
+type Status = "ok" | "warning" | "critical" | "not_set_up" | "not_tracked_yet" | "unknown";
 
 export type ServiceRow = {
   key: string;
@@ -43,6 +46,14 @@ const empty = (key: string, name: string): ServiceRow => ({
   attempts_24h: null, failures_24h: null,
 });
 
+function withSetUp(row: ServiceRow, setUp: SetUp): ServiceRow {
+  const missing = row.ok ? setUpVerdict(setUp, row.last_success_at !== null) : null;
+  if (!missing) return row;
+  return { ...row, status: missing.verdict === "off" ? "not_set_up" : "warning", note: missing.reason, attempts_24h: null, failures_24h: null };
+}
+
+const sinceFrom = (at: string | null) => (at !== null && Date.parse(at) >= Date.parse(FAILURES_FROM) ? at : null);
+
 type PgError = { code?: string; message?: string; cause?: { code?: string; message?: string } };
 
 const isMissingTable = (e: PgError | null): boolean =>
@@ -66,7 +77,7 @@ async function measure(
     const v = serviceVerdict(
       {
         lastSuccessAt: row.last_success_at,
-        lastFailureAt: row.last_failure_at,
+        lastFailureAt: sinceFrom(row.last_failure_at),
         attempts24h: row.attempts_24h,
         failures24h: row.failures_24h,
       },
@@ -87,10 +98,76 @@ async function measure(
   return row;
 }
 
+type GpsVendor = "velocity" | "itrack";
+const GPS_NAMES: Record<GpsVendor, string> = { velocity: "Lorry GPS (Velocity)", itrack: "Lorry GPS (iTrack)" };
+export const GPS_QUIET_HOURS = 4;
+const GPS_WORKED_BEFORE_DAYS = 90;
+
+/** Pure: no lorry of this vendor has sent a position for 4 working hours. Nights, weekends and public holidays are not judged. */
+export function gpsQuiet(newestIso: string | null, day: WorkingDay, nowMs: number): boolean {
+  const quietSince = Math.min(nowMs, day.closeMs) - GPS_QUIET_HOURS * 3_600_000;
+  if (!day.working || quietSince < day.openMs) return false;
+  return newestIso === null || Date.parse(newestIso) < quietSince;
+}
+
+/** The newest position per GPS vendor, read from the time index and never past `days`. */
+export function gpsNewestQuery(vendor: GpsVendor, days: number): SQL {
+  const mine = vendor === "itrack" ? sql`device_id LIKE 'itrack:%'` : sql`device_id NOT LIKE 'itrack:%'`;
+  // company-scope: system-wide IT health, one time and no lorry
+  return sql`SELECT recorded_at FROM scm.lorry_positions
+      WHERE recorded_at > now() - make_interval(days => ${days}::int) AND ${mine}
+      ORDER BY recorded_at DESC LIMIT 1`;
+}
+
+async function gpsRow(db: DB, vendor: GpsVendor, setUp: SetUp, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
+  const row = empty(`gps_${vendor}`, GPS_NAMES[vendor]);
+  try {
+    const day = workingDay(nowMs, await holiday());
+    const [newest] = await db.execute<{ recorded_at: unknown }>(gpsNewestQuery(vendor, setUp === "none" ? GPS_WORKED_BEFORE_DAYS : 7));
+    row.last_success_at = iso((newest as { recorded_at: unknown } | undefined)?.recorded_at);
+    const quiet = gpsQuiet(row.last_success_at, day, nowMs);
+    row.status = quiet ? "warning" : "ok";
+    row.note = quiet ? `No lorry has sent a position for ${GPS_QUIET_HOURS} working hours` : null;
+    return withSetUp(row, setUp);
+  } catch (e) {
+    row.ok = false;
+    row.error = scrubError((e as Error).message) ?? "query failed";
+  }
+  return row;
+}
+
+async function mailRow(db: DB, nowMs: number): Promise<ServiceRow> {
+  const row = empty("mail_inbox_sync", "Mail-inbox sync");
+  try {
+    // company-scope: sync state is per Google account, not per company; only times and a scrubbed error leave here.
+    const rows = [...await db.execute<{
+      account: string; last_attempt_at: string | null; last_success_at: string | null; last_error: string | null; alerted_at: string | null;
+    }>(sql`SELECT account, last_attempt_at, last_success_at, last_error, alerted_at FROM public.mail_sync_state`)];
+    if (!rows.length) return { ...row, status: "not_tracked_yet", note: "No pull has been reported yet" };
+    const stopped = inboundStoppedSince(rows, new Date(nowMs));
+    const good = rows.map((r) => r.last_success_at).filter((v): v is string => !!v).sort();
+    row.last_success_at = iso(stopped ? stopped.since : good.at(-1));
+    row.last_error = scrubError(rows.find((r) => r.last_error)?.last_error);
+    row.status = stopped ? "critical" : "ok";
+    row.note = stopped ? `a mailbox has had no finished pull for over ${MAIL_SYNC_LATE_MINUTES} minutes` : null;
+  } catch (e) {
+    row.ok = false;
+    row.error = scrubError((e as Error).message) ?? "query failed";
+  }
+  return row;
+}
+
+type ServiceEnv = Pick<Env,
+  | "VELOCITY_REFRESH_TOKEN" | "VELOCITY_CUSTOMER_ID" | "ITRACK_ACCOUNT" | "ITRACK_PASSWORD" | "CONNECT_WEBHOOK_URL" | "CONNECT_WEBHOOK_KEY"
+  | "APNS_TEAM_ID" | "APNS_KEY_ID" | "APNS_PRIVATE_KEY">;
+
 /** One verdict row per outside service, as GET /services returns them. */
-export async function readServices(db: DB): Promise<ServiceRow[]> {
-  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Promise<ServiceRow[]> {
+  let holidayRead: Promise<boolean> | null = null;
+  const holiday = () => (holidayRead ??= readHolidayToday(db, nowMs));
+  const cutoff = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString();
   const pushCutoffDay = todayMyt(-1);
+  const connect = setUpOf([env.CONNECT_WEBHOOK_URL, env.CONNECT_WEBHOOK_KEY]);
 
   const services = await Promise.all([
     measure(db, "email", "Email (Resend)",
@@ -104,7 +181,9 @@ export async function readServices(db: DB): Promise<ServiceRow[]> {
             count(*) FILTER (WHERE status = 'error' AND created_at >= ${cutoff})::int AS failures_24h
           FROM email_log`),
 
-    measure(db, "whatsapp", "WhatsApp (Seampify)", whatsappServiceQuery(cutoff)),
+    measure(db, "whatsapp", "WhatsApp to customers (Houzs Connect)", connectServiceQuery("messages", cutoff)).then((r) => withSetUp(r, connect)),
+
+    measure(db, "connect_contacts", "Contacts copied to Houzs Connect", connectServiceQuery("contacts", cutoff)).then((r) => withSetUp(r, connect)),
 
     // company-scope: system-wide IT health aggregate over push_devices
     measure(db, "push", "iPhone notifications (APNs)",
@@ -122,29 +201,29 @@ export async function readServices(db: DB): Promise<ServiceRow[]> {
           const n = Number(a.devices_with_error ?? 0);
           return n > 0 ? `${n} device(s) carry an untimed send error` : null;
         },
-      }),
+      }).then((r) => withSetUp(r, setUpOf([env.APNS_TEAM_ID, env.APNS_KEY_ID, env.APNS_PRIVATE_KEY]))),
 
     measure(db, "venture_portal", "Venture Portal",
       // company-scope: system-wide IT health aggregates plus one scrubbed error string
       sql`SELECT
-            max(sent_at) FILTER (WHERE status = 'sent') AS last_success_at,
-            max(updated_at) FILTER (WHERE status = 'failed') AS last_failure_at,
-            (SELECT last_error FROM scm.venture_portal_outbox WHERE status = 'failed'
+            (SELECT sent_at FROM scm.venture_portal_outbox WHERE status = 'sent' ORDER BY sent_at DESC LIMIT 1) AS last_success_at,
+            (SELECT updated_at FROM scm.venture_portal_outbox WHERE status = 'failed' AND closed_at IS NULL
+              ORDER BY updated_at DESC LIMIT 1) AS last_failure_at,
+            (SELECT last_error FROM scm.venture_portal_outbox WHERE status = 'failed' AND closed_at IS NULL
               ORDER BY updated_at DESC LIMIT 1) AS last_error,
-            count(*) FILTER (WHERE (status = 'sent' AND sent_at >= ${cutoff})
-                               OR (status = 'failed' AND updated_at >= ${cutoff}))::int AS attempts_24h,
-            count(*) FILTER (WHERE status = 'failed' AND updated_at >= ${cutoff})::int AS failures_24h
-          FROM scm.venture_portal_outbox`),
+            sent.n + missed.n AS attempts_24h,
+            missed.n AS failures_24h
+          FROM (SELECT count(*)::int AS n FROM scm.venture_portal_outbox WHERE status = 'sent' AND sent_at >= ${cutoff}) sent,
+               (SELECT count(*)::int AS n FROM scm.venture_portal_outbox
+                 WHERE status = 'failed' AND closed_at IS NULL AND updated_at >= ${cutoff}) missed`),
 
     measure(db, "ai", "AI (Anthropic)", aiServiceQuery(cutoff),
       { missingTable: "AI calls are not recorded yet." }),
-  ]);
 
-  services.push({
-    ...empty("mail_inbox_sync", "Mail-inbox sync"),
-    status: "not_tracked",
-    note: "Runs as a GitHub Action; its results are not stored in the ERP.",
-  });
+    mailRow(db, nowMs),
+    gpsRow(db, "velocity", setUpOf([env.VELOCITY_REFRESH_TOKEN]), holiday, nowMs),
+    gpsRow(db, "itrack", setUpOf([env.ITRACK_ACCOUNT, env.ITRACK_PASSWORD]), holiday, nowMs),
+  ]);
 
   return services;
 }
@@ -152,7 +231,7 @@ export async function readServices(db: DB): Promise<ServiceRow[]> {
 const app = new Hono<{ Bindings: Env }>();
 
 app.get("/services", async (c) => {
-  const services = await readServices(getDb(c.env));
+  const services = await readServices(getDb(c.env), c.env, Date.now());
   return c.json({ ok: true, time: new Date().toISOString(), services });
 });
 

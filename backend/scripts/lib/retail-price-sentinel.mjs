@@ -54,11 +54,24 @@
 // detect anything.
 // ---------------------------------------------------------------------------
 
+import { growthAlarm, knownLines } from './known-allowed.mjs';
+
 /** The retail fields that live in flat columns, and the column each one names. */
 export const FLAT_FIELDS = [
   { field: 'sell_price_sen', column: 'sell_price_sen' },
   { field: 'pwp_price_sen', column: 'pwp_price_sen' },
 ];
+
+export const SKU_DELETED_RULE = {
+  key: 'sku_deleted_unused',
+  label: 'seat price(s) in the history of a SKU that was deleted and never sold',
+  where: 'backend/src/scm/routes/mfg-products.ts deleteMfgProductHandler: a SKU can be deleted only while nothing uses it',
+  limit: 1,
+};
+
+const SKU_DELETED_SQL = `(
+  NOT EXISTS (SELECT 1 FROM scm.mfg_products p WHERE p.company_id = $1 AND p.code = n.item_code)
+  AND NOT EXISTS (SELECT 1 FROM scm.mfg_sales_order_items s WHERE s.company_id = $1 AND s.item_code = n.item_code))`;
 
 /* The newest audited value per (item, seat slot), against the live jsonb.
    $1 = company id. Counts come from count(*) over the whole population, never
@@ -77,8 +90,9 @@ WITH newest AS (
   SELECT item_code,
          split_part(slot, '|', 1) AS height,
          split_part(slot, '|', 2) AS tier,
-         new_value_sen AS want_sen
-    FROM newest
+         new_value_sen AS want_sen,
+         ${SKU_DELETED_SQL} AS sku_deleted
+    FROM newest n
    WHERE new_value_sen IS NOT NULL
 ), live AS (
   SELECT p.code AS item_code,
@@ -99,7 +113,8 @@ SELECT
   (SELECT count(*) FROM live)                                              AS live_slots,
   (SELECT count(*) FROM expected x
       LEFT JOIN live l USING (item_code, height, tier)
-     WHERE l.item_code IS NULL)                                            AS missing,
+     WHERE l.item_code IS NULL AND NOT x.sku_deleted)                       AS missing,
+  (SELECT count(*) FROM expected x WHERE x.sku_deleted)                     AS sku_deleted,
   (SELECT count(*) FROM expected x
       JOIN live l USING (item_code, height, tier)
      WHERE l.have_sen IS DISTINCT FROM x.want_sen)                         AS disagreeing,
@@ -124,8 +139,9 @@ WITH newest AS (
   SELECT item_code,
          split_part(slot, '|', 1) AS height,
          split_part(slot, '|', 2) AS tier,
-         new_value_sen AS want_sen
-    FROM newest
+         new_value_sen AS want_sen,
+         ${SKU_DELETED_SQL} AS sku_deleted
+    FROM newest n
    WHERE new_value_sen IS NOT NULL
 ), live AS (
   SELECT p.code AS item_code,
@@ -139,7 +155,7 @@ WITH newest AS (
    WHERE p.company_id = $1
      AND jsonb_typeof(e.elem->'sellingPriceSen') = 'number'
 )
-SELECT 'missing' AS kind, x.item_code, x.height, x.tier, x.want_sen, NULL::bigint AS have_sen
+SELECT CASE WHEN x.sku_deleted THEN 'sku deleted' ELSE 'missing' END AS kind, x.item_code, x.height, x.tier, x.want_sen, NULL::bigint AS have_sen
   FROM expected x LEFT JOIN live l USING (item_code, height, tier)
  WHERE l.item_code IS NULL
 UNION ALL
@@ -262,6 +278,9 @@ export function verdict({ companyId, seat, flat, guard, flags }) {
         'this is the 2026-09-16 shape. Restore from master_price_history and find the writer.',
     );
   }
+  const deleted = { rule: SKU_DELETED_RULE, count: Number(seat.sku_deleted) };
+  if (deleted.count > 0) notes.push(...knownLines([deleted]).map((l) => l.trim()));
+  if (deleted.count > SKU_DELETED_RULE.limit) alarms.push(growthAlarm(deleted));
   if (Number(seat.disagreeing) > 0) {
     alarms.push(
       `${seat.disagreeing} seat retail price(s) hold a different value than the last audited change — ` +

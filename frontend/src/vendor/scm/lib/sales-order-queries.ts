@@ -4,7 +4,7 @@ import { reportInBandFailure, writeFailed, writeFailedAs, type InBandFailure } f
 import { resolveCompartmentArtUrl, loadCompartmentArt } from './sofa-compartment-art';
 
 import { useMemo } from 'react';
-import { useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
+import { SO_LIST_MRP, useListMrpEnrichmentChunks } from './list-mrp-enrichment-chunks';
 import type { ListMrpStatus } from '../../../lib/listMrpStatus';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { API_URL, authedFetch, humanApiError } from './authed-fetch';
@@ -91,18 +91,14 @@ export function useSoFunnelValues() {
   });
 }
 
-const ENRICH_CHUNK = 100;
-
 export function useSoListMrpEnrichmentMap(
   docNos: string[],
   enabled: boolean,
 ): { byDoc: Map<string, SoListMrpEnrichment>; isFetching: boolean; mrp: ListMrpStatus } {
   const { byId, isFetching, mrp } = useListMrpEnrichmentChunks<SoListMrpEnrichment>({
+    ...SO_LIST_MRP,
     ids: docNos,
     enabled,
-    queryKeyPrefix: 'mfg-sales-orders-list-mrp-enrichment',
-    urlPrefix: '/mfg-sales-orders/list-mrp-enrichment?docNos=',
-    chunkSize: ENRICH_CHUNK,
   });
   return { byDoc: byId, isFetching, mrp };
 }

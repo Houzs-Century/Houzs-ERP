@@ -249,6 +249,7 @@ if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pat
       void Promise.all([import("./mobile/calendarMonth"), primed])
         .then(([m, user]) => user && m.startCalendarEarly(user))
         .catch(headStartFailed);
+      void import("./mobile/ordersStart").then((m) => m.startOrders(primed)).catch(headStartFailed);
     }
   } else {
     preloadRouteChunks(window.location.pathname);

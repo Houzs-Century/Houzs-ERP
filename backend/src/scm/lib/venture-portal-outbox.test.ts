@@ -997,19 +997,21 @@ describe('deliveries parked because the portal did not answer', () => {
     ]);
     expect(r.requeued).toBe(1);
     expect(rows.find((x) => x.id === 'stuck')).toMatchObject({ status: 'pending', attempts: 0, op: 'RECONCILE' });
+    expect(String(rows.find((x) => x.id === 'stuck')?.queued_at)).toBe(rows.find((x) => x.id === 'stuck')?.updated_at);
   });
 
-  test('a refusal, a fresh failure and an order already carried stay as they are', async () => {
+  test('a refusal, one a person closed, a fresh failure and an order already carried stay as they are', async () => {
     const { r, rows } = await run([
       parked({ id: 'refused', doc_no: 'SO-B', last_error: 'http 422 — the portal could not read this delivery' }),
       parked({ id: 'fresh', doc_no: 'SO-C', updated_at: new Date().toISOString() }),
+      parked({ id: 'closed', doc_no: 'SO-F', closed_at: '2026-09-14T00:00:00Z' }),
       parked({ id: 'healed', doc_no: 'SO-D' }),
       parked({ id: 'later', doc_no: 'SO-D', status: 'sent', last_error: null, sent_at: '2026-09-13T00:00:00Z' }),
       parked({ id: 'waiting', doc_no: 'SO-E' }),
       parked({ id: 'next', doc_no: 'SO-E', status: 'pending', attempts: 0, last_error: null }),
     ]);
     expect(r.requeued).toBe(0);
-    for (const id of ['refused', 'fresh', 'healed', 'waiting']) {
+    for (const id of ['refused', 'closed', 'fresh', 'healed', 'waiting']) {
       expect(rows.find((x) => x.id === id)?.status).toBe('failed');
     }
   });

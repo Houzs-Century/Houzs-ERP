@@ -305,8 +305,8 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
     if (result.status === "sent") {
       await env.DB.prepare(`UPDATE email_outbox SET status='sent', sent_at=datetime('now'), provider_id=?, claimed_at=NULL WHERE id=?`).bind(result.providerId ?? null, id).run();
     } else if (opts.outboxRetry === false) {
-      await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
-        .bind(`${result.reason ?? "send failed"} [not retried: the caller reports the failure instead]`, id)
+      await env.DB.prepare(`UPDATE email_outbox SET status='failed', failed_at=?, last_error=?, claimed_at=NULL WHERE id=?`)
+        .bind(new Date().toISOString(), `${result.reason ?? "send failed"} [not retried: the caller reports the failure instead]`, id)
         .run();
     } else if (opts.attachments?.length) {
       const stashed = await stashOutboxAttachments(env, id, opts.attachments);
@@ -314,8 +314,8 @@ export async function sendEmail(env: Env, opts: SendOptions): Promise<SendResult
         await env.DB.prepare(`UPDATE email_outbox SET attachments=?, last_error=?, claimed_at=NULL WHERE id=?`).bind(stashed, result.reason ?? null, id).run();
         retrying = enqueued;
       } else {
-        await env.DB.prepare(`UPDATE email_outbox SET status='failed', last_error=?, claimed_at=NULL WHERE id=?`)
-          .bind(`${result.reason ?? "send failed"} [not retried: attachments could not be stored for the retry]`, id)
+        await env.DB.prepare(`UPDATE email_outbox SET status='failed', failed_at=?, last_error=?, claimed_at=NULL WHERE id=?`)
+          .bind(new Date().toISOString(), `${result.reason ?? "send failed"} [not retried: attachments could not be stored for the retry]`, id)
           .run();
       }
     } else {
@@ -437,9 +437,9 @@ export async function drainEmailOutbox(
     processed++;
     if (!(await isChannelEnabled(env, r.purpose))) {
       await env.DB.prepare(
-        `UPDATE email_outbox SET status='failed', last_error='channel disabled at drain', claimed_at=NULL WHERE id=?`,
+        `UPDATE email_outbox SET status='failed', failed_at=?, last_error='channel disabled at drain', claimed_at=NULL WHERE id=?`,
       )
-        .bind(r.id)
+        .bind(new Date().toISOString(), r.id)
         .run();
       await logEmail(
         env,
@@ -458,9 +458,9 @@ export async function drainEmailOutbox(
     const attachments = r.attachments ? await loadOutboxAttachments(env, r.attachments) : null;
     if (r.attachments && !attachments) {
       await env.DB.prepare(
-        `UPDATE email_outbox SET status='failed', last_error='attachment missing at drain', claimed_at=NULL WHERE id=?`,
+        `UPDATE email_outbox SET status='failed', failed_at=?, last_error='attachment missing at drain', claimed_at=NULL WHERE id=?`,
       )
-        .bind(r.id)
+        .bind(new Date().toISOString(), r.id)
         .run();
       failed++;
       continue;
@@ -492,7 +492,7 @@ export async function drainEmailOutbox(
       sent++;
     } else {
       const status = attempts >= 3 ? "failed" : "pending";
-      await env.DB.prepare(`UPDATE email_outbox SET status=?, attempts=?, last_error=?, claimed_at=NULL WHERE id=?`).bind(status, attempts, result.reason ?? null, r.id).run();
+      await env.DB.prepare(`UPDATE email_outbox SET status=?, failed_at=?, attempts=?, last_error=?, claimed_at=NULL WHERE id=?`).bind(status, status === "failed" ? new Date().toISOString() : null, attempts, result.reason ?? null, r.id).run();
       if (status === "failed") failed++;
     }
     await logEmail(

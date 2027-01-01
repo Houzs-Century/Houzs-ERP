@@ -140,6 +140,9 @@ import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
+import { vpPushOrThrow } from "./scm/lib/vp-push-verdict";
+import { retryConnectSignals } from "./services/connectSignalRetry";
+import { readGithubChecks } from "./services/githubChecks";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
@@ -678,7 +681,7 @@ export default {
           .catch((e) => console.error(`[cron ${HEALTH_HUB_JOB}]`, e))
       );
       ctx.waitUntil(
-        pollVelocity(env)
+        track("gps-velocity", () => pollVelocity(env))
           .then((r) => {
             if (!r.skipped) console.log(`[cron velocity] ${JSON.stringify(r)}`);
           })
@@ -700,6 +703,40 @@ export default {
             .then((r) => console.log(`[cron so-pull] ${r.message}`))
             .catch((e) => console.error("[cron so-pull]", e))
         );
+        ctx.waitUntil(
+          track("ac-writeback", () => drainAutoCountOutbox(env))
+            .then((r) => {
+              if (r.failed) console.error(`[cron ac-writeback] FAILED ${JSON.stringify(r)}`);
+              else if (r.processed) console.log(`[cron ac-writeback] ${JSON.stringify(r)}`);
+            })
+            .catch((e) => console.error("[cron ac-writeback]", e))
+        );
+        ctx.waitUntil(
+          track("ac-relink-sweep", () => relinkHeldBackSweep(env))
+            .then((r) => {
+              if (r.mode !== "off" && (r.scanned || r.linesStamped || r.docsEnqueued)) {
+                console.log(`[cron ac-relink-sweep] ${JSON.stringify(r)}`);
+              }
+            })
+            .catch((e) => console.error("[cron ac-relink-sweep]", e))
+        );
+        /* Delivery-date sweep. Ships DARK twice over: no-op unless
+           scm.app_config 'scm.autocount_delivery_date_sweep' is 'plan' or
+           'apply', AND the host route /delivery-dates only exists once
+           AcSyncService is rebuilt on the office machine. It closes the
+           one-directional half of the sync: AutoCount keeps the delivery date on
+           the LINE, the inbound pull carries headers only, so a date changed in
+           the book after import never reached us (docs/bugs/0810). Best-effort —
+           a sweep failure can never break the slot. */
+        ctx.waitUntil(
+          track("ac-delivery-dates", () => deliveryDateSweep(env))
+            .then((r) => {
+              if (r.mode !== "off" && (r.linesWritten || r.headersWritten || r.remaining || r.hostError)) {
+                console.log(`[cron ac-delivery-dates] ${JSON.stringify(r)}`);
+              }
+            })
+            .catch((e) => console.error("[cron ac-delivery-dates]", e))
+        );
       }
       ctx.waitUntil(
         track("amendment-cmd", () => drainCommands(env))
@@ -708,14 +745,6 @@ export default {
           })
           .catch((e) => console.error("[cron amendment-cmd]", e))
       );
-      ctx.waitUntil(
-        track("ac-writeback", () => drainAutoCountOutbox(env))
-          .then((r) => {
-            if (r.failed) console.error(`[cron ac-writeback] FAILED ${JSON.stringify(r)}`);
-            else if (r.processed) console.log(`[cron ac-writeback] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron ac-writeback]", e))
-      );
       const vpOrderDrain = track("vp-feed", () => drainVenturePortalOutbox(env))
         .then((r) => {
           if (r.failed) console.error(`[cron vp-feed] FAILED ${JSON.stringify(r)}`);
@@ -723,88 +752,23 @@ export default {
         })
         .catch((e) => console.error("[cron vp-feed]", e));
       ctx.waitUntil(vpOrderDrain);
-      const vpCatalogue = vpOrderDrain
-        .then(() => track("vp-catalogue", () => pushVenturePortalCatalogue(env, { force: false })))
-        .then((r) => {
-          if (
-            r.skipped === "catalogue_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-catalogue] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-catalogue] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-catalogue]", e));
-      ctx.waitUntil(vpCatalogue);
-      const vpAttendance = vpCatalogue
-        .then(() => pushVenturePortalAttendance(env, { force: false }))
-        .then((r) => {
-          if (
-            r.skipped === "attendance_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-attendance]", e));
-      ctx.waitUntil(vpAttendance);
-      const vpCommission = vpAttendance
-        .then(() => pushVenturePortalCommission(env, { force: false }))
-        .then((r) => {
-          if (
-            r.skipped === "commission_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-commission] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-commission] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-commission]", e));
-      ctx.waitUntil(vpCommission);
+      const vpPushed = (job: string) => (r: { companies: ReadonlyArray<{ action: string }> }) => {
+        if (r.companies.some((x) => x.action === "sent")) console.log(`[cron ${job}] ${JSON.stringify(r)}`);
+      };
       ctx.waitUntil(
-        vpCommission
-          .then(() => pushVenturePortalRetail(env))
-          .then((r) => {
-            if (
-              r.skipped === "retail_url_unknown"
-              || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-            ) {
-              console.error(`[cron vp-retail] FAILED ${JSON.stringify(r)}`);
-            } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-              console.log(`[cron vp-retail] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron vp-retail]", e))
-      );
-      ctx.waitUntil(
-        track("ac-relink-sweep", () => relinkHeldBackSweep(env))
-          .then((r) => {
-            if (r.mode !== "off" && (r.scanned || r.linesStamped || r.docsEnqueued)) {
-              console.log(`[cron ac-relink-sweep] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron ac-relink-sweep]", e))
-      );
-      /* Delivery-date sweep. Ships DARK twice over: no-op unless
-         scm.app_config 'scm.autocount_delivery_date_sweep' is 'plan' or
-         'apply', AND the host route /delivery-dates only exists once
-         AcSyncService is rebuilt on the office machine. It closes the
-         one-directional half of the sync: AutoCount keeps the delivery date on
-         the LINE, the inbound pull carries headers only, so a date changed in
-         the book after import never reached us (docs/bugs/0810). Best-effort —
-         a sweep failure can never break the slot. */
-      ctx.waitUntil(
-        track("ac-delivery-dates", () => deliveryDateSweep(env))
-          .then((r) => {
-            if (r.mode !== "off" && (r.linesWritten || r.headersWritten || r.remaining || r.hostError)) {
-              console.log(`[cron ac-delivery-dates] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron ac-delivery-dates]", e))
+        vpOrderDrain
+          .then(() => track("vp-catalogue", () => pushVenturePortalCatalogue(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-catalogue"))
+          .catch((e) => console.error("[cron vp-catalogue] FAILED", e))
+          .then(() => track("vp-attendance", () => pushVenturePortalAttendance(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-attendance"))
+          .catch((e) => console.error("[cron vp-attendance] FAILED", e))
+          .then(() => track("vp-commission", () => pushVenturePortalCommission(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-commission"))
+          .catch((e) => console.error("[cron vp-commission] FAILED", e))
+          .then(() => track("vp-retail", () => pushVenturePortalRetail(env).then(vpPushOrThrow)))
+          .then(vpPushed("vp-retail"))
+          .catch((e) => console.error("[cron vp-retail] FAILED", e))
       );
       /* SO allocation projection sweep.
 
@@ -917,10 +881,22 @@ export default {
           .catch((e) => console.error("[cron connect-sync]", e))
       );
       ctx.waitUntil(
-        runPosAlerts(env)
+        track("connect-signals", () => retryConnectSignals(env, event.scheduledTime))
+          .then((r) => { if (r.tried) console.log(`[cron connect-signals] ${JSON.stringify(r)}`); })
+          .catch((e) => console.error("[cron connect-signals]", e))
+      );
+      ctx.waitUntil(
+        track("github-checks", () => readGithubChecks(env, event.scheduledTime, fetch))
+          .catch((e) => console.error("[cron github-checks]", e))
+      );
+      ctx.waitUntil(
+        track("pos-alerts", () => runPosAlerts(env).then((r) => {
+          if (r.errors) throw new Error(`${r.errors} of ${r.companies} companies could not be checked`);
+          return r;
+        }))
           .then((r) => {
-            if (r.opened || r.resolved || r.told || r.summaries || r.errors)
-              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries} errors=${r.errors}`);
+            if (r.opened || r.resolved || r.told || r.summaries)
+              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries}`);
           })
           .catch((e) => console.error("[cron pos-alerts]", e))
       );
