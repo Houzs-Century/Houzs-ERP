@@ -399,6 +399,12 @@ describe("buildHealthReport", () => {
     expect(buildHealthReport({ nowMs: NOW, db: { ok: false, latency_ms: 1, error: "x" }, checks: [], problems: [], counts: {} }).ok).toBe(false);
   });
 
+  it("is not ok while the file storage is down, and says nothing about one not set up", () => {
+    const base = { nowMs: NOW, db, checks: [], problems: [], counts: {} };
+    expect(buildHealthReport({ ...base, r2: { bound: true, ok: false, latency_ms: 9 } }).ok).toBe(false);
+    expect(buildHealthReport({ ...base, r2: { bound: false, ok: false, latency_ms: 0 } }).ok).toBe(true);
+  });
+
   it("has exactly the sisters' top-level shape", () => {
     const r = buildHealthReport({ nowMs: NOW, db, checks: [], problems: [], counts: { ai_calls_24h: 1 } });
     expect(Object.keys(r).sort()).toEqual(["checks", "counts", "db", "ok", "problems", "time"]);
@@ -421,7 +427,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 13 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 15 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -441,6 +447,8 @@ describe("sendHealthReportToHub", () => {
       "db_memory:warning",
       "services:warning",
       "traffic:warning",
+      "connections:off",
+      "ledger:off",
     ]);
     expect(JSON.stringify(body)).not.toContain("no database in tests");
   });

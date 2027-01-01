@@ -31,7 +31,7 @@ vi.mock("./healthMeasures", async (original) => ({
   readQueues: () => readQueuesAgain(),
 }));
 
-const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, errorKind, hidePersonal, jobsSection, largestTablesDue, readAsked, sendHealthDetails, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
+const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, errorKind, fitMessage, hidePersonal, jobsSection, largestTablesDue, readAsked, sendHealthDetails, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
 const { QUEUES } = await import("./healthMeasures");
 
 const NOW = Date.parse("2026-11-08T10:00:00Z");
@@ -46,7 +46,9 @@ const job = (over: Partial<JobRow>): JobRow => ({
   job: "so-pull", cadence_min: 5, last_start: AT, last_status: "ok", last_good_at: AT, last_error: null, duration_ms: 1, runs_24h: 1, failures_24h: 0, verdict: "ok", reason: "", ...over,
 });
 const load = (answerMs = 20) => ({ server: { ok: true, verdict: "ok", value: answerMs, startedAt: AT, restartedRecently: false }, databaseSize: { ok: true, verdict: "ok", value: 3 * 1024 ** 3, largestTables: [] }, connections: { ok: false, error: "x" }, lockWaits: { ok: true, verdict: "ok", value: 0 }, longTransactions: { ok: true, verdict: "warning", value: 1, sessions: [{ seconds: 40, state: null, waitEventType: null, query: "select * from people where name = 'ZZTEST Person'" }] } }) as unknown as HealthReadings["load"];
-const readings = (over: Partial<HealthReadings> = {}): HealthReadings => ({ jobs: [job({})], queues: [queue({})], github: null, logins: null, load: load(), memory: null, services: null, ...over });
+const readings = (over: Partial<HealthReadings> = {}): HealthReadings => ({ jobs: [job({})], queues: [queue({})], github: null, logins: null, load: load(), memory: null, services: null, inside: null, kept: null, ...over });
+const up = { bound: true, ok: true, latency_ms: 9 };
+const INSIDE = { storage: up, cache: up, supplyChain: up, signedSessions: true };
 const report = { ok: true, time: AT, db: { ok: true, latency_ms: 5 }, counts: {}, checks: [{ key: "crashes", label: "", value: "", status: "warning", summary: "" }], problems: [] } satisfies HubHealthReport;
 
 beforeEach(() => {
@@ -87,12 +89,13 @@ describe("what is hidden before it leaves", () => {
 describe("sections", () => {
   it("transfers name who handles them, and only IT's own can be closed from the hub", () => {
     const names = ["email_outbox", "connect_payment_pushes", "hris_clock", "autocount_outbox"];
-    const section = transfersSection([...names.map((name) => queue({ name, closable: name !== "autocount_outbox" })), { name: "scan_jobs", label: "Scans", ok: false, error: "secret detail" }], AT);
+    const section = transfersSection([...names.map((name) => queue({ name, closable: name !== "autocount_outbox" })), { name: "scan_jobs", label: "Scans", ok: false, error: "secret detail" }], AT, 3);
     expect(section.rows.map((r) => [r.key, r.handled_by, r.can_close])).toEqual([
       ["email_outbox", "IT", true], ["connect_payment_pushes", "Finance", false], ["hris_clock", "HR", false], ["autocount_outbox", "IT", false], ["scan_jobs", "IT", false],
     ]);
     expect(section.rows[0]).toMatchObject({ open: 143, status: "warning" });
     expect(JSON.stringify(section)).not.toContain("secret detail");
+    expect(transfersSection([queue({ name: "scan_jobs" })], AT, 3).rows[0].note).toContain("Order slips that could not be read, last 7 days: 3");
   });
 
   it("each transfer offered to the hub can really be closed, and never a payment or a clock record", () => {
@@ -104,17 +107,17 @@ describe("sections", () => {
   it("puts the failing job first, and what could not be read is never ok", () => {
     const section = jobsSection([job({ job: "a" }), job({ job: "b", verdict: "critical", reason: "Last run failed", last_status: "error", last_error: "RM 5.00 lost" })], AT);
     expect(section).toMatchObject({ status: "critical", total: 2, summary: "1 of 2 jobs need a look" });
-    expect(section.rows[0]).toMatchObject({ name: "b", note: "Last run failed. RM [hidden] lost" });
-    for (const empty of [jobsSection(null, AT), transfersSection(null, AT), backupsSection(null, AT), servicesSection(null, AT), signInsSection(null, new Map(), AT), databaseSection(null, null, null, AT)]) expect(empty.status).toBe("not_measured");
+    expect(section.rows[0]).toMatchObject({ name: "b", note: "Last run failed. RM [hidden] lost. Took 1 ms. Failed in 24 hours: 0 of 1" });
+    for (const empty of [jobsSection(null, AT), transfersSection(null, AT, null), backupsSection(null, AT, []), servicesSection(null, null, AT), signInsSection(null, new Map(), AT), databaseSection(null, null, null, AT)]) expect(empty.status).toBe("not_measured");
   });
 
   it("a check or a service never set up is off, one not read is not measured", () => {
     const check = { key: "x", label: "Copy", last_run_at: null, last_good_at: null, measured: false, verdict: "off" as const, reason: "Not set up" };
-    expect(backupsSection([check], AT).status).toBe("off");
-    expect(backupsSection([{ ...check, verdict: "warning", reason: "Not measured" }], AT)).toMatchObject({ status: "not_measured", summary: "Copy: Not measured" });
+    expect(backupsSection([check], AT, []).status).toBe("off");
+    expect(backupsSection([{ ...check, verdict: "warning", reason: "Not measured" }], AT, [])).toMatchObject({ status: "not_measured", summary: "Copy: Not measured" });
     const service = { key: "s", name: "Push", status: "not_set_up" as const, ok: true, note: null, last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: null, failures_24h: null };
-    expect(servicesSection([service, { ...service, status: "ok" }], AT).status).toBe("ok");
-    expect(servicesSection([{ ...service, ok: false }], AT).rows[0]).toMatchObject({ status: "not_measured", note: "Could not be read" });
+    expect(servicesSection([service, { ...service, status: "ok" }], INSIDE, AT).status).toBe("ok");
+    expect(servicesSection([{ ...service, ok: false }], INSIDE, AT).rows[0]).toMatchObject({ status: "not_measured", note: "Could not be read" });
   });
 
   it("names the kind of error", () => {
@@ -145,12 +148,22 @@ describe("buildHealthDetails", () => {
   });
 
   it("reads lists only for a transfer with something open, each under a time limit", async () => {
-    answers.push((text) => (text.includes("client_errors") ? [{ message: "[route-crash] broke", route: "/orders/SO-1", n: 2, people: 1, last_at: AT, crash: true, total: 250 }] : undefined));
+    answers.push((text) => (text.includes("client_errors") ? [{ message: "[route-crash] broke", route: "/orders/SO-1", n: 2, people: 1, last_at: AT, crash: true, build: "abcdef123456", total: 250, today: 9 }] : undefined));
     answers.push((text) => (text.includes("last_error AS reason") ? [{ what: "Email: notice", reason: "no such box a@b.example", at: AT, older: false }] : undefined));
     const details = await buildHealthDetails({} as Env, db as unknown as DB, report, readings({ queues: [queue({}), queue({ name: "sync_command", failed: 0, older: 0 })] }), NOW);
     expect(details.sections.transfer_items.rows).toEqual([{ transfer: "email_outbox", what: "Email: notice", status: "Failed", reason: "no such box [email address]", at: AT }]);
-    expect(details.sections.errors).toMatchObject({ status: "warning", total: 250, rows: [{ kind: "Page stopped", place: "/orders/:id", message: "broke" }] });
-    expect(asked.filter((text) => text.includes("statement_timeout"))).toHaveLength(3);
+    expect(details.sections.errors).toMatchObject({ status: "warning", total: 250, rows: [{ kind: "Page stopped", place: "/orders/:id (version abcdef1)", message: "broke" }] });
+    expect(asked.filter((text) => text.includes("statement_timeout"))).toHaveLength(4);
+  });
+});
+
+describe("the size of the message", () => {
+  it("shortens the longest list and keeps its true total", () => {
+    const section = (n: number) => ({ status: "ok" as const, summary: "", read_at: AT, total: n, rows: Array(n).fill({ reason: "x".repeat(300) }) });
+    const { sections } = fitMessage({ sections: { jobs: section(5), transfer_items: section(2000) } });
+    expect(JSON.stringify(sections).length).toBeLessThan(256_000);
+    expect(sections.jobs!.rows).toHaveLength(5);
+    expect(sections.transfer_items!.total).toBe(2000);
   });
 });
 

@@ -1,6 +1,10 @@
 import { classifyAuditAuthor } from "../scm/shared/audit-author";
 import { hasPermission } from "./permissions";
 
+/** SQL: a change that touches who may sign in, what they may do, or money. */
+export const SENSITIVE_ACTIONS =
+  "(action LIKE 'user.disable%' OR action LIKE 'user.delete%' OR action LIKE 'user.reset_password%' OR action LIKE 'role.%' OR action LIKE 'user.totp%' OR action = 'finance.update')";
+
 /** Only a Super Admin lists everybody's changes; anyone else lists the changes they made themselves. */
 export function seesAllHistory(user: { permissions?: readonly string[] | null; permissions_set?: ReadonlySet<string> | null } | null | undefined): boolean {
   const granted = user?.permissions_set ?? user?.permissions;
