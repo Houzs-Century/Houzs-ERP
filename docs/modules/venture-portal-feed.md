@@ -8,7 +8,8 @@ checking delivery status. The same switch and key also push the product
 catalogue, **items only** — see [Catalogue push](#catalogue-push-items-only) —
 the PMS's Sales Attending — see [Sales Attending push](#sales-attending-push) —
 the commission paid on each order — see [Commission push](#commission-push) —
-and [2990's retail prices](#retail-price-push-2990-only).
+[2990's retail prices](#retail-price-push-2990-only) and, on a switch of its own,
+[2990's delivery photos](#delivery-photo-push-2990-sofas-only).
 
 ## Statuses and flow
 
@@ -277,6 +278,35 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
 - *Send price list again* on the feed page (`POST /retail/send`, the manage keys) sends it
   also when unchanged or refused.
 
+## Delivery photo push (2990 sofas only)
+
+2990's delivered sofas with the crew's photos, for Marketing to choose from: `POST
+/delivery-photos` with the words, then `PUT /delivery-photos/<photoId>` for each photo in the
+answer's `want`. `GET /venture-portal-feed/delivery-photos` shows it.
+
+- **Its own switch**: `scm.app_config` `scm.venture_portal_delivery_photos`, sent only when
+  `on`, and only while the feed covers 2990. Off stops within 30 seconds; what was sent stays there.
+- **Nothing in the driver's path**: no trigger and no call in Complete. On the `*/5` cron
+  `scm.vp_deliveries_due` compares what each delivery is now with the digest the portal last took in
+  full, so Complete, photos added later, Undo delivered, a cancel and a repair by hand are all found.
+- **Delivered** = `DO_ARRIVED_STATES`, at least one photo, a line whose `item_group` is sofa. One that
+  no longer stands goes as `withdrawn`, no photos or sofas. `photos` is always the whole list.
+- **Never**: a name, phone, email, address, postcode, signature, GPS, price, cost, driver, salesperson
+  or note; town only when the locality list knows it. Hidden camera data is taken off each photo,
+  orientation kept. Every photo goes as it is (owner): what a picture itself shows is for Marketing to
+  judge before using it. `venturePortalDeliveryPrivacy.test.ts` stops a merge that reads a private column.
+- **Sofas** (`vp-delivery-sofas.ts`): one per build. Without a build a whole code (2S, 3S) is its own
+  sofa and the loose parts of one model and fabric are one. Quantity counts. Parts read left to right
+  along the plan at the sofa's own seat size, LHF first and RHF last (never by `x` alone: a corner sofa
+  comes out wrong). Seat from `seatHeight`, colour from `colourLabel`, never `variants.summary` (it goes
+  stale). `modelId` = the product's model. A one-off code leaves without the remark it was made from.
+- **Sent** only once every wanted photo has a final answer; 400 / 410 / 413 / 415 / 422 on a photo is
+  final and listed. Words refused (400 / 422) wait for a change or Send again; anything else is tried
+  on each run, one photo further each time, after six tries once an hour. A state row is written before
+  the first request.
+- **Changing what is sent**: the digest covers `vp_delivery_rows`, not what the sender makes of it, so a
+  change in the sender alone does not reach deliveries already sent. Change a key there to send all again.
+
 ## Commission push
 
 What Houzs PAID on each sales order goes to `POST <portal>/api/erp/v1/commission`,
@@ -337,6 +367,9 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
 - `backend/src/db/migrations-pg/*_scm_vp_commission.sql` and
   `backend/src/scm/lib/venture-portal-commission.ts` — the commission builder,
   digest, state, marks and sender; executed by `vpCommission.pg.test.ts`.
+- `backend/src/db/migrations-pg/*_scm_vp_delivery_photos.sql`, `backend/src/scm/lib/venture-portal-delivery-photos.ts`,
+  `vp-delivery-sofas.ts`, `strip-photo-metadata.ts` and `routes/venture-portal-delivery-photos.ts` — the
+  delivery photos; the SQL is executed by `vpDeliveryPhotos.pg.test.ts`.
 - `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
   middleware; the catalogue, Sales Attending and commission steps ride the same task.

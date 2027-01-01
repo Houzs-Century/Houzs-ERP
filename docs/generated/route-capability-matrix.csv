@@ -2128,6 +2128,9 @@ POST,/api/scm/upgrade-prices,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + re
 DELETE,/api/scm/upgrade-prices/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/upgrade-prices.ts
 POST,/api/scm/venture-portal-feed/catalogue/send,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 PUT,/api/scm/venture-portal-feed/connection,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
+GET,/api/scm/venture-portal-feed/delivery-photos,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
+POST,/api/scm/venture-portal-feed/delivery-photos/:id/resend,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
+PUT,/api/scm/venture-portal-feed/delivery-photos/switch,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
 POST,/api/scm/venture-portal-feed/drain,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/probe,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/queue-undelivered,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts

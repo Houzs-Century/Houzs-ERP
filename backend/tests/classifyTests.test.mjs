@@ -245,6 +245,8 @@ const MUST_GATE_MERGE = [
   "tests/sofaComboAccessories.test.ts",
   "tests/sofaLengthPieces.test.ts",
   "tests/migrationNumbers.test.ts",
+  /* 2990's delivery photos go to another system: a name, address or price read into them must stop the merge (owner 2027-01-01). */
+  "tests/venturePortalDeliveryPrivacy.test.ts",
   /* The app-store review account's password is handed to strangers: a route that slips past its allow-list must stop the merge. */
   "tests/storeReviewLock.test.ts",
   /* 2990's price list goes to another system and to an AI that talks to customers: a cost read into it must stop the merge (owner 2027-01-01). */

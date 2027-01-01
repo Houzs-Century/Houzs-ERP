@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-454 route modules (173 in `backend/src/routes`, 281 in `backend/src/scm/routes`), 2224 endpoint registrations.
+455 route modules (173 in `backend/src/routes`, 282 in `backend/src/scm/routes`), 2227 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -468,6 +468,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/trips.ts` | 21 | 1696 |
 | `backend/src/scm/routes/unbilled-deliveries.ts` | 1 | 221 |
 | `backend/src/scm/routes/upgrade-prices.ts` | 3 | 83 |
+| `backend/src/scm/routes/venture-portal-delivery-photos.ts` | 3 | 102 |
 | `backend/src/scm/routes/venture-portal-feed.ts` | 12 | 518 |
 | `backend/src/scm/routes/venues.ts` | 4 | 221 |
 | `backend/src/scm/routes/warehouse-mirror.ts` | 1 | 34 |
@@ -483,13 +484,13 @@ scripts, never assumed: each runner declares its own directory, and
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
 | `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 862 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 863 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6969 files, 1306601 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6977 files, 1307816 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
