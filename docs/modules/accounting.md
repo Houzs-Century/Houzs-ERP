@@ -230,7 +230,7 @@ Process and UI
 
 - `backend/src/acc/engine.ts`, `backend/src/acc/rules.ts` — posting gate, rule table, `CONTROL_ROLES`, `apControlRole`.
 - `backend/src/acc/payments.ts`, `payment-repost.ts`, `payment-reconciled.ts`, `payment-drift.ts`, `payment-corrections.ts` — customer payments.
-- `backend/src/acc/settlement.ts`, `settlement-parse.ts`, `settlement-match.ts`, `payout-advice.ts`, `payout-charge.ts` — merchant reconciliation.
+- `backend/src/acc/settlement.ts`, `settlement-parse.ts`, `settlement-match.ts`, `settlement-open-lines.ts` (undecided lines per report), `payout-advice.ts`, `payout-charge.ts` — merchant reconciliation.
 - `backend/src/acc/bank.ts`, `bank-parse.ts`, `bank-parse-pdf.ts`, `bank-match.ts`, `bank-month.ts`, `bank-lock.ts`, `bank-reconcile.ts` — bank reconciliation.
 - `backend/src/acc/credit-notes.ts`, `deposit-invoices.ts`, `deposit-refunds.ts`, `receipts.ts`, `item-group-split.ts`, `stock-close.ts`, `daily-close.ts`, `daily-bank.ts`.
 - `backend/src/acc/journal-refs.ts`, `journal-class.ts`, `reversal-pairs.ts`, `report-layout.ts`, `performance-pnl.ts`, `product-profit.ts`, `masters-company.ts`, `bill-extract.ts`.
