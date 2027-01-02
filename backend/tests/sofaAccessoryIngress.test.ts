@@ -199,10 +199,37 @@ describe('editing an existing accessory-inclusive sofa parent', () => {
   });
 
   it.each([
+    ['a typed special order', {}, { extraAddonNote: 'Seat to be softer' }],
+    ['a cleared special order', { extraAddonNote: 'Seat to be softer' }, { extraAddonNote: '', extraAddonAmountRM: 0 }],
+    ['a reworded special order that already carries a charge', { extraAddonNote: 'Softer seat', extraAddonAmountRM: 150 }, { extraAddonNote: 'Seat to be softer' }],
+    ['the remark, which the phone also writes into the options', {}, { remark: 'Seat to be softer' }],
+  ])('saves %s and moves no price, cost or piece', async (_label, stored, text) => {
+    const { parent, child, call } = storedHarness();
+    Object.assign(parent.variants, stored);
+    const sofaBefore = structuredClone(parent);
+    const childBefore = structuredClone(child);
+    const res = await call({ variants: { ...parent.variants, ...text } });
+    expect(res.status, await res.text()).toBe(200);
+    const { cells, sofaAccessories } = sofaBefore.variants;
+    expect(parent.variants).toMatchObject({ ...text, cells, sofaAccessories, fabricCode: 'BLUE', sofaAccessoryGroupKey: 'build-1' });
+    for (const money of ['unit_price_sen', 'discount_sen', 'total_sen', 'unit_cost_sen']) expect(parent[money], money).toBe(sofaBefore[money]);
+    expect(child).toMatchObject(childBefore);
+  });
+
+  it('prints a typed special order on the package sofa', async () => {
+    const { parent, call } = storedHarness();
+    const res = await call({ variants: { ...parent.variants, extraAddonNote: 'Seat to be softer' } });
+    expect(res.status, await res.text()).toBe(200);
+    expect(parent.description2).toContain('SPECIAL: Seat to be softer');
+  });
+
+  it.each([
     ['modules', (parent: Row) => ({ variants: { ...parent.variants, cells: [{ id: 'cell', moduleId: '1NA', x: 0, y: 0, rot: 0 }] } })],
     ['quantity', () => ({ qty: 2 })],
     ['cancelled', () => ({ cancelled: true })],
     ['colour outside its dedicated editor', (parent: Row) => ({ variants: { ...parent.variants, fabricCode: 'RED' } })],
+    ['colour together with a typed special order', (parent: Row) => ({ variants: { ...parent.variants, fabricCode: 'RED', extraAddonNote: 'Seat to be softer' } })],
+    ['the charge of a special order', (parent: Row) => ({ variants: { ...parent.variants, extraAddonNote: 'Seat to be softer', extraAddonAmountRM: 150 } })],
   ] as const)('refuses changing %s before any write', async (_label, patch) => {
     const { parent, call, writes } = storedHarness();
     const before = structuredClone(parent);

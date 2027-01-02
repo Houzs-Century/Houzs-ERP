@@ -126,11 +126,17 @@ export function isStoredIncludedSofaAccessory(item: { item_group?: unknown; vari
     && !!key(marker.buildKey) && Array.isArray(marker.pieceIds) && marker.pieceIds.length > 0;
 }
 
-/** JSON object key order cannot make an unchanged package look edited. */
+/** Whether an edit leaves the package itself alone. Text does: a typed special order (Custom / other)
+ *  and the remark, which the phone writes here too. The charge typed with a special order does not,
+ *  but Clear writes an absent one as 0. Nor can JSON object key order make it look edited. */
 export function sameSofaComboVariants(before: unknown, after: unknown): boolean {
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
     : value !== null && typeof value === 'object'
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, stable(v)]))
       : value;
-  return JSON.stringify(stable(before)) === JSON.stringify(stable(after));
+  const sold = (variants: unknown): string => {
+    const { extraAddonNote: _note, remark: _remark, extraAddonAmountRM, ...rest } = record(variants);
+    return JSON.stringify([stable(rest), Number(extraAddonAmountRM) || 0]);
+  };
+  return sold(before) === sold(after);
 }
