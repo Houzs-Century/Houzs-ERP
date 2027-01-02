@@ -6,6 +6,7 @@ import { lockMonthOf, monthAsDate, monthFromDate, type MonthLock } from './bank-
 import { wholeRead } from './ledger-reads';
 import { isReversalPair } from './reversal-pairs';
 import { lineForRepeats, type LineForRepeats } from './bank-repeats';
+import { loadOpenLinesByBatch } from './settlement-open-lines';
 import { SOLD_BY_COLUMNS, SOLD_BY_SOURCE, isSoldByOther, soldByDocNo, type SoldByMark } from './sold-by-keys';
 import { chunkIn, paginateAll, readAll } from '../scm/lib/paginate-all';
 
@@ -99,12 +100,11 @@ export async function loadRecognitionRules(
 export async function loadPayableBatches(
   sb: any, companyId: number,
 ): Promise<{ ok: true; batches: PayableBatch[] } | Fail> {
-  const [batchRes, rowRes, recRes, chargeRes] = await Promise.all([
+  const [batchRes, open, recRes, chargeRes] = await Promise.all([
     sb.from('acc_settlement_batches')
       .select('id, acquirer_code, file_name, period_from, period_to, net_sen, stated_net_sen')
       .eq('company_id', companyId),
-    sb.from('acc_settlement_rows')
-      .select('batch_id, confirmed_at, bucket').eq('company_id', companyId),
+    loadOpenLinesByBatch(sb, companyId),
     sb.from('acc_settlement_receipts')
       .select('batch_id, amount_sen, charge_sen').eq('company_id', companyId),
     /* What the bank KEPT off a payout and Finance booked as a charge
@@ -116,16 +116,10 @@ export async function loadPayableBatches(
       .select('batch_id, charge_sen').eq('company_id', companyId),
   ]);
   if (batchRes.error) return { ok: false, reason: batchRes.error.message };
-  if (rowRes.error) return { ok: false, reason: rowRes.error.message };
+  if (!open.ok) return open;
   if (recRes.error) return { ok: false, reason: recRes.error.message };
   if (chargeRes.error) return { ok: false, reason: chargeRes.error.message };
 
-  const openByBatch = new Map<number, number>();
-  for (const r of (rowRes.data ?? []) as Array<Record<string, any>>) {
-    const id = Number(r.batch_id);
-    const open = !r.confirmed_at && r.bucket !== 'IGNORED' ? 1 : 0;
-    openByBatch.set(id, (openByBatch.get(id) ?? 0) + open);
-  }
   const receivedByBatch = new Map<number, number>();
   const chargedByBatch = new Map<number, number>();
   for (const r of (recRes.data ?? []) as Array<Record<string, any>>) {
@@ -143,7 +137,7 @@ export async function loadPayableBatches(
   const batches: PayableBatch[] = [];
   for (const b of (batchRes.data ?? []) as Array<Record<string, any>>) {
     const id = Number(b.id);
-    if ((openByBatch.get(id) ?? 0) > 0) continue;
+    if ((open.openByBatch.get(id) ?? 0) > 0) continue;
     const payableSen = Number(b.stated_net_sen ?? b.net_sen ?? 0);
     const outstandingSen = payableSen - (receivedByBatch.get(id) ?? 0) - (chargedByBatch.get(id) ?? 0);
     if (outstandingSen === 0) continue;
