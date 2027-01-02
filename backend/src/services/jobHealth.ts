@@ -108,7 +108,7 @@ export const JOB_CADENCE_MIN: Record<string, number> = {
 };
 
 /** Jobs that no longer run on a schedule. Their old job_runs rows stay as history, but a job that will never run again
- *  can never recover, so its last failure would keep System Health and the IT Hub critical for good. The AutoCount five
+ *  can never recover, so its last failure would keep the IT Hub critical for good. The AutoCount five
  *  were retired on 2026-12-27 (#6917); proj-reminders became a notice in the app on 2026-12-25 (#6856);
  *  scan-so-warm stopped on 2026-12-30, no scan could use what it cached. */
 export const RETIRED_JOBS: ReadonlySet<string> = new Set([
@@ -116,7 +116,7 @@ export const RETIRED_JOBS: ReadonlySet<string> = new Set([
 ]);
 
 /** Jobs scheduled() starts only while AutoCount sync is on. While AUTOCOUNT_SYNC_DISABLED is "true" they are off on
- *  purpose, so their silence is not a missed run; System Health checks them again once the switch is back on. */
+ *  purpose, so their silence is not a missed run; they are checked again once the switch is back on. */
 export const AUTOCOUNT_SYNC_JOBS: ReadonlySet<string> = new Set([
   "so-pull", "ac-writeback", "ac-relink-sweep", "ac-delivery-dates",
 ]);

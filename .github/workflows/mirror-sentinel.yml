@@ -58,7 +58,7 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
-      # System Health reads this step by its name (backend/src/services/githubChecks.ts):
+      # The ERP health report reads this step by its name (backend/src/services/githubChecks.ts):
       # skipped means the order changes (amendments) are not compared, only the orders.
       - name: Compare the 2990 order changes
         if: env.COMPARES_ORDER_CHANGES == 'true'

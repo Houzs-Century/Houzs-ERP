@@ -22,7 +22,7 @@ export function connectOutcome(r: { ok: boolean; httpCode: number | null; error:
   return { result: refused ? "refused" : "unclear", reason: r.error ?? (r.httpCode == null ? "No answer" : `HTTP ${r.httpCode}`) };
 }
 
-/** The item as shown on System Health: a document or staff number, never a name or phone. */
+/** The item as sent to IT Support: a document or staff number, never a name or phone. */
 export function transferItemLabel(transfer: TransferName, key: string): string {
   if (transfer === "hris_clock") {
     const [no, at] = key.split("|");

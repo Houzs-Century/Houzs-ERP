@@ -492,7 +492,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (7003 files, 1310196 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6989 files, 1308032 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -520,7 +520,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 
 ## 4. Frontend desktop routes
 
-212 `<Route>` declarations in `frontend/src/App.tsx` (aliases from
+213 `<Route>` declarations in `frontend/src/App.tsx` (aliases from
 `frontend/src/lib/routeAliases.ts` are expanded at runtime and not counted here).
 
 | path | page module |
@@ -535,6 +535,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `/assr` | (inline) |
 | `/assr/:id` | (inline) |
 | `/autocount-sync` | (inline) |
+| `/change-history` | (inline) |
 | `/change-log` | (inline) |
 | `/fair-report-fill` | (inline) |
 | `/fleet-health` | (inline) |
@@ -742,7 +743,7 @@ Page files by directory:
 
 | directory | *.tsx |
 |---|---|
-| `frontend/src/pages` | 72 |
+| `frontend/src/pages` | 73 |
 | `frontend/src/pages/MailCenter` | 15 |
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
@@ -766,7 +767,6 @@ Page files by directory:
 | `frontend/src/pages/scm-v2/products` | 6 |
 | `frontend/src/pages/scm-v2/reports` | 17 |
 | `frontend/src/pages/settings` | 1 |
-| `frontend/src/pages/systemHealth` | 9 |
 | `frontend/src/pages/team` | 23 |
 | `frontend/src/pages/threepl` | 3 |
 

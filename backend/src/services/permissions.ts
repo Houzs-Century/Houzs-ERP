@@ -33,7 +33,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "service_cases.approve", resource: "Service Cases", verb: "manage", label: "Approve service cost", description: "Approve the quoted cost on an ASSR case (POST /api/assr/:id/approve)" },
   { key: "logs.read",     resource: "Activity Log", verb: "read", label: "View activity log", description: "See the system execution log" },
 
-  { key: "it.view", resource: "IT", verb: "read", label: "View IT pages", description: "See System Health and the other IT-only pages" },
+  { key: "it.view", resource: "IT", verb: "read", label: "View IT pages", description: "See the IT pages (Change History, AI Usage, OCR) and get the IT alarms" },
 
   { key: "fleet.read",  resource: "Fleet Maintenance", verb: "read",  label: "View Fleet Health",   description: "See the Fleet Health dashboard, lorry compliance vault and expiry reminders" },
   { key: "fleet.write", resource: "Fleet Maintenance", verb: "write", label: "Manage fleet vehicles", description: "Add and edit lorries, set out-of-service, and append compliance-document renewals" },

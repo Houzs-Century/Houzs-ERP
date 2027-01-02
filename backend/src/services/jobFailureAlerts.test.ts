@@ -48,6 +48,7 @@ describe("alert dedupe", () => {
     expect(body).not.toContain("abc123");
     expect(body).not.toContain("sekret");
     expect(body).toContain("Last run failed.");
+    expect(body).toMatch(/No good run in the last 14 days\. Failed in 24 hours: \d+ of \d+\./);
   });
 });
 

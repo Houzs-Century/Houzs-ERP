@@ -290,7 +290,7 @@ export function requirePermission(perm: string): MiddlewareHandler<{ Bindings: E
   };
 }
 
-/** Gate for the IT pages (System Health, AI usage). See services/itAccess.ts. */
+/** Gate for the IT pages (Change History, AI Usage, OCR). See services/itAccess.ts. */
 export function requireItPages(): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
     const user = c.get("user");

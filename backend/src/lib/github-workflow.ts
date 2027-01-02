@@ -19,7 +19,7 @@ export async function startGithubWorkflow(env: Env, file: string): Promise<Workf
   return { ok: res.ok, status: res.status };
 }
 
-/** Starts the deploy watchdog. A refusal throws, so System Health shows the job as failed: nothing else
+/** Starts the deploy watchdog. A refusal throws, so IT Support shows the job as failed: nothing else
  *  notices a watchdog that does not start. */
 export async function triggerDeployWatchdog(env: Env): Promise<WorkflowStart> {
   const started = await startGithubWorkflow(env, "deploy-watchdog.yml");

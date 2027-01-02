@@ -38,6 +38,9 @@
       "settings.manage"
     ]
   },
+  "/change-history": {
+    "kind": "itPages"
+  },
   "/change-log": {
     "kind": "perm",
     "any": [

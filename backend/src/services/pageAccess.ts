@@ -642,7 +642,7 @@ export const PAGES: PageDef[] = [
 
   {
     key: "system_health",
-    label: "System Health",
+    label: "System Health (moved to IT Support, not used)",
     partialMeaning: "(not used; full or none)",
     supportsPartial: false,
     backfill: (p) => (isOwner(p) ? "full" : "none"),

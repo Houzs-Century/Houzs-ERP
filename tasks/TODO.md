@@ -76,7 +76,7 @@ One line per open item: what — waiting on — since. Delete the line when it i
 - All-or-nothing stock writes: GRN post (`GRN_POST_MODE`), DO first ship (`DO_SHIP_MODE`), delivery return create / cancel (`DELIVERY_RETURN_MODE`) and purchase return create / cancel (`PURCHASE_RETURN_MODE`) are atomic. A create-as-confirmed DO and a return create still insert the header before the stock transaction (a crash in between = LOADED / RECEIVED / POSTED with no stock; `check-half-done-documents` finds it); return line edits stay best-effort. Delete the `two-step` paths and switches after one clean release — 2026-11-11
 - Last Mile map: draw each lorry's road-shaped line from the kept polyline in scm.lorry_day_routes (today straight lines between stops) — 2026-11-08
 - Fleet Health "Off the road": add and end an out-of-service window from the lorry record (backend has the table; no screen) — 2026-11-08
-- Verify on production: System Health shows "Health report to IT Hub: Last sent" (#5398), and an HC SO with a live PO refuses a direct line edit and offers an amendment (#5444) — 2026-11-09
+- Verify on production: IT Support, System health shows a recent report of Houzs ERP (#5398), and an HC SO with a live PO refuses a direct line edit and offers an amendment (#5444) — 2026-11-09
 - Sister-ERP backlog for the MacBook session: 7 features + 8 recommendations, one PR each (issue #5459) — 2026-11-09
 - Model merge: SIGTWG PINNACLE into SIG TWG PINNACLE (Modular merge); RELAX SLEEP LUXURT / LUXURTY into LUXURY after the PG SERVICE ledger -1 on DUNLOPILLO RELAX SLEEP LUXURTY MATT (K) is costed (retro-cost dry-run 42619497993: not auto-repairable, no open lot) — 2026-11-09
 - Sales Orders list: server-side funnels for the derived columns (PO No., DO No., stock status, payment method, line columns) are on branch `fix/so-list-col-filter` (fa28f14c0), NOT shipped: its first request makes about 740 database calls against the Worker limit of 1,000 — measure on staging and cut the reads before merging — 2026-10-18
@@ -98,9 +98,9 @@ One line per open item: what — waiting on — since. Delete the line when it i
   - Swallowed reads: 723 left in `swallowed-read-baseline.json` after #5656 (slice 1); next slices by user-visible risk
   - Company scope: 31 raw-SQL reads left in `master-read-scope-baseline.json` after #5657 (portal, survey, supplier-portal, sales, finance, delivery-planning, users, venues); owner chose option A, deeper options B/C not started
   - Supplier detail page crash `[route-crash] l is not a function` (/scm/suppliers/:id, 11x, 1 user) and PATCH /api/projects/:id 5xx (3x): need the full message/stack/user agent and the Worker `[onError]` line
-  - Review `integrity-nightly` (job_runs, System Health) daily and act on findings
+  - Review `integrity-nightly` (job_runs, IT Support) daily and act on findings
   - Ask a driver to confirm POD photo upload speed after #5655/#5659 — dev — 2026-11-11
-- Integrity: `integrity-nightly` (00:05 MYT, #5620) first ran 2026-11-11; read its job_runs row in System Health and act on any finding — dev — 2026-11-11
+- Integrity: `integrity-nightly` (00:05 MYT, #5620) first ran 2026-11-11; read its job_runs row in IT Support, System health, Houzs ERP, Timed jobs, and act on any finding — dev — 2026-11-11
 - Company split to keep in mind: company 1 (Houzs) picks/costs by hard binding SO line -> PO line, never by spec bucket; company 2 (2990) tracks stock by variant (`binding-mode.ts`) — dev — 2026-11-11
 
 ## Plans in force

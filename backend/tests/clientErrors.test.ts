@@ -397,6 +397,7 @@ describe("daily screen-crash notice", () => {
     expect(rows).toHaveLength(1);
     expect(JSON.parse(rows[0].target_user_ids)).toEqual([IT_USER]);
     expect(rows[0].body).toContain("45 screen crash(es)");
+    expect(rows[0].body).toContain("loud crash");
     expect(rows[0].body).not.toContain("/scm/delivery-planning");
     expect(rows[0].body.indexOf("/sales")).toBeLessThan(rows[0].body.indexOf("/projects"));
     expect(await mailsWritten()).toBe(0);

@@ -19,7 +19,7 @@ which never leaves the owner.
 **Until setup is done, there is no backup, and the system says so.** While any
 of the settings of Part 1 is missing, the job copies nothing and the nightly
 run FAILS with one line: "the nightly backup is not set up, so no copy of the
-database was stored". System Health shows "Nightly copy of the database" in
+database was stored". IT Support (System health) shows "Nightly copy of the database" in
 red ("Not set up. No copy is stored"), and the report to the IT Hub carries it
 as a critical check. A run started by hand only reports it. Once all settings
 are there, a night that fails or stores nothing is red in the same way.

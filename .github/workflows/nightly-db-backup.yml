@@ -16,7 +16,7 @@ name: Nightly database backup (encrypted, to private R2)
 # NOT SET UP = A FAILED NIGHT. While any of the BACKUP_ secrets below is missing,
 # the `backup` job is skipped, nothing is stored, and the scheduled run FAILS with
 # one line saying so (a run started by hand only reports it). With all of them
-# set, a run that does not store a copy fails. System Health reads the step names
+# set, a run that does not store a copy fails. The ERP health report reads the step names
 # (backend/src/services/githubChecks.ts), so change them in both places.
 #   DATABASE_URL                 existing, the production connection string
 #   BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint host)

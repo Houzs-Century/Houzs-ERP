@@ -7,6 +7,7 @@ import { readJobs, type JobRow } from "./healthMeasures";
 import { usersOnDeskFor } from "./permissionHolders";
 import { postPersonalNotice } from "./personalNotice";
 import { scrubError } from "./serviceHealth";
+import { fmtDateTime } from "../scm/shared/format";
 
 export const JOB_ALERTS_JOB = "job-alerts";
 export const JOB_ALERT_SOURCE = "job_alert";
@@ -42,7 +43,9 @@ export function pickJobAlerts(
 export function jobAlertBody(j: JobRow): string {
   const scrubbed = scrubError(j.last_error);
   const err = scrubbed ? ` Last error: ${scrubbed}` : "";
-  return `${j.reason}.${err} Open IT > System Health > Background jobs for the run log. ` +
+  const good = j.last_good_at ? `Last good run ${fmtDateTime(j.last_good_at)}.` : "No good run in the last 14 days.";
+  return `${j.reason}.${err} ${good} Failed in 24 hours: ${j.failures_24h} of ${j.runs_24h}. ` +
+    `The whole list is in IT Support (support.houzscentury.com), System health, Houzs ERP, Timed jobs. ` +
     `You will hear about this job again only after it has run ok and then failed again.`;
 }
 
