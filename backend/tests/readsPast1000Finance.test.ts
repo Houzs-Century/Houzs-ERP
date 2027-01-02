@@ -5,6 +5,7 @@ import { unbookedPayments } from '../src/acc/payments';
 import { fakeSb, type Row } from '../src/scm/lib/fake-postgrest';
 import { pendingReservations } from '../src/scm/lib/pv-reservations';
 import { classifyPiBackfill } from '../src/scm/routes/accounting-pi-backfill';
+import { readFinanceTodoFacts } from '../src/scm/routes/accounting-todo';
 
 const CO = 1;
 const N = 1_300;
@@ -68,5 +69,18 @@ describe('money reads behind a server that answers at most 1,000 rows', () => {
     if (!r.ok) throw new Error(r.reason);
     expect(r.rows).toHaveLength(N);
     expect(r.totalSen).toBe(N * 100);
+  });
+
+  it('what was done today is asked for from the start of today, not from a page number', async () => {
+    const facts = await readFinanceTodoFacts(capped({
+      payment_vouchers: [
+        { id: 'v-1', company_id: CO, pv_number: 'PV-OLD', payee_name: 'OLD', posted_at: '2026-12-30T04:00:00Z' },
+        { id: 'v-2', company_id: CO, pv_number: 'PV-NEW', payee_name: 'NEW', posted_at: '2026-12-31T04:00:00Z' },
+      ],
+      acc_payment_requests: many(3, (i) => ({ status: 'VOUCHERED', decided_at: i === 0 ? '2026-12-31T04:00:00Z' : '2026-12-01T04:00:00Z' })),
+      acc_official_receipts: many(3, (i) => ({ status: 'FORMAL', issued_at: i === 0 ? '2026-12-31T04:00:00Z' : '2026-12-01T04:00:00Z' })),
+    }), CO, '2026-12-31', 'page');
+    expect(facts.problems.filter((p) => p.startsWith('what was done today'))).toEqual([]);
+    expect(facts.done.map((d) => d.text).sort()).toEqual(['1 official receipt went formal', 'Made 1 payment request into vouchers', 'Posted NEW']);
   });
 });

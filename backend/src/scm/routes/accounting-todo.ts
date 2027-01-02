@@ -273,8 +273,8 @@ async function readOverdue(sb: any, companyId: number, today: string): Promise<R
 
 async function readDone(sb: any, companyId: number, today: string, cards: CardFacts | null, bank: BankFacts | null): Promise<Read<TodoDone[]>> {
   const from = dayStart(today);
-  const pvStep = (col: string) => readAll((from, to) => sb.from('payment_vouchers').select('id, pv_number, payee_name, checked_at, approved_at, posted_at')
-    .eq('company_id', companyId).gte(col, from).order('id').range(from, to));
+  const pvStep = (col: string) => readAll((lo, hi) => sb.from('payment_vouchers').select('id, pv_number, payee_name, checked_at, approved_at, posted_at')
+    .eq('company_id', companyId).gte(col, from).order('id').range(lo, hi));
   const [confirmed, decided, checkedPv, approvedPv, postedPv, requests, receipts] = await Promise.all([
     paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_settlement_rows')
       .select('id, acquirer_code, posted_je_no, confirmed_at').eq('company_id', companyId).gte('confirmed_at', from).order('id').range(lo, hi)),
@@ -282,8 +282,8 @@ async function readDone(sb: any, companyId: number, today: string, cards: CardFa
       .select('id, statement_id, state, posted_je_no, updated_at').eq('company_id', companyId).in('state', ['POSTED', 'IGNORED'])
       .gte('updated_at', from).order('id').range(lo, hi)),
     pvStep('checked_at'), pvStep('approved_at'), pvStep('posted_at'),
-    readAll((from, to) => sb.from('acc_payment_requests').select('id, decided_at').eq('company_id', companyId).eq('status', 'VOUCHERED').gte('decided_at', from).order('id').range(from, to)),
-    readAll((from, to) => sb.from('acc_official_receipts').select('id, issued_at').eq('company_id', companyId).eq('status', 'FORMAL').gte('issued_at', from).order('id').range(from, to)),
+    readAll((lo, hi) => sb.from('acc_payment_requests').select('id, decided_at').eq('company_id', companyId).eq('status', 'VOUCHERED').gte('decided_at', from).order('id').range(lo, hi)),
+    readAll((lo, hi) => sb.from('acc_official_receipts').select('id, issued_at').eq('company_id', companyId).eq('status', 'FORMAL').gte('issued_at', from).order('id').range(lo, hi)),
   ]);
   const bad = [confirmed, decided, checkedPv, approvedPv, postedPv, requests, receipts].find((r) => r.error);
   if (bad?.error) return fail('what was done today', bad.error.message);
