@@ -264,6 +264,12 @@ const splitPricesOf = (prices: SofaModulePriceBook, tier: SofaPriceTier | null):
  *  and for a sofa its Model's module prices at the line's seat size. */
 export type SellingBasis = { prices: SofaModulePriceBook | null; tier: SofaPriceTier | null };
 
+/** What a typed special order (Custom / other) adds to one unit: whole RM, never less than 0. */
+export function typedChargeSen(variants: { extraAddonAmountRM?: unknown } | null | undefined): number {
+  const raw = Number(variants?.extraAddonAmountRM ?? 0);
+  return (Number.isFinite(raw) ? Math.max(0, Math.round(raw)) : 0) * 100;
+}
+
 /** Pure mapper from a (product, fabric, variants) snapshot to the
  *  breakdown + DB column values. Used by tests + the route helpers below
  *  so the math path is verifiable without Supabase. */
@@ -391,8 +397,7 @@ export function recomputeFromSnapshot(
      extra add-on note is appended AFTER this sort below, so it trails the picks. */
   pickedSpecials.sort((a, b) => compareSpecialLabels(a.description, b.description));
 
-  const rawExtra = Number(variants.extraAddonAmountRM ?? 0);
-  const extraSen = (Number.isFinite(rawExtra) ? Math.max(0, Math.round(rawExtra)) : 0) * 100;
+  const extraSen = typedChargeSen(variants);
 
   const noteText = typeof variants.extraAddonNote === 'string' ? variants.extraAddonNote.trim() : '';
   if (noteText || extraSen > 0) {

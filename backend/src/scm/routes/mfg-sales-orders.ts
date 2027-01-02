@@ -184,6 +184,7 @@ import {
   recomputeFromSnapshot,
   erpLineTrust,
   unitAfterLineEdit,
+  typedChargeSen,
   loadProductByCode,
   loadProductsByCodes,
   loadFabricByCode,
@@ -6414,13 +6415,31 @@ mfgSalesOrders.delete('/:docNo/items/:itemId', async (c) => {
 });
 
 
+const TBC_TYPED_ORDER_KEYS = ['extraAddonNote', 'extraAddonAmountRM'] as const;
 const TBC_VARIANT_KEYS = [
   'fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex',
   'sofaLegHeight',
   'gap', 'gapLabel', 'legHeight', 'legHeightLabel', 'divanHeight', 'divanHeightLabel',
   'specials', 'specialIds', 'specialLabels', 'specialChoices',
+  ...TBC_TYPED_ORDER_KEYS,
 ] as const;
 const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight'] as const;
+
+function typedSpecialOrderRefusal(
+  line: { item_code: string; item_group?: unknown; variants?: unknown },
+  sentChargeRM: unknown,
+  next: Record<string, unknown>,
+): Record<string, unknown> | null {
+  const chargeRM = Number(sentChargeRM ?? 0);
+  if (!Number.isInteger(chargeRM) || chargeRM < 0) {
+    return { error: 'extra_addon_amount_invalid', reason: 'The extra charge must be in whole RM.', itemCode: line.item_code };
+  }
+  const staysFree = isFreeItemLine(line.variants) || isStoredIncludedSofaAccessory(line);
+  if (staysFree && typedChargeSen(next) > typedChargeSen(line.variants as Record<string, unknown> | null)) {
+    return { error: 'extra_addon_on_free_line', reason: 'This item is free on this order, so it cannot carry a charge. Put the charge on the item it came with.', itemCode: line.item_code };
+  }
+  return unexplainedExtraAddonResponse(next, line.item_code);
+}
 
 // The POS's name for a sofa's leg, to the line's own (docs/modules/sales-order.md). null clears it.
 const sofaLegAsStored = (variants: Record<string, unknown>): Record<string, unknown> => {
@@ -6463,7 +6482,9 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   if (prev.cancelled) return c.json({ error: 'line_cancelled' }, 409);
   const asStored = (v: Record<string, unknown>) => (String(prev.item_group) === 'sofa' ? sofaLegAsStored(v) : v);
   const prevVariants = asStored(prev.variants ?? {});
-  const patch = asStored(sent);
+  const patch: Record<string, unknown> = { ...asStored(sent), ...('extraAddonAmountRM' in sent ? { extraAddonAmountRM: Number(sent.extraAddonAmountRM) || null } : {}) };
+  const typedOrderChanged = TBC_TYPED_ORDER_KEYS.some((k) => k in patch);
+  const typedOrderOf = (v: Record<string, unknown> | null) => JSON.stringify([String(v?.extraAddonNote ?? '').trim(), typedChargeSen(v)]);
 
   const nextVariants: Record<string, unknown> = { ...prevVariants };
   for (const [k, v] of Object.entries(patch)) {
@@ -6474,6 +6495,8 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       nextVariants[k] = v;
     }
   }
+  const typedOrderRefused = typedOrderChanged ? typedSpecialOrderRefusal(prev, sent.extraAddonAmountRM, nextVariants) : null;
+  if (typedOrderRefused) return c.json(typedOrderRefused, 422);
 
   {
     const { product, model, lookupError } = await loadProductAndModel(sb, prev.item_code, activeCompanyId(c));
@@ -6561,7 +6584,8 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       ? await bedframeFabricChange(sb, c, { itemCode: prev.item_code, product: prodLite, before: prevVariants, after: nextVariants })
       : null;
   if (fabricChange && !fabricChange.ok && !isFreeItemGrandfathered) return c.json(fabricChange.refusal, 409);
-  const buildDeltaSen = fabricChange?.ok && !isFreeItemGrandfathered ? fabricChange.deltaSen : 0;
+  const buildDeltaSen = isFreeItemGrandfathered ? 0
+    : (fabricChange?.ok ? fabricChange.deltaSen : 0) + typedChargeSen(nextVariants) - typedChargeSen(prevVariants);
   const asSold = (v: Record<string, unknown>) => (fabricChange?.ok ? withSoldTier(category, v, fabricChange.soldAt) : v);
   const buildUnitById = new Map<string, number>();
   if (buildDeltaSen !== 0 && buildRows.length > 1) {
@@ -6618,7 +6642,8 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
     for (const row of ((rows ?? []) as Array<{ id: string; variants: Record<string, unknown> | null }>)) {
       if (row.id === itemId) continue;
       const merged: Record<string, unknown> = { ...sofaLegAsStored(row.variants ?? {}) };
-      for (const k of TBC_BUILD_SHARED_KEYS) {
+      const followsTypedOrder = typedOrderChanged && typedOrderOf(row.variants) === typedOrderOf(prev.variants);
+      for (const k of [...TBC_BUILD_SHARED_KEYS, ...(followsTypedOrder ? TBC_TYPED_ORDER_KEYS : [])]) {
         if (!(k in patch)) continue;
         const v = patch[k];
         if (v === null || v === '') delete merged[k]; else merged[k] = v;
@@ -6628,6 +6653,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
         variants: asSold(merged),
         description2: buildVariantSummary('sofa', merged) || null,
+        ...(followsTypedOrder ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
         ...(moved ? {
           unit_price_sen: buildUnitById.get(moved.id)!,
           total_sen: movedTotal,
