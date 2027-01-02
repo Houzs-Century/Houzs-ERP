@@ -1254,13 +1254,14 @@ export const SUPPLY_SCREENS: ScreenPage[] = [
   {
     path: "/scm/driver-problems",
     title: "Delivery Problems",
-    purpose: "Deliveries a driver pressed Problem on, and complaints reported after delivery. With the delivery to invoice switch on, a Problem holds the order's sales invoice until Operation decides here.",
+    purpose: "Deliveries a driver pressed Problem on, complaints reported after delivery, and deliveries whose day passed with nobody pressing Delivered. With the delivery to invoice switch on, a Problem holds the order's sales invoice until Operation decides here.",
     sidebar: `${SB_TR} > Delivery Problems`,
     gate: { kind: "scm", area: "scm.sales.delivery" },
     keywords: ["driver problem", "delivery problem", "not delivered", "count as delivered", "reschedule", "司机问题", "送货问题", "masalah penghantaran"],
-    sections: ["Delivered without a photo"],
+    sections: ["Day passed, not marked delivered", "Delivered without a photo"],
     tabs: ["To decide", "Decided"],
     actions: [
+      act("Delivered or Problem", "button", "Opens a delivery nobody pressed Delivered on: give the day it was delivered and at least one photo, or press Problem. The order's sales invoice follows, dated that day, once the whole order is delivered.", "Delivery Orders edit access (scm.sales.delivery)", "marks the delivery order delivered and may raise the order's sales invoice"),
       act("Problem reasons", "link", "Opens Delivery to Invoice, where Operation keeps the reasons a driver ticks on pressing Problem.", "Operation and Purchasing edit the reasons (scm.config.write); others see them read-only"),
       act("Count as delivered", "button", "Marks the delivery delivered on the day the driver reported; the order's sales invoice follows.", PROBLEMS, "marks the delivery order delivered and may raise the order's sales invoice"),
       act("Open service case", "button", "Opens the New Service Case form filled from the report, to check and tick the item; the case exists only after Create Case, and completing it counts the delivery delivered.", "Service case create or write permission", "creates a service case once Create Case is pressed"),

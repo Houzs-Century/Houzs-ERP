@@ -13,10 +13,13 @@ import {
 import {
   activeProblemReasons, DEFAULT_PROBLEM_REASONS, invalidateDeliveryProblems, useDoProblemFlow, type ProblemReasonView,
 } from "../../vendor/scm/lib/delivery-problem-queries";
+import { fmtDate } from "@2990s/shared";
 import { todayMyt } from "../../vendor/scm/lib/dates";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { useConfirm } from "../../vendor/scm/components/ConfirmDialog";
 import { writeFailed } from "../../vendor/scm/lib/mutation-error";
+import { useDeliveredOn } from "../../vendor/scm/lib/use-delivered-on";
+import { DeliveredOnField } from "../DeliveredOnField";
 import { FieldPhotos } from "../FieldPhotos";
 import type { DoPodFields } from "../../pages/scm-v2/DoProofOfDeliveryCard";
 
@@ -44,6 +47,7 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
   const flowQ = useDoProblemFlow(onRoad ? h.id : null);
   const flow = onRoad && flowQ.data?.activeToday === true ? flowQ.data : null;
   const failReasons = flowQ.data?.reasons.length ? flowQ.data.reasons : DEFAULT_PROBLEM_REASONS;
+  const on = useDeliveredOn(onRoad ? flowQ : null);
   const issuesQ = useDoDeliveryIssues(flow ? h.id : null);
   const awaitingOperation = flow !== null && (issuesQ.data ?? []).some(issueAwaitsOperation);
 
@@ -65,12 +69,13 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
           method: "POST", body: JSON.stringify({ photoKeys: gate.keys }),
         });
       } else {
-        await deliver.mutateAsync({ id: h.id, status: "DELIVERED", evidence: { podKey: gate.keys[0], podKeys: gate.keys } });
+        await deliver.mutateAsync({ id: h.id, status: "DELIVERED", evidence: { podKey: gate.keys[0], podKeys: gate.keys, deliveredOn: on.send } });
       }
       picked.clear();
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["mfg-delivery-order-detail", h.id] }),
         qc.invalidateQueries({ queryKey: ["fleet-do-pod", h.id] }),
+        invalidateDeliveryProblems(qc),
       ]);
     } catch (e) {
       setError((e as Error).message || "Could not save. The photos are uploaded; try again.");
@@ -96,10 +101,12 @@ export function DoPodUpload({ h }: { h: DoPodFields }) {
           Delivered needs at least 1 photo. If the delivery did not go through, press Problem: Operation decides what happens next.
         </div>
       )}
+      {on.box && <div className="my-3"><DeliveredOnField on={on} disabled={busy} /></div>}
       <FieldPhotos api={picked} disabled={busy} title="Photos" />
-      <button type="button" disabled={busy || !picked.photos.length} onClick={save}
+      <button type="button" disabled={busy || !picked.photos.length || on.waiting || on.error !== null} onClick={save}
         className="mt-2 w-full rounded-md bg-accent py-2 text-[13px] font-semibold text-white disabled:opacity-50">
-        {busy ? "Saving…" : delivered ? `Add ${picked.photos.length || ""} photo${picked.photos.length === 1 ? "" : "s"}` : "Mark delivered with these photos"}
+        {busy ? "Saving…" : delivered ? `Add ${picked.photos.length || ""} photo${picked.photos.length === 1 ? "" : "s"}`
+          : on.box && on.day && on.day !== on.box.max ? `Mark delivered on ${fmtDate(on.day)} with these photos` : "Mark delivered with these photos"}
       </button>
       {error && <div className="mt-2 text-[12.5px] text-red-600 dark:text-red-300">{error}</div>}
       {onRoad && !problemOpen && (

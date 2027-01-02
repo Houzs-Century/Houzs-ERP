@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { orderLineIdentity } from "@2990s/shared";
+import { fmtDate, orderLineIdentity } from "@2990s/shared";
 import { invalidateDoShared, invalidateInventoryShared, invalidateSoShared } from "./sharedInvalidate";
 import {
   useMfgDeliveryOrderDetail,
@@ -11,16 +11,20 @@ import {
 import { fieldPhotoContext, uploadFieldPhoto } from "../vendor/scm/lib/slip";
 import { serverFieldPhotoRestore, useFieldPhotos } from "../lib/fieldPhotos";
 import { CREW_STOP_POLL_MS } from "../vendor/scm/lib/crew-stop-photos";
+import { DeliveredOnField } from "../components/DeliveredOnField";
 import { FieldPhotos } from "../components/FieldPhotos";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useAuth } from "../auth/AuthContext";
 import { canOperateDeliveryOrders, canDriverCompleteDelivery } from "../auth/salesAccess";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
 import {
-  deliveryIssueDraftError, invalidateDeliveryIssues, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues, useRunDeliveryIssues,
+  deliveryIssueDraftError, issueAwaitsOperation, reportDoDeliveryIssue, useDoDeliveryIssues, useRunDeliveryIssues,
   type DeliveryIssueDraft,
 } from "../vendor/scm/lib/delivery-issue-queries";
-import { DEFAULT_PROBLEM_REASONS, useDoProblemFlow, type DoProblemFlowView, type ProblemReasonView } from "../vendor/scm/lib/delivery-problem-queries";
+import {
+  DEFAULT_PROBLEM_REASONS, invalidateDeliveryProblems, useDoProblemFlow, type DoProblemFlowView, type ProblemReasonView,
+} from "../vendor/scm/lib/delivery-problem-queries";
+import { useDeliveredOn } from "../vendor/scm/lib/use-delivered-on";
 import { DeliveryIssueForm, MobileDeliveryIssues, EMPTY_ISSUE_DRAFT } from "./DeliveryIssueForm";
 import "./mobile.css";
 
@@ -127,6 +131,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pressed, setPressed] = useState(false);
   const [issueOn, setIssueOn] = useState(false);
   const [failOn, setFailOn] = useState(false);
   const [issueDraft, setIssueDraft] = useState<DeliveryIssueDraft>(EMPTY_ISSUE_DRAFT);
@@ -142,22 +147,23 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
 
   const delivered = h ? isDelivered(h.status) : false;
   const cancelled = h ? isCancelled(h.status) : false;
+  const on = useDeliveredOn(canOperate && !delivered && !cancelled ? officeFlowQ : null);
   const unsent = hasSignature || deliveredCount > 0 || photos.photos.some((p) => p.status !== "done");
   useUnsavedWork(!delivered && unsent);
 
+  /* Every job closes with a photo (owner, 2026-10-07: 每个 Job 都必须上传 POD).
+     The customer signs the paper delivery note for now, so a photo of that
+     signed note is the POD; the on-screen signature stays optional. */
+  const gate = photos.gate(flowOn ? "Delivered needs at least 1 photo." : "Take a POD photo first - a photo of the signed delivery note is fine.");
+  const missing = gate.ok ? on.error ?? (issueOn ? deliveryIssueDraftError(issueDraft, formReasons) : null) : gate.reason;
+  const shownError = actionError ?? (pressed ? missing : null);
+
   const confirmDelivered = async () => {
     if (busy || !doId || !h || !canComplete) return;
-    /* Every job closes with a photo (owner, 2026-10-07: 每个 Job 都必须上传 POD).
-       The customer signs the paper delivery note for now, so a photo of that
-       signed note is the POD; the on-screen signature stays optional. */
-    const gate = photos.gate(flowOn ? "Delivered needs at least 1 photo." : "Take a POD photo first - a photo of the signed delivery note is fine.");
-    if (!gate.ok) {
-      setActionError(gate.reason);
-      return;
-    }
-    const issueError = issueOn ? deliveryIssueDraftError(issueDraft, formReasons) : null;
-    if (issueError) { setActionError(issueError); return; }
-    const notes: string[] = [];
+    setPressed(true);
+    setActionError(null);
+    if (!gate.ok || missing) return;
+    const notes: string[] = on.send ? [`Delivered on ${fmtDate(on.send)}.`] : [];
     if (deliveredCount < items.length) {
       notes.push(`Only ${deliveredCount} of ${items.length} items are ticked.`);
     }
@@ -168,7 +174,6 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       body: notes.length ? notes.join(" ") : undefined,
       confirmLabel: "Confirm delivered",
     }))) return;
-    setActionError(null);
     setBusy(true);
     try {
       const podKeys = gate.keys;
@@ -184,6 +189,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
           signatureData: sig || undefined,
           podKey,
           podKeys,
+          deliveredOn: on.send,
           ...(gps ? { podLat: gps.lat, podLng: gps.lng, podAccuracyM: gps.accuracyM ?? undefined, podLocatedAt: gps.atIso } : {}),
         },
       });
@@ -191,6 +197,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       invalidateDoShared(qc);
       invalidateInventoryShared(qc);
       invalidateSoShared(qc);
+      void invalidateDeliveryProblems(qc);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Something went wrong. Please try again.");
       invalidateDoShared(qc);
@@ -212,7 +219,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       setIssueDraft(EMPTY_ISSUE_DRAFT);
       setIssueOn(false);
       setFailOn(false);
-      await invalidateDeliveryIssues(qc);
+      await invalidateDeliveryProblems(qc);
       return true;
     } catch (e) {
       setActionError(`${failPrefix}: ${e instanceof Error ? e.message : "please try again"}.`);
@@ -248,7 +255,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
     if (sent) onDone?.();
   };
   const problemOpen = failOn && !delivered && !cancelled && canComplete;
-  const openFail = () => { setFailOn(true); setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); };
+  const openFail = () => { setFailOn(true); setIssueOn(false); setIssueDraft(EMPTY_ISSUE_DRAFT); setActionError(null); setPressed(false); };
 
   const captureGps = () => {
     if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -284,7 +291,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
       <header className="hdr">
         <div className="hdr-row">
           <button className="back" onClick={onBack}>
-            <span className="chev">‹</span> Delivery Orders
+            <span className="chev">‹</span> Back
           </button>
           <span className={`badge ${pillClass}`}>{pillLabel}</span>
         </div>
@@ -357,6 +364,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
               }) : <div style={{ fontSize: 11.5, color: "var(--mut2)", padding: "9px 2px" }}>No items on this delivery.</div>}
             </div>
 
+            {on.box && <div style={{ margin: "18px 0 0" }}><DeliveredOnField on={on} disabled={busy} /></div>}
             <div style={{ margin: "18px 0 0" }}>
               <FieldPhotos api={photos} disabled={busy || delivered} title="Delivery photos" />
             </div>
@@ -412,13 +420,12 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
                 </div>
               )
             )}
-
-            {actionError && <div style={{ marginTop: 14, fontSize: 11.5, color: "var(--red)", textAlign: "center" }}>{actionError}</div>}
           </>
         )}
       </div>
 
       <footer className="actbar">
+        {shownError && <div role="alert" style={{ marginBottom: 8, fontSize: 11.5, color: "var(--red)", textAlign: "center" }}>{shownError}</div>}
         {!loading && !notFound && !loadError && h && !delivered && !cancelled && canComplete && flowOn && awaitingOperation && (
           <div data-testid="pod-awaiting-operation" style={{ textAlign: "center", fontSize: 11.5, color: "var(--red)", padding: 6, fontWeight: 700 }}>
             Problem sent to Operation. Operation decides what happens next.
@@ -434,7 +441,7 @@ export function MobilePOD({ docNo, companyCode = null, onBack, onDone }: { docNo
             </div>
           ) : (
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="btn" disabled={busy} onClick={() => { void confirmDelivered(); }} style={{ flex: 2, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
+              <button type="button" className="btn" disabled={busy || on.waiting} onClick={() => { void confirmDelivered(); }} style={{ flex: 2, opacity: busy ? 0.6 : 1, cursor: busy ? "default" : "pointer" }}>
                 {busy ? "Working…" : flowOn ? "Delivered" : issueOn ? "Confirm delivered with issue →" : "Confirm delivered →"}
               </button>
               <button type="button" className="btn" disabled={busy} onClick={openFail} style={{ flex: 1, background: "#b23a3a", opacity: busy ? 0.6 : 1 }}>

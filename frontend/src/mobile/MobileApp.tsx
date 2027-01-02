@@ -142,7 +142,7 @@ type Screen =
   /* DIRECT create for PO / GRN / PI (owner 2026-09-12: create directly, not
      only by converting). Entered from that module list's "+"; returns to it. */
   | { t: "purchase-doc-new"; key: string; title: string; kind: PurchaseDocKind }
-  | { t: "pod"; docNo: string; companyCode?: string | null; from?: "delivery-planning" | "delivery-planning-driver" }
+  | { t: "pod"; docNo: string; companyCode?: string | null; from?: "delivery-planning" | "delivery-planning-driver" | "driver-problems" }
   | { t: "mileage-capture" }
   /* Punch In / Out (HC-0125) — the employee's own clock; phone-only path. */
   | { t: "punch"; view?: "leave" | "fix" | "ot"; focusId?: number; fromInbox?: true }
@@ -812,7 +812,7 @@ function MobileAppInner() {
     const mayRead = can("*") || can("scm.venture_portal.read") || can("settings.manage");
     overlay = !mayRead ? <TabLocked title="Venture Portal Feed" /> : <MobileVenturePortalFeed onBack={back} />;
   }
-  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} />;
+  else if (screen.t === "driver-problems") overlay = <MobileDriverProblems view={screen.view ?? "open"} focusId={screen.focusId ?? null} onView={(view) => setScreen({ ...screen, view })} onBack={back} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} onOpenCase={canService ? openCaseFrom("Delivery Problems") : null} onOpenPod={(docNo) => setScreen({ t: "pod", docNo, from: "driver-problems" })} />;
   else if (screen.t === "new-so") overlay = <MobileNewSO mode={screen.mode} docNo={screen.docNo} scanPrefill={screen.scanPrefill} convertFrom={screen.convertFrom} loaner={screen.loaner} openAddLine={screen.addLine === true} onBack={back} onSaved={(d) => setScreen({ t: "so-detail", docNo: d })} />;
   else if (screen.t === "scan") overlay = <MobileScan onBack={back} onDrafted={onScanDrafted} onOpenSo={(docNo) => setScreen({ t: "so-detail", docNo })} />;
   else if (screen.t === "scan-pi") overlay = <MobileScanInvoice onBack={back} onOpenPi={() => setScreen({ t: "module", key: "purchase-invoices", title: "Purchase Invoices" })} />;
@@ -971,8 +971,9 @@ function MobileAppInner() {
       setScreen(fromDriver
         ? { t: "delivery-planning-driver", completedDoNumber }
         : { t: "delivery-planning", completedDoNumber });
-    const leavePod = fromSheet ? () => toSheet(null) : back;
-    const donePod = fromSheet ? () => toSheet(screen.docNo) : back;
+    const backToList = screen.from === "driver-problems" ? () => setScreen({ t: "driver-problems" }) : back;
+    const leavePod = fromSheet ? () => toSheet(null) : backToList;
+    const donePod = fromSheet ? () => toSheet(screen.docNo) : backToList;
     overlay = <MobilePOD docNo={screen.docNo} companyCode={screen.companyCode ?? null} onBack={leavePod} onDone={donePod} />;
   }
   else if (screen.t === "mileage-capture") overlay = <MobileMileageCapture onBack={back} />;

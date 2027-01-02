@@ -284,6 +284,7 @@ export const useConvertSoToDoDraft = () => {
   });
 };
 
+/** What goes with Delivered. `deliveredOn` = the day the office gives; null = today (the driver at the door). */
 export type DoDeliveryEvidence = {
   signatureData?: string;
   podKey?: string;
@@ -292,6 +293,7 @@ export type DoDeliveryEvidence = {
   podLng?: number;
   podAccuracyM?: number;
   podLocatedAt?: string;
+  deliveredOn: string | null;
 };
 
 export const useUpdateMfgDeliveryOrderStatus = () => {
