@@ -13,7 +13,7 @@ import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
 import { minToHhmm } from "../../vendor/shared/hr-pay-rules";
 import { Field, Pill, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
-import { useToday } from "../../hooks/useToday";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 type OtStatus = "PENDING" | "CONFIRMED" | "REJECTED";
 type OtClaim = {
@@ -48,8 +48,8 @@ export function OvertimeTab() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const thisMonth = useToday().slice(0, 7);
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : thisMonth;
+  const opened = useOpenedOn(useToday().slice(0, 7));
+  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : opened;
   const q = useQuery<OtAdmin>(["attendance-ot-admin", period], () => api.get<OtAdmin>(`/api/attendance/ot/admin?month=${period}`), [period], { keepPreviousData: true });
   const [emp, setEmp] = useState("");
   const [status, setStatus] = useState<"" | OtStatus>("");
@@ -60,7 +60,7 @@ export function OvertimeTab() {
     setParams(
       (x) => {
         const n = new URLSearchParams(x);
-        if (next === thisMonth) n.delete("period"); else n.set("period", next);
+        if (next === opened) n.delete("period"); else n.set("period", next);
         return n;
       },
       { replace: true },

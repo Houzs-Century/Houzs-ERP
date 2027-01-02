@@ -38,7 +38,7 @@ import { DailyBankClose } from './DailyBankClose';
 import { DailyBankCashbook } from './DailyBankCashbook';
 import { DailyBankImageModal, DailyBankPrintModal } from './DailyBankPrint';
 import css from './DailyBank.module.css';
-import { useToday } from "../../hooks/useToday";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -64,7 +64,8 @@ function useDailyBankAddress(book: Book) {
   const view: DailyBankView = known(rawView) ? rawView : 'board';
   const dayParam = params.get('date');
   const today = useToday();
-  const date = isDay(dayParam) ? dayParam : today;
+  const opened = useOpenedOn(today);
+  const date = isDay(dayParam) ? dayParam : opened;
   const setParam = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) { if (v == null) next.delete(k); else next.set(k, v); }
@@ -79,7 +80,7 @@ function useDailyBankAddress(book: Book) {
     date,
     today,
     setView: (v: DailyBankView) => setParam({ view: v }),
-    setDate: (d: string) => setParam({ date: d === today ? null : d }),
+    setDate: (d: string) => setParam({ date: d === opened ? null : d }),
   };
 }
 

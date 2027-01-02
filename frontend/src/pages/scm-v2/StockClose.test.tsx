@@ -1,6 +1,6 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 type RunOpts = { onSuccess?: (r: { outcome: { action: string; valueSen?: number } }) => void };
@@ -13,14 +13,16 @@ const run = (over: Record<string, unknown>) => ({
   month: '2026-10', trigger: 'cron', stock_value_sen: 7_301_432, je_no: null, rev_je_no: null, note: null, ...over,
 });
 
+const book = { defaultMonth: '2026-10' };
 vi.mock('./accounting-phase1-queries', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useStockClose: () => ({
+    refetch: () => { book.defaultMonth = '2026-11'; },
     isLoading: false, isError: false,
     data: {
       liveValueSen: 8_000_000,
       liveBuckets: { customer: 5_000_000, display: 2_000_000, service: 600_000, showroom: 400_000, others: 0 },
-      defaultMonth: '2026-10',
+      defaultMonth: book.defaultMonth,
       sweepMonths: ['2026-10', '2026-09'],
       runs: [
         run({ ran_at: '2026-11-02T16:05:00Z', action: 'unchanged', je_no: '2990-JE-2610-0388', rev_je_no: '2990-JE-2611-0002' }),
@@ -45,6 +47,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-03T04:00:00Z'));
   runMutate.mockClear();
+  book.defaultMonth = '2026-10';
   Object.assign(runState, { isPending: false, isError: false, error: null });
 });
 afterEach(() => vi.useRealTimers());
@@ -136,5 +139,18 @@ describe('Books › Stock close', () => {
     Object.assign(runState, { isError: true, error: { message: 'May 2026 is locked.' } });
     renderPage();
     expect(screen.getByText('May 2026 is locked.')).toBeTruthy();
+  });
+
+  test('left open over midnight, Run now still runs the month on the screen', () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T15:59:30Z'));
+    const page = <MemoryRouter initialEntries={['/scm/accounting?tab=close']}><StockCloseTab /></MemoryRouter>;
+    const { rerender } = render(page);
+    act(() => { vi.advanceTimersByTime(90_000); });
+    expect(book.defaultMonth).toBe('2026-11');
+    rerender(<MemoryRouter initialEntries={['/scm/accounting?tab=close']}><StockCloseTab /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: /Run now/ }));
+    expect(runMutate.mock.calls[0]![0]).toEqual({ month: '2026-10' });
   });
 });

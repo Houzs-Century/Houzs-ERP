@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DAY_CHECK_MS, useFollowing, useOnNewDay, useToday } from "./useToday";
+import { DAY_CHECK_MS, useFollowing, useOnNewDay, useOpenedOn, useToday } from "./useToday";
 
 const LAST_MINUTE_OF_2026 = new Date("2026-12-31T15:59:30Z");
 let hidden = false;
@@ -41,6 +41,14 @@ describe("useToday over New Year in Malaysia", () => {
     expect(vi.getTimerCount()).toBe(1);
     b.unmount();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("useOpenedOn", () => {
+  it("stays on December over midnight", () => {
+    const { result } = renderHook(() => useOpenedOn(useToday().slice(0, 7)));
+    wait(60_000);
+    expect(result.current).toBe("2026-12");
   });
 });
 

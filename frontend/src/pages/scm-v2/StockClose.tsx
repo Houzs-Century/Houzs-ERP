@@ -88,7 +88,6 @@ export const StockCloseTab = () => {
   const [other, setOther] = useState('');
   const [filter, setFilter] = useState<RunFilter>('all');
   const today = useToday();
-  useOnNewDay(today, () => void q.refetch());
 
   const data = q.data;
   const runs = useMemo(() => data?.runs ?? [], [data]);
@@ -102,6 +101,7 @@ export const StockCloseTab = () => {
     return [...sweep, ...rest];
   }, [data, runs, months]);
   const selected = picked || data?.defaultMonth || '';
+  useOnNewDay(today, () => { setPicked(selected); void q.refetch(); });
   const month = selected === OTHER_MONTH ? other : selected;
 
   const run = () => {

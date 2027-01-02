@@ -66,7 +66,7 @@ import {
 import { useDebtorReceiptSteps, type DebtorStepRow } from './money-in/useDebtorReceiptSteps';
 import { useMoneyInGates } from './money-in/moneyInGates';
 import ui from './MoneyIn.module.css';
-import { useToday } from '../../hooks/useToday';
+import { useOpenedOn, useToday } from '../../hooks/useToday';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'Something went wrong.');
 const DIVIDER: MenuItem = { label: '', onClick: () => undefined, divider: true };
@@ -85,10 +85,11 @@ export const Receipts = () => {
   const canCancel = can('scm.payment_voucher.cancel');
 
   const now = useToday().slice(0, 7);
+  const opened = useOpenedOn(now);
   const kind = readKind(params.get('kind'));
   const chip = readChip(kind, params.get('status'));
   const rawMonth = params.get('month');
-  const month = rawMonth === 'all' ? '' : rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : now;
+  const month = rawMonth === 'all' ? '' : rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : opened;
   const form = params.get('form');
   const setUrl = (patch: Record<string, string | null>, push = false) => setParams((prev) => {
     const next = new URLSearchParams(prev);
@@ -390,7 +391,7 @@ export const Receipts = () => {
           )}
           <span className={ui.grow} />
           <MonthNav month={month} thisMonth={now} shift={shiftMonth}
-            onChange={(m) => { setUrl({ month: m === now ? null : m || 'all' }); setTicked(new Set()); }} />
+            onChange={(m) => { setUrl({ month: m === opened ? null : m || 'all' }); setTicked(new Set()); }} />
           <SearchBox value={q} onChange={(v) => { setQ(v); setTicked(new Set()); }} placeholder="Find a receipt · no., payer, order, amount" />
         </div>
         {chips.length > 0 && (

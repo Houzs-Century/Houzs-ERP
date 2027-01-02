@@ -11,7 +11,7 @@ import { errText } from "../pos-admin/posAdminUi";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { Tag } from "./HrTablePage";
 import { HR, useHourDeductions, useLaborCost, type HourDeduction, type LaborCostResponse } from "./hrApi";
-import { useToday } from "../../hooks/useToday";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const h2 = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-MY");
@@ -31,8 +31,9 @@ export function LaborCostTab() {
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
   const today = useToday();
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
-  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); if (p === today.slice(0, 7)) n.delete("period"); else n.set("period", p); return n; }, { replace: true });
+  const opened = useOpenedOn(today.slice(0, 7));
+  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : opened;
+  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); if (p === opened) n.delete("period"); else n.set("period", p); return n; }, { replace: true });
   const to = lastDay(period) < today ? lastDay(period) : today;
   const cost = useLaborCost(`${period}-01`, to < `${period}-01` ? `${period}-01` : to);
   const docks = useHourDeductions(period);

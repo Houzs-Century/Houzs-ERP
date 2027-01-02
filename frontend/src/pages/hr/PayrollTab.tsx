@@ -25,7 +25,7 @@ import { absenceLateReasons, absenceLateSen } from "./absenceLate";
 import { LateDaysSection } from "./LateDaysSection";
 import { otDayHours, otDayKind, otMultiplierRows } from "./otDetail";
 import { generatePayslipPdf } from "./payslipPdf";
-import { useToday } from "../../hooks/useToday";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const h2 = (n: number) => String(Math.round(n * 100) / 100);
 type PRow = Payslip & { id: number };
@@ -40,8 +40,9 @@ export function PayrollTab() {
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
   const today = useToday();
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
-  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); if (p === today.slice(0, 7)) n.delete("period"); else n.set("period", p); return n; }, { replace: true });
+  const opened = useOpenedOn(today.slice(0, 7));
+  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : opened;
+  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); if (p === opened) n.delete("period"); else n.set("period", p); return n; }, { replace: true });
   const q = usePayroll(period);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Payslip | null>(null);

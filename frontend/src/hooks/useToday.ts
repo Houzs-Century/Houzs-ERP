@@ -48,6 +48,13 @@ export function useFollowing(current: string): [string, (next: string) => void] 
   return [picked ?? current, set];
 }
 
+/** The day or month this page opened on. For a page that pays, posts, locks or
+ *  takes typed figures: it stays there over midnight until the person moves it. */
+export function useOpenedOn(current: string): string {
+  const [opened] = useState(current);
+  return opened;
+}
+
 /** Runs once each time the Malaysian day changes while the screen is open. */
 export function useOnNewDay(today: string, run: (was: string) => void): void {
   const seen = useRef(today);

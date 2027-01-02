@@ -10,7 +10,7 @@ import { Bar, HrTablePage, Person, Tag, type HrCol, type HrStat } from "./HrTabl
 import { defaultPayScale, KpiCopyPanel, leaverNote, paidSen, type KpiCopyPerson } from "./KpiCopyPanel";
 import { KpiSettings } from "./KpiSettings";
 import { confirmKpiReview, saveKpiReview, seedKpiDefault, unconfirmKpiReview, useEmployees, useKpiConfig, useKpiReview, useKpiReviews, type Employee, type KpiMetric, type KpiPerson, type KpiReviewRow, type KpiTier } from "./hrApi";
-import { useToday } from "../../hooks/useToday";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const WEEKS = Array.from({ length: KPI_WEEKS }, (_, i) => i + 1);
 const keyOf = (week: number, metricId: number) => `${week}-${metricId}`;
@@ -34,9 +34,9 @@ type Row = { id: number; name: string; empNo: string; position: string; note: st
 export function KpiTab() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
-  const thisMonth = useToday().slice(0, 7);
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : thisMonth;
-  const setPeriod = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === thisMonth) n.delete("period"); else n.set("period", next); return n; }, { replace: true });
+  const opened = useOpenedOn(useToday().slice(0, 7));
+  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : opened;
+  const setPeriod = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === opened) n.delete("period"); else n.set("period", next); return n; }, { replace: true });
 
   const config = useKpiConfig();
   const employees = useEmployees();
