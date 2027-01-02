@@ -990,22 +990,22 @@ Total: 2182 route registrations across 300 files.
 - L976  POST   /receipts/:receiptId/void
 
 ## backend/src/scm/routes/product-models.ts  (16)
-- L62  GET    /:id/photo/:key
-- L64  GET    /:id/photo-gallery/:key
-- L181  GET    /
-- L183  GET    /by-code/:code
-- L225  GET    /by-code-batch
-- L292  GET    /:id
-- L324  POST   /
-- L568  PATCH  /:id
-- L855  POST   /:id/generate-skus
-- L857  DELETE /:id
-- L889  POST   /:id/photo
-- L966  DELETE /:id/photo
-- L1037  GET    /:id/photos
-- L1055  POST   /:id/photos
-- L1146  DELETE /:id/photos/:photoId
-- L1196  PATCH  /:id/photos/:photoId
+- L69  GET    /:id/photo/:key
+- L71  GET    /:id/photo-gallery/:key
+- L189  GET    /
+- L191  GET    /by-code/:code
+- L233  GET    /by-code-batch
+- L300  GET    /:id
+- L332  POST   /
+- L578  PATCH  /:id
+- L865  POST   /:id/generate-skus
+- L867  DELETE /:id
+- L899  POST   /:id/photo
+- L974  DELETE /:id/photo
+- L1036  GET    /:id/photos
+- L1054  POST   /:id/photos
+- L1145  DELETE /:id/photos/:photoId
+- L1195  PATCH  /:id/photos/:photoId
 
 ## backend/src/scm/routes/suppliers.ts  (16)
 - L381  GET    /
@@ -2242,9 +2242,9 @@ Total: 2182 route registrations across 300 files.
 - L209  DELETE /:id
 
 ## backend/src/index.ts  (3)
-- L303  GET    /
-- L317  GET    /health
-- L327  GET    /health/db
+- L304  GET    /
+- L318  GET    /health
+- L328  GET    /health/db
 
 ## backend/src/routes/fieldPinAdmin.ts  (3)
 - L112  GET    /:userId

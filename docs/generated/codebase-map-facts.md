@@ -230,7 +230,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/accounting-opening.ts` | 0 | 447 |
 | `backend/src/scm/routes/accounting-order-costs.ts` | 0 | 339 |
 | `backend/src/scm/routes/accounting-payment-corrections.ts` | 0 | 194 |
-| `backend/src/scm/routes/accounting-payouts.ts` | 0 | 283 |
+| `backend/src/scm/routes/accounting-payouts.ts` | 0 | 276 |
 | `backend/src/scm/routes/accounting-performance.ts` | 0 | 349 |
 | `backend/src/scm/routes/accounting-pi-backfill.ts` | 0 | 141 |
 | `backend/src/scm/routes/accounting-pnl-views.ts` | 0 | 107 |
@@ -398,7 +398,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/pos-pools.ts` | 14 | 384 |
 | `backend/src/scm/routes/pos-sofa-combos.ts` | 0 | 347 |
 | `backend/src/scm/routes/procurement-overview.ts` | 3 | 582 |
-| `backend/src/scm/routes/product-models.ts` | 16 | 1244 |
+| `backend/src/scm/routes/product-models.ts` | 16 | 1243 |
 | `backend/src/scm/routes/product-request-amendments.ts` | 5 | 354 |
 | `backend/src/scm/routes/product-requests.ts` | 18 | 812 |
 | `backend/src/scm/routes/products.ts` | 2 | 63 |
@@ -492,7 +492,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (7005 files, 1310416 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (7012 files, 1311067 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
