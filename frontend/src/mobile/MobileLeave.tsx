@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { dayWords } from "../components/PlainSheet";
+import { formatDate } from "../lib/utils";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { fmtRm } from "../pages/hr/hrApi";
@@ -17,7 +17,7 @@ type LrItem = LeaveItem & { status: LrStatus };
 type LrPending = LrItem & { employeeName: string; empNo: string };
 type LrData = { types: LeaveType[]; canApprove: boolean; mine: LrItem[]; pending: LrPending[] };
 
-const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate === c.endDate ? dayWords(c.startDate) : `${dayWords(c.startDate)} - ${dayWords(c.endDate)}`);
+const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate === c.endDate ? formatDate(c.startDate) : `${formatDate(c.startDate)} - ${formatDate(c.endDate)}`);
 const STATUS_TONE: Record<LrStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", APPROVED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<LrStatus, string> = { PENDING: "Waiting for your supervisor", APPROVED: "Approved", REJECTED: "Rejected" };
 

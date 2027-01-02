@@ -24,7 +24,6 @@ import { focusCard, useRowInView } from "../lib/rowInView";
 import { CaseNumber } from "./DeliveryIssueForm";
 import { MobileReportCaseForm } from "./MobileReportCaseForm";
 import { FullPageButton } from "./FullPageButton";
-import { dayWords } from "../components/PlainSheet";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
@@ -120,7 +119,7 @@ function UnpressedCards({ rows, onOpenSo, onOpenPod }: {
                 <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{d.customer ?? d.doNumber ?? "Delivery order"}</span>
                 <span className="tnum" style={{ whiteSpace: "nowrap" }}>{fmtSen(d.amountSen)}</span>
               </div>
-              <div style={{ marginTop: 3, fontSize: 13, fontWeight: 600 }}>{`Planned ${dayWords(d.dueDay)}`}</div>
+              <div style={{ marginTop: 3, fontSize: 13, fontWeight: 600 }}>{`Planned ${fmtDate(d.dueDay)}`}</div>
               <div style={{ marginTop: 2, fontSize: 12.5, color: "var(--mut)" }}>{unpressedCrew(d)}</div>
               <div style={{ marginTop: 4, fontSize: 12.5, color: "var(--mut)" }}>
                 {d.customer && <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700 }}>{d.doNumber ?? "Delivery order"}</span>}

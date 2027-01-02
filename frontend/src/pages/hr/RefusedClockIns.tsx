@@ -3,7 +3,8 @@ import { Clock } from "lucide-react";
 import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
-import { dayTimeWords, IconTile, PRIMARY_BUTTON, SheetTitle } from "../../components/PlainSheet";
+import { IconTile, PRIMARY_BUTTON, SheetTitle } from "../../components/PlainSheet";
+import { formatTimestamp } from "../../lib/utils";
 import { errText } from "../pos-admin/posAdminUi";
 
 type Refused = { rows: { id: string; at: string; employee: { id: number; empNo: string; name: string } | null }[] };
@@ -40,7 +41,7 @@ export function RefusedClockIns() {
         {list.rows.map((r) => (
           <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-3 border-t border-border-subtle py-2.5">
             <span className="text-[14px] font-semibold text-ink">{r.employee ? `${r.employee.empNo} ${r.employee.name}` : "Not matched to an employee. Ask who pressed at this time."}</span>
-            <span className="text-[13px] tabular-nums text-ink-secondary">{dayTimeWords(r.at)}</span>
+            <span className="text-[13px] tabular-nums text-ink-secondary">{formatTimestamp(r.at)}</span>
           </li>
         ))}
       </ul>

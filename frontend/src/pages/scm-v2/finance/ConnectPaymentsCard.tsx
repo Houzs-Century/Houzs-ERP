@@ -1,8 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HandCoins, Paperclip } from 'lucide-react';
-import { fmtSen } from '../../../../../shared/src/vendor/shared/format';
-import { dayWords } from '../../../components/PlainSheet';
+import { fmtDate, fmtSen } from '../../../../../shared/src/vendor/shared/format';
 import { openLoadedTab } from '../../../lib/openLoadedTab';
 import { useNotify } from '../../../vendor/scm/components/NotifyDialog';
 import { fetchConnectPaymentSlipUrl } from '../../../vendor/scm/lib/slip';
@@ -31,7 +30,7 @@ function PaymentRow({ p, today }: { p: ConnectPayment; today: string }) {
       </div>
       <div className={styles.facts}>
         {p.customer && <span>{p.customer}</span>}
-        <span>Paid {p.paidOn ? dayWords(p.paidOn) : 'on an unknown date'}</span>
+        <span>Paid {p.paidOn ? fmtDate(p.paidOn) : 'on an unknown date'}</span>
         <span>{p.bankRef ? <>Bank ref <b>{p.bankRef}</b></> : 'No bank reference'}</span>
       </div>
       <p className={styles.why}><b>{p.why}</b> {p.next}</p>
