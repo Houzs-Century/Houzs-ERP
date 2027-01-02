@@ -45,6 +45,7 @@ import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import styles from './SalesOrderDetail.module.css';
 import { PageHeader } from '../../components/Layout';
+import { LoadFailed } from '../../components/LoadFailed';
 import { OfficialDocActions } from '../../vendor/scm/components/OfficialDoc';
 import { EntityHistoryPanel } from './EntityHistoryPanel';
 import { BooksLine, PvTrail, StageTag, VoucherTaskDrawer, pvStage } from './PvDocParts';
@@ -290,6 +291,7 @@ export const PaymentVoucherDetail = () => {
   const editApplyToPi = isEditing && purpose === 'SUPPLIER_PAYMENT' && !!supplierId;
   const piListQ = useSupplierOpenPurchaseInvoices(editApplyToPi ? supplierId : null);
   const apListQ = useApInvoices('API');
+  const invoicesNotRead = [piListQ, apListQ].filter((q) => !q.data && !q.isLoading);
   /* Other UNPOSTED vouchers' reservations (docs/bugs/0653) — this voucher's own
      rows are excluded by id, so what it already applies stays visible. */
   const reservationsQ = usePvReservations(editApplyToPi ? supplierId : null, id || null);
@@ -881,11 +883,15 @@ export const PaymentVoucherDetail = () => {
                       You've applied more than the voucher total — reduce the amounts below before saving.
                     </div>
                   )}
-                  {editAllocRows.length === 0 ? (
+                  {invoicesNotRead.length > 0 && (
+                    <LoadFailed text="Couldn't load this supplier's invoices. There may be invoices to pay." onRetry={() => { for (const q of invoicesNotRead) void q.refetch(); }} className="mb-2 text-[13px]" />
+                  )}
+                  {editAllocRows.length === 0 && invoicesNotRead.length === 0 && (
                     <p style={{ color: 'var(--fg-muted)', fontSize: 'var(--fs-13)' }}>
                       This supplier has no outstanding invoice{apEdit ? ' — a prepay below still books as their advance' : ''}.
                     </p>
-                  ) : (
+                  )}
+                  {editAllocRows.length > 0 && (
                   <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--fs-13)' }}>
                     <thead>
                       <tr style={{ textAlign: 'left', color: 'var(--fg-muted)', fontSize: 'var(--fs-11)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
