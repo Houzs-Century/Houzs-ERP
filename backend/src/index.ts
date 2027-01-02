@@ -143,6 +143,7 @@ import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { pushVenturePortalDeliveryPhotos } from "./scm/lib/venture-portal-delivery-photos";
+import { pullVenturePortalProductPhotos } from "./scm/lib/venture-portal-product-photos";
 import { vpPushOrThrow } from "./scm/lib/vp-push-verdict";
 import { retryConnectSignals } from "./services/connectSignalRetry";
 import { readGithubChecks } from "./services/githubChecks";
@@ -232,6 +233,7 @@ import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 import { healthDb } from "./services/healthDb";
 import { systemUpgradeGate, UPGRADE_HEADER } from "./lib/system-upgrade-gate";
 import { timersPaused } from "./lib/system-upgrade";
+import { keepMissedTimer, takeMissedTimer } from "./lib/system-upgrade-timers";
 import { putBackHeldAnswers } from "./services/heldAnswers";
 import systemUpgradeItems from "./routes/systemUpgradeItems";
 import keptServiceCalls from "./routes/keptServiceCalls";
@@ -620,17 +622,19 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
 
-export default {
+const worker = {
   fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
     watchOutsideCalls(env);
     const own = withStagingFiles(env);
     return (await systemUpgradeGate(request, own, (work) => ctx.waitUntil(work), corsOriginAllowed)) ?? app.fetch(request, own, ctx);
   },
-  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     watchOutsideCalls(env);
+    const given = env;
     env = withPgDb(withStagingFiles(env));
     if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
       console.log(`[system-upgrade] timer ${event.cron} skipped: the system is under maintenance`);
+      await keepMissedTimer(env, event.cron, event.scheduledTime);
       return;
     }
     if (event.cron === STAGING_ONLY_CRON) {
@@ -650,6 +654,20 @@ export default {
         recordDatabaseMemory(env, event.scheduledTime)
           .catch((e) => console.error("[cron database-memory]", e instanceof Error ? e.message : e))
       );
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 !== 0) {
+        ctx.waitUntil(
+          pullVenturePortalProductPhotos(env)
+            .then((r) => {
+              if (r.companies.some((x) => x.action === "taken" || x.action === "retry")) console.log(`[cron vp-product-photos] ${JSON.stringify(r)}`);
+            })
+            .catch((e) => console.error("[cron vp-product-photos]", e instanceof Error ? e.message : e))
+        );
+      }
+      const missed = await takeMissedTimer(env, event.scheduledTime);
+      if (missed) {
+        console.log(`[system-upgrade] timer ${missed.cron}, missed during maintenance, runs now`);
+        await worker.scheduled({ ...missed, noRetry: () => event.noRetry() }, given, ctx);
+      }
       return;
     }
     if (event.cron === "*/5 * * * *") {
@@ -765,6 +783,13 @@ export default {
             if (r.processed) console.log(`[cron amendment-cmd] ${JSON.stringify(r)}`);
           })
           .catch((e) => console.error("[cron amendment-cmd]", e))
+      );
+      ctx.waitUntil(
+        track("vp-product-photos", () => pullVenturePortalProductPhotos(env).then(vpPushOrThrow))
+          .then((r) => {
+            if (r.companies.some((x) => x.action === "taken")) console.log(`[cron vp-product-photos] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron vp-product-photos] FAILED", e))
       );
       const vpOrderDrain = track("vp-feed", () => drainVenturePortalOutbox(env))
         .then((r) => {
@@ -1324,3 +1349,5 @@ export default {
     }
   },
 };
+
+export default worker;

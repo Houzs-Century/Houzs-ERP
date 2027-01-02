@@ -53,4 +53,5 @@ The IT Hub says whether a system is open. This module makes the ERP close and op
 - These do not go through the Worker and go on during maintenance: the deploy watchdog and database jobs (`pg_cron`). The nightly cost restamp on GitHub asks the status address first and skips the night when the ERP is closed, closes within 30 minutes, or does not answer.
 - Staging has one timer, every 2 minutes, which only puts kept answers back. It sends nothing else.
 - The staging pages ask a server at another address, where the browser sends no cookie, so there the tester code travels in `X-Tester-Pass`.
-- The 1, 5, 15 and 30 minute timers catch up by themselves. The daily ones (00:05 and 10:10) do not: run them by hand if the window covered them.
+- The 1, 5, 15 and 30 minute timers catch up by themselves. The daily ones (00:05, 10:00 and 10:10) are written down when they come while closed and run once after the opening, one every ten minutes, oldest first (`lib/system-upgrade-timers.ts`). Each only on its own day in Malaysia, and the 10:00 one not after 8 pm, because it writes to people; after that the next day's run has it. A new daily timer must be added there.
+- Inside the half-hour timer some jobs look at the hour. Closed for the whole hour, that day's service case digest (10 am) and lorry reminders (8 am) are left out.

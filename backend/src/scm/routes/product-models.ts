@@ -4,8 +4,10 @@ import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { supabaseAuth } from '../middleware/auth';
 import { findModelUsage, usageCheckFailedBody } from '../lib/sku-usage';
-import { activeCompanyId, stampCompany, scopeToCompany,
+import { activeCompanyId, stampCompany, scopeToCompany, mirrorCompanyId,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
+import { modelPhotoAt, modelPhotoKey } from '../lib/model-photo';
+import { PHOTO_IN_MARKETING, productPhotosInMarketing } from '../lib/venture-portal-product-photos';
 import { canWriteScmConfig, canViewScmProductCost } from '../lib/houzs-perms';
 import { PRODUCT_FINANCE_KEYS } from '../lib/finance-keys';
 import { todayMyt } from '../lib/my-time';
@@ -22,6 +24,11 @@ import { newSkuPosActive } from '../lib/new-sku-pos-active';
 import { NOT_A_PICTURE, pictureTypeOf } from '../../lib/file-content';
 
 export const productModels = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+const photosInMarketing = async (c: Context<{ Bindings: Env; Variables: Variables }>): Promise<boolean> => {
+  const companyId = activeCompanyId(c);
+  return companyId != null && companyId === mirrorCompanyId(c) && productPhotosInMarketing(c.get('supabase'));
+};
 
 export const modelPhotoProxyHandler = async (c: Context<{ Bindings: Env; Variables: Variables }>) => {
   // company-scope: PUBLIC pre-auth image proxy, mounted before companyContext on purpose (the 2990 POS <img> is cross-origin and carries no session), so no company can be resolved. The requested R2 key must equal the model's stored photo_url key, which is a server-minted randomUUID.
@@ -45,7 +52,7 @@ export const modelPhotoProxyHandler = async (c: Context<{ Bindings: Env; Variabl
     .maybeSingle();
   if (!model) return c.json({ error: 'not_found' }, 404);
   const m = model as { photo_url: string | null };
-  if (!m.photo_url || extractPhotoKey(m.photo_url, id) !== key) {
+  if (!m.photo_url || modelPhotoKey(m.photo_url, id) !== key) {
     return c.json({ error: 'photo_not_in_model' }, 404);
   }
 
@@ -173,7 +180,8 @@ export const listProductModelsHandler = async (c: Context<{ Bindings: Env; Varia
   }
   /* active_sku_count: Modular hides a Model whose codes are all off (merged away)
      unless "Show inactive" is on (owner, 2026-11-10). */
-  const models = rows.map((m) => ({ ...m, sku_count: counts.get(m.id) ?? 0, active_sku_count: activeCounts.get(m.id) ?? 0 }));
+  const photo_in_marketing = await photosInMarketing(c);
+  const models = rows.map((m) => ({ ...m, sku_count: counts.get(m.id) ?? 0, active_sku_count: activeCounts.get(m.id) ?? 0, photo_in_marketing }));
   c.header('cache-control', 'private, max-age=60');
   c.header('vary', 'X-Company-Id');
   return c.json({ models });
@@ -318,7 +326,7 @@ productModels.get('/:id', async (c) => {
     }
   }
 
-  return c.json({ model, skus: skuRows });
+  return c.json({ model: { ...(model as Record<string, unknown>), photo_in_marketing: await photosInMarketing(c) }, skus: skuRows });
 });
 
 productModels.post('/', async (c) => {
@@ -326,6 +334,7 @@ productModels.post('/', async (c) => {
   try { raw = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const parsed = CreateBody.safeParse(raw);
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400);
+  if (parsed.data.photoUrl && (await photosInMarketing(c))) return c.json(PHOTO_IN_MARKETING, 409);
 
   const supabase = c.get('supabase');
   const active = activeProductCategories(await loadProductCategories(supabase));
@@ -363,6 +372,7 @@ export const patchProductModelHandler = async (c: Context<{ Bindings: Env; Varia
   try { raw = await c.req.json(); } catch { return c.json({ error: 'invalid_json' }, 400); }
   const parsed = PatchBody.safeParse(raw);
   if (!parsed.success) return c.json({ error: 'invalid_request', issues: parsed.error.issues }, 400);
+  if (parsed.data.photoUrl !== undefined && (await photosInMarketing(c))) return c.json(PHOTO_IN_MARKETING, 409);
 
   const u: Record<string, unknown> = {};
   if (parsed.data.branding !== undefined)       u.branding        = parsed.data.branding;
@@ -896,6 +906,7 @@ productModels.post('/:id/photo', async (c) => {
 
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  if (await photosInMarketing(c)) return c.json(PHOTO_IN_MARKETING, 409);
   const { data: model, error: mErr } = await scopeToCompanyId(supabase
     .from('product_models')
     .select('id, photo_url')
@@ -929,8 +940,7 @@ productModels.post('/:id/photo', async (c) => {
   const u = c.get('user');
   if (!u?.id) return c.json({ error: 'auth_required' }, 401);
 
-  const photoId = crypto.randomUUID();
-  const photoKey = `product-models/${id}/${photoId}.${ext}`;
+  const { key: photoKey, url: photoUrl } = modelPhotoAt(id, crypto.randomUUID(), ext);
 
   try {
     await c.env.SO_ITEM_PHOTOS.put(photoKey, file.stream(), {
@@ -941,11 +951,9 @@ productModels.post('/:id/photo', async (c) => {
     return c.json({ error: 'r2_put_failed', reason: e instanceof Error ? e.message : String(e) }, 500);
   }
 
-  const photoUrl = `/product-models/${id}/photo/${encodeURIComponent(photoKey)}`;
-
   const prev = (model as { photo_url: string | null }).photo_url;
   if (prev) {
-    const prevKey = extractPhotoKey(prev, id);
+    const prevKey = modelPhotoKey(prev, id);
     if (prevKey && prevKey !== photoKey) {
       await c.env.SO_ITEM_PHOTOS.delete(prevKey).catch(() => {});
     }
@@ -973,6 +981,7 @@ productModels.delete('/:id/photo', async (c) => {
 
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
+  if (await photosInMarketing(c)) return c.json(PHOTO_IN_MARKETING, 409);
   const { data: model, error: mErr } = await scopeToCompanyId(supabase
     .from('product_models')
     .select('id, photo_url')
@@ -983,7 +992,7 @@ productModels.delete('/:id/photo', async (c) => {
 
   const m = model as { id: string; photo_url: string | null };
   if (m.photo_url) {
-    const key = extractPhotoKey(m.photo_url, id);
+    const key = modelPhotoKey(m.photo_url, id);
     if (key) await c.env.SO_ITEM_PHOTOS.delete(key).catch(() => {});
   }
 
@@ -996,16 +1005,6 @@ productModels.delete('/:id/photo', async (c) => {
   return c.json({ ok: true });
 });
 
-function extractPhotoKey(photoUrl: string, modelId: string): string | null {
-  const prefix = `/product-models/${modelId}/photo/`;
-  const idx = photoUrl.indexOf(prefix);
-  if (idx === -1) return null;
-  const encoded = photoUrl.slice(idx + prefix.length);
-  let decoded: string;
-  try { decoded = decodeURIComponent(encoded); } catch { return null; }
-  if (!decoded.startsWith(`product-models/${modelId}/`)) return null;
-  return decoded;
-}
 
 
 type PhotoCols = {
