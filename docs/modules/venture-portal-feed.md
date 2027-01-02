@@ -9,7 +9,8 @@ catalogue, **items only** — see [Catalogue push](#catalogue-push-items-only) �
 the PMS's Sales Attending — see [Sales Attending push](#sales-attending-push) —
 the commission paid on each order — see [Commission push](#commission-push) —
 [2990's retail prices](#retail-price-push-2990-only) and, on a switch of its own,
-[2990's delivery photos](#delivery-photo-push-2990-sofas-only).
+[2990's delivery photos](#delivery-photo-push-2990-sofas-only). One part comes the other way:
+[2990's product photos](#product-photos-2990-fetched-from-marketing-view).
 
 ## Statuses and flow
 
@@ -307,6 +308,17 @@ answer's `want`. `GET /venture-portal-feed/delivery-photos` shows it.
 - **Changing what is sent**: the digest covers `vp_delivery_rows`, not what the sender makes of it, so a
   change in the sender alone does not reach deliveries already sent. Change a key there to send all again.
 
+## Product photos (2990), fetched from Marketing View
+
+The photo the 2990 POS shows of a product is put up in the portal's Marketing View. Every minute `GET /product-photos?have=<version>&not=<modelIds>`,
+then `GET /product-photos/<photoId>` for each one not here yet, into `product_models.photo_url`, which the POS reads as before.
+
+- **The photo's id is the file's name** (`product-models/<modelId>/<photoId>.<ext>`): the same id is not fetched again. The one before is deleted after.
+- **Nothing changes unless the whole list was read** (200). A product it does not name keeps its photo; `photoId: null` takes it off; 503 = held off there, no failure.
+- `scm.app_config` `scm.venture_portal_product_photos` keeps the version that is in place and `not`, the products that could not be put in. **While that row exists every other
+  way to change a 2990 product photo answers 409 `photo_in_marketing`**; `GET /product-models` marks the rows, so the pages offer none. Houzs's own and the gallery are untouched.
+- Recorded as the job `vp-product-photos` every fifth minute only; the minutes between run without `track()`.
+
 ## Commission push
 
 What Houzs PAID on each sales order goes to `POST <portal>/api/erp/v1/commission`,
@@ -372,6 +384,7 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
   delivery photos; the SQL is executed by `vpDeliveryPhotos.pg.test.ts`. The card:
   `frontend/src/lib/venturePortalDeliveryPhotos.ts`, `pages/VpDeliveryPhotosCard.tsx`,
   `mobile/MobileVpDeliveryPhotosCard.tsx`.
+- `backend/src/scm/lib/venture-portal-product-photos.ts` and `model-photo.ts` — the product photos.
 - `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
   middleware; the catalogue, Sales Attending and commission steps ride the same task.
