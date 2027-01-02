@@ -111,6 +111,9 @@ async function buildLogisticOverview(c: Context<{ Bindings: Env; Variables: Vari
     const m = date <= today ? date.slice(0, 7) : '';
     if (m) { const row = months.get(m) ?? { month: m, doCount: 0, doAmountSen: 0 }; row.doCount += 1; row.doAmountSen += num(d.local_total_sen); months.set(m, row); }
   }
+  for (const m of [today.slice(0, 7), ...deliveredMonths.keys()]) {
+    if (m >= yearAgo.slice(0, 7) && m <= today.slice(0, 7) && !months.has(m)) months.set(m, { month: m, doCount: 0, doAmountSen: 0 });
+  }
 
   const owing = await paginateAll<Row>((f, t) => scopeToCompany(sb.from('mfg_sales_orders_with_payment_totals')
     .select('doc_no, balance_sen_live').gt('balance_sen_live', 0).not('status', 'in', SO_NOT_LIVE), c).order('doc_no').range(f, t));

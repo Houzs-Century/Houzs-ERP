@@ -178,11 +178,11 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/stockItems.ts` | 1 | 18 |
 | `backend/src/routes/supplierPortal.ts` | 9 | 344 |
 | `backend/src/routes/survey.ts` | 2 | 109 |
-| `backend/src/routes/systemHealth.ts` | 9 | 759 |
+| `backend/src/routes/systemHealth.ts` | 9 | 756 |
 | `backend/src/routes/systemHealthDatabase.ts` | 2 | 268 |
 | `backend/src/routes/systemHealthJobs.ts` | 6 | 124 |
 | `backend/src/routes/systemHealthLogins.ts` | 1 | 16 |
-| `backend/src/routes/systemHealthPerf.ts` | 1 | 79 |
+| `backend/src/routes/systemHealthPerf.ts` | 1 | 21 |
 | `backend/src/routes/systemHealthServices.ts` | 1 | 238 |
 | `backend/src/routes/systemUpgradeItems.ts` | 2 | 58 |
 | `backend/src/routes/tableLayouts.ts` | 18 | 828 |
@@ -345,7 +345,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
 | `backend/src/scm/routes/localities.ts` | 4 | 219 |
-| `backend/src/scm/routes/logistic-overview.ts` | 2 | 253 |
+| `backend/src/scm/routes/logistic-overview.ts` | 2 | 256 |
 | `backend/src/scm/routes/lorries.ts` | 9 | 447 |
 | `backend/src/scm/routes/lorry-capacity.ts` | 3 | 545 |
 | `backend/src/scm/routes/lorry-routes.ts` | 6 | 128 |
@@ -484,13 +484,13 @@ scripts, never assumed: each runner declares its own directory, and
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
 | `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 863 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 864 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6977 files, 1307816 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6993 files, 1309191 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -511,7 +511,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `frontend/src/mobile/MobileServiceCase.tsx` | 2979 |
 | `frontend/src/mobile/MobileNewSO.tsx` | 2967 |
 | `backend/src/routes/assr.ts` | 2810 |
-| `backend/src/services/projects.ts` | 2799 |
+| `backend/src/services/projects.ts` | 2802 |
 | `frontend/src/pages/MailCenter/Inbox.tsx` | 2781 |
 | `frontend/src/components/DataTable.tsx` | 2779 |
 | `backend/src/scm/routes/grns.ts` | 2537 |
@@ -740,7 +740,7 @@ Page files by directory:
 
 | directory | *.tsx |
 |---|---|
-| `frontend/src/pages` | 71 |
+| `frontend/src/pages` | 72 |
 | `frontend/src/pages/MailCenter` | 15 |
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
@@ -770,7 +770,7 @@ Page files by directory:
 
 ## 5. Mobile screen inventory
 
-124 screen/component modules in `frontend/src/mobile`.
+125 screen/component modules in `frontend/src/mobile`.
 
 | file | lines |
 |---|---|
@@ -895,8 +895,9 @@ Page files by directory:
 | `frontend/src/mobile/MobileTransferCardFooter.tsx` | 59 |
 | `frontend/src/mobile/MobileTransferLineRack.tsx` | 52 |
 | `frontend/src/mobile/MobileTwoFactorCard.tsx` | 250 |
-| `frontend/src/mobile/MobileVenturePortalFeed.tsx` | 456 |
+| `frontend/src/mobile/MobileVenturePortalFeed.tsx` | 458 |
 | `frontend/src/mobile/MobileVirtualList.tsx` | 154 |
+| `frontend/src/mobile/MobileVpDeliveryPhotosCard.tsx` | 61 |
 | `frontend/src/mobile/MobileVpRetailCard.tsx` | 40 |
 
 ## 6. Destinations served by both surfaces

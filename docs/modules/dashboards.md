@@ -7,6 +7,7 @@
 
 **时间筛选**
 - This month = 本月 1 号到今天。This quarter / This year 同理，都到今天为止。
+- 例外：项目数字选 This month 时算整个月（Project Overview 和首页 My Overview 的 Project sales / Project net profit 两张卡，共用 `projectWindow`）。还没开始的活动带预测数字进来，首页卡片下面小字写 includes events still to come。Quarter / year / 自选日期不加长。
 - 过去的月份 = 那个月 1 号到最后一天。过去的季度、年份同理。也可以自选日期范围。没有半年。
 - 如果 This quarter 或 This year 跟 This month 是同一段时间（例如 10 月 1 号到 17 号），就不显示，改成显示 Last quarter。
 
@@ -139,7 +140,7 @@
 ### 2.3 报表
 
 - Weekly：跟着筛选的月份分周：W1 = 1–7 号，W2 = 8–14，W3 = 15–21，W4 = 22–28，W5 = 29 号到月底；选季度或年份时每个月各分五周。DO 张数和金额按 DO 日期；Marked delivered = 状态已签收的。
-- Monthly：每个月开出的 DO 张数和金额。ERP 接手 DO 之前的月份会偏低。
+- Monthly：每个月开出的 DO 张数和金额。ERP 接手 DO 之前的月份会偏低。本月一定列出；某个月只有签收、还没有开单日期在那个月的 DO，也列出（张数 0）。
 - Process gaps：开出超过 7 天还没关单的 DO；已送但 30 天后还欠款的订单；最近 90 天没有成本的 DO；没有电话的未送单。
 
 代码：`backend/src/scm/lib/logistic-period.ts`、`backend/src/scm/routes/logistic-overview.ts`、`frontend/src/pages/scm-v2/Logistic*.tsx`
