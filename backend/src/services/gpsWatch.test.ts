@@ -4,17 +4,21 @@ import { readServices } from "../routes/systemHealthServices";
 import { pollItrack } from "../scm/lib/itrack-poll";
 import { pollVelocity } from "../scm/lib/velocity-poll";
 import type { Env } from "../types";
-import { gpsNotices } from "./gpsAlerts";
+import { alertGps, gpsNotices } from "./gpsAlerts";
 import { nextTrackers, silentLorries, watchGps, type Tracker, type Trackers } from "./gpsWatch";
 import { servicesCheck } from "./healthHub";
 import { servicesSection } from "./healthDetails";
 import { workingDay } from "./workingDay";
 
+const { posted } = vi.hoisted(() => ({ posted: [] as Array<{ title: string; userIds: unknown[] }> }));
+vi.mock("./personalNotice", () => ({ postPersonalNotice: async (_env: unknown, n: { title: string; userIds: unknown[] }) => { posted.push(n); } }));
+vi.mock("./permissionHolders", async (orig) => ({ ...(await orig<object>()), usersOnDeskFor: async () => ({ userIds: [1] }) }));
+
 const MIN = 60_000;
 const START = Date.parse("2027-01-05T14:00:00+08:00");
 const SETTINGS = { ITRACK_ACCOUNT: "zztest", ITRACK_PASSWORD: "zztest", VELOCITY_REFRESH_TOKEN: "zztest", VELOCITY_CUSTOMER_ID: "1" };
 
-function setup(own: Array<{ plate: string; drives_without: boolean }> = []) {
+function setup(own: Array<{ plate: string; drives_without: boolean }> = [], holidays: string[] = []) {
   const kept = new Map<string, string>();
   const writes: string[] = [];
   const env = {
@@ -31,7 +35,7 @@ function setup(own: Array<{ plate: string; drives_without: boolean }> = []) {
   } as unknown as Env;
   let newest = START;
   const db = {
-    get: async () => ({ lists: 0, off: 0, last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: 0, failures_24h: 0 }),
+    get: async (query: unknown) => ({ lists: 1, off: holidays.some((d) => JSON.stringify(query).includes(d)) ? 1 : 0, last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: 0, failures_24h: 0 }),
     execute: async (query: unknown) => {
       const text = JSON.stringify(query);
       if (text.includes("drives_without")) return own;
@@ -43,7 +47,7 @@ function setup(own: Array<{ plate: string; drives_without: boolean }> = []) {
     const rows = await readServices(db, env, nowMs);
     return { rows, itrack: rows.find((r) => r.key === "gps_itrack")!, velocity: rows.find((r) => r.key === "gps_velocity")! };
   };
-  return { env, writes, at };
+  return { env, db, writes, at };
 }
 
 const answer = (reply: (path: string) => Response) => vi.stubGlobal("fetch", vi.fn(async (url: string) => reply(new URL(url).pathname)));
@@ -137,6 +141,31 @@ describe("one lorry that goes silent", () => {
     expect(silentLorries(kept("offline", START - 20 * 60 * MIN), own(), day, START)).toHaveLength(1);
   });
 
+  it("counts offline hours from the morning, so a lorry parked since Friday is not reported when Monday opens", () => {
+    const friday = Date.parse("2027-01-08T19:00:00+08:00");
+    const monday = (time: string) => Date.parse(`2027-01-11T${time}:00+08:00`);
+    const on = (nowMs: number) => silentLorries(kept("offline", friday), own(), workingDay(nowMs, false), nowMs);
+    expect(on(monday("12:59"))).toEqual([]);
+    expect(on(monday("13:00"))).toHaveLength(1);
+  });
+
+  it("notices a tracker Velocity stops listing, and says nothing on a weekend or a public holiday", async () => {
+    const { env, at } = setup([{ plate: "ZZ 1", drives_without: false }], ["2027-01-06"]);
+    const poll = (devices: object[]) => {
+      answer((path) => (path.includes("oauth2") ? Response.json({ token: "zztest" }) : Response.json({ devices })));
+      return watchGps(env, "velocity", Date.now(), () => pollVelocity(env));
+    };
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(START);
+    await poll([{ vehicle_registration: "ZZ 1" }]);
+    vi.setSystemTime(START + 5 * MIN);
+    await poll([]);
+    const on = async (day: string) => (await at(Date.parse(`${day}T16:00:00+08:00`))).velocity;
+    expect(await on("2027-01-05")).toMatchObject({ status: "warning", lorries: ["ZZ 1"] });
+    for (const off of ["2027-01-06", "2027-01-09", "2027-01-10"]) expect((await on(off)).status).toBe("ok");
+    expect((await on("2027-01-11")).status).toBe("warning");
+  });
+
   it("never warns for a lorry that had no tracker here, or that is not an own lorry in use", () => {
     expect(silentLorries({}, own(true), day, START)).toEqual([]);
     expect(silentLorries(kept("missing", START - 5 * 60 * MIN), [], day, START)).toEqual([]);
@@ -178,5 +207,20 @@ describe("the bell for a GPS connection", () => {
     expect(gpsNotices([row({})])).toMatchObject([{ title: "Lorry GPS (iTrack) needs a look", body: expect.stringContaining("Sign-in refused. Last error: itrack -> code 20001.") }]);
     expect(gpsNotices([row({ key: "gps_velocity" }), row({ status: "ok" })])).toEqual([]);
     expect(gpsNotices([row({ key: "gps_velocity", last_failure_at: null })])).toHaveLength(1);
+  });
+
+  it("tells the desk about the same matter at most once in 24 hours", async () => {
+    const { env, db } = setup();
+    answer(() => Response.json({ code: 20001 }));
+    await everyMinute(env, START, 2);
+    let toldAt: string | null = null;
+    const desk = { ...env, DB: { prepare: () => ({ bind: () => ({ first: async () => (toldAt ? { created_at: toldAt } : null) }) }) } } as unknown as Env;
+    const now = START + 2 * MIN;
+    expect(await alertGps(desk, db, now)).toContain("gps_itrack");
+    expect(posted.find((n) => n.title === "Lorry GPS (iTrack) needs a look")).toMatchObject({ userIds: [1], source: "gps_alert" });
+    toldAt = new Date(now - 23 * 60 * MIN).toISOString();
+    expect(await alertGps(desk, db, now)).toEqual([]);
+    toldAt = new Date(now - 24 * 60 * MIN).toISOString();
+    expect(await alertGps(desk, db, now)).toContain("gps_itrack");
   });
 });

@@ -2,7 +2,7 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Save, Store, Trash2, Wand2, X, Power, PowerOff } from 'lucide-react';
+import { ArrowLeft, ImageOff, ImagePlus, Save, Store, Trash2, Wand2, X, Power, PowerOff } from 'lucide-react';
 import { LazySlot } from '../../components/LazySlot';
 import { Button } from '../../components/Button';
 import { PageHeader } from '../../components/Layout';
@@ -443,6 +443,11 @@ export const ProductModelDetail = ({
               <img src={resolveModelPhotoUrl(model.photo_url)} alt={`${model.model_code} photo`} />
               {photoUploading && <div className={styles.photoUploading}>Uploading…</div>}
             </div>
+          ) : model.photo_in_marketing ? (
+            <div className={styles.photoEmpty} style={{ cursor: 'default' }}>
+              <ImageOff size={32} strokeWidth={1.5} />
+              <span>No photo</span>
+            </div>
           ) : (
             <button
               type="button"
@@ -456,38 +461,44 @@ export const ProductModelDetail = ({
           )}
           <div className={styles.photoSide}>
             <h2 className={styles.photoSideTitle}>Photo</h2>
-            <input
-              ref={photoInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              className={styles.hiddenInput}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void onPhotoFile(f);
-              }}
-            />
-            <div className={styles.photoActions}>
-              <Button
-                variant="secondary"
-                type="button"
-                icon={<ImagePlus {...ICON} />}
-                onClick={() => photoInputRef.current?.click()}
-                disabled={photoUploading}
-              >
-                {model.photo_url ? 'Replace photo' : 'Upload photo'}
-              </Button>
-              {model.photo_url && (
-                <Button
-                  variant="danger"
-                  type="button"
-                  icon={<Trash2 {...ICON} />}
-                  onClick={onPhotoRemove}
-                  disabled={photoUploading || updateMut.isPending}
-                >
-                  Remove
-                </Button>
-              )}
-            </div>
+            {model.photo_in_marketing ? (
+              <p className={styles.cardSub}>Changed in Marketing View, under Product.</p>
+            ) : (
+              <>
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className={styles.hiddenInput}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) void onPhotoFile(f);
+                  }}
+                />
+                <div className={styles.photoActions}>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    icon={<ImagePlus {...ICON} />}
+                    onClick={() => photoInputRef.current?.click()}
+                    disabled={photoUploading}
+                  >
+                    {model.photo_url ? 'Replace photo' : 'Upload photo'}
+                  </Button>
+                  {model.photo_url && (
+                    <Button
+                      variant="danger"
+                      type="button"
+                      icon={<Trash2 {...ICON} />}
+                      onClick={onPhotoRemove}
+                      disabled={photoUploading || updateMut.isPending}
+                    >
+                      Remove
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
             {photoError && <div className={BANNER_ERR_SM}>{photoError}</div>}
           </div>
         </div>
