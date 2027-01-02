@@ -129,23 +129,3 @@ export function isStandalone(): boolean {
     (window.navigator as any).standalone === true
   );
 }
-
-/** iOS Safari can't fire beforeinstallprompt — detect it so we can show a
- *  manual "Share → Add to Home Screen" guide instead. True only on
- *  iPhone/iPad Safari that ISN'T already installed (standalone). */
-export function isIosInstallable(): boolean {
-  const ua = window.navigator.userAgent;
-  const isIos = /iphone|ipad|ipod/i.test(ua) ||
-    (/macintosh/i.test(ua) && "ontouchend" in document);
-  const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
-  return isIos && isSafari && !isStandalone();
-}
-
-/** Android browser that hasn't installed the app. Used by the manual
- *  "Add to Home screen" guide for the cases where the browser never fires
- *  beforeinstallprompt (Samsung Internet, MIUI browser, WebViews, or Chrome
- *  after the native prompt was declined) — when the event IS available,
- *  PwaBanners' one-tap Install banner takes precedence. */
-export function isAndroidInstallable(): boolean {
-  return /android/i.test(window.navigator.userAgent) && !isStandalone();
-}

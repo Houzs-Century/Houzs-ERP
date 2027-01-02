@@ -35,26 +35,35 @@ body,
 
 /* The update bar (components/VersionBar.tsx) and its plain built-in message. */
 [data-update-bar] {
-  @apply order-first w-full shrink-0 bg-ink text-[12.5px] text-white lg:pointer-events-none lg:fixed lg:bottom-6 lg:left-1/2 lg:z-[100] lg:w-auto lg:max-w-[calc(100vw-1.5rem)] lg:-translate-x-1/2 lg:bg-transparent;
-  padding-top: env(safe-area-inset-top);
+  @apply order-last w-full shrink-0 text-ink;
+  padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(env(safe-area-inset-bottom) + 10px) max(1rem, env(safe-area-inset-left));
 }
 [data-update-bar="plain"] {
-  @apply flex items-center justify-center gap-3 pb-2 lg:pointer-events-auto lg:rounded-full lg:bg-ink lg:px-3 lg:py-2.5;
-  padding-top: calc(env(safe-area-inset-top) + 0.5rem);
+  @apply flex flex-wrap items-center justify-center gap-3 border-t border-border bg-surface text-[15px] font-semibold;
 }
 [data-update-bar="plain"] > button {
-  @apply rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold;
+  @apply min-h-[44px] rounded-[13px] bg-primary-soft px-4 text-primary-ink;
 }
 @media (min-width: 1024px) {
   [data-update-bar] {
-    padding-top: 0;
+    @apply pointer-events-none fixed bottom-6 left-1/2 z-[100] w-auto max-w-[calc(100vw-1.5rem)] -translate-x-1/2 p-0;
   }
   [data-update-bar="plain"] {
-    @apply py-2.5;
+    @apply pointer-events-auto rounded-[20px] border px-3.5 py-2.5 shadow-slab;
   }
 }
 
-/* Below the computer width the update bar takes its own row at the top, and the
+/* On a phone screen with bottom tabs the card is laid out above them, so the screen
+   ends above the card and the new-order button moves down to sit just over it. */
+.hz-m [data-update-bar] {
+  flex: none;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 98px);
+}
+.hz-m:has([data-update-bar]) .fab {
+  bottom: 12px;
+}
+
+/* Below the computer width the update card takes its own row at the bottom, and the
    app, fixed screens included (hence the transform), fills what is left. */
 @media screen and (max-width: 1023.98px) {
   #root:has(> [data-update-bar]) {

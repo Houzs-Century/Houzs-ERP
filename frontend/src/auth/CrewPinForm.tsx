@@ -48,16 +48,16 @@ export function CrewPinForm({
   }
 
   const box =
-    "h-11 w-full rounded-md border border-border bg-surface px-3 text-[16px] text-ink outline-none focus:border-accent";
+    "h-[52px] w-full rounded-xl border border-border-strong bg-surface px-3.5 text-[16px] text-ink outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20";
 
   return (
     <form onSubmit={submit} className="space-y-4" aria-label="Crew sign-in">
       <div>
-        <label htmlFor="crew-code" className="mb-1 block text-[11px] font-medium text-ink-muted">
+        <label htmlFor="crew-code" className="mb-1.5 block text-[14px] font-semibold text-ink">
           Staff code
         </label>
         <div className="flex items-stretch">
-          <span className="flex items-center rounded-l-md border border-r-0 border-border bg-surface-2 px-3 font-mono text-[16px] text-ink-secondary">
+          <span className="flex items-center rounded-l-xl border border-r-0 border-border-strong bg-surface-2 px-3 font-mono text-[16px] text-ink-secondary">
             {CREW_LOGIN_PREFIX}
           </span>
           <input
@@ -78,7 +78,7 @@ export function CrewPinForm({
         </div>
       </div>
       <div>
-        <label htmlFor="crew-pin" className="mb-1 block text-[11px] font-medium text-ink-muted">
+        <label htmlFor="crew-pin" className="mb-1.5 block text-[14px] font-semibold text-ink">
           PIN
         </label>
         <input
@@ -96,16 +96,16 @@ export function CrewPinForm({
           }}
           required
         />
-        <div className="mt-1 text-[11px] text-ink-muted">
+        <div className="mt-1.5 text-[13px] text-ink-secondary">
           Forgot your PIN? Ask the office to set a new one.
         </div>
       </div>
-      <label className="flex cursor-pointer select-none items-center gap-2 text-[13px] text-ink-muted">
+      <label className="flex min-h-[44px] cursor-pointer select-none items-center gap-3 text-[15px] text-ink">
         <input
           type="checkbox"
           checked={remember}
           onChange={(e) => setRemember(e.target.checked)}
-          className="h-4 w-4 accent-accent"
+          className="h-5 w-5 accent-primary"
         />
         Remember me
       </label>
@@ -113,15 +113,15 @@ export function CrewPinForm({
       <button
         type="submit"
         disabled={!ready}
-        className="h-11 w-full rounded-md bg-accent text-[14px] font-medium text-white disabled:opacity-50"
+        className="min-h-[54px] w-full rounded-2xl bg-primary px-4 text-[17px] font-semibold text-white disabled:opacity-50"
       >
         {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
       </button>
-      <div className="text-center">
+      <div className="!mt-1 text-center">
         <button
           type="button"
           onClick={onOther ?? onBack}
-          className="text-[11px] text-ink-muted underline-offset-2 hover:text-accent hover:underline"
+          className="min-h-[44px] w-full text-[15px] font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-ink"
         >
           {onOther ? "Not you? Sign in with another account" : "Sign in with email instead"}
         </button>

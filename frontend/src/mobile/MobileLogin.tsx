@@ -88,6 +88,11 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
               <div style={{ fontSize: 20, fontWeight: 800, color: "#fff", lineHeight: 1.3, marginBottom: 8 }}>Your session ended</div>
               {cover.typed ? "What you typed is still here. Sign in to go back to it." : "Please sign in again."}
             </>
+          ) : crew ? (
+            <>
+              <div style={{ fontSize: 22, fontWeight: 800, color: "#fff", lineHeight: 1.3, marginBottom: 6 }}>Staff code and PIN</div>
+              For drivers and helpers.
+            </>
           ) : "Sign in to your workspace"}
         </div>
 
@@ -101,7 +106,7 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
             </button>
           </>
         ) : !challenge && crew ? (
-          <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18, background: "var(--hz-c-surface)", borderRadius: 14, padding: 16 }}>
+          <div className="hz-lg-item" style={{ ...delay(3), marginTop: 18, background: "var(--hz-c-surface)", borderRadius: 20, padding: 18 }}>
             <CrewPinForm onTotp={(c, keep) => { setCrewRemember(keep); setChallenge(c); setCrew(false); }} onBack={() => setCrew(false)} onOther={cover?.typed ? cover.onOther : undefined} />
           </div>
         ) : !challenge ? (
@@ -135,19 +140,24 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
                 </div>
               </label>
             </div>
-            <div className="hz-lg-item" style={{ ...delay(4), display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 13 }}>
+            <div className="hz-lg-item" style={{ ...delay(4), display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 3 }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", userSelect: "none" }}>
                 <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} style={{ width: 17, height: 17, accentColor: "var(--teal)", cursor: "pointer" }} />
                 <span style={{ fontSize: 12.5, color: "rgba(231,234,228,.72)" }}>Remember me</span>
               </label>
-              <span onClick={() => { if (cover) cover.onForgot(); else window.location.hash = "#forgot"; }} style={{ fontSize: 12.5, fontWeight: 600, color: "var(--gold)", cursor: "pointer" }}>Forgot password?</span>
+              <button type="button" onClick={() => { if (cover) cover.onForgot(); else window.location.hash = "#forgot"; }} style={{ minHeight: 44, padding: "0 0 0 12px", background: "none", border: "none", fontFamily: "inherit", fontSize: 13, fontWeight: 600, color: "var(--gold)", cursor: "pointer" }}>Forgot password?</button>
             </div>
             {err && <div role="alert" className="hz-lg-item" style={{ ...delay(4), ...errorStyle }}>{err}</div>}
             <button onClick={onSignIn} disabled={busy} className="hz-lg-item lg-btn" style={{ ...delay(5), width: "100%", marginTop: 18, textAlign: "center", fontSize: 15, fontWeight: 800, color: "#fff", background: "var(--teal)", border: "none", borderRadius: 13, padding: 15, cursor: busy ? "default" : "pointer", fontFamily: "inherit", opacity: busy ? 0.7 : 1 }}>
               {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
             </button>
-            <button type="button" onClick={() => { if (cover?.typed) { cover.onOther(); return; } startOver(); setCrew(true); }} style={{ width: "100%", marginTop: 12, background: "none", border: "none", color: "var(--gold)", fontSize: 12.5, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-              {cover?.typed ? "Not you? Sign in with another account" : "Driver or helper? Sign in with staff code and PIN"}
+            <button type="button" onClick={() => { if (cover?.typed) { cover.onOther(); return; } startOver(); setCrew(true); }} style={{ width: "100%", minHeight: 48, marginTop: 8, padding: "6px 8px", background: "none", border: "none", color: "var(--gold)", fontSize: 13.5, fontWeight: 600, lineHeight: 1.5, cursor: "pointer", fontFamily: "inherit" }}>
+              {cover?.typed ? "Not you? Sign in with another account" : (
+                <>
+                  <span style={{ display: "block", fontWeight: 400, color: "rgba(231,234,228,.72)" }}>Driver or helper?</span>{" "}
+                  <span style={{ display: "block" }}>Sign in with staff code and PIN</span>
+                </>
+              )}
             </button>
           </>
         ) : (
@@ -166,7 +176,7 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
 
         <div className="hz-lg-item" style={{ ...delay(6), display: "flex", alignItems: "center", gap: 9, marginTop: 22 }}>
           <span style={{ flex: 1, height: 1, background: "rgba(231,234,228,.12)" }} />
-          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".14em", textTransform: "uppercase", color: "rgba(231,234,228,.4)" }}>{isHouzsHost ? "Houzs ERP" : `${loginCompanyName} ERP`}</span>
+          <span style={{ fontSize: 10, fontWeight: 700, letterSpacing: ".14em", textTransform: "uppercase", color: "rgba(231,234,228,.6)" }}>{isHouzsHost ? "Houzs ERP" : `${loginCompanyName} ERP`}</span>
           <span style={{ flex: 1, height: 1, background: "rgba(231,234,228,.12)" }} />
         </div>
         {openFailed ? (
@@ -174,10 +184,10 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
             If this keeps happening, let IT know.
           </div>
         ) : (
-        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 11, color: "rgba(231,234,228,.45)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5 }}>
+        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 12, color: "rgba(231,234,228,.65)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5 }}>
           Your home screen is tailored to your position once you sign in.
           <br />
-          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "8px 12px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>
+          <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "13px 16px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>
         </div>
         )}
       </div>
