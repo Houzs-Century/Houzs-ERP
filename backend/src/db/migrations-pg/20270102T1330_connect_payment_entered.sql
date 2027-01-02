@@ -1,4 +1,4 @@
--- 20270101T1900_connect_payment_entered.sql
+-- 20270102T1330_connect_payment_entered.sql
 -- REVERSAL: deploy the previous Worker first (Finance > To do reads and writes the columns), then
 --     ALTER TABLE scm.connect_payment_pushes DROP COLUMN IF EXISTS entered_at, DROP COLUMN IF EXISTS entered_by;
 --     UPDATE public.roles SET permissions = (SELECT COALESCE(jsonb_agg(DISTINCT k), '[]'::jsonb)::text FROM jsonb_array_elements_text(permissions::jsonb) AS t(k) WHERE k <> 'scm.connect_payment.close')

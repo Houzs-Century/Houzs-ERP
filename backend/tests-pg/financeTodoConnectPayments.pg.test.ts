@@ -29,7 +29,7 @@ describePg('Finance and HR work lists on a real database', () => {
   }
 
   test('the new right goes to the two Finance roles only, and applying it twice changes nothing more', async () => {
-    const migration = await readFile(new URL('../src/db/migrations-pg/20270101T1900_connect_payment_entered.sql', import.meta.url), 'utf8');
+    const migration = await readFile(new URL('../src/db/migrations-pg/20270102T1330_connect_payment_entered.sql', import.meta.url), 'utf8');
     await fresh(`CREATE SCHEMA IF NOT EXISTS scm;
       DROP TABLE IF EXISTS public.roles, scm.connect_payment_pushes CASCADE;
       CREATE TABLE public.roles (name text, permissions text);
