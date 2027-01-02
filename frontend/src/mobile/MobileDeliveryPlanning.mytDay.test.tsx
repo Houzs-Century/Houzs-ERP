@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { todayMyt } from "../vendor/scm/lib/dates";
@@ -64,5 +64,17 @@ describe("run-sheet judges the day and the clock by Malaysia time", () => {
     mount();
     await screen.findByText(/Cust C1/);
     expect(screen.queryByText("Late")).toBeNull();
+  });
+
+  it("left open over New Year, Today is the new day when the phone is looked at again", async () => {
+    vi.setSystemTime(new Date("2026-12-31T15:59:00Z"));
+    orders = [stop("D1", null)];
+    mount();
+    await screen.findByText(/Cust D1/);
+    expect(screen.getByText(/2026\/12\/31/)).toBeTruthy();
+    vi.setSystemTime(new Date("2026-12-31T23:00:00Z"));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(screen.getByText(/2027\/01\/01/)).toBeTruthy();
+    expect(screen.queryByText(/Cust D1/)).toBeNull();
   });
 });

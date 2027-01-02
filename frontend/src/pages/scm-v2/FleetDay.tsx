@@ -20,7 +20,6 @@ import { Button } from '../../components/Button';
 import { TabStrip } from '../../components/TabStrip';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { cn } from '../../lib/utils';
-import { todayMY } from '../../../../shared/src/vendor/shared/format';
 import { useFleetDay } from '../../vendor/scm/lib/fleet-day-queries';
 import { assignRouteColors, routeColorFor } from '../../vendor/scm/lib/fleet-colors';
 import { DeliveryMapPanel, useMapPanelOpen } from '../../components/scm-v2/DeliveryMapPanel';
@@ -76,6 +75,7 @@ import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AttentionList, AvailableList, BoardPanel, FleetRing, LorryProgressList } from './fleet-day/Panels';
 import { attentionRowsOf, availabilityOf, boardMapHeight, fleetSplitOf, progressRowsOf } from './fleet-day/control-room';
 import { listReadOf, loadOf, useLastMileDay, useLastMileGeo } from './fleet-day/useLastMileDay';
+import { useToday } from '../../hooks/useToday';
 
 type Tab = 'board' | 'all' | 'history' | 'decisions';
 const SIDE_TABS: readonly string[] = ['all', 'history', 'decisions'];
@@ -91,7 +91,8 @@ function shiftDate(date: string, delta: number): string {
 export function FleetDay() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const date = params.get('date') || todayMY();
+  const today = useToday();
+  const date = params.get('date') || today;
   const rawTab = params.get('tab') ?? '';
   const tab: Tab = SIDE_TABS.includes(rawTab) ? (rawTab as Tab) : 'board';
   const focusedPlate = params.get('lorry') || null;
@@ -104,6 +105,8 @@ export function FleetDay() {
       return next;
     }, { replace: true });
   };
+
+  const setDate = (iso: string) => setParam('date', iso === today ? null : iso);
 
   const [filters, setFilters] = useState<FleetFilters>(EMPTY_FILTERS);
   const [selected, setSelected] = useState<FleetDocRow | null>(null);
@@ -257,8 +260,8 @@ export function FleetDay() {
     if (!run) return null;
     return { routeId: focusedPlate, refs: run.docs.map((d) => d.soDocNo) };
   }, [focusedPlate, runByPlate]);
-  const liveVehicles = useVehiclePositions(trips, mapOpen, date === todayMY());
-  const isToday = date === todayMY();
+  const liveVehicles = useVehiclePositions(trips, mapOpen, date === today);
+  const isToday = date === today;
   const isLive = mapOpen && isToday;
   const etaByRef = useMemo(() => {
     if (!isLive) return new Map<string, StopEta>();
@@ -292,7 +295,7 @@ export function FleetDay() {
     return out;
   }, [isToday, runs, etaByRef]);
   const live = useMemo(() => (isLive ? liveCounts(liveVehicles, etaByRef, statusByRef, atRisk, new Date()) : null), [isLive, liveVehicles, etaByRef, statusByRef, atRisk]);
-  const driven = mapOpen && date <= todayMY();
+  const driven = mapOpen && date <= today;
   const deliveredAtByRef = useMemo(
     () => new Map(runs.flatMap((r) => r.docs).flatMap((d) => (d.deliveredAt ? [[d.soDocNo, d.deliveredAt] as const] : []))),
     [runs],
@@ -342,7 +345,7 @@ export function FleetDay() {
   const liveTime = clockMY(new Date().toISOString()) ?? '';
   // "Today" header button: always shown, inert (disabled + greyed) when the board
   // is already on today, so the control never disappears (owner 2026-11-14).
-  const onToday = date === todayMY();
+  const onToday = date === today;
 
   // Own fleet (in-house, always pinned) above outsourced (shown only on a day it
   // carries drops — owner rule 2026-11-01).
@@ -476,9 +479,9 @@ export function FleetDay() {
             <span className="h-[7px] w-[7px] rounded-full bg-synced" /> Live · {liveTime}
           </span>
           <div className="flex items-center overflow-hidden rounded-lg border border-border bg-surface">
-            <button type="button" aria-label="Previous day" onClick={() => { setParam('date', shiftDate(date, -1)); }} className="px-2 py-1.5 text-ink-secondary hover:bg-surface-2"><ChevronLeft size={16} /></button>
-            <DateField value={date} onChange={(iso) => setParam('date', iso || null)} className="border-0 bg-transparent px-1 py-1 text-center text-[12.5px] font-semibold text-ink" />
-            <button type="button" aria-label="Next day" onClick={() => { setParam('date', shiftDate(date, 1)); }} className="px-2 py-1.5 text-ink-secondary hover:bg-surface-2"><ChevronRight size={16} /></button>
+            <button type="button" aria-label="Previous day" onClick={() => { setDate(shiftDate(date, -1)); }} className="px-2 py-1.5 text-ink-secondary hover:bg-surface-2"><ChevronLeft size={16} /></button>
+            <DateField value={date} onChange={(iso) => setDate(iso)} className="border-0 bg-transparent px-1 py-1 text-center text-[12.5px] font-semibold text-ink" />
+            <button type="button" aria-label="Next day" onClick={() => { setDate(shiftDate(date, 1)); }} className="px-2 py-1.5 text-ink-secondary hover:bg-surface-2"><ChevronRight size={16} /></button>
           </div>
           <button
             type="button"

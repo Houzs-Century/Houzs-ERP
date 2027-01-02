@@ -1,4 +1,5 @@
 
+import { readAll } from './paginate-all';
 import { dpNoPrefix, formatDpNo, nextDpSeq, plateLetters } from './dp-no';
 
 type Sb = any;
@@ -46,8 +47,8 @@ export async function mintNextDpNo(
   const like = `${dayPrefix(args.tripDate)}%`;
   try {
     const [stops, orders] = await Promise.all([
-      sb.from('trip_stops').select('dp_no').like('dp_no', like),
-      sb.from('dp_orders').select('dp_no').like('dp_no', like),
+      readAll((from, to) => sb.from('trip_stops').select('dp_no').like('dp_no', like).order('id').range(from, to)),
+      readAll((from, to) => sb.from('dp_orders').select('dp_no').like('dp_no', like).order('id').range(from, to)),
     ]);
     if (stops.error || orders.error) return null;
     const existing = [...collectDpNos(stops.data), ...collectDpNos(orders.data)];

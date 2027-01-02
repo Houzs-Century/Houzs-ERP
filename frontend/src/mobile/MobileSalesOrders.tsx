@@ -36,6 +36,7 @@ import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanni
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import "./mobile.css";
+import { useOnNewDay, useToday } from "../hooks/useToday";
 
 const dm = (d: string | null | undefined) => formatDate(d);
 const total = (r: SoRow) => r.local_total_sen ?? r.total_revenue_sen ?? 0;
@@ -148,6 +149,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
     ...ordersListQuery({ status, range, q: debouncedQ, filters: soFilters.filters }),
     placeholderData: (prev) => prev,
   });
+  useOnNewDay(useToday(), () => { if (range !== "all") void refetch(); });
   const searchTransition = useSearchResultTransition({
     inputTerm: q,
     requestTerm: debouncedQ,

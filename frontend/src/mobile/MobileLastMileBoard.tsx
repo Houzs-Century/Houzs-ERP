@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Route } from "lucide-react";
 import { DateField } from "../vendor/scm/components/DateField";
-import { todayMY } from "../../../shared/src/vendor/shared/format";
 import { shiftIsoDate } from "../vendor/scm/lib/packing-list-model";
 import { decodePolyline, useRoadDay } from "../vendor/scm/lib/lorry-routes-queries";
 import { useVehiclePositions } from "../vendor/scm/lib/vehicle-positions";
@@ -16,6 +15,7 @@ import { attentionRowsOf, departLineOf, fleetSplitOf } from "../pages/scm-v2/fle
 import { actualDepartOf, platekey, type FleetDocRow, type LorryRun } from "../pages/scm-v2/fleet-day/board-data";
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { useLastMileDay, useLastMileGeo } from "../pages/scm-v2/fleet-day/useLastMileDay";
+import { useFollowing, useToday } from "../hooks/useToday";
 
 const NO_AT_RISK: ReadonlyMap<string, AtRiskReason> = new Map<string, AtRiskReason>();
 
@@ -85,8 +85,8 @@ function LorryRow({ run, color, gpsLeftAt, shorter, open, onToggle, onOpenDoc, o
 /** The Last Mile control room on a phone: the day's numbers, the fleet's state, the drops that need a person,
  *  and each lorry with its stops and the map. Reads the same day model as the desktop board; changes nothing. */
 export function MobileLastMileBoard({ onBack, onOpen }: { onBack: () => void; onOpen: (soDocNo: string) => void }) {
-  const today = todayMY();
-  const [date, setDate] = useState(today);
+  const today = useToday();
+  const [date, setDate] = useFollowing(today);
   const [plate, setPlate] = useState<string | null>(null);
   const [mapOpen, setMapOpen] = useState(true);
   const [selectedRef, setSelectedRef] = useState<string | null>(null);

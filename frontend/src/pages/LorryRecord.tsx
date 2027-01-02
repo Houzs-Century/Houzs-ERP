@@ -27,7 +27,7 @@ import { useQuery } from "../hooks/useQuery";
 import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { useLorries } from "../vendor/scm/lib/lorries-queries";
-import { fmtDate, fmtSen, todayMY } from "../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../shared/src/vendor/shared/format";
 import { CapacityCard, PurchaseCard } from "./fleet/LorryVehicle";
 import { LorryTodayRoute } from "./fleet/LorryTodayRoute";
 import { RepairSpend, repairSpendOf } from "./fleet/RepairSpend";
@@ -42,6 +42,7 @@ import {
   DOC_TYPES, DOC_LABEL, STATUS_TONE,
   type VehicleDetailPayload, type DocType, type Tone,
 } from "./FleetHealth";
+import { useToday } from "../hooks/useToday";
 
 const Section = FleetCard;
 
@@ -104,6 +105,7 @@ export function LorryRecord() {
   const tab: TabId = TABS.find((t) => t.id === params.get("tab"))?.id ?? "overview";
 
   const path = `/api/fleet-maintenance/vehicles/${encodeURIComponent(lorryId)}`;
+  const today = useToday();
   const detail = useQuery<VehicleDetailPayload>(path, () => api.get(path), [lorryId]);
   const refresh = () => detail.reload();
 
@@ -145,7 +147,6 @@ export function LorryRecord() {
 
   const breakdowns = detail.data?.breakdowns ?? [];
   const workOrders = detail.data?.workOrders ?? [];
-  const today = todayMY();
   const openBreakdowns = breakdowns.filter((b) => b.status !== "RESOLVED");
   const openWorkOrders = workOrders.filter((w) => w.open);
   const next = nextRenewal(compliance);

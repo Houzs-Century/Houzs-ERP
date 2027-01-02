@@ -12,6 +12,7 @@ function fakeSb(page: Page, spy?: { selects: string[]; filters: string[] }) {
           spy?.selects.push(cols);
           const builder = {
             eq(col: string, val: string) { spy?.filters.push(`${col}=${val}`); return builder; },
+            order() { return builder; },
             range() { return Promise.resolve(page); },
             then(res: (p: Page) => unknown) { return Promise.resolve(page).then(res); },
           };

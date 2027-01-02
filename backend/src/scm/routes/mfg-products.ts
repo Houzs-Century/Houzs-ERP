@@ -220,7 +220,7 @@ mfgProducts.get('/bound-codes', async (c) => {
       .select('item_code')
       .eq('material_kind', 'mfg_product')
       .eq('company_id', activeCompanyId(c))
-      .order('item_code')
+      .order('item_code').order('id')
       .range(from, to),
   );
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);

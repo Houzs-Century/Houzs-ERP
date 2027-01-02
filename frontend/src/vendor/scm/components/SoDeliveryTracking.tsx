@@ -9,11 +9,12 @@ import { useIsDarkTheme } from "../../../lib/theme";
 import { DARK_MAP_STYLES, NIGHT_LAND } from "../lib/fleet-map-view";
 import { LORRY_BOX_PX, lorryBoxUrl, lorryBoxView, lorryTagText } from "../lib/lorry-icon";
 import { FLEET_LINE, dashOf, type FleetTheme, type LineStyle } from "../lib/last-mile-map-model";
-import { fmtTime, todayMY } from "../../../../../shared/src/vendor/shared/format";
+import { fmtTime } from "../../../../../shared/src/vendor/shared/format";
 import {
   DIRECTIONS_POLL_MS, STALE_AFTER_MIN, aboutDuration, arrivalMinutes, closedLine, minutesSince,
   inMiddle, progressStep, rowLine, shortDuration, stopsBefore, useSoLiveLorries, type LiveDo, type MapPoint, type TrackedDo,
 } from "../lib/so-live-lorries";
+import { useToday } from "../../../hooks/useToday";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 const TEAL = "rgb(22,105,95)";
@@ -452,7 +453,7 @@ function onTheRoad(dos: TrackedDo[]): TrackedDo[] {
 
 function Rows({ docNo, dos, nowMs, mapsOk }: { docNo: string; dos: TrackedDo[]; nowMs: number; mapsOk: boolean }) {
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
-  const today = todayMY();
+  const today = useToday();
   const road = onTheRoad(dos);
   const colorOf = (d: TrackedDo) => {
     const i = road.indexOf(d);

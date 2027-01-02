@@ -67,6 +67,7 @@ import {
 import { SkuTransferPanel, SofaTransferPanel, TransferAdviceChips, TransferCell } from './MrpTransferPanel';
 import { MrpTransferDialog } from './MrpTransferDialog';
 import { myStateLabel } from '../../vendor/scm/lib/canonical-state';
+import { useToday } from '../../hooks/useToday';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -823,7 +824,7 @@ export const Mrp = () => {
     ...(canWriteScmConfig ? [{ label: 'Lead times', onSelect: () => setShowLeadTimes(true), disabled: false }] : []),
     ...(isAdmin ? [{ label: backfilling ? 'Re-binding...' : 'Re-bind warehouses', onSelect: onBackfillWarehouses, disabled: backfilling }] : []),
   ];
-  const today = todayMyt();
+  const today = useToday();
 
   const phonePage = () => (
     <MrpPhone

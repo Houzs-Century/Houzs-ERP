@@ -1,3 +1,4 @@
+import { readAll } from "../scm/lib/paginate-all";
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { createAssrCase, assrAttachmentKey, saveAttachment } from "../services/assr";
@@ -589,7 +590,7 @@ app.get("/so-export", async (c) => {
   }
 
   const sb = getSupabaseService(c.env);
-  const { data: heads, error } = await sb
+  const { data: heads, error } = await readAll((from, to) => sb
     .from("mfg_sales_orders_with_payment_totals")
     .select(
       "doc_no, so_date, branding, venue, debtor_name, phone, agent, salesperson_id, " +
@@ -599,7 +600,7 @@ app.get("/so-export", async (c) => {
     )
     .eq("company_id", keyCo.id)
     .eq("status", "READY_TO_SHIP")
-    .order("so_date", { ascending: true });
+    .order("so_date", { ascending: true }).order("doc_no").range(from, to));
   if (error) return c.json({ error: error.message }, 502);
 
   const orders = (heads ?? []) as unknown as ReadySoHead[];
@@ -607,10 +608,10 @@ app.get("/so-export", async (c) => {
 
   const linesByDoc = new Map<string, ReadySoLine[]>();
   for (let i = 0; i < docNos.length; i += 100) {
-    const { data, error: lineErr } = await sb
+    const { data, error: lineErr } = await readAll((from, to) => sb
       .from("mfg_sales_order_items")
       .select("id, doc_no, item_group, item_code, stock_status, cancelled")
-      .in("doc_no", docNos.slice(i, i + 100));
+      .in("doc_no", docNos.slice(i, i + 100)).order("created_at").order("id").range(from, to));
     if (lineErr) return c.json({ error: lineErr.message }, 502);
     for (const l of (data ?? []) as unknown as ReadySoLine[]) {
       const arr = linesByDoc.get(l.doc_no) ?? [];
@@ -626,10 +627,10 @@ app.get("/so-export", async (c) => {
   const soItemIdsByPo = new Map<string, string[]>();
   const soItemIds = [...docBySoItem.keys()];
   for (let i = 0; i < soItemIds.length; i += 100) {
-    const { data, error: poiErr } = await sb
+    const { data, error: poiErr } = await readAll((from, to) => sb
       .from("purchase_order_items")
       .select("so_item_id, purchase_order_id")
-      .in("so_item_id", soItemIds.slice(i, i + 100));
+      .in("so_item_id", soItemIds.slice(i, i + 100)).order("created_at").order("id").range(from, to));
     if (poiErr) return c.json({ error: poiErr.message }, 502);
     for (const r of (data ?? []) as unknown as Array<{ so_item_id: string; purchase_order_id: string }>) {
       const arr = soItemIdsByPo.get(r.purchase_order_id) ?? [];

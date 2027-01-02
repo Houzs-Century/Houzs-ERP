@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Camera } from 'lucide-react';
 import { cn } from '../../../lib/utils';
-import { fmtSen, fmtDate, todayMY } from '../../../../../shared/src/vendor/shared/format';
+import { fmtSen, fmtDate } from '../../../../../shared/src/vendor/shared/format';
 import { DateField } from '../../../vendor/scm/components/DateField';
 import { SearchInput } from '../../../components/Button';
 import { useDeliveryHistory } from '../../../vendor/scm/lib/fleet-day-queries';
 import { groupHistoryByDay, historyPreset, addDays } from '../../../vendor/scm/lib/fleet-day-cards';
 import { clockMY } from './board-data';
+import { useToday } from '../../../hooks/useToday';
 
 const TH = ['Lorry', 'Driver', 'SO', 'DO', 'Customer', 'Slot', 'Done', 'Amount', 'POD'];
 
@@ -14,8 +15,10 @@ const TH = ['Lorry', 'Driver', 'SO', 'DO', 'Customer', 'Slot', 'Done', 'Amount',
  *  with presets, multi-select lorry chips and search. Date range is read-only
  *  past data; the max end is yesterday. */
 export function HistoryTab() {
-  const yesterday = useMemo(() => addDays(todayMY(), -1), []);
-  const [range, setRange] = useState(() => historyPreset(7, todayMY()));
+  const today = useToday();
+  const yesterday = addDays(today, -1);
+  const [picked, setRange] = useState<{ from: string; to: string } | { days: number }>({ days: 7 });
+  const range = 'days' in picked ? historyPreset(picked.days, today) : picked;
   const [selPlates, setSelPlates] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -41,13 +44,13 @@ export function HistoryTab() {
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1 text-[12px] text-ink-secondary">From
-          <DateField value={range.from} onChange={(iso) => { if (iso) setRange((r) => ({ ...r, from: iso })); }} className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] text-ink" />
+          <DateField value={range.from} onChange={(iso) => { if (iso) setRange({ ...range, from: iso }); }} className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] text-ink" />
         </label>
         <label className="flex items-center gap-1 text-[12px] text-ink-secondary">To
-          <DateField value={range.to} onChange={(iso) => { if (iso) setRange((r) => ({ ...r, to: iso <= yesterday ? iso : yesterday })); }} className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] text-ink" />
+          <DateField value={range.to} onChange={(iso) => { if (iso) setRange({ ...range, to: iso <= yesterday ? iso : yesterday }); }} className="rounded-md border border-border bg-surface px-2 py-1 text-[12.5px] text-ink" />
         </label>
         {[7, 14, 30].map((d) => (
-          <button key={d} type="button" onClick={() => setRange(historyPreset(d, todayMY()))} className="rounded-full border border-border px-2.5 py-1 text-[11.5px] text-ink-secondary hover:bg-surface-2">{d} days</button>
+          <button key={d} type="button" onClick={() => setRange({ days: d })} className="rounded-full border border-border px-2.5 py-1 text-[11.5px] text-ink-secondary hover:bg-surface-2">{d} days</button>
         ))}
         <span className="text-[11.5px] text-ink-muted">{filtered.length} delivered · {days.length} day{days.length === 1 ? '' : 's'}</span>
         <span className="flex-1" />

@@ -26,6 +26,7 @@ import { FinanceDocLink, financeDocHref } from './finance/FinanceDocLink';
 import { Tag } from './MoneyOutErpParts';
 import styles from './SalesOrderDetail.module.css';
 import css from './MoneyOutErp.module.css';
+import { useFollowing, useToday } from '../../hooks/useToday';
 
 type Tone = 'late' | 'warn' | 'info' | 'calm';
 /* The four layers' words (docs/modules/document-status-vocabulary.md): a posted voucher reads Approved. */
@@ -58,7 +59,7 @@ export function listingSubtitle(f: { from: string; to: string; stages: PaymentLi
 
 export const PaymentListing = () => {
   const [from, setFrom] = useState('');
-  const [to, setTo] = useState(() => todayMyt());
+  const [to, setTo] = useFollowing(useToday());
   const [stages, setStages] = useState<PaymentListingStage[]>(DEFAULT_STAGES);
   const [payee, setPayee] = useState('');
   const [payFrom, setPayFrom] = useState('');

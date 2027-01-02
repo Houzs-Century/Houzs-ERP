@@ -1,0 +1,712 @@
+{
+  "_README": [
+    "Reads that could lose rows at the 1,000-row reply cap of the database REST API, per file.",
+    "Checked by backend/scripts/check-unpaged-reads.mjs. A ceiling may only fall: page a new read with readAll / readAllIn.",
+    "unpaged  : not paged. The sites held here were read one by one on 2027-01-02 (one document, one day or a short list of keys), except the finance files that the separate finance pull request of that day pages; run --update once it is in.",
+    "unordered: paged by a key this check cannot prove unique (a view, or a table name held in a variable).",
+    "smallTables: tables that stay far under 1,000 rows, with the reason. documentKeys: columns that narrow a read to one document. lookupKeys: columns where one value gives one row. orderKeys: unique columns a paged read may end its order with."
+  ],
+  "smallTables": {
+    "acc_account_roles": "finance setup, or one row per month or per account",
+    "acc_acquirer_config": "finance setup, or one row per month or per account",
+    "acc_acquirers": "finance setup, or one row per month or per account",
+    "acc_bank_letters": "finance setup, or one row per month or per account",
+    "acc_bank_month_balances": "finance setup, or one row per month or per account",
+    "acc_bank_month_locks": "finance setup, or one row per month or per account",
+    "acc_bank_recognition_rules": "finance setup, or one row per month or per account",
+    "acc_bank_statement_config": "finance setup, or one row per month or per account",
+    "acc_company_acquirers": "finance setup, or one row per month or per account",
+    "acc_company_links": "finance setup, or one row per month or per account",
+    "acc_company_settings": "finance setup, or one row per month or per account",
+    "acc_daily_bank_starts": "finance setup, or one row per month or per account",
+    "acc_department_settings": "finance setup, or one row per month or per account",
+    "acc_forecast_inputs": "finance setup, or one row per month or per account",
+    "acc_forecast_kept": "finance setup, or one row per month or per account",
+    "acc_forecast_pnl": "finance setup, or one row per month or per account",
+    "acc_item_group_accounts": "finance setup, or one row per month or per account",
+    "acc_item_groups": "finance setup, or one row per month or per account",
+    "acc_logistics_area_rates": "finance setup, or one row per month or per account",
+    "acc_logistics_spreads": "finance setup, or one row per month or per account",
+    "acc_tf_plans": "finance setup, or one row per month or per account",
+    "accounts": "finance setup, or one row per month or per account",
+    "addons": "catalogue or settings list typed by hand",
+    "bedframe_colours": "catalogue or settings list typed by hand",
+    "bedframe_options": "catalogue or settings list typed by hand",
+    "categories": "catalogue or settings list typed by hand",
+    "companies": "places, people and vehicles the company keeps: hundreds at most",
+    "compartment_fabric_tier_overrides": "catalogue or settings list typed by hand",
+    "currencies": "catalogue or settings list typed by hand",
+    "delivery_planning_regions": "catalogue or settings list typed by hand",
+    "delivery_problem_reasons": "one row per setting, vehicle or company",
+    "delivery_residence_rules": "catalogue or settings list typed by hand",
+    "drivers": "places, people and vehicles the company keeps: hundreds at most",
+    "event_commission_closes": "one row per month closed",
+    "fabric_library": "catalogue or settings list typed by hand",
+    "free_item_campaigns": "catalogue or settings list typed by hand",
+    "helpers": "places, people and vehicles the company keeps: hundreds at most",
+    "lorries": "places, people and vehicles the company keeps: hundreds at most",
+    "lorry_breakdown_cases": "a few cases a month",
+    "lorry_compliance_documents": "one row per setting, vehicle or company",
+    "lorry_maintenance_plans": "catalogue or settings list typed by hand",
+    "maintenance_config_history": "catalogue or settings list typed by hand",
+    "model_default_free_gifts": "catalogue or settings list typed by hand",
+    "model_fabric_tier_overrides": "catalogue or settings list typed by hand",
+    "mrp_category_lead_times": "catalogue or settings list typed by hand",
+    "mrp_supplier_category_lead_times": "catalogue or settings list typed by hand",
+    "product_models": "catalogue or settings list typed by hand",
+    "pwp_rules": "catalogue or settings list typed by hand",
+    "size_library": "catalogue or settings list typed by hand",
+    "so_dropdown_options": "catalogue or settings list typed by hand",
+    "so_settings": "catalogue or settings list typed by hand",
+    "sofa_combo_presets": "catalogue or settings list typed by hand",
+    "sofa_quick_picks": "catalogue or settings list typed by hand",
+    "special_addons": "catalogue or settings list typed by hand",
+    "special_addons_history": "catalogue or settings list typed by hand",
+    "special_delivery_fee_rules": "catalogue or settings list typed by hand",
+    "staff": "places, people and vehicles the company keeps: hundreds at most",
+    "state_delivery_regions": "catalogue or settings list typed by hand",
+    "state_warehouse_mappings": "catalogue or settings list typed by hand",
+    "sync_config": "catalogue or settings list typed by hand",
+    "threepl_companies": "places, people and vehicles the company keeps: hundreds at most",
+    "venture_portal_attendance_state": "one row per setting, vehicle or company",
+    "venture_portal_catalogue_state": "one row per setting, vehicle or company",
+    "venture_portal_commission_state": "one row per setting, vehicle or company",
+    "venture_portal_retail_state": "one row per setting, vehicle or company",
+    "venues": "places, people and vehicles the company keeps: hundreds at most",
+    "warehouse_racks": "places, people and vehicles the company keeps: hundreds at most",
+    "warehouses": "places, people and vehicles the company keeps: hundreds at most",
+    "workshops": "places, people and vehicles the company keeps: hundreds at most"
+  },
+  "documentKeys": [
+    "amendment_id",
+    "ap_invoice_id",
+    "assr_case_id",
+    "assr_leg_id",
+    "bank_line_id",
+    "bill_id",
+    "cart_line_key",
+    "consignment_delivery_order_id",
+    "consignment_delivery_return_id",
+    "consignment_so_doc_no",
+    "converted_from_so_doc_no",
+    "converted_payment_id",
+    "credit_note_id",
+    "debtor_bill_id",
+    "delivery_order_id",
+    "delivery_return_id",
+    "do_id",
+    "do_item_id",
+    "do_number",
+    "doc_no",
+    "document_id",
+    "ds_no",
+    "entity_doc_no",
+    "grn_id",
+    "grn_item_id",
+    "id",
+    "invoice_id",
+    "je_no",
+    "journal_entry_id",
+    "matched_with_row_id",
+    "movement_id",
+    "note_id",
+    "parent_request_id",
+    "payment_id",
+    "pc_order_id",
+    "pc_order_item_id",
+    "pc_receive_id",
+    "pc_receive_item_id",
+    "po_id",
+    "purchase_consignment_order_id",
+    "purchase_consignment_return_id",
+    "purchase_invoice_id",
+    "purchase_order_id",
+    "purchase_order_item_id",
+    "purchase_return_id",
+    "pv_id",
+    "receipt_id",
+    "redeemed_doc_no",
+    "refund_pv_id",
+    "refund_source_doc_no",
+    "request_id",
+    "sales_invoice_id",
+    "settlement_row_id",
+    "so_doc_no",
+    "so_id",
+    "so_item_id",
+    "source_doc_id",
+    "source_doc_no",
+    "source_grn_id",
+    "source_so_amendment_id",
+    "stock_transfer_id",
+    "task_id",
+    "trip_id"
+  ],
+  "lookupKeys": [
+    "id",
+    "code",
+    "mfg_sales_orders.doc_no",
+    "mfg_sales_orders_with_payment_totals.doc_no",
+    "consignment_sales_orders.doc_no",
+    "purchase_orders.po_number",
+    "delivery_orders.do_number",
+    "grns.grn_number",
+    "journal_entries.je_no",
+    "v_account_balances.account_code",
+    "dp_orders.dp_no",
+    "pending_slip_uploads.r2_key"
+  ],
+  "orderKeys": [
+    "account_code",
+    "ap_invoice_id",
+    "cart_line_key",
+    "code",
+    "credit_note_number",
+    "delivery_order_id",
+    "do_id",
+    "do_number",
+    "doc_no",
+    "grn_number",
+    "id",
+    "invoice_number",
+    "je_no",
+    "line_id",
+    "note_number",
+    "payment_id",
+    "po_item_id",
+    "po_number",
+    "pr_number",
+    "return_number",
+    "row_key",
+    "so_item_id",
+    "vendor_key"
+  ],
+  "ceilings": {
+    "backend/src/acc/autocount-receipts.ts": {
+      "unordered": 1
+    },
+    "backend/src/acc/bank.ts": {
+      "unpaged": 3
+    },
+    "backend/src/acc/credit-notes.ts": {
+      "unpaged": 1
+    },
+    "backend/src/acc/deposit-refunds.ts": {
+      "unpaged": 1
+    },
+    "backend/src/acc/journal-refs.ts": {
+      "unpaged": 2
+    },
+    "backend/src/acc/opening-bill-places.ts": {
+      "unordered": 1
+    },
+    "backend/src/acc/receipts.ts": {
+      "unpaged": 1
+    },
+    "backend/src/acc/settlement.ts": {
+      "unpaged": 5
+    },
+    "backend/src/routes/connect-payments.ts": {
+      "unpaged": 1
+    },
+    "backend/src/routes/publicDoScan.ts": {
+      "unpaged": 1
+    },
+    "backend/src/routes/systemHealth.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/adjustment-reversal.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/amendment-po-followup.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/autocount-cascade.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/autocount-convert-lines.ts": {
+      "unpaged": 4
+    },
+    "backend/src/scm/lib/autocount-outbox.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/autocount-read.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/autocount-relink-sweep.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/autocount-so-po-doc-no.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/bill-matches.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/lib/check-stock-availability.ts": {
+      "unpaged": 1,
+      "unordered": 3
+    },
+    "backend/src/scm/lib/cn-hard-bound-guard.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/lib/co-header-date-cascade.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/companyScope.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/consignment-recost.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/consignment-return-reversal.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/convert-parent.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/customer-credits.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/day-plan-fleet.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/dead-stock-pieces.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/dead-stock-tags.ts": {
+      "unpaged": 5
+    },
+    "backend/src/scm/lib/delivery-return-list-read.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/delivery-return-stock.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/do-line-so-facts.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/do-list-read.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/do-list-rows.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/do-unlinked-so-lines.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/doc-files.ts": {
+      "unpaged": 4
+    },
+    "backend/src/scm/lib/doc-rack-sync.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/driver-availability.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/duplicate-supplier-bill.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/fabric-supplier-code.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/fleet-personal-fields.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/forecast-auto.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/forecast-past.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/forecast-typed.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/grn-export-rows.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/grn-line-racks.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/grn-rack-sync.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/grn-relocation.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/grn-reverse-guard.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/grn-scan-racks.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/loan-warehouse.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/lorry-day-runs.ts": {
+      "unpaged": 5
+    },
+    "backend/src/scm/lib/lorry-day-scan.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/lorry-down-days.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/lorry-drops.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/lib/lot-reprice.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/mfg-pricing-recompute.ts": {
+      "unpaged": 4
+    },
+    "backend/src/scm/lib/migrated-so-readonly.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/old-orders.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/packing-scan-steps.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/payment-request.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/pi-export-rows.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/po-line-export.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/pos-sofa-combos.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/product-code-rename-conflicts.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/product-request-link.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/purchase-return-list-read.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/purchase-return-repair-held.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/purchase-return-stock.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/pv-refund.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/recost.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/return-unlinked-lines.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/si-export-rows.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/size-variant-description.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/sku-usage.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-after-do.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-converted-po.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-delivery-sync.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/lib/so-has-po-assignments.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-line-relink.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-list-line-reads.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-list-lines.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-list-read.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-list-rows.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-payment-row.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-po-lock.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-revision.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/so-set-change-cost.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/so-state-warehouse-rebind.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/so-stock-allocation.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/sofa-batch-guard.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/sofa-fabric-tiers.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/source-po-trace.ts": {
+      "unpaged": 9
+    },
+    "backend/src/scm/lib/stock-bucket-key.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/lib/stock-reverse-guard.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/stop-geo.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/supplier-price-apply.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/supplier-price-history.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/lib/threepl-bill-import.ts": {
+      "unpaged": 1,
+      "unordered": 1
+    },
+    "backend/src/scm/lib/trip-crew-sync.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/lib/venture-portal-outbox.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/accounting-bank.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/accounting-cashflow-forecast.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/routes/accounting-cashflow-rates.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-daily-bank-cashbook.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-daily-bank.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-dashboard.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-forecast-performance.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-opening.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-payouts.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting-todo-tasks.ts": {
+      "unpaged": 1,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/accounting-todo.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/accounting.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/ap-bill-plans.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/routes/ap-duplicate-bills.ts": {
+      "unpaged": 4
+    },
+    "backend/src/scm/routes/ar-invoices.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/autocount-line-sweep.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/autocount-relink.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/consignment-orders.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/consignment-sold.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/credit-note-scan.ts": {
+      "unpaged": 4
+    },
+    "backend/src/scm/routes/delivery-day-room.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/delivery-job-progress.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/delivery-messages.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/delivery-orders-mfg.ts": {
+      "unpaged": 6
+    },
+    "backend/src/scm/routes/delivery-planning-crew-history.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/delivery-problems.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/delivery-zones.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/document-flow.ts": {
+      "unpaged": 13
+    },
+    "backend/src/scm/routes/driver-leave.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/fleet-maintenance.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/fleet-off-road.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/grns.ts": {
+      "unpaged": 3,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/inventory.ts": {
+      "unpaged": 1,
+      "unordered": 5
+    },
+    "backend/src/scm/routes/lorry-routes.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/lorry-service-records.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/mfg-products.ts": {
+      "unpaged": 5
+    },
+    "backend/src/scm/routes/mfg-purchase-orders.ts": {
+      "unpaged": 7,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/mfg-sales-orders.ts": {
+      "unpaged": 6
+    },
+    "backend/src/scm/routes/mfg-sales-orders/cross-category.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/mfg-sales-orders/history.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/mrp.ts": {
+      "unpaged": 4,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/other-debtors.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/outstanding.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/payment-request-bill.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/payment-requests.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/personal-quick-picks.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/po-amendments.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/po-so-coverage.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/pos-pools.ts": {
+      "unpaged": 6
+    },
+    "backend/src/scm/routes/pos-sofa-combos.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/procurement-overview.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/routes/product-models.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/products.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/purchase-invoices.ts": {
+      "unpaged": 3,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/purchase-returns.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/pv-line-accounts.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/pwp-codes.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/sales-invoices.ts": {
+      "unordered": 1
+    },
+    "backend/src/scm/routes/scan-gr-check.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/scan-pi-check.ts": {
+      "unpaged": 1
+    },
+    "backend/src/scm/routes/scan-so.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/so-amendments.ts": {
+      "unpaged": 3
+    },
+    "backend/src/scm/routes/sofa-combos.ts": {
+      "unpaged": 2
+    },
+    "backend/src/scm/routes/stock-takes.ts": {
+      "unpaged": 1,
+      "unordered": 4
+    },
+    "backend/src/scm/routes/suppliers.ts": {
+      "unpaged": 3,
+      "unordered": 1
+    },
+    "backend/src/scm/routes/trips.ts": {
+      "unpaged": 3
+    },
+    "backend/src/services/assr.ts": {
+      "unpaged": 1
+    },
+    "backend/src/services/assrOrderPos.ts": {
+      "unpaged": 5
+    },
+    "backend/src/services/assrServiceTrips.ts": {
+      "unpaged": 1
+    }
+  }
+}

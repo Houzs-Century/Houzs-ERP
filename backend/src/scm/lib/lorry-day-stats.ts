@@ -136,7 +136,7 @@ export async function loadDayStops(sb: SupabaseClient, lorryId: string, date: st
 export async function loadDayStats(sb: SupabaseClient, from: string, to: string): Promise<{ days: DayStat[]; onSite: OnSiteRow[] }> {
   const runs = await need('runs', paginateAll<{ lorry_id: string; route_date: string; distance_m: number; duration_s: number; legs: Leg[] | null }>((lo, hi) =>
     sb.from('lorry_day_routes').select('lorry_id, route_date, distance_m, duration_s, legs')
-      .gte('route_date', from).lte('route_date', to).order('route_date').order('lorry_id').range(lo, hi)));
+      .gte('route_date', from).lte('route_date', to).order('route_date').order('lorry_id').order('id').range(lo, hi)));
   const refs = [...new Set(runs.flatMap((r) => (r.legs ?? []).map((l) => l.ref).filter((x): x is string => !!x)))];
 
   const stamps = await loadStopTaps(sb, refs, false);

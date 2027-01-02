@@ -11,6 +11,7 @@ import { Field, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/pos
 import { hrPrimaryBtn } from "./HrPageHeader";
 import { Bar, HrTablePage, Person, Tag, type HrCol, type HrStat } from "./HrTablePage";
 import { HR, useEmployees, useWorkingHours, type WorkingHoursResponse } from "./hrApi";
+import { useToday } from "../../hooks/useToday";
 
 const h2 = (n: number) => (Math.round(n * 100) / 100).toString();
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -23,7 +24,7 @@ type EmpRow = { id: number; empNo: string; name: string; position: string; days:
 
 export function WorkingHoursTab() {
   const [params, setParams] = useSearchParams();
-  const today = todayMY().slice(0, 10);
+  const today = useToday();
   const thisMonth = today.slice(0, 7);
   const from = /^\d{4}-\d{2}-\d{2}$/.test(params.get("from") ?? "") ? (params.get("from") as string) : monthStart(thisMonth);
   const to = /^\d{4}-\d{2}-\d{2}$/.test(params.get("to") ?? "") ? (params.get("to") as string) : today;

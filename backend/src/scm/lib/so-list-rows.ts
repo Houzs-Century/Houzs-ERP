@@ -72,7 +72,7 @@ export async function buildSoListRows(
   if (docNos.length > 0) {
     const payRowsProm = (async () =>
       (await chunkIn(docNos, (batch, from, to) => sb.from('mfg_sales_order_payments')
-        .select('so_doc_no, method, online_type, approval_code, paid_at, created_at').in('so_doc_no', batch).order('so_doc_no').range(from, to))).data)();
+        .select('so_doc_no, method, online_type, approval_code, paid_at, created_at').in('so_doc_no', batch).order('so_doc_no').order('id').range(from, to))).data)();
     /* One read of the orders' delivery orders, invoices and returns, shared by
        the DO No. column, the status badge, the current document, the card and
        the delivered count. Each used to read them again (owner 2026-12-30). */

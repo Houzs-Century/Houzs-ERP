@@ -46,7 +46,7 @@ export async function soDocNosByRef(sb: Sb, c: CompanyScopeCtx, term: string | n
 export async function poIdsForSoDocNos(sb: Sb, docNos: readonly string[]): Promise<string[]> {
   if (docNos.length === 0) return [];
   const soItems = await chunkIn<{ id: string }>(docNos, (batch, from, to) =>
-    sb.from('mfg_sales_order_items').select('id').in('doc_no', batch).range(from, to),
+    sb.from('mfg_sales_order_items').select('id').in('doc_no', batch).order('created_at').order('id').range(from, to),
   );
   if (soItems.error) throw new Error(`SO line lookup failed: ${soItems.error.message}`);
   const soItemIds = soItems.data.map((r) => r.id);
@@ -54,10 +54,10 @@ export async function poIdsForSoDocNos(sb: Sb, docNos: readonly string[]): Promi
 
   const [direct, allocated] = await Promise.all([
     chunkIn<{ purchase_order_id: string }>(soItemIds, (batch, from, to) =>
-      sb.from('purchase_order_items').select('purchase_order_id').in('so_item_id', batch).range(from, to),
+      sb.from('purchase_order_items').select('purchase_order_id').in('so_item_id', batch).order('created_at').order('id').range(from, to),
     ),
     chunkIn<{ purchase_order_item_id: string }>(soItemIds, (batch, from, to) =>
-      sb.from('purchase_order_item_allocations').select('purchase_order_item_id').in('so_item_id', batch).range(from, to),
+      sb.from('purchase_order_item_allocations').select('purchase_order_item_id').in('so_item_id', batch).order('id').range(from, to),
     ),
   ]);
   if (direct.error) throw new Error(`PO line lookup failed: ${direct.error.message}`);

@@ -150,7 +150,7 @@ const PLLAO_ROW = {
 const CTX = { get: (k: string) => (k === 'companyId' ? 2 : undefined) };
 function fakeSb(rows: Record<string, unknown>[], error: { message: string } | null = null) {
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'is', 'in']) q[m] = () => q;
+  for (const m of ['select', 'eq', 'is', 'in', 'order', 'range']) q[m] = () => q;
   q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: error ? null : rows, error }).then(res);
   return { from: () => q };
 }

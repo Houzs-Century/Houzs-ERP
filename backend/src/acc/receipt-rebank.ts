@@ -118,7 +118,7 @@ async function liveEntries(
   }
   if (jeById.size === 0) return { ok: true, byPayment };
   const lines = await chunkIn<Rec>([...jeById.keys()], (batch, lo, hi) => sb.from('journal_entry_lines')
-    .select('journal_entry_id, account_code, debit_sen').in('journal_entry_id', batch).order('journal_entry_id').range(lo, hi));
+    .select('journal_entry_id, account_code, debit_sen').in('journal_entry_id', batch).order('journal_entry_id').order('id').range(lo, hi));
   if (lines.error) return { ok: false, reason: `entry lines: ${lines.error.message}` };
   for (const l of lines.data) {
     if (Number(l.debit_sen ?? 0) <= 0) continue;
@@ -174,7 +174,7 @@ async function listFor(
       if (ids.length === 0) continue;
       const f = await chunkIn<Rec>(ids, (batch, lo, hi) => sb.from('acc_official_receipts')
         .select('payment_id, channel_account_code').eq('company_id', companyId).eq('status', 'FORMAL')
-        .eq('payment_source', source).in('payment_id', batch).order('payment_id').range(lo, hi));
+        .eq('payment_source', source).in('payment_id', batch).order('payment_id').order('id').range(lo, hi));
       if (f.error) return { ok: false, reason: `receipts: ${f.error.message}` };
       for (const x of f.data) if (x.channel_account_code) confirmed.add(`${source}:${String(x.payment_id)}|${String(x.channel_account_code)}`);
     }
@@ -186,13 +186,13 @@ async function listFor(
   }
 
   const claims = await chunkIn<Rec>(rows.map((r) => r.jeNo), (batch, lo, hi) => sb.from('acc_bank_statement_matches')
-    .select('je_no').eq('company_id', companyId).in('je_no', batch).order('je_no').range(lo, hi));
+    .select('je_no').eq('company_id', companyId).in('je_no', batch).order('je_no').order('id').range(lo, hi));
   if (claims.error) return { ok: false, reason: `bank matches: ${claims.error.message}` };
   const claimed = new Set(claims.data.map((c) => String(c.je_no)));
 
   const accounts = [...new Set([target, ...rows.map((r) => r.fromAccount)])];
   const locks = await chunkIn<Rec>(accounts, (batch, lo, hi) => sb.from('acc_bank_month_locks')
-    .select('account_code, period_month, released_at').eq('company_id', companyId).in('account_code', batch).order('account_code').range(lo, hi));
+    .select('account_code, period_month, released_at').eq('company_id', companyId).in('account_code', batch).order('account_code').order('id').range(lo, hi));
   if (locks.error) return { ok: false, reason: `bank month locks: ${locks.error.message}` };
   const locked = new Set(locks.data.filter((l) => l.released_at == null).map((l) => `${l.account_code}|${dayOf(l.period_month).slice(0, 7)}`));
 

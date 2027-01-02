@@ -43,7 +43,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { SO_LINK_DEAD_SQL, SO_LINK_DEAD_STATUSES } from '../lib/release-so-po-allocations';
 import { deferAllocationRecompute, deferQueuedAllocationDrain, enqueueStockAllocationRecompute } from '../lib/stock-allocation-job';
-import { chunkIn } from '../lib/paginate-all';
+import { chunkIn, readAll } from '../lib/paginate-all';
 import { earliestDeliverBefore, poLineDeliverBefore, poListDeliverBefore } from '../lib/so-deliver-before';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
 import { loadSoWarehouseMasters, type SoWarehouseMasters, type SoWarehouseSource } from '../lib/so-warehouse';
@@ -115,11 +115,12 @@ async function loadSupplierSofaCombos(
 ): Promise<Map<string, SofaComboRow[]>> {
   const out = new Map<string, SofaComboRow[]>();
   if (supplierIds.length === 0) return out;
-  const { data } = await sb
+  const { data, error } = await readAll((from, to) => sb
     .from('sofa_combo_pricing')
     .select('id, base_model, modules, tier, customer_id, supplier_id, prices_by_height, label, effective_from, created_at, deleted_at')
     .is('deleted_at', null)
-    .in('supplier_id', supplierIds);
+    .in('supplier_id', supplierIds).order('id').range(from, to));
+  if (error) throw new Error(`sofa_combo_pricing: ${error.message}`);
   for (const r of (data ?? []) as Array<{
     id: string; base_model: string; modules: string[][]; tier: SofaPriceTier | null;
     customer_id: string | null; supplier_id: string; prices_by_height: Record<string, number | null>;

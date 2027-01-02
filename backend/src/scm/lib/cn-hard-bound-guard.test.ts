@@ -10,6 +10,8 @@ function fakeSb(tables: Record<string, Row[]>, fail: string | null = null) {
     constructor(t: string, rows: Row[]) { this.table = t; this.rows = [...rows]; }
     select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
+    order() { return this; }
+    range() { return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => vals.includes(r[col])); return this; }
     gt(col: string, val: number) { this.rows = this.rows.filter((r) => Number(r[col]) > val); return this; }
     then<T>(onF: (v: { data: Row[] | null; error: { message: string } | null }) => T) {

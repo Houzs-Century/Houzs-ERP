@@ -103,7 +103,7 @@ async function loadReceipts(sb: Db, companyId: number, r: { from: string; to: st
   const out = await paginateAll<Row>((from, to) => sb.from('acc_official_receipts')
     .select('id, or_number, status, payment_source, payment_id, doc_no, paid_at, amount_sen')
     .eq('company_id', companyId).neq('status', 'CANCELLED').gte('paid_at', r.from).lte('paid_at', r.to)
-    .order('paid_at', { ascending: true }).order('or_number', { ascending: true })
+    .order('paid_at', { ascending: true }).order('or_number', { ascending: true }).order('id')
     .range(from, to));
   if (out.error) return { ok: false, reason: `receipts: ${out.error.message}` };
   return {

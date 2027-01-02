@@ -2,6 +2,7 @@
    lookup pinned to the warehouse the caller resolved under its own company
    predicate, and its answer is a refusal or null — no row is returned and none
    is written, so there is nothing here for a company predicate to protect. */
+import { readAllIn } from './paginate-all';
 import { computeVariantKey, isServiceLine, type VariantAttrs } from '../shared';
 import { pgrestIn } from './pgrest-in-list';
 
@@ -60,10 +61,10 @@ export async function grnReverseWouldGoNegative(
   if (needByBucket.size === 0) return null;
 
   const itemCodes = [...new Set([...needByBucket.values()].map((b) => b.item_code))];
-  const { data: balRows, error } = await pgrestIn(sb
+  const { data: balRows, error } = await readAllIn(itemCodes, (batch, from, to) => pgrestIn(sb
     .from('inventory_balances')
     .select('item_code, variant_key, qty')
-    .eq('warehouse_id', warehouseId), 'item_code', itemCodes);
+    .eq('warehouse_id', warehouseId), 'item_code', batch).order('item_code').order('variant_key').order('company_id').range(from, to));
   if (error) return null;
   const onHand = new Map<string, number>();
   for (const r of (balRows ?? []) as Array<{ item_code: string; variant_key: string | null; qty: number | null }>) {

@@ -10,7 +10,6 @@
 
 import { useMemo } from 'react';
 import { getActiveCompanyId } from '../../lib/activeCompany';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useDepartmentsAllFor } from '../../vendor/scm/lib/department-queries';
 import { useForecast, useForecastDepartments, useForecastFairsOver, useForecastTyped } from '../../vendor/scm/lib/forecast-queries';
 import type { MonthlyLine } from '../../vendor/scm/lib/report-monthly';
@@ -21,6 +20,7 @@ import { printingOf, profileOf } from './forecastPrinted';
 import { forecastBlocks } from './forecastRows';
 import { forecastSideOf, monthsIn, perfVsForecastLines, type PerfForecastRead } from './perfVsForecastLines';
 import { allDepartmentsOn, type Later } from './reports/laidAgain';
+import { useToday } from '../../hooks/useToday';
 
 /** `on`: what the Forecast's Performance view is made on, null for a company with no such view, undefined until that is
  *  read; `reads` each period's two sides, null until every read is in. */
@@ -46,7 +46,7 @@ export function usePerfVsForecast(periods: ReadonlyArray<{ key: string | null; f
   const on = depts.data && !depts.data.departments ? null : sells;
   const all = useDepartmentsAllFor('performance', periods, reading && on !== null);
   const companyId = getActiveCompanyId();
-  const today = todayMyt();
+  const today = useToday();
   const standIns = useMemo(() => fairs.data?.standIns ?? {}, [fairs.data]);
 
   const reads = useMemo<PerfForecastRead[] | null>(() => {

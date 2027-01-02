@@ -103,7 +103,7 @@ export async function loadTransferContext(
   const { skus, sofa, rowInfo } = shortagesFromMrp(mrp, includeUndated);
 
   const { data: whRows, error: whErr } = await paginateAll<{ id: string; code: string | null; name: string | null; type: string | null; is_active: boolean | null }>(
-    (from, to) => scoped(sb.from('warehouses').select('id, code, name, type, is_active')).order('id').range(from, to));
+    (from, to) => scoped(sb.from('warehouses').select('id, code, name, type, is_active')).order('id').order('code').range(from, to));
   if (whErr) throw new Error(`transfer warehouses read failed: ${whErr.message}`);
   const warehouses = new Map<string, TransferWarehouse>();
   for (const w of whRows ?? []) {

@@ -51,7 +51,7 @@ import { computeVariantKey, type VariantAttrs } from '../shared';
 import { isServiceLine } from '../shared/service-sku';
 import { DEAD_PO_STATUSES } from './dropship-batch';
 import { eager } from './concurrency';
-import { chunkIn, UUID_CHUNK } from './paginate-all';
+import { chunkIn, UUID_CHUNK, readAll } from './paginate-all';
 import type { MrpResult } from '../routes/mrp';
 import { pgrestIn } from './pgrest-in-list';
 import { docBatchKind, poOfBatch } from './stock-source-doc';
@@ -851,7 +851,7 @@ async function loadReadyBuckets(
       .order('received_at', { ascending: true })
       .order('id', { ascending: true });
     if (companyId != null) q = q.eq('company_id', companyId);
-    const { data, error } = await q;
+    const { data, error } = await readAll((from, to) => q.range(from, to));
     if (error) {
       // eslint-disable-next-line no-console
       console.error('[source-po-trace] inventory_lots read failed:', (error as { message?: unknown }).message ?? error);
@@ -1047,9 +1047,11 @@ export async function tracePoDeliveredLedger(
     for (let k = 0; k < lotIds.length; k += CHUNK) {
       const chunk = lotIds.slice(k, k + CHUNK);
       if (chunk.length === 0) continue;
-      const { data: cons } = await sb.from('inventory_lot_consumptions')
+      const { data: cons, error: consErr } = await readAll((from, to) => sb.from('inventory_lot_consumptions')
         .select('source_doc_id, lot_id, item_code, variant_key, qty_consumed')
-        .eq('source_doc_type', 'DO').in('lot_id', chunk);
+        .eq('source_doc_type', 'DO').in('lot_id', chunk).order('id').range(from, to));
+      // eslint-disable-next-line no-console -- a trace without its consumptions has to say so in the Worker log
+      if (consErr) console.error('[source-po-trace] inventory_lot_consumptions read failed:', consErr.message);
       for (const r of (cons ?? []) as Array<{ source_doc_id: string | null; lot_id: string; item_code: string | null; variant_key: string | null; qty_consumed: number | null }>) {
         const poNum = lotPo.get(r.lot_id) ?? null;
         if (poNum && r.source_doc_id && r.item_code) {

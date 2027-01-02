@@ -6,9 +6,10 @@ import { placePopover } from '../lib/popoverPlacement';
 import { fmtDate } from '../../../shared/src/vendor/shared/format';
 import { DateField } from '../vendor/scm/components/DateField';
 import {
-  addDays, daysInRange, monthStart, presetLabel, presetOf, presetRange, type RangePresetKey,
+  addDays, daysInRange, followRange, monthStart, presetLabel, presetOf, presetRange, type RangePresetKey,
 } from '../lib/dateRangePresets';
 import styles from './DateRangeButton.module.css';
+import { useOnNewDay } from '../hooks/useToday';
 
 const WEEKDAYS = Array.from({ length: 7 }, (_, i) =>
   new Date(Date.UTC(2024, 0, 7 + i)).toLocaleString('en-US', { weekday: 'short', timeZone: 'UTC' }).slice(0, 2));
@@ -49,6 +50,11 @@ export function DateRangeButton({ from, to, onChange, presets, today, label = 'D
   const bad = oneEndMissing || reversed;
   const days = !bad && !allDates ? daysInRange(from, to) : 0;
   const active = presetOf({ from, to }, presets, today);
+
+  useOnNewDay(today, (was) => {
+    const moved = followRange({ from, to }, was, today);
+    if (moved && presetOf({ from, to }, presets, was)) onChange(moved.from, moved.to);
+  });
 
   const close = () => { setOpen(false); setPicking(false); setHover(null); };
 

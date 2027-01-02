@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import type { Env } from "../types";
 import type { DB } from "../db/client";
 import { getDb } from "../db/client";
+import { alertGps } from "./gpsAlerts";
 import { readJobs, type JobRow } from "./healthMeasures";
 import { usersOnDeskFor } from "./permissionHolders";
 import { postPersonalNotice } from "./personalNotice";
@@ -80,5 +81,6 @@ export async function runJobFailureAlerts(env: Env, nowMs: number): Promise<{ cr
       await postPersonalNotice(env, { userIds, category: "WARNING", source: JOB_ALERT_SOURCE, title: jobAlertTitle(j.job), body: jobAlertBody(j) });
     }
   }
-  return { critical: jobs.filter((j) => j.verdict === "critical").length, alerted: due.map((j) => j.job) };
+  const gps = await alertGps(env, db, nowMs);
+  return { critical: jobs.filter((j) => j.verdict === "critical").length, alerted: [...due.map((j) => j.job), ...gps] };
 }

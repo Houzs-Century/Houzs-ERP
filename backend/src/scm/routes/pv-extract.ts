@@ -1,4 +1,5 @@
 
+import { readAll } from '../lib/paginate-all';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { activeCompanySql, requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
 import { loadEventsBetween, type EventRow } from '../lib/event-tags';
@@ -62,16 +63,16 @@ export const extractBillsHandler = async (c: any) => {
   })));
   timer.mark('upload');
   const sb = c.get('supabase');
-  const { data: supRaw, error: supErr } = await scopeToCompany(
+  const { data: supRaw, error: supErr } = await readAll((from, to) => scopeToCompany(
     sb.from('suppliers').select('id, code, name, business_reg_no, registration_no').eq('status', 'ACTIVE'), c,
-  );
+  ).order('id').range(from, to));
   if (supErr) return c.json({ error: 'load_failed', reason: supErr.message }, 500);
   const suppliers = ((supRaw ?? []) as Array<{ id: string; code: string | null; name: string; business_reg_no: string | null; registration_no: string | null }>)
     .map((s) => ({ id: s.id, code: s.code, name: s.name, regNos: [...regNoParts(s.business_reg_no), ...regNoParts(s.registration_no)] }));
 
-  const { data: memRaw, error: memErr } = await scopeToCompany(
+  const { data: memRaw, error: memErr } = await readAll((from, to) => scopeToCompany(
     sb.from('acc_vendor_memory').select('vendor_key, payee_name, debit_account_code, purpose, times_seen, supplier_id'), c,
-  );
+  ).order('vendor_key').range(from, to));
   if (memErr) return c.json({ error: 'load_failed', reason: memErr.message }, 500);
   type MemRow = { vendor_key: string; payee_name: string | null; debit_account_code: string | null; purpose: string | null; times_seen: number; supplier_id: string | null };
   const memByKey = new Map(((memRaw ?? []) as MemRow[]).map((m) => [m.vendor_key, m]));

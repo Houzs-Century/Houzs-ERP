@@ -3,6 +3,7 @@
    consumptions, which are keyed by movement ids this module just read under
    that predicate. Its answer is a refusal or null. The own-lot read is keyed
    by those movement ids and carries the company predicate too. */
+import { readAll, readAllIn } from './paginate-all';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 import { pgrestIn } from './pgrest-in-list';
 
@@ -123,18 +124,18 @@ const unreadable = (what: string, message: string): ReverseRefusal => ({
 export async function reverseWouldGoNegative(
   sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; docNo: string; companyId: number | null },
 ): Promise<ReverseRefusal | null> {
-  const { data: movs, error: movErr } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
+  const { data: movs, error: movErr } = await readAll((from, to) => scopeToCompanyIdOrOpen(sb.from('inventory_movements')
     .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id')
-    .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId);
+    .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId).order('id').range(from, to));
   if (movErr) return unreadable('the stock this document booked', movErr.message);
   const needs = netInBuckets((movs ?? []) as DocMovement[]);
   if (needs.length === 0) return null;
 
   const warehouses = [...new Set(needs.map((n) => n.warehouse_id))];
   const items = [...new Set(needs.map((n) => n.item_code))];
-  const { data: lots, error: lotErr } = await pgrestIn(scopeToCompanyIdOrOpen(sb.from('inventory_lots')
+  const { data: lots, error: lotErr } = await readAllIn(items, (batch, from, to) => pgrestIn(scopeToCompanyIdOrOpen(sb.from('inventory_lots')
     .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining')
-    .in('warehouse_id', warehouses).gt('qty_remaining', 0), args.companyId), 'item_code', items);
+    .in('warehouse_id', warehouses).gt('qty_remaining', 0), args.companyId), 'item_code', batch).order('id').range(from, to));
   if (lotErr) return unreadable('the stock on hand', lotErr.message);
   const additionIds = ((movs ?? []) as Array<DocMovement & { id?: string; reverses_movement_id?: string | null }>)
     .filter((m) => m.id && !m.reverses_movement_id && Number(m.qty) > 0 && (m.movement_type === 'IN' || m.movement_type === 'ADJUSTMENT'))

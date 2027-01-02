@@ -26,6 +26,7 @@ function fakeSb(tables: Record<string, Row[]>, errorOn?: string) {
       if (op === 'is' && val === null) this.rows = this.rows.filter((r) => r[col] != null);
       return this;
     }
+    order() { return this; }
     limit(n: number) { this.rows = this.rows.slice(0, n); return this; }
     range(from: number, to: number) { this.rows = this.rows.slice(from, to + 1); return this; }
     then<T>(onF: (v: { data: Row[] | null; error: { message: string } | null }) => T, onR?: (e: unknown) => T) {

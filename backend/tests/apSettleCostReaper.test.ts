@@ -68,7 +68,7 @@ describe("paying a supplier's AP invoice", () => {
 describe("the cost a line takes from its source line", () => {
   const sbWith = (rows: { id: string; unit_cost_sen: number | null }[]) => {
     const scoped: unknown[][] = [];
-    const q = { select: () => q, in: () => q, eq: (...a: unknown[]) => (scoped.push(a), q), range: async () => ({ data: rows, error: null }) };
+    const q = { select: () => q, in: () => q, order: () => q, eq: (...a: unknown[]) => (scoped.push(a), q), range: async () => ({ data: rows, error: null }) };
     return { sb: { from: () => q }, scoped };
   };
 

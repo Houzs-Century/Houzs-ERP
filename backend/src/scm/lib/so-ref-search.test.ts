@@ -80,6 +80,7 @@ function fakeSb(rows: Record<string, Record<string, unknown>[]>) {
         eq: (col: string, v: unknown) => { log.push(`${table}.eq(${col},${v})`); return q; },
         in: (col: string, vals: unknown) => { st.col = col; st.vals = vals; return q; },
         limit: (n: number) => { log.push(`${table}.limit(${n})`); return Promise.resolve({ data: rows[table] ?? [], error: null }); },
+        order: () => q,
         range: () => Promise.resolve({ data: rows[`${table}:${st.col}`] ?? [], error: null }),
       };
       return q;

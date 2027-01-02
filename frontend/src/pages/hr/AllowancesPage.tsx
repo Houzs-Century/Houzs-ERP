@@ -3,11 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { errText } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Tag, mask, type HrCol } from "./HrTablePage";
 import { ALLOWANCE_KINDS, HR, rmFromSen, senFromRm, useAllowances, useEmployees, type Allowance, type AllowanceKind } from "./hrApi";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const monthInput = "h-8 rounded-md border border-border bg-surface-2 px-2 text-[12px] text-ink focus:border-primary focus:outline-none";
 const monthsLabel = (a: Allowance) => (a.untilPeriod === a.fromPeriod ? a.fromPeriod : `${a.fromPeriod} → ${a.untilPeriod ?? "ongoing"}`);
@@ -16,14 +17,15 @@ export function AllowancesPage() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
-  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
+  const today = useToday();
+  const opened = useOpenedOn(today.slice(0, 7));
+  const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : opened;
   const q = useAllowances(period);
   const [editing, setEditing] = useState<Allowance | "new" | null>(null);
   const canManage = q.data?.canManage ?? false;
 
   const setPeriod = (next: string) =>
-    next && setParams((x) => { const n = new URLSearchParams(x); n.set("period", next); return n; }, { replace: true });
+    next && setParams((x) => { const n = new URLSearchParams(x); if (next === opened) n.delete("period"); else n.set("period", next); return n; }, { replace: true });
 
   const rows = useMemo(() => q.data?.allowances ?? [], [q.data]);
   const recurring = rows.filter((a) => a.untilPeriod !== a.fromPeriod).length;

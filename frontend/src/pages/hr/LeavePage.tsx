@@ -16,7 +16,6 @@ import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
 import { formatDate } from "../../lib/utils";
-import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { Field, Pill, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
@@ -24,6 +23,7 @@ import { fmtRm } from "./hrApi";
 import { LEAVE_URL, LeaveAttachmentLinks, LeaveFilePicker, leaveDays, leaveDraftProblem, leaveGroups, leaveLabel, leaveSettingsLine, submitLeave, type LeaveItem, type LeaveSettingsInfo, type LeaveOption } from "./leaveShared";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { LeaveCalendar, type CalEntry } from "./LeaveCalendar";
+import { useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -70,7 +70,7 @@ export function LeavePage() {
   const mine = data?.mine ?? [];
   const pending = data?.pending ?? [];
   const teamHistory = data?.teamHistory ?? [];
-  const today = todayMY().slice(0, 10);
+  const today = useToday();
 
   const counts = useMemo(
     () => ({

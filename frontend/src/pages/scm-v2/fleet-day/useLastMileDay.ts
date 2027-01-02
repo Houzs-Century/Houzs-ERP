@@ -1,6 +1,5 @@
 import { useCallback, useMemo } from 'react';
 import { useQueries } from '@tanstack/react-query';
-import { todayMY } from '../../../../../shared/src/vendor/shared/format';
 import { useFleetDay } from '../../../vendor/scm/lib/fleet-day-queries';
 import { assignRouteColors, routeColorFor } from '../../../vendor/scm/lib/fleet-colors';
 import { useDeliveryGeo, useJobGeo } from '../../../vendor/scm/lib/delivery-geo-queries';
@@ -16,6 +15,7 @@ import { useLorries, lorryTrackOnceQuery } from '../../../vendor/scm/lib/lorries
 import { useJobProgressMap } from '../../../vendor/scm/lib/job-progress-queries';
 import { buildLorryCards, buildLorryRoutes, noTripLorryColors, platekey, type LorryRun } from './board-data';
 import { gpsLeftAt, jobTitleOf } from './control-room';
+import { useToday } from '../../../hooks/useToday';
 
 export type DayLoad = 'ready' | 'loading' | 'failed';
 
@@ -31,9 +31,10 @@ export const listReadOf = (read: { data: unknown; isError: boolean; refetch: () 
 
 /** The day's lorry runs, drops and counts for Last Mile, from the same feeds on the desktop board and on a phone. */
 export function useLastMileDay(date: string, warehouseId: string) {
+  const today = useToday();
   const query = useFleetDay({ date, warehouseId: warehouseId || null });
   const trips = useMemo(() => query.data?.trips ?? [], [query.data]);
-  const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, todayMY()) });
+  const board = useBandedBoard({ state: 'ALL', first: bandOfDay(date, today) });
   const boardOrders = useMemo<PlanningOrder[]>(() => lastMileBoardOrders(board.orders), [board.orders]);
   const ordersLoad: DayLoad = board.parts.length > 0 ? 'ready' : board.failed ? 'failed' : 'loading';
   const tripsLoad = loadOf(query);
@@ -48,9 +49,9 @@ export function useLastMileDay(date: string, warehouseId: string) {
   const { data: drivers = [] } = driversQuery;
   const { data: lorries = [] } = lorriesQuery;
   const progressMap = useJobProgressMap(true);
-  const clock = useMemo(() => dayClockOf(date, new Date()), [date]);
+  const clock = useMemo(() => dayClockOf(date, new Date()), [date, today]);
   const lorryRows = useMemo(() => lorryRowsOf(boardOrders, date), [boardOrders, date]);
-  const statusByRef = useMemo(() => lorryRowStatuses(lorryRows, progressMap, date, new Date()), [lorryRows, progressMap, date]);
+  const statusByRef = useMemo(() => lorryRowStatuses(lorryRows, progressMap, date, new Date()), [lorryRows, progressMap, date, today]);
   const dayDocs = useMemo(() => dayDocsOf(lorryRows, statusByRef, clock, progressMap), [lorryRows, statusByRef, clock, progressMap]);
   const driversById = useMemo(() => new Map(drivers.map((d) => [d.id, d])), [drivers]);
   const colors = useMemo(() => assignRouteColors(trips.map((t) => t.id)), [trips]);
@@ -60,11 +61,11 @@ export function useLastMileDay(date: string, warehouseId: string) {
   );
   const stats = useMemo(() => dayStatsOfRuns(runs), [runs]);
   const silentLorryIds = useMemo(
-    () => (date <= todayMY() ? runs.flatMap((r) => (r.status === 'NOT_DEPARTED' && r.rollup.drops > 0 && r.lorryId ? [r.lorryId] : [])) : []),
-    [runs, date],
+    () => (date <= today ? runs.flatMap((r) => (r.status === 'NOT_DEPARTED' && r.rollup.drops > 0 && r.lorryId ? [r.lorryId] : [])) : []),
+    [runs, date, today],
   );
   const silentTracks = useQueries({
-    queries: silentLorryIds.map((id) => ({ ...lorryTrackOnceQuery(id, date), refetchInterval: date === todayMY() ? 5 * 60_000 : (false as const) })),
+    queries: silentLorryIds.map((id) => ({ ...lorryTrackOnceQuery(id, date), refetchInterval: date === today ? 5 * 60_000 : (false as const) })),
   });
   const gpsLeftSig = silentLorryIds.map((id, i) => `${id}=${gpsLeftAt(silentTracks[i]?.data?.fixes ?? []) ?? ''}`).join('|');
   const gpsLeftByLorry = useMemo(

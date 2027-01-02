@@ -51,7 +51,7 @@ export async function loadDraftDosBySo(
   if (dos.error) throw new Error(`draft DOs read failed: ${dos.error.message}`);
   if (dos.data.length === 0) return new Map();
   const lines = await chunkIn<{ delivery_order_id: string }>(dos.data.map((d) => d.id), (part, from, to) =>
-    scoped(sb.from('delivery_order_items').select('delivery_order_id').eq('item_code', itemCode).in('delivery_order_id', part)).order('delivery_order_id').range(from, to));
+    scoped(sb.from('delivery_order_items').select('delivery_order_id').eq('item_code', itemCode).in('delivery_order_id', part)).order('delivery_order_id').order('id').range(from, to));
   if (lines.error) throw new Error(`draft DO lines read failed: ${lines.error.message}`);
   return draftDosBySo(dos.data, lines.data);
 }

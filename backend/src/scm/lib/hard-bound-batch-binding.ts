@@ -536,7 +536,7 @@ export async function loadHandDsAllocations(sb: any, companyId: number): Promise
   const { data, error } = await paginateAll<{ ds_no: string; item_code: string; so_item_id: string | null; condition: string | null }>((from, to) => sb
     .from('dead_stock_tags').select('ds_no, item_code, so_item_id, condition')
     .eq('company_id', companyId).eq('status', 'ACTIVE')
-    .order('ds_no').range(from, to));
+    .order('ds_no').order('id').range(from, to));
   if (error) throw new Error(`hand DS allocation load failed: ${error.message}`);
   const rows = data ?? [];
   return {

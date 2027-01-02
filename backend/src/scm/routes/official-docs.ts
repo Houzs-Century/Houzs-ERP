@@ -16,6 +16,7 @@
 // — RECEIVED is only ever set by that upload). The ledger is never touched.
 // ----------------------------------------------------------------------------
 
+import { readAll, readAllIn } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -37,12 +38,12 @@ export const listOfficialDocsHandler = async (c: any): Promise<Response> => {
   const states = c.req.query('all') === '1' ? [...OFFICIAL_STATES] : OFFICIAL_STATES.filter((s) => s !== 'CHECKED');
   const sb = c.get('supabase');
   const [pvs, apis] = await Promise.all([
-    sb.from('payment_vouchers')
+    readAll((from, to) => sb.from('payment_vouchers')
       .select('id, pv_number, payee_name, total_sen, status, voucher_date, approved_at, posted_at, official_doc, official_doc_note, official_doc_at, official_doc_by')
-      .eq('company_id', co.companyId).in('official_doc', states),
-    sb.from('ap_invoices')
+      .eq('company_id', co.companyId).in('official_doc', states).order('id').range(from, to)),
+    readAll((from, to) => sb.from('ap_invoices')
       .select('id, invoice_number, supplier_id, total_sen, paid_sen, status, invoice_date, posted_at, official_doc, official_doc_note, official_doc_at, official_doc_by, supplier:suppliers(name)')
-      .eq('company_id', co.companyId).in('official_doc', states),
+      .eq('company_id', co.companyId).in('official_doc', states).order('id').range(from, to)),
   ]);
   const err = pvs.error ?? apis.error;
   if (err) return c.json({ error: 'load_failed', reason: err.message }, 500);
@@ -54,10 +55,10 @@ export const listOfficialDocsHandler = async (c: any): Promise<Response> => {
   if (pvRows.length > 0 || apiRows.length > 0) {
     const [rp, ra] = await Promise.all([
       pvRows.length > 0
-        ? sb.from('acc_payment_requests').select('id, request_no, requested_by, requested_by_name, pv_id').eq('company_id', co.companyId).in('pv_id', pvRows.map((v) => String(v.id)))
+        ? readAllIn(pvRows.map((v) => String(v.id)), (batch, from, to) => sb.from('acc_payment_requests').select('id, request_no, requested_by, requested_by_name, pv_id').eq('company_id', co.companyId).in('pv_id', batch).order('id').range(from, to))
         : Promise.resolve({ data: [], error: null }),
       apiRows.length > 0
-        ? sb.from('acc_payment_requests').select('id, request_no, requested_by, requested_by_name, ap_invoice_id').eq('company_id', co.companyId).in('ap_invoice_id', apiRows.map((i) => String(i.id)))
+        ? readAllIn(apiRows.map((i) => String(i.id)), (batch, from, to) => sb.from('acc_payment_requests').select('id, request_no, requested_by, requested_by_name, ap_invoice_id').eq('company_id', co.companyId).in('ap_invoice_id', batch).order('id').range(from, to))
         : Promise.resolve({ data: [], error: null }),
     ]);
     const rErr = rp.error ?? ra.error;

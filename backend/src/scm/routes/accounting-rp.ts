@@ -317,7 +317,7 @@ async function supplierPurposeSplits(
   const byPv = new Map<string, Split[]>();
   if (pvNumbers.length === 0) return { ok: true, byPv };
   const pvs = await chunkIn<{ id: string; pv_number: string }>(pvNumbers, (batch, f, t) =>
-    sb.from('payment_vouchers').select('id, pv_number').eq('company_id', companyId).in('pv_number', batch).range(f, t));
+    sb.from('payment_vouchers').select('id, pv_number').eq('company_id', companyId).in('pv_number', batch).order('id').range(f, t));
   if (pvs.error) return { ok: false, reason: pvs.error.message };
   const numberById = new Map<string, string>();
   for (const p of pvs.data) numberById.set(String(p.id), String(p.pv_number));
@@ -325,7 +325,7 @@ async function supplierPurposeSplits(
   type Alloc = { pv_id: string; pi_id: string | null; ap_invoice_id: string | null; amount_sen: number; applied_sen: number | null; from_advance: boolean | null };
   const allocs = await chunkIn<Alloc>([...numberById.keys()], (batch, f, t) => sb.from('pv_allocations')
     .select('pv_id, pi_id, ap_invoice_id, amount_sen, applied_sen, from_advance')
-    .eq('company_id', companyId).in('pv_id', batch).range(f, t));
+    .eq('company_id', companyId).in('pv_id', batch).order('id').range(f, t));
   if (allocs.error) return { ok: false, reason: allocs.error.message };
   /* An advance knocked off against bills later (from_advance) is written on the voucher that
      paid it: what it settled is what that voucher's money was for (owner 2026-11-25: booth
@@ -337,7 +337,7 @@ async function supplierPurposeSplits(
   const piSplit = new Map<string, Split[]>();
   if (piIds.length > 0) {
     const pis = await chunkIn<{ id: string; invoice_number: string }>(piIds, (batch, f, t) =>
-      sb.from('purchase_invoices').select('id, invoice_number').eq('company_id', companyId).in('id', batch).range(f, t));
+      sb.from('purchase_invoices').select('id, invoice_number').eq('company_id', companyId).in('id', batch).order('id').range(f, t));
     if (pis.error) return { ok: false, reason: pis.error.message };
     const numbers = pis.data;
     const idByNumber = new Map(numbers.map((p) => [String(p.invoice_number), String(p.id)]));
@@ -364,7 +364,7 @@ async function supplierPurposeSplits(
   if (apiIds.length > 0) {
     type ApHead = { id: string; supplier_id: string | null; opening: boolean | null };
     const heads = await chunkIn<ApHead>(apiIds, (batch, f, t) => sb.from('ap_invoices')
-      .select('id, supplier_id, opening').eq('company_id', companyId).in('id', batch).range(f, t));
+      .select('id, supplier_id, opening').eq('company_id', companyId).in('id', batch).order('id').range(f, t));
     if (heads.error) return { ok: false, reason: heads.error.message };
     const supplierOfOpening = new Map<string, string>();
     for (const h of heads.data) if (h.opening === true && h.supplier_id) supplierOfOpening.set(String(h.id), String(h.supplier_id));
@@ -381,7 +381,7 @@ async function supplierPurposeSplits(
     if (!groups.ok) return groups;
     type ApLine = { invoice_id: string; debit_account_code: string; amount_sen: number };
     const lines = await chunkIn<ApLine>(apiIds, (batch, f, t) => sb.from('ap_invoice_lines')
-      .select('invoice_id, debit_account_code, amount_sen').eq('company_id', companyId).in('invoice_id', batch).range(f, t));
+      .select('invoice_id, debit_account_code, amount_sen').eq('company_id', companyId).in('invoice_id', batch).order('line_no').order('id').range(f, t));
     if (lines.error) return { ok: false, reason: lines.error.message };
     const chosen = new Map<string, StoredPlace>();
     const goodsOf = new Map<string, GoodsParts>();
@@ -401,7 +401,7 @@ async function supplierPurposeSplits(
     const names = new Map<string, string>();
     if (codes.length > 0) {
       const accs = await chunkIn<{ account_code: string; account_name: string }>(codes, (batch, f, t) =>
-        sb.from('accounts').select('account_code, account_name').eq('company_id', companyId).in('account_code', batch).range(f, t));
+        sb.from('accounts').select('account_code, account_name').eq('company_id', companyId).in('account_code', batch).order('account_code').range(f, t));
       if (accs.error) return { ok: false, reason: accs.error.message };
       for (const a of accs.data) names.set(String(a.account_code), String(a.account_name));
     }

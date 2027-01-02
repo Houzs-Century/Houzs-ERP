@@ -4,7 +4,7 @@ import type { BindingKind } from '../lib/hard-bound-batch-binding';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { escapeForOr } from '../lib/postgrest-search';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAll, readAllIn } from '../lib/paginate-all';
 import { loadDraftDosBySo, loadLotRacks } from '../lib/lot-reservation-extras';
 import { reconcileLedger } from '../lib/reconcile-ledger';
 import { inventoryValuationHandler } from './inventory-valuation';
@@ -696,9 +696,10 @@ inventory.get('/breakdown/:itemCode', async (c) => {
   // the list expansion / Stock Card consistent with the SKU-row total and the drawer:
   // the ONE classifier isConsignmentLotSource + the ONE basis remaining_value_sen
   // (= qty_remaining * unit_cost_sen). Bounded — single product, one query.
-  const { data: lots } = await scopeToCompany(sb.from('v_inventory_lots_open')
+  const { data: lots, error: lotsErr } = await readAll((from, to) => scopeToCompany(sb.from('v_inventory_lots_open')
     .select('warehouse_id, variant_key, remaining_value_sen, source_doc_type, source_doc_no, batch_no')
-    .eq('item_code', itemCode), c);
+    .eq('item_code', itemCode), c).order('id').range(from, to));
+  if (lotsErr) return c.json({ error: 'load_failed', reason: lotsErr.message }, 500);
   const { data: whs } = await sb.from('warehouses').select('id, code, name, is_consignment');
 
   const whMap = new Map((whs ?? []).map((w: { id: string; code: string; name: string; is_consignment: boolean | null }) => [w.id, w]));
@@ -771,7 +772,8 @@ export const inventoryLotsHandler = async (
   let q = sb.from(tbl).select('*').eq('item_code', itemCode);
   if (warehouseId) q = q.eq('warehouse_id', warehouseId);
   q = scopeToCompany(q, c);
-  const { data, error } = await q.order('received_at', { ascending: true });
+  q = q.order('received_at', { ascending: true }).order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const lots = (data ?? []).map((l: Record<string, unknown>) => ({
     ...l,
@@ -794,7 +796,8 @@ inventory.get('/batches', async (c) => {
     .gt('qty_remaining', 0);
   q = scopeToCompany(q, c);
   if (warehouseId) q = q.eq('warehouse_id', warehouseId);
-  const { data: lots, error } = await q.order('received_at', { ascending: true });
+  q = q.order('received_at', { ascending: true }).order('id');
+  const { data: lots, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   type Lot = {
@@ -814,9 +817,10 @@ inventory.get('/batches', async (c) => {
   const batchNos = [...new Set(rows.map((r) => r.batch_no))];
   const supplierByPo = new Map<string, { id: string | null; name: string | null }>();
   if (batchNos.length > 0) {
-    const { data: pos } = await sb.from('purchase_orders')
+    const { data: pos, error: posErr } = await readAllIn(batchNos, (batch, from, to) => sb.from('purchase_orders')
       .select('po_number, supplier_id, suppliers(name)')
-      .in('po_number', batchNos);
+      .in('po_number', batch).order('id').range(from, to));
+    if (posErr) return c.json({ error: 'load_failed', reason: posErr.message }, 500);
     for (const p of (pos ?? []) as unknown as Array<{ po_number: string; supplier_id: string | null; suppliers: { name: string | null } | { name: string | null }[] | null }>) {
       const sup = Array.isArray(p.suppliers) ? (p.suppliers[0] ?? null) : p.suppliers;
       supplierByPo.set(p.po_number, { id: p.supplier_id ?? null, name: sup?.name ?? null });
@@ -1076,7 +1080,8 @@ inventory.get('/buckets/:itemCode', async (c) => {
     .eq('item_code', itemCode);
   q = scopeToCompany(q, c);
   if (warehouseId) q = q.eq('warehouse_id', warehouseId);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   type Lot = {

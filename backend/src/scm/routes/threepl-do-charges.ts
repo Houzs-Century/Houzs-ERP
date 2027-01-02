@@ -61,7 +61,7 @@ threeplDoCharges.get('/', async (c) => {
   const { data: charges, error } = await paginateAll<Row>((lo, hi) => {
     let q = scopeToCompanyId(db(sb).from('threepl_do_charges')
       .select('id, do_id, threepl_company_id, invoice_no, invoice_date, billed_sen, note, ap_invoice_id, created_at'), co.companyId)
-      .order('invoice_date', { ascending: false, nullsFirst: false }).range(lo, hi);
+      .order('invoice_date', { ascending: false, nullsFirst: false }).order('id').range(lo, hi);
     if (from && ISO.test(from)) q = q.gte('invoice_date', from);
     if (to && ISO.test(to)) q = q.lte('invoice_date', to);
     return q;

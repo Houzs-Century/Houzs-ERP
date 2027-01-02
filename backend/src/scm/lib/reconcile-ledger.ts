@@ -46,7 +46,7 @@ export async function reconcileLedger(sb: any, companyId: number | null | undefi
   const withCo = (q: any) => (companyId != null ? q.eq('company_id', companyId) : q);
   const moves = await paginateAll<{ source_doc_type: string | null; source_doc_id: string | null }>((from, to) => withCo(sb
     .from('inventory_movements')
-    .select('source_doc_type, source_doc_id'))
+    .select('source_doc_type, source_doc_id')).order('id')
     .range(from, to));
   const { data: movRows, error: movErr } = moves;
   if (movErr) throw new Error(movErr.message);
@@ -69,15 +69,15 @@ export async function reconcileLedger(sb: any, companyId: number | null | undefi
     grnsR, dosR, prsR, drsR,
     transfersR, csNotesR, csReturnsR, pcReceivesR, pcReturnsR,
   ] = await Promise.all([
-    paginateAll<DocRow>((from, to) => withCo(sb.from('grns').select('id, grn_number, status, company_id').eq('status', 'POSTED').eq('migrated_no_stock', false)).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('delivery_orders').select('id, do_number, status, company_id').in('status', DO_SHIPPED).eq('migrated_no_stock', false)).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('delivery_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('stock_transfers').select('id, transfer_no, status, company_id').eq('status', 'POSTED')).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('consignment_delivery_orders').select('id, do_number, status, company_id').in('status', DO_SHIPPED)).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('consignment_delivery_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_consignment_receives').select('id, receive_number, status, company_id').neq('status', 'CANCELLED')).range(from, to)),
-    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_consignment_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('grns').select('id, grn_number, status, company_id').eq('status', 'POSTED').eq('migrated_no_stock', false)).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('delivery_orders').select('id, do_number, status, company_id').in('status', DO_SHIPPED).eq('migrated_no_stock', false)).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('delivery_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('stock_transfers').select('id, transfer_no, status, company_id').eq('status', 'POSTED')).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('consignment_delivery_orders').select('id, do_number, status, company_id').in('status', DO_SHIPPED)).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('consignment_delivery_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_consignment_receives').select('id, receive_number, status, company_id').neq('status', 'CANCELLED')).order('id').range(from, to)),
+    paginateAll<DocRow>((from, to) => withCo(sb.from('purchase_consignment_returns').select('id, return_number, status, company_id').neq('status', 'CANCELLED')).order('id').range(from, to)),
   ]);
 
   const all = [moves, grnsR, dosR, prsR, drsR, transfersR, csNotesR, csReturnsR, pcReceivesR, pcReturnsR];

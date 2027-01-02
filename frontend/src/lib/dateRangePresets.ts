@@ -99,6 +99,17 @@ export function presetRange(key: RangePresetKey, today: string): DateRange {
   }
 }
 
+const MOVING_PRESETS: readonly RangePresetKey[] = [
+  'today', 'last7', 'thisMonth', 'thisQuarter', 'thisYear', 'last3Months', 'last12Months', 'wholeMonth', 'wholeQuarter', 'wholeYear',
+];
+
+/** A range that stood for the current day, month, quarter or year on `was`, as
+ *  it stands on `today`; null for any other range, which stays as picked. */
+export function followRange(range: DateRange, was: string, today: string): DateRange | null {
+  const key = was === today ? null : presetOf(range, MOVING_PRESETS, was);
+  return key ? presetRange(key, today) : null;
+}
+
 /** The first of `keys` whose range this is, or null. */
 export function presetOf(range: DateRange, keys: readonly RangePresetKey[], today: string): RangePresetKey | null {
   for (const k of keys) {

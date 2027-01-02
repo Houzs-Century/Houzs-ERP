@@ -40,7 +40,7 @@ export async function readAfterDoTargets(sb: Db, docNo: string, companyId: numbe
     .some((s) => live(s.status) && !s.delivery_order_id);
 
   const byLine = await chunkIn<{ delivery_order_id: string }>(lineIds, (batch, from, to) =>
-    sb.from('delivery_order_items').select('delivery_order_id').in('so_item_id', batch).range(from, to));
+    sb.from('delivery_order_items').select('delivery_order_id').in('so_item_id', batch).order('created_at').order('id').range(from, to));
   if (byLine.error) return { ok: false, reason: `delivery_order_items: ${byLine.error.message}` };
   const ids = [...new Set([
     ...((ownDosRes.data ?? []) as Array<{ id: string }>).map((d) => d.id),
@@ -53,9 +53,9 @@ export async function readAfterDoTargets(sb: Db, docNo: string, companyId: numbe
     chunkIn<{ id: string; do_number: string | null; status: string | null }>(ids, (batch, from, to) =>
       scopeToCompanyId(sb.from('delivery_orders').select('id, do_number, status').in('id', batch), companyId).range(from, to)),
     chunkIn<Child>(ids, (batch, from, to) =>
-      sb.from('sales_invoices').select('delivery_order_id, status').in('delivery_order_id', batch).range(from, to)),
+      sb.from('sales_invoices').select('delivery_order_id, status').in('delivery_order_id', batch).order('id').range(from, to)),
     chunkIn<Child>(ids, (batch, from, to) =>
-      sb.from('delivery_returns').select('delivery_order_id, status').in('delivery_order_id', batch).range(from, to)),
+      sb.from('delivery_returns').select('delivery_order_id, status').in('delivery_order_id', batch).order('id').range(from, to)),
   ]);
   if (heads.error) return { ok: false, reason: `delivery_orders: ${heads.error.message}` };
   if (sis.error) return { ok: false, reason: `sales_invoices: ${sis.error.message}` };

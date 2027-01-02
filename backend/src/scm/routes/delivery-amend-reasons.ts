@@ -51,7 +51,7 @@ deliveryAmendReasons.get('/', async (c) => {
     scopeToCompany(
       sb.from('delivery_amend_reasons').select(REASON_COLS),
       c,
-    ).order('sort_order', { ascending: true }).order('label', { ascending: true }).range(from, to),
+    ).order('sort_order', { ascending: true }).order('label', { ascending: true }).order('id').range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
   return c.json({ reasons: (data ?? []).map(reasonOut) });

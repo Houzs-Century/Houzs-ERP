@@ -14,7 +14,7 @@ function fakeDb(tables: Record<string, Row[]>, failing: string | null) {
   const eqs: Array<[string, string, unknown]> = [];
   const from = (table: string) => {
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'neq', 'order', 'or', 'is']) q[m] = () => q;
+    for (const m of ['select', 'neq', 'order', 'range', 'or', 'is']) q[m] = () => q;
     let rows = tables[table] ?? [];
     q.gte = (col: string, v: string) => { rows = rows.filter((r) => String(r[col]) >= v); return q; };
     q.lte = (col: string, v: string) => { rows = rows.filter((r) => String(r[col]) <= v); return q; };

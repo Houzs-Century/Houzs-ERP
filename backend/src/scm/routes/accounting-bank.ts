@@ -37,7 +37,7 @@ import {
   loadRecognitionRules, loadPayableBatches, loadPayoutAdvices, loadAccountLedger,
   loadLiveMonthLock, loadLineMonth, loadClaimedElsewhere, claimedSetFor, jeNosOf, loadLinesForRepeats, loadLineMatches,
   loadQrReports } from '../../acc/bank';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll, readAll, readAllIn } from '../lib/paginate-all';
 import { merchantAgreedActions } from '../../acc/bank-merchant-auto';
 import { readFailure } from '../lib/read-failure';
 import { loadOpenTallies, openTallySql } from '../../acc/bank-statement-open';
@@ -240,9 +240,9 @@ export const bankUpload = guard(async (c) => {
      with the movements it would add; sent again with `fill`, it is loaded
      adding only those (owner 2026-12-10). Two CSV exports overlap as they
      always did. */
-  const { data: others, error: oErr } = await sb.from('acc_bank_statements')
+  const { data: others, error: oErr } = await readAll((from, to) => sb.from('acc_bank_statements')
     .select('id, file_name, file_hash, period_from, period_to, line_count')
-    .eq('company_id', co.companyId).eq('account_code', accountCode);
+    .eq('company_id', co.companyId).eq('account_code', accountCode).order('id').range(from, to));
   if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
   const statements = (others ?? []) as Array<{ id: number; file_name: string | null; file_hash: string | null; period_from: string | null; period_to: string | null; line_count: number | null }>;
   const otherKind = statements.filter((s) => /\.pdf$/i.test(String(s.file_name ?? '')) !== Boolean(pdf));
@@ -532,9 +532,9 @@ async function applyObviousMatches(
   sb: Parameters<typeof loadAccountLedger>[0], companyId: number, statement: { id: number; account_code: string; period_to: string },
   only: ReadonlySet<number> | null = null,
 ): Promise<{ ok: true; matched: number; jeNos: string[]; contraPairs: number } | { ok: false; reason: string }> {
-  const { data: linesRaw, error: lErr } = await sb.from('acc_bank_statement_lines')
+  const { data: linesRaw, error: lErr } = await readAll((from, to) => sb.from('acc_bank_statement_lines')
     .select('id, line_no, booked_on, description, reference, amount_sen, state, kind')
-    .eq('statement_id', statement.id).eq('company_id', companyId).eq('state', 'OPEN');
+    .eq('statement_id', statement.id).eq('company_id', companyId).eq('state', 'OPEN').order('id').range(from, to));
   if (lErr) return { ok: false, reason: lErr.message };
   const lines = (Array.isArray(linesRaw) ? linesRaw : []) as Array<{ id: number; line_no: number | null; booked_on: string; description: string | null; reference: string | null; amount_sen: number; kind: string }>;
 
@@ -606,10 +606,10 @@ async function loadDraftVoucherNumbers(
     .filter((e) => e.sourceType === 'PV' && e.sourceDocNo != null && !claimed.has(e.jeNo) && amounts.has(e.debitSen - e.creditSen))
     .map((e) => String(e.sourceDocNo)))];
   if (formals.length === 0) return { ok: true, numbers };
-  const { data, error } = await sb.from('entity_audit_log')
+  const { data, error } = await readAllIn(formals, (batch, from, to) => sb.from('entity_audit_log')
     .select('entity_doc_no, field_changes')
     .eq('entity_type', 'PAYMENT_VOUCHER')
-    .in('entity_doc_no', formals);
+    .in('entity_doc_no', batch).order('id').range(from, to));
   if (error) return { ok: false, reason: error.message };
   for (const r of (Array.isArray(data) ? data : []) as Array<{ entity_doc_no: string | null; field_changes: unknown }>) {
     const changes = Array.isArray(r.field_changes) ? r.field_changes as Array<{ field?: string; from?: unknown; to?: unknown }> : [];
@@ -937,8 +937,8 @@ export const bankStatementPeriod = guard(async (c) => {
   if (!stmt) return c.json({ error: 'not_found' }, 404);
   const statement = stmt as { account_code: string; period_from: string; period_to: string };
 
-  const { data: linesRaw, error: lErr } = await sb.from('acc_bank_statement_lines')
-    .select('booked_on').eq('statement_id', id).eq('company_id', co.companyId);
+  const { data: linesRaw, error: lErr } = await readAll((from, to) => sb.from('acc_bank_statement_lines')
+    .select('booked_on').eq('statement_id', id).eq('company_id', co.companyId).order('id').range(from, to));
   if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
   const outside = ((Array.isArray(linesRaw) ? linesRaw : []) as Array<{ booked_on: string }>)
     .map((l) => String(l.booked_on).slice(0, 10))
@@ -968,10 +968,10 @@ export const bankStatements = guard(async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
 
-  const { data: stmtRaw, error } = await sb.from('acc_bank_statements')
+  const { data: stmtRaw, error } = await readAll((from, to) => sb.from('acc_bank_statements')
     .select('id, account_code, file_name, period_from, period_to, line_count, skipped_lines, in_sen, out_sen, opening_balance_sen, closing_balance_sen, status, uploaded_by, created_at')
     .eq('company_id', co.companyId)
-    .order('period_from', { ascending: false });
+    .order('period_from', { ascending: false }).order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const statements = (stmtRaw ?? []) as Array<Record<string, any>>;
   if (statements.length === 0) return c.json({ statements: [] });

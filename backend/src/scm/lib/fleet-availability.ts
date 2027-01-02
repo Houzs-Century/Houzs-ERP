@@ -1,4 +1,5 @@
 
+import { readAll } from './paginate-all';
 import {
   deriveVehicleStatus,
   isCaseGrounding,
@@ -80,12 +81,12 @@ export async function loadAvailableLorries(
 
   const reads = await Promise.allSettled([
     sb.from('drivers').select('vehicle, id, name').eq('active', true),
-    sb.from('lorry_compliance_documents').select('lorry_id, doc_type, expiry_date, issue_date, result').in('lorry_id', ids),
-    sb.from('lorry_maintenance').select('lorry_id, reason').lte('unavailable_from', today).gte('unavailable_to', today).in('lorry_id', ids),
-    sb.from('lorry_service_records').select('lorry_id, service_date, odometer_km, next_service_km, next_service_date').in('lorry_id', ids).order('service_date', { ascending: false }),
-    sb.from('lorry_maintenance_plans').select('lorry_id, component, interval_km, interval_months, last_done_date, last_done_km, active').eq('active', true).in('lorry_id', ids),
-    sb.from('lorry_mileage_readings').select('lorry_id, odometer_km, reading_date').in('lorry_id', ids).order('reading_date', { ascending: false }),
-    sb.from('lorry_breakdown_cases').select('lorry_id, severity, status, still_drivable').neq('status', 'RESOLVED').in('lorry_id', ids),
+    readAll((from, to) => sb.from('lorry_compliance_documents').select('lorry_id, doc_type, expiry_date, issue_date, result').in('lorry_id', ids).order('id').range(from, to)),
+    readAll((from, to) => sb.from('lorry_maintenance').select('lorry_id, reason').lte('unavailable_from', today).gte('unavailable_to', today).in('lorry_id', ids).order('id').range(from, to)),
+    readAll((from, to) => sb.from('lorry_service_records').select('lorry_id, service_date, odometer_km, next_service_km, next_service_date').in('lorry_id', ids).order('service_date', { ascending: false }).order('id').range(from, to)),
+    readAll((from, to) => sb.from('lorry_maintenance_plans').select('lorry_id, component, interval_km, interval_months, last_done_date, last_done_km, active').eq('active', true).in('lorry_id', ids).order('id').range(from, to)),
+    readAll((from, to) => sb.from('lorry_mileage_readings').select('lorry_id, odometer_km, reading_date').in('lorry_id', ids).order('reading_date', { ascending: false }).order('id').range(from, to)),
+    readAll((from, to) => sb.from('lorry_breakdown_cases').select('lorry_id, severity, status, still_drivable').neq('status', 'RESOLVED').in('lorry_id', ids).order('id').range(from, to)),
   ] as const);
   const [driversR, vaultR, maintR, svcR, plansR, mileageR, breakdownR] = reads;
   const failures = reads.flatMap((r) => (r.status === 'rejected' ? [String(r.reason)] : r.value?.error ? [String(r.value.error.message)] : []));

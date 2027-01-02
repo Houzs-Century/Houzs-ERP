@@ -10,8 +10,7 @@ import { useStickyFilters } from "../../hooks/useStickyFilters";
 import { useRafCoalescedHover } from "../../hooks/useRafCoalescedHover";
 import { api } from "../../api/client";
 import { ResetFiltersButton } from "../../components/ResetFiltersButton";
-import { cn, todayInAppTz } from "../../lib/utils";
-import { todayMyt } from "../../vendor/scm/lib/dates";
+import { cn } from "../../lib/utils";
 import { composeDefaultProjectName, upcaseLeadingState } from "./projectHelpers";
 import { STATUS_OPTIONS, statusBarStyle } from "./projectStatus";
 import {
@@ -28,6 +27,7 @@ import {
 import { CalendarTaskChip, DayCountBadge, CalendarBarPopover, CalendarTaskPopover, CalendarDayModal } from "./calendarParts";
 import { CalendarSearchStrip, useCalendarSearch } from "./CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch, weekStartOf } from "./calendarSearch";
+import { useToday } from "../../hooks/useToday";
 
 // Owner 2026-09-30: the calendar filter must survive going into a project and
 // back, and only clear on logout or after an hour of not being touched.
@@ -98,25 +98,26 @@ export function ProjectsCalendarView() {
   );
   const mode: CalendarMode =
     params.get("mode") === "week" ? "week" : "month";
+  const today = useToday();
+  const thisWeek = weekStartOf(today);
   const monthStr = params.get("month") || "";
   const weekStartStr = params.get("week") || "";
 
   const calendarWindow = useMemo(
-    () => buildCalendarWindow(mode, monthStr, weekStartStr),
-    [mode, monthStr, weekStartStr],
+    () => buildCalendarWindow(mode, monthStr || today.slice(0, 7), weekStartStr || thisWeek),
+    [mode, monthStr, weekStartStr, today, thisWeek],
   );
   const { anchor, startDay, endDay, cells, weekCount, totalCells, fromStr, toStr } = calendarWindow;
 
   const setAnchor = (next: Date) => {
     if (mode === "week") {
-      const yyyy = next.getUTCFullYear();
-      const mm = String(next.getUTCMonth() + 1).padStart(2, "0");
-      const dd = String(next.getUTCDate()).padStart(2, "0");
-      patchParams({ week: `${yyyy}-${mm}-${dd}` });
+      const week = next.toISOString().slice(0, 10);
+      patchParams({ week: week === thisWeek ? "" : week });
     } else {
       const yyyy = next.getFullYear();
       const mm = String(next.getMonth() + 1).padStart(2, "0");
-      patchParams({ month: `${yyyy}-${mm}` });
+      const month = `${yyyy}-${mm}`;
+      patchParams({ month: month === today.slice(0, 7) ? "" : month });
     }
   };
   const [dayModalIso, setDayModalIso] = useState<string | null>(null);
@@ -211,16 +212,7 @@ export function ProjectsCalendarView() {
   }, [mode, anchor]);
 
   const setMode = (next: "month" | "week") => {
-    if (next === "week" && !weekStartStr) {
-      const d = new Date(todayMyt() + "T00:00:00Z");
-      d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-      const yyyy = d.getUTCFullYear();
-      const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
-      const dd = String(d.getUTCDate()).padStart(2, "0");
-      patchParams({ mode: next, week: `${yyyy}-${mm}-${dd}` });
-    } else {
-      patchParams({ mode: next === "month" ? "" : next });
-    }
+    patchParams({ mode: next === "month" ? "" : next });
   };
 
   const q = useQuery<{ projects: CalendarProject[]; tasks: CalendarTask[] }>("/api/projects/calendar/events?from=:&to=:",
@@ -286,7 +278,6 @@ export function ProjectsCalendarView() {
           return `${fmt(start)} – ${fmt(end)} ${yearSuffix}`;
         })()
       : monthLabel;
-  const today = todayInAppTz();
 
   // All-dates search (owner 2026-11-10): Previous / Next match jump the view to
   // the month (or week) of a matching event, wherever it is, and flash its bar.
@@ -365,16 +356,7 @@ export function ProjectsCalendarView() {
           <ChevronLeft size={16} />
         </button>
         <button
-          onClick={() => {
-            const today = todayMyt();
-            if (mode === "week") {
-              const d = new Date(today + "T00:00:00Z");
-              d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
-              setAnchor(d);
-            } else {
-              setAnchor(new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 1));
-            }
-          }}
+          onClick={() => patchParams(mode === "week" ? { week: "" } : { month: "" })}
           className="rounded-md border border-border bg-surface px-3 py-1.5 text-[12px] text-ink-secondary transition-colors hover:border-primary/40 hover:text-primary"
         >
           Today

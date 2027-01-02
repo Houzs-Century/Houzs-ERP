@@ -1,4 +1,5 @@
 
+import { readAll } from "../lib/paginate-all";
 import { Hono } from "hono";
 import { supabaseAuth } from "../middleware/auth";
 import { requireHouzsPerm } from "../lib/houzs-perms";
@@ -535,14 +536,14 @@ fleetMaintenance.get("/dashboard", requireHouzsPerm("fleet.read"), async (c) => 
     inHouseLorries(sb, "id, plate, type, is_internal, warehouse_id, active, model, road_tax_expiry, insurance_expiry, puspakom_expiry, notes, length_ft, width_ft, height_ft").order("plate"),
     sb.from("warehouses").select("id, code, name"),
     sb.from("drivers").select("vehicle, name").eq("active", true),
-    sb.from("lorry_compliance_documents").select("*"),
-    sb.from("lorry_maintenance").select("lorry_id, unavailable_from, unavailable_to, reason").lte("unavailable_from", today).gte("unavailable_to", today),
-    sb.from("lorry_service_records").select("lorry_id, service_date, odometer_km, next_service_km, next_service_date, cost_sen").order("service_date", { ascending: false }),
-    sb.from("lorry_maintenance_plans").select("*").eq("active", true),
-    sb.from("lorry_mileage_readings").select("lorry_id, reading_date, odometer_km, source, flagged").order("reading_date", { ascending: false }).order("created_at", { ascending: false }),
-    sb.from("lorry_breakdown_cases").select("*").neq("status", "RESOLVED").order("occurred_at", { ascending: false }),
-    sb.from("lorry_work_orders").select("*"),
-    sb.from("lorry_work_order_parts").select(WO_PART_COLS),
+    readAll((from, to) => sb.from("lorry_compliance_documents").select("*").order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_maintenance").select("lorry_id, unavailable_from, unavailable_to, reason").lte("unavailable_from", today).gte("unavailable_to", today).order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_service_records").select("lorry_id, service_date, odometer_km, next_service_km, next_service_date, cost_sen").order("service_date", { ascending: false }).order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_maintenance_plans").select("*").eq("active", true).order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_mileage_readings").select("lorry_id, reading_date, odometer_km, source, flagged").order("reading_date", { ascending: false }).order("created_at", { ascending: false }).order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_breakdown_cases").select("*").neq("status", "RESOLVED").order("occurred_at", { ascending: false }).order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_work_orders").select("*").order("id").range(from, to)),
+    readAll((from, to) => sb.from("lorry_work_order_parts").select(WO_PART_COLS).order("id").range(from, to)),
   ]);
   const firstErr = lorriesR.error || whR.error || driversR.error || vaultR.error || maintR.error || svcR.error || plansR.error || mileageR.error || breakdownR.error || woR.error || woPartsR.error;
   if (firstErr) return c.json({ error: "load_failed", reason: firstErr.message }, 500);
@@ -762,16 +763,16 @@ fleetMaintenance.get("/vehicles/:id", requireHouzsPerm("fleet.read"), async (c) 
     lorry.warehouse_id ? sb.from("warehouses").select("code, name").eq("id", lorry.warehouse_id).maybeSingle() : Promise.resolve({ data: null, error: null }),
     sb.from("drivers").select("vehicle, name").eq("active", true),
     sb.from("lorry_compliance_documents").select("*").eq("lorry_id", id).order("issue_date", { ascending: false }).order("expiry_date", { ascending: false }),
-    sb.from("lorry_compliance_attachments").select("id, document_id, r2_key, file_name, mime_type, size_bytes, created_at").order("created_at"),
+    readAll((from, to) => sb.from("lorry_compliance_attachments").select("id, document_id, r2_key, file_name, mime_type, size_bytes, created_at").order("created_at").order("id").range(from, to)),
     sb.from("lorry_maintenance").select("unavailable_from, unavailable_to, reason").eq("lorry_id", id).order("unavailable_from", { ascending: false }),
     sb.from("lorry_service_records").select("service_date, odometer_km, next_service_km, next_service_date, cost_sen, workshop, description").eq("lorry_id", id).order("service_date", { ascending: false }).limit(1),
     sb.from("lorry_maintenance_plans").select("*").eq("lorry_id", id),
     sb.from("lorry_mileage_readings").select("id, lorry_id, reading_date, odometer_km, source, photo_ref, flagged, note").eq("lorry_id", id).order("reading_date", { ascending: false }).order("created_at", { ascending: false }).limit(30),
     sb.from("lorry_breakdown_cases").select("*").eq("lorry_id", id).order("occurred_at", { ascending: false }).limit(50),
     sb.from("lorry_work_orders").select("*").eq("lorry_id", id).order("reported_at", { ascending: false }).limit(50),
-    sb.from("lorry_work_order_parts").select(WO_PART_COLS),
+    readAll((from, to) => sb.from("lorry_work_order_parts").select(WO_PART_COLS).order("id").range(from, to)),
     sb.from("lorry_components").select("*").eq("lorry_id", id).order("status").order("component_type"),
-    sb.from("lorry_component_events").select("*").order("event_date", { ascending: false }),
+    readAll((from, to) => sb.from("lorry_component_events").select("*").order("event_date", { ascending: false }).order("id").range(from, to)),
   ]);
 
   const vaultRows = (vaultR.data ?? []) as VaultRow[];
@@ -1830,7 +1831,8 @@ async function mintWorkshopCode(sb: any, companyId: number | null): Promise<stri
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function mintRecordNo(sb: any, table: string, column: string, prefix: string, companyId: number | null): Promise<string> {
-  const { data } = await scopeToCompanyIdOrOpen(sb.from(table).select(column), companyId);
+  const { data, error } = await readAll((from, to) => scopeToCompanyIdOrOpen(sb.from(table).select(column), companyId).order("id").range(from, to));
+  if (error) throw new Error(`${table}: ${error.message}`);
   return nextCode(prefix, ((data ?? []) as Array<Record<string, string | null>>).map((r) => r[column]));
 }
 

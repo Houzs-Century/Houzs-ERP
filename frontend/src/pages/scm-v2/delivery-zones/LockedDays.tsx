@@ -1,15 +1,16 @@
 import { useState } from 'react';
 import { Lock } from 'lucide-react';
-import { fmtDate, todayMY } from '../../../../../shared/src/vendor/shared/format';
+import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
 import { DateField } from '../../../vendor/scm/components/DateField';
 import { useConfirm } from '../../../vendor/scm/components/ConfirmDialog';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { useDayLocks, useLockDay, useUnlockDay } from '../../../vendor/scm/lib/delivery-zones-queries';
+import { useToday } from '../../../hooks/useToday';
 
 const inputCls = 'min-h-[40px] w-full rounded-md border border-border bg-surface px-2.5 text-[13px] text-ink';
 
 export function LockedDays() {
-  const today = todayMY();
+  const today = useToday();
   const locks = useDayLocks({ from: today });
   const lockDay = useLockDay();
   const unlockDay = useUnlockDay();

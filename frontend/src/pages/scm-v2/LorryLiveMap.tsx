@@ -9,8 +9,8 @@ import { LiveTripMap, type LiveMapView, type LiveMarker, type LiveTrail } from '
 import { DateField } from '../../vendor/scm/components/DateField';
 import { LIGHT_GREY_MAP_STYLES, lorryColour } from '../../vendor/scm/lib/fleet-map-view';
 import { useLorryRoadTracks } from '../../vendor/scm/lib/lorry-road-track';
-import { todayMY } from '../../../../shared/src/vendor/shared/format';
 import { useLorries, useLorryKmCost, useLorryPositions, type LorryKmCost, type LorryPosition } from '../../vendor/scm/lib/lorries-queries';
+import { useToday } from '../../hooks/useToday';
 
 const STALE_MS = 15 * 60_000;
 
@@ -43,7 +43,7 @@ export function LorryLiveMap({ embedded }: { embedded: boolean }) {
   const kmCost = new Map((useLorryKmCost().data ?? []).map((k) => [k.lorry_id, k]));
   const mapsKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const picked = params.get('mapLorry') || null;
   const date = params.get('mapDate') || today;
   const set = (key: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(key, v); else n.delete(key); return n; }, { replace: true });

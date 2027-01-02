@@ -193,6 +193,7 @@ import { backfillOutboundMessageIds } from "./lib/mail-threading";
 import { DELIVERY_REFRESH_LIMIT, refreshOutboundDelivery } from "./lib/mail-delivery";
 import { pollVelocity } from "./scm/lib/velocity-poll";
 import { pollItrack } from "./scm/lib/itrack-poll";
+import { watchGps } from "./services/gpsWatch";
 import { triggerDeployWatchdog } from "./lib/github-workflow";
 import { triggerMailSync } from "./lib/mail-sync-trigger";
 import { alertStaleMailSync } from "./lib/mail-sync-state";
@@ -644,7 +645,7 @@ const worker = {
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
       ctx.waitUntil(
-        pollItrack(env)
+        watchGps(env, "itrack", event.scheduledTime, () => pollItrack(env))
           .then((r) => {
             if (!r.skipped && (r.stored ?? 0) > 0) console.log(`[cron itrack] ${JSON.stringify(r)}`);
           })
@@ -720,7 +721,7 @@ const worker = {
         track("it-hub-watch", () => watchItHub(env)).catch((e) => console.error("[cron it-hub-watch]", e))
       );
       ctx.waitUntil(
-        track("gps-velocity", () => pollVelocity(env))
+        track("gps-velocity", () => watchGps(env, "velocity", event.scheduledTime, () => pollVelocity(env)))
           .then((r) => {
             if (!r.skipped) console.log(`[cron velocity] ${JSON.stringify(r)}`);
           })

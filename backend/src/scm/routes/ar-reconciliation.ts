@@ -89,7 +89,7 @@ arReconciliation.get('/reconciliation', async (c) => {
 
   const docNos = new Set(sos.map((s) => s.doc_no));
   const { data: payData, error: payErr, truncated: payCut } = await paginateAll<PayRow>((from, to) =>
-    sb.from('mfg_sales_order_payments').select('so_doc_no, amount_sen').order('so_doc_no').range(from, to),
+    sb.from('mfg_sales_order_payments').select('so_doc_no, amount_sen').order('so_doc_no').order('id').range(from, to),
   );
   if (payErr) return c.json({ error: 'payments_load_failed', reason: payErr.message }, 500);
   if (payCut) return c.json({ error: 'payments_load_failed', reason: 'More payment rows than one read can take; paid amounts would be understated.' }, 500);

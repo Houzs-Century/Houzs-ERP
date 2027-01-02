@@ -87,7 +87,7 @@ export async function loadOwnFleet(input: {
       .order('trip_date').order('id').range(lo, hi)));
   const stopRows = await need<Row>('trip stops', chunkIn<Row>(tripRows.map((t) => String(t.id)), (b, lo, hi) =>
     scope(db(sb).from('trip_stops').select('trip_id, stop_type, do_id, assr_case_id, address, stop_no'))
-      .in('trip_id', b).order('trip_id').order('stop_no').range(lo, hi)));
+      .in('trip_id', b).order('trip_id').order('stop_no').order('id').range(lo, hi)));
   const stopsByTrip = new Map<string, Row[]>();
   for (const s of stopRows) (stopsByTrip.get(String(s.trip_id)) ?? stopsByTrip.set(String(s.trip_id), []).get(String(s.trip_id))!).push(s);
 
@@ -135,11 +135,11 @@ export async function loadOwnFleet(input: {
 
   const [crewRows, chargeRows, carriedBy] = await Promise.all([
     need<Row>('crews', chunkIn<Row>(ranIds, (b, lo, hi) =>
-      scope(db(sb).from('delivery_order_crew').select('do_id, lorry_id, lorry_plate')).in('do_id', b).order('do_id').range(lo, hi))),
+      scope(db(sb).from('delivery_order_crew').select('do_id, lorry_id, lorry_plate')).in('do_id', b).order('do_id').order('id').range(lo, hi))),
     need<Row>('3PL bills', chunkIn<Row>(ranIds, (b, lo, hi) =>
-      scope(db(sb).from('threepl_do_charges').select('do_id, company_id, threepl_company_id, billed_sen')).in('do_id', b).order('do_id').range(lo, hi))),
+      scope(db(sb).from('threepl_do_charges').select('do_id, company_id, threepl_company_id, billed_sen')).in('do_id', b).order('do_id').order('id').range(lo, hi))),
     need<Row>('trip stops of the orders', chunkIn<Row>(ranIds, (b, lo, hi) =>
-      scope(db(sb).from('trip_stops').select('do_id, trip_id')).in('do_id', b).order('do_id').range(lo, hi))),
+      scope(db(sb).from('trip_stops').select('do_id, trip_id')).in('do_id', b).order('do_id').order('id').range(lo, hi))),
   ]);
   const carryingTrips = await need<Row>('trips of the orders', chunkIn<Row>([...new Set(carriedBy.map((s) => String(s.trip_id)))], (b, lo, hi) =>
     scope(db(sb).from('trips').select('id, status')).in('id', b).order('id').range(lo, hi)));
@@ -206,7 +206,7 @@ export async function loadOwnFleet(input: {
       scope(db(sb).from('mfg_sales_orders').select(SO_COLS)).in('doc_no', b).order('doc_no').range(lo, hi)))) soByKey.set(byCo(so.company_id, so.doc_no), so);
   }
   const lineRows = await need<Row>('order lines', chunkIn<Row>(factDocs, (b, lo, hi) =>
-    scope(db(sb).from('mfg_sales_order_items').select('doc_no, company_id, item_group, qty, cancelled')).in('doc_no', b).order('doc_no').range(lo, hi)));
+    scope(db(sb).from('mfg_sales_order_items').select('doc_no, company_id, item_group, qty, cancelled')).in('doc_no', b).order('doc_no').order('id').range(lo, hi)));
   const doGoods = await loadDoGoods(scope, sb, [...ownDos.map((d) => d.doId), ...threePlRan.map(({ d }) => String(d.id))]);
   if (!doGoods.ok) throw new Error(`delivery order lines: ${doGoods.reason}`);
   const linesBySo = new Map<string, SetLine[]>();

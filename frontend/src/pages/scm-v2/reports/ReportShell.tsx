@@ -14,7 +14,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../../../components/Layout';
 import { useReturnPlace } from '../../../lib/returnState';
-import { todayMyt } from '../../../vendor/scm/lib/dates';
 import { PNL_CHOICES, PNL_SIDE_BY_SIDE, pnlChoiceOf, pnlFamilyOf, pnlViewsOf, reportById, type ReportId } from '../reports-catalog';
 import { ReportRail, reportListEntries, useRailPinned, useVisibleReports } from './ReportRail';
 import { PnlPicker } from './PnlPicker';
@@ -23,6 +22,7 @@ import { ShellContext, type ShellSlots } from './reportParts';
 import { isUsableRange, resolveReportRange } from './useReportRange';
 import tokens from '../finance/finance-ui.module.css';
 import s from './ReportShell.module.css';
+import { useToday } from '../../../hooks/useToday';
 
 export function ReportShell({ report, subtitle, actions, ownHeader = false, children }: {
   report: ReportId;
@@ -39,7 +39,7 @@ export function ReportShell({ report, subtitle, actions, ownHeader = false, chil
   const reports = useVisibleReports();
   const [pinned, setPinned] = useRailPinned();
   const [params] = useSearchParams();
-  const range = resolveReportRange(params, todayMyt());
+  const range = resolveReportRange(params, useToday());
   const carried = range.source !== 'default' && isUsableRange(range) ? { from: range.from, to: range.to } : null;
   const [actionsHost, setActionsHost] = useState<HTMLElement | null>(null);
   const [ownSubtitle, setSubtitle] = useState<string | null>(null);

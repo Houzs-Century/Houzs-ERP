@@ -26,7 +26,7 @@ export async function loadDoGoods(
   if (ids.length === 0) return { ok: true, goods };
   const rows = await chunkIn<Row>(ids, (b, from, to) =>
     scope(db(sb).from('delivery_order_items').select('delivery_order_id, item_code, item_group, line_total_sen'))
-      .in('delivery_order_id', b).order('delivery_order_id').range(from, to));
+      .in('delivery_order_id', b).order('delivery_order_id').order('id').range(from, to));
   if (rows.error) return { ok: false, reason: rows.error.message };
   const byDo = new Map<string, Row[]>();
   for (const r of rows.data) {

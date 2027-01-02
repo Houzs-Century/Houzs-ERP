@@ -21,9 +21,9 @@ import { useQuery } from "../../hooks/useQuery";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
-import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { Person, Tag, TimeSpan } from "./HrTablePage";
 import { OtEditModal, type OtEditTarget } from "./OtEditModal";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const hhmm = (m: number) => `${String(Math.floor((m % 1440) / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
@@ -95,10 +95,10 @@ export function OtRequestsPage({ canEdit }: { canEdit: boolean }) {
   const [params, setParams] = useSearchParams();
   const focusId = requestParam(params);
   const picked = /^\d{4}-\d{2}$/.exec(params.get("period") ?? "")?.[0] ?? null;
-  const thisMonth = todayMY().slice(0, 7);
-  const ask = picked == null && focusId != null ? `request=${focusId}` : `month=${picked ?? thisMonth}`;
+  const opened = useOpenedOn(useToday().slice(0, 7));
+  const ask = picked == null && focusId != null ? `request=${focusId}` : `month=${picked ?? opened}`;
   const q = useQuery<OtAdmin>(["attendance-ot-admin", ask], () => api.get<OtAdmin>(`/api/attendance/ot/admin?${ask}`), [ask], { keepPreviousData: true });
-  const period = picked ?? (focusId != null ? q.data?.month : undefined) ?? thisMonth;
+  const period = picked ?? (focusId != null ? q.data?.month : undefined) ?? opened;
   const cycle = q.data?.month === period ? q.data.cycle : null;
   const [filter, setFilter] = useState<FilterKey>(focusId ? "ALL" : "PENDING");
   useEffect(() => { if (focusId) setFilter("ALL"); }, [focusId]);

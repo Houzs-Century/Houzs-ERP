@@ -50,7 +50,7 @@ export async function loadAutoCountReceipts(
   const docs = [...new Set(inPeriod.map((p) => String(p.so_doc_no)))];
   const orders = await chunkIn<{ doc_no: string; status: string | null; debtor_name: string | null }>(docs, (batch, f, t) => sb
     .from('mfg_sales_orders').select('doc_no, status, debtor_name')
-    .eq('company_id', companyId).in('doc_no', batch).range(f, t));
+    .eq('company_id', companyId).in('doc_no', batch).order('doc_no').range(f, t));
   if (orders.error) return { ok: false, reason: `orders: ${orders.error.message}` };
   const orderOf = new Map(orders.data.map((o) => [String(o.doc_no), o]));
 

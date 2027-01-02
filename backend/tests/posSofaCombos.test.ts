@@ -30,6 +30,7 @@ class FakeQuery {
   constructor(private rows: Row[], private err: { message: string } | null) {}
   select() { return this; }
   order() { return this; }
+  range() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
   in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); this.preds.push((r) => s.has(String(r[col]))); return this; }
   is(col: string, val: unknown) { this.preds.push((r) => (val === null ? r[col] == null : String(r[col]) === String(val))); return this; }

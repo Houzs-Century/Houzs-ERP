@@ -3,12 +3,12 @@ import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
-import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { errText } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Tag, type HrCol } from "./HrTablePage";
 import { HR, useEmployees, useHolidays, type PublicHoliday } from "./hrApi";
+import { useToday } from "../../hooks/useToday";
 
 type Row = PublicHoliday & { id: string };
 
@@ -19,7 +19,7 @@ export function PublicHolidaysPage() {
   const canManage = useEmployees().data?.canManage ?? false;
   const [adding, setAdding] = useState(false);
 
-  const today = todayMY().slice(0, 10);
+  const today = useToday();
   const year = today.slice(0, 4);
   const rows = useMemo<Row[]>(
     () => (holidays.data?.holidays ?? []).map((h) => ({ ...h, id: h.date })).sort((a, b) => a.date.localeCompare(b.date)),

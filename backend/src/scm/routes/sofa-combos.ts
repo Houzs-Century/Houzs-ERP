@@ -23,6 +23,7 @@
 // packages/shared/src/sofa-combo-pricing.ts for full spec.
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../lib/paginate-all';
 import { Hono, type Context } from 'hono';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabaseAuth } from '../middleware/auth';
@@ -193,7 +194,8 @@ sofaCombos.get('/', async (c) => {
     q = q.is('supplier_id', null);
   }
 
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   const rows = (data ?? []) as unknown as Row[];
@@ -235,7 +237,8 @@ sofaCombos.get('/', async (c) => {
       if (customerIdRaw === '' || customerIdRaw === '__all__' || customerIdRaw === 'null') sq = sq.is('customer_id', null);
       else sq = sq.eq('customer_id', customerIdRaw);
     }
-    const { data: supData, error: supErr } = await sq;
+    sq = sq.order('id');
+    const { data: supData, error: supErr } = await readAll((from, to) => sq.range(from, to));
     if (supErr) return c.json({ rules: out.map(rowToWire) });
 
     const supSeen = new Set<string>();
@@ -1008,20 +1011,20 @@ sofaCombos.get('/assign-targets', async (c) => {
   if (!baseModel) return c.json({ error: 'base_model_required' }, 400);
   const supabase = c.get('supabase');
 
-  const { data: suppliers, error: supErr } = await scopeToCompany(supabase.from('suppliers').select('id, name'), c)
+  const { data: suppliers, error: supErr } = await readAll((from, to) => scopeToCompany(supabase.from('suppliers').select('id, name'), c)
     .eq('status', 'ACTIVE')
-    .order('name', { ascending: true });
+    .order('name', { ascending: true }).order('id').range(from, to));
   if (supErr) return c.json({ error: 'load_failed', reason: supErr.message }, 500);
 
-  const { data: products, error: prodErr } = await scopeToCompany(supabase.from('mfg_products').select('code'), c)
-    .eq('base_model', baseModel);
+  const { data: products, error: prodErr } = await readAll((from, to) => scopeToCompany(supabase.from('mfg_products').select('code'), c)
+    .eq('base_model', baseModel).order('id').range(from, to));
   if (prodErr) return c.json({ error: 'load_failed', reason: prodErr.message }, 500);
   const codes = ((products ?? []) as Array<{ code: string }>).map((p) => p.code);
 
   const linked = new Set<string>();
   for (let i = 0; i < codes.length; i += ID_CHUNK) {
-    const { data, error } = await scopeToCompany(supabase.from('supplier_material_bindings').select('supplier_id'), c)
-      .in('item_code', codes.slice(i, i + ID_CHUNK));
+    const { data, error } = await readAll((from, to) => scopeToCompany(supabase.from('supplier_material_bindings').select('supplier_id'), c)
+      .in('item_code', codes.slice(i, i + ID_CHUNK)).order('id').range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     for (const b of (data ?? []) as Array<{ supplier_id: string }>) linked.add(b.supplier_id);
   }
