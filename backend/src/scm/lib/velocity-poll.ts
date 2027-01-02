@@ -81,6 +81,10 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
 const TOKEN_KEY = 'velocity:access_token';
 const TOKEN_MARGIN_S = 120;
 const CACHE_MIN_S = 60;
+const cacheDown = (): null => {
+  console.warn('[gps-velocity] the sign-in cache did not answer: this run signs in or goes on without it');
+  return null;
+};
 
 /** PURE. Seconds the sign-in may be kept, from its own expiry; 0 when that is too near or cannot be read. */
 export function tokenKeepSeconds(token: string, nowMs: number): number {
@@ -104,14 +108,14 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
   );
 
-  const kept = await env.SESSION_CACHE?.get(TOKEN_KEY).catch(() => null);
+  const kept = await env.SESSION_CACHE?.get(TOKEN_KEY).catch(cacheDown);
   if (kept) {
     const body = await positions(kept).catch((e: unknown) => {
       if (e instanceof Refused && (e.status === 401 || e.status === 403)) return null;
       throw e;
     });
     if (Array.isArray(body?.devices)) return storeFixes(env, parseDevices(body));
-    await env.SESSION_CACHE?.delete(TOKEN_KEY).catch(() => undefined);
+    await env.SESSION_CACHE?.delete(TOKEN_KEY).catch(cacheDown);
   }
 
   const form = new FormData();
@@ -119,7 +123,7 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
   const { token } = await call<{ token: string }>('/vapi/v1/accounts/users/oauth2/refresh/', { method: 'POST', body: form });
   const body = await positions(token);
   const keep = tokenKeepSeconds(token, Date.now());
-  if (keep > 0) await env.SESSION_CACHE?.put(TOKEN_KEY, token, { expirationTtl: keep }).catch(() => undefined);
+  if (keep > 0) await env.SESSION_CACHE?.put(TOKEN_KEY, token, { expirationTtl: keep }).catch(cacheDown);
   return storeFixes(env, parseDevices(body));
 }
 

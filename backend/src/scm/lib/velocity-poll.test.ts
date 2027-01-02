@@ -141,9 +141,11 @@ describe('pollVelocity keeps the sign-in between runs', () => {
   });
 
   it('still works when the cache does not answer', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const down = async () => { throw new Error('cache down'); };
     provider(fresh());
     expect(await pollVelocity(envWith({ get: down, put: down, delete: down }))).toMatchObject({ devices: 0 });
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 
   it('never writes the sign-in to the log or the error', async () => {
