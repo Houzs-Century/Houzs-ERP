@@ -401,7 +401,7 @@ async function supplierPurposeSplits(
     const names = new Map<string, string>();
     if (codes.length > 0) {
       const accs = await chunkIn<{ account_code: string; account_name: string }>(codes, (batch, f, t) =>
-        sb.from('accounts').select('account_code, account_name').eq('company_id', companyId).in('account_code', batch).order('account_code').order('id').range(f, t));
+        sb.from('accounts').select('account_code, account_name').eq('company_id', companyId).in('account_code', batch).order('account_code').range(f, t));
       if (accs.error) return { ok: false, reason: accs.error.message };
       for (const a of accs.data) names.set(String(a.account_code), String(a.account_name));
     }

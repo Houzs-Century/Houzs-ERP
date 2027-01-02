@@ -86,7 +86,7 @@ async function loadTree(c: Ctx, sb: Sb): Promise<{ ok: true; items: LayoutItem[]
 async function loadAccounts(sb: Sb, companyId: number): Promise<{ ok: true; accounts: PlaceAccount[]; all: Map<string, string> } | { ok: false; reason: string }> {
   type Row = { account_code: string; account_name: string | null; acc_money: boolean | null; is_active: boolean | null };
   const r = await paginateAll<Row>((f, t) => sb.from('accounts').select('account_code, account_name, acc_money, is_active')
-    .eq('company_id', companyId).order('account_code').order('id').range(f, t));
+    .eq('company_id', companyId).order('account_code').range(f, t));
   if (r.error) return { ok: false, reason: `accounts: ${failed(r.error)}` };
   const rows = r.data ?? [];
   return {
