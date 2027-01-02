@@ -83,8 +83,15 @@ async function askPortal(run: Run, kept: Kept | null): Promise<{ status: number;
 
 type WhyNot = string | null;
 
+async function takeAway(run: Run, key: string): Promise<void> {
+  try {
+    await run.env.SO_ITEM_PHOTOS.delete(key);
+  } catch (e) {
+    console.error(`[vp-product-photos] ${key} is no longer shown, and is still in the storage: ${words(e)}`);
+  }
+}
+
 async function putIn(run: Run, model: ModelRow, photoId: string | null): Promise<WhyNot> {
-  const files = run.env.SO_ITEM_PHOTOS;
   const before = model.photo_url ? modelPhotoKey(model.photo_url, model.id) : null;
   const point = async (photo_url: string | null) => {
     const { error } = await scopeToCompanyId(run.sb.from('product_models').update({ photo_url }).eq('id', model.id), run.companyId);
@@ -92,7 +99,7 @@ async function putIn(run: Run, model: ModelRow, photoId: string | null): Promise
   };
   if (photoId === null) {
     const problem = await point(null);
-    if (!problem && before) await files.delete(before).catch(() => {});
+    if (!problem && before) await takeAway(run, before);
     return problem;
   }
 
@@ -105,10 +112,10 @@ async function putIn(run: Run, model: ModelRow, photoId: string | null): Promise
   if (!type || !ext) return 'not a JPG, PNG or WebP picture';
 
   const at = modelPhotoAt(model.id, photoId, ext);
-  await files.put(at.key, bytes, { httpMetadata: { contentType: type }, customMetadata: { modelId: model.id, uploadedBy: 'venture-portal' } });
+  await run.env.SO_ITEM_PHOTOS.put(at.key, bytes, { httpMetadata: { contentType: type }, customMetadata: { modelId: model.id, uploadedBy: 'venture-portal' } });
   const problem = await point(at.url);
   if (problem) return problem;
-  if (before && before !== at.key) await files.delete(before).catch(() => {});
+  if (before && before !== at.key) await takeAway(run, before);
   return null;
 }
 
