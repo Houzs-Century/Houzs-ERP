@@ -75,6 +75,8 @@ describe('the decoder reads the account book the same way it did', () => {
        purpose, see this fail, satisfy yourself that every line that moved was
        meant to, and update it in the same commit saying how many and why. What
        must never happen is the corpus being re-read by accident. */
-    expect(hash).toBe('75e4b345d3cfad265475e45c6044169fd7c99b753a71c2eb31fbc42a6b5cfe05');
+    /* Moved once since: one line's Desc2 in the tracked cut was shortened to its
+       document text. Only that line's `specials` and `why` read differently. */
+    expect(hash).toBe('f5f652da96987b54c9f7c994e776beef93765b35b1be5f12eacaa1f8466e007b');
   });
 });
