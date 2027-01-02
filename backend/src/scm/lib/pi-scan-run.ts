@@ -12,7 +12,7 @@ import { buildPiReview, readKey, NO_CODES, type BillableLine, type PiLineTier, t
 import { aiSkuMatcher, rowSize, type AiSkuMatcher } from './pi-scan-ai-match';
 import { modelPrefixes } from './pi-scan-sku';
 import { loadOutstandingGrnLines, loadPoByPoItem, remainingToBill } from './outstanding-grn-lines';
-import { chunkIn } from './paginate-all';
+import { chunkIn, readAll } from './paginate-all';
 import { callClaudePiExtract, loadPiFewShot, type PiScanExtract } from './pi-scan-extract';
 import {
   matchInvoiceLinesToGrnLines, docRefMatches, docRefsOf, normalizeCode, poRefsNote, isFreePrice,
@@ -391,7 +391,8 @@ async function loadGrnLinesForAnchors(
     .select('id, grn_id, item_code, qty_accepted, invoiced_qty, returned_qty, unit_price_sen, purchase_order_item_id')
     .in('grn_id', anchors.map((a) => a.id));
   if (companyId != null) q = q.eq('company_id', companyId);
-  const { data, error } = await q;
+  q = q.order('created_at').order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) {
     console.warn('[pi-scan-job] GRN line read failed:', error.message);
     return [];
@@ -441,7 +442,8 @@ async function loadSupplierCodes(
   if (!supplierId) return of();
   let q = svc.from('supplier_material_bindings').select('item_code, supplier_sku').eq('supplier_id', supplierId);
   if (companyId != null) q = q.eq('company_id', companyId);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) console.warn('[pi-scan-job] supplier families read failed:', error.message);
   for (const r of (data as Array<{ item_code: string; supplier_sku: string | null }> | null) ?? []) known.push({ supplierSku: r.supplier_sku, itemCode: r.item_code });
   for (const t of await loadScanCodes(svc, companyId, supplierId)) known.push({ supplierSku: t.supplierSku, itemCode: t.itemCode });
@@ -461,7 +463,8 @@ async function loadSupplierBindings(
     .select('item_code, supplier_sku')
     .in('supplier_id', supplierIds);
   if (companyId != null) q = q.eq('company_id', companyId);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) {
     console.warn('[pi-scan-job] supplier binding read failed:', error.message);
     return map;

@@ -178,7 +178,7 @@ export async function bankConfirmedVoucherNumbers(sb: any, companyId: number, pv
   if (pvOfJe.size === 0) return { ok: true, confirmed };
   const matches = await chunkIn<{ je_no: string; bank_line_id: string }>([...pvOfJe.keys()], (batch, lo, hi) =>
     sb.from('acc_bank_statement_matches').select('je_no, bank_line_id')
-      .eq('company_id', companyId).in('je_no', batch).order('bank_line_id').range(lo, hi));
+      .eq('company_id', companyId).in('je_no', batch).order('bank_line_id').order('id').range(lo, hi));
   if (matches.error) return { ok: false, reason: matches.error.message };
   const lineIds = [...new Set(matches.data.map((m) => String(m.bank_line_id)))];
   if (lineIds.length === 0) return { ok: true, confirmed };

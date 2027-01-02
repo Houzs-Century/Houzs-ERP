@@ -95,7 +95,7 @@ unbilledDeliveries.get('/', async (c) => {
     if (minAgeDays > 0) q = q.lte('do_date', todayMyt(-minAgeDays));
     q = scopeToCompany(q, c);
     if (scopeIds) q = q.in('salesperson_id', scopeIds);
-    return q.order('do_date', { ascending: true }).range(pFrom, pTo);
+    return q.order('do_date', { ascending: true }).order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 

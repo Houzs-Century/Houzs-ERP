@@ -90,13 +90,13 @@ export async function describeVouchers(
   const parts = await mapBounded(batchesOf(ids), BATCHES_AT_ONCE, (batch) => Promise.all([
     paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('acc_payment_requests')
       .select('pv_id, request_no, purpose, bank_name, bank_account_no, bank_account_name'), c)
-      .in('pv_id', batch).order('request_no').range(f, t)),
+      .in('pv_id', batch).order('request_no').order('id').range(f, t)),
     paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('payment_voucher_lines')
       .select('pv_id, line_no, description'), c)
-      .in('pv_id', batch).order('pv_id').order('line_no').range(f, t)),
+      .in('pv_id', batch).order('pv_id').order('line_no').order('id').range(f, t)),
     paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('pv_allocations')
       .select('pv_id, ap_invoice_id, pi_id, created_at'), c)
-      .in('pv_id', batch).order('created_at').range(f, t)),
+      .in('pv_id', batch).order('created_at').order('id').range(f, t)),
   ]));
   for (const [rq, ln, al] of parts) {
     if (rq.error) return { ok: false, reason: `requests: ${rq.error.message}` };
@@ -118,12 +118,12 @@ export async function describeVouchers(
       .in('id', batch).order('id').range(f, t)),
     paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('ap_invoice_lines')
       .select('invoice_id, line_no, description'), c)
-      .in('invoice_id', batch).order('invoice_id').order('line_no').range(f, t)),
+      .in('invoice_id', batch).order('invoice_id').order('line_no').order('id').range(f, t)),
   ])));
   const piReads = eager(mapBounded(batchesOf(piIds), BATCHES_AT_ONCE, (batch) =>
     paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('purchase_invoice_items')
       .select('purchase_invoice_id, description, created_at'), c)
-      .in('purchase_invoice_id', batch).order('purchase_invoice_id').order('created_at').range(f, t))));
+      .in('purchase_invoice_id', batch).order('purchase_invoice_id').order('created_at').order('id').range(f, t))));
   for (const [inv, il] of (await apReads)()) {
     if (inv.error) return { ok: false, reason: `AP invoices: ${inv.error.message}` };
     if (il.error) return { ok: false, reason: `AP invoice lines: ${il.error.message}` };

@@ -7,7 +7,7 @@ import { wholeRead } from './ledger-reads';
 import { isReversalPair } from './reversal-pairs';
 import { lineForRepeats, type LineForRepeats } from './bank-repeats';
 import { SOLD_BY_COLUMNS, SOLD_BY_SOURCE, isSoldByOther, soldByDocNo, type SoldByMark } from './sold-by-keys';
-import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
+import { chunkIn, paginateAll, readAll } from '../scm/lib/paginate-all';
 
 export type BankStatementConfig = {
   id: number;
@@ -204,7 +204,7 @@ export async function loadQrReports(
   const live = jes.data.filter((e) => e.reversed !== true);
   const legs = live.length === 0 ? { data: [] as Array<Record<string, any>>, error: null } : await chunkIn<Record<string, any>>(live.map((e) => String(e.id)), (ids, f, t) => sb
     .from('journal_entry_lines').select('journal_entry_id, account_code, debit_sen')
-    .in('journal_entry_id', ids).order('journal_entry_id').range(f, t));
+    .in('journal_entry_id', ids).order('journal_entry_id').order('id').range(f, t));
   if (legs.error) return { ok: false, reason: `QR sales' entry lines: ${legs.error.message}` };
   const debitsOf = new Map<string, string[]>();
   for (const l of legs.data) {
@@ -254,12 +254,12 @@ export async function loadPayoutAdvices(
   sb: any, companyId: number,
 ): Promise<{ ok: true; payouts: PayoutAdviceForMatch[] } | Fail> {
   const [payoutRes, dayRes] = await Promise.all([
-    sb.from('acc_settlement_payouts')
+    readAll((from, to) => sb.from('acc_settlement_payouts')
       .select('id, acquirer_code, file_name, advice_date, net_sen')
-      .eq('company_id', companyId),
-    sb.from('acc_settlement_payout_batches')
+      .eq('company_id', companyId).order('id').range(from, to)),
+    readAll((from, to) => sb.from('acc_settlement_payout_batches')
       .select('payout_id, settled_on, net_sen')
-      .eq('company_id', companyId),
+      .eq('company_id', companyId).order('id').range(from, to)),
   ]);
   if (payoutRes.error) return { ok: false, reason: payoutRes.error.message };
   if (dayRes.error) return { ok: false, reason: dayRes.error.message };

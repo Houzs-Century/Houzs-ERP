@@ -86,7 +86,7 @@ async function loadTree(c: Ctx, sb: Sb): Promise<{ ok: true; items: LayoutItem[]
 async function loadAccounts(sb: Sb, companyId: number): Promise<{ ok: true; accounts: PlaceAccount[]; all: Map<string, string> } | { ok: false; reason: string }> {
   type Row = { account_code: string; account_name: string | null; acc_money: boolean | null; is_active: boolean | null };
   const r = await paginateAll<Row>((f, t) => sb.from('accounts').select('account_code, account_name, acc_money, is_active')
-    .eq('company_id', companyId).order('account_code').range(f, t));
+    .eq('company_id', companyId).order('account_code').order('id').range(f, t));
   if (r.error) return { ok: false, reason: `accounts: ${failed(r.error)}` };
   const rows = r.data ?? [];
   return {
@@ -138,7 +138,7 @@ export const openingBillsGet = async (c: Ctx): Promise<Response> => {
   const ids = [...per.keys()];
   const [sups, own] = await Promise.all([
     chunkIn<{ id: string; code: string | null; name: string | null }>(ids, (batch, f, t) => sb.from('suppliers').select('id, code, name')
-      .eq('company_id', co.companyId).in('id', batch).range(f, t)),
+      .eq('company_id', co.companyId).in('id', batch).order('id').range(f, t)),
     loadSupplierBillAccounts(sb, co.companyId, ids),
   ]);
   if (sups.error) return c.json({ error: 'load_failed', reason: `suppliers: ${sups.error.message}` }, 500);
@@ -170,7 +170,7 @@ export const openingBillsOfSupplier = async (c: Ctx): Promise<Response> => {
   type Bill = { id: string; invoice_number: string; invoice_date: string; status: string | null; total_sen: number | null; paid_sen: number | null; notes: string | null };
   const [bills, places, tree, accs, groups] = await Promise.all([
     paginateAll<Bill>((f, t) => sb.from('ap_invoices').select('id, invoice_number, invoice_date, status, total_sen, paid_sen, notes')
-      .eq('company_id', co.companyId).eq('supplier_id', supplierId).eq('opening', true).order('invoice_date').order('invoice_number').range(f, t)),
+      .eq('company_id', co.companyId).eq('supplier_id', supplierId).eq('opening', true).order('invoice_date').order('invoice_number').order('id').range(f, t)),
     loadOpeningPlaces(sb, co.companyId), loadTree(c, sb), loadAccounts(sb, co.companyId), loadGroupPurchaseAccounts(sb, co.companyId),
   ]);
   if (bills.error) return c.json({ error: 'load_failed', reason: `opening bills: ${failed(bills.error)}` }, 500);

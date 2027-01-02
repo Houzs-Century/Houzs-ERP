@@ -13,6 +13,7 @@
 // `app.route` only, and a sub-router would take these out of the matrix.
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../lib/paginate-all';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
@@ -190,14 +191,14 @@ export const payoutList = guard(async (c) => {
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
 
-  const { data: payoutRaw, error } = await sb.from('acc_settlement_payouts')
-    .select('*').eq('company_id', co.companyId).order('advice_date', { ascending: false });
+  const { data: payoutRaw, error } = await readAll((from, to) => sb.from('acc_settlement_payouts')
+    .select('*').eq('company_id', co.companyId).order('advice_date', { ascending: false }).order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const payouts = (payoutRaw ?? []) as Array<Record<string, any>>;
   if (payouts.length === 0) return c.json({ payouts: [] });
 
-  const { data: dayRaw, error: dErr } = await sb.from('acc_settlement_payout_batches')
-    .select('payout_id, settled_on, net_sen, charge_sen, charge_account_code, charge_note, charge_je_no').eq('company_id', co.companyId);
+  const { data: dayRaw, error: dErr } = await readAll((from, to) => sb.from('acc_settlement_payout_batches')
+    .select('payout_id, settled_on, net_sen, charge_sen, charge_account_code, charge_note, charge_je_no').eq('company_id', co.companyId).order('id').range(from, to));
   if (dErr) return c.json({ error: 'load_failed', reason: dErr.message }, 500);
   type DayIn = { settledOn: string; netSen: number; chargeSen: number; chargeAccountCode: string | null; chargeNote: string | null; chargeJeNo: string | null };
   const daysByPayout = new Map<number, DayIn[]>();

@@ -17,7 +17,7 @@
 
 import { scopeToCompany, type CompanyScopeCtx } from '../lib/companyScope';
 import { eager, mapBounded } from '../lib/concurrency';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll, readAllIn } from '../lib/paginate-all';
 import { describeVouchers } from './payment-vouchers-describe';
 
 export const HEADER =
@@ -98,7 +98,7 @@ async function searchVoucherIds(sb: any, c: CompanyScopeCtx, term: string): Prom
   ];
   for (const [col, list] of billIds) {
     if (list.length === 0) continue;
-    const r = await inBatches(list, (batch) => scopeToCompany(sb.from('pv_allocations').select('pv_id'), c).in(col, batch));
+    const r = await inBatches(list, (batch) => readAll((from, to) => scopeToCompany(sb.from('pv_allocations').select('pv_id'), c).in(col, batch).order('id').range(from, to)));
     if (!r.ok) return { ok: false, reason: `bills' vouchers: ${r.reason}` };
     for (const x of r.rows) ids.add(String(x.pv_id));
   }
@@ -116,7 +116,7 @@ async function stageCounts(sb: any, c: CompanyScopeCtx): Promise<{ ok: true; cou
     head().eq('status', 'CANCELLED'),
   ]);
   for (const r of [all, draft, prepared, checked, approved, cancelled]) if (r.error) return { ok: false, reason: `counts: ${r.error.message}` };
-  const adv = await paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen'), c).order('pv_id').range(f, t));
+  const adv = await paginateAll<Record<string, unknown>>((f, t) => scopeToCompany(sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen'), c).order('pv_id').order('id').range(f, t));
   if (adv.error) return { ok: false, reason: `advances: ${adv.error.message}` };
   const open = new Set<string>();
   for (const a of adv.data ?? []) if (Number(a.amount_sen) - Number(a.applied_sen) > 0) open.add(String(a.pv_id));
@@ -133,8 +133,8 @@ async function stageCounts(sb: any, c: CompanyScopeCtx): Promise<{ ok: true; cou
 export async function journalNumbers(sb: any, c: CompanyScopeCtx, pvNumbers: string[]): Promise<{ ok: true; byPv: Map<string, string> } | Fail> {
   const byPv = new Map<string, string>();
   if (pvNumbers.length === 0) return { ok: true, byPv };
-  const r = await inBatches(pvNumbers, (batch) => scopeToCompany(sb.from('journal_entries')
-    .select('je_no, source_doc_no, reversed'), c).eq('source_type', 'PV').in('source_doc_no', batch));
+  const r = await inBatches(pvNumbers, (batch) => readAll((from, to) => scopeToCompany(sb.from('journal_entries')
+    .select('je_no, source_doc_no, reversed'), c).eq('source_type', 'PV').in('source_doc_no', batch).order('id').range(from, to)));
   if (!r.ok) return { ok: false, reason: `journals: ${r.reason}` };
   for (const j of r.rows) {
     const no = String(j.source_doc_no ?? '');
@@ -171,9 +171,9 @@ export const listPaymentVouchersHandler = async (c: any): Promise<Response> => {
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     rows = (data ?? []) as Row[];
   }
-  const advancing = rows.length === 0 ? null : eager((async () => scopeToCompany(
-    sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen').in('pv_id', rows.map((r) => r.id)), c,
-  ))());
+  const advancing = rows.length === 0 ? null : eager((async () => readAllIn(rows.map((r) => r.id), (batch, from, to) => scopeToCompany(
+    sb.from('acc_supplier_advances').select('pv_id, amount_sen, applied_sen').in('pv_id', batch), c,
+  ).order('id').range(from, to)))());
   const numbering = eager(journalNumbers(sb, c, rows.map((r) => r.pv_number)));
   const describing = eager(describeVouchers(sb, c, rows));
   const remaining = new Map<string, number>();

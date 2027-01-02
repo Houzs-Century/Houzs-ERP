@@ -11,6 +11,7 @@
 //   200   { read, supplier, lines, invoices, suggested, duplicates, notes }
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../lib/paginate-all';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId, scopeToCompany } from '../lib/companyScope';
 import { resolveRoles } from '../../acc/rules';
@@ -60,7 +61,7 @@ export const scanSupplierCreditNoteHandler = async (c: any): Promise<Response> =
   const ex = read.extraction;
   const sb = c.get('supabase');
 
-  const { data: supRaw, error: supErr } = await scopeToCompany(sb.from('suppliers').select('id, code, name').eq('status', 'ACTIVE'), c);
+  const { data: supRaw, error: supErr } = await readAll((from, to) => scopeToCompany(sb.from('suppliers').select('id, code, name').eq('status', 'ACTIVE'), c).order('id').range(from, to));
   if (supErr) return c.json({ error: 'load_failed', reason: supErr.message }, 500);
   const match = matchSupplier(ex.vendorName, (supRaw ?? []) as Array<{ id: string; code: string | null; name: string }>);
 

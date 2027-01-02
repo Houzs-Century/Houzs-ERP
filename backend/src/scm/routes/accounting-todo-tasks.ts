@@ -119,7 +119,7 @@ const customRulesOf = (v: unknown): CustomRule[] =>
 /** The tasks, their touched occurrences, how many remarks each has, and the settings — for the To do. */
 export async function readTodoTaskFacts(sb: any, companyId: number): Promise<{ ok: true; value: TodoTaskFacts } | { ok: false; what: string; reason: string }> {
   const [tasks, occ, remarks, settings] = await Promise.all([
-    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_todo_tasks').select(TASK_COLS).eq('company_id', companyId).order('created_at').range(lo, hi)),
+    paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_todo_tasks').select(TASK_COLS).eq('company_id', companyId).order('created_at').order('id').range(lo, hi)),
     paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_todo_occurrences').select('task_id, occurs_on, moved_to, done_at, done_by')
       .eq('company_id', companyId).order('task_id').order('occurs_on').range(lo, hi)),
     paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_todo_remarks').select('id, task_id, tag').eq('company_id', companyId).neq('body', '')

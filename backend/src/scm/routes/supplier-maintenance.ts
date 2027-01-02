@@ -26,7 +26,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId } from '../lib/companyScope';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll, readAllIn } from '../lib/paginate-all';
 import { toMyrSen } from '../lib/fx';
 import { OPEN_PI_STATUSES } from '../lib/open-invoice-states';
 import { isSupplierFinanceCaller } from '../lib/supplier-finance';
@@ -193,16 +193,16 @@ export const getSupplierMaintenanceHandler = async (c: any): Promise<Response> =
 
   const [gl, pis, apis, advances, notes, pvs] = await Promise.all([
     loadControlLines(sb, companyId, [roles.AP, roles.AP_OTHER]),
-    sb.from('purchase_invoices')
+    readAll((from, to) => sb.from('purchase_invoices')
       .select('id, invoice_number, supplier_invoice_ref, invoice_date, due_date, currency, exchange_rate, total_sen, paid_sen, status, migrated_no_stock')
-      .eq('company_id', companyId).eq('supplier_id', id).in('status', OPEN_PI),
-    sb.from('ap_invoices')
+      .eq('company_id', companyId).eq('supplier_id', id).in('status', OPEN_PI).order('id').range(from, to)),
+    readAll((from, to) => sb.from('ap_invoices')
       .select('id, invoice_number, supplier_invoice_ref, invoice_date, due_date, total_sen, paid_sen, status')
-      .eq('company_id', companyId).eq('supplier_id', id).in('status', OPEN_API),
-    sb.from('acc_supplier_advances').select('id, pv_id, pv_number, amount_sen, applied_sen, created_at')
-      .eq('company_id', companyId).eq('supplier_id', id),
-    sb.from('acc_credit_notes').select('id, note_number, note_date, total_sen')
-      .eq('company_id', companyId).eq('supplier_id', id).eq('kind', 'SCN').eq('status', 'POSTED'),
+      .eq('company_id', companyId).eq('supplier_id', id).in('status', OPEN_API).order('id').range(from, to)),
+    readAll((from, to) => sb.from('acc_supplier_advances').select('id, pv_id, pv_number, amount_sen, applied_sen, created_at')
+      .eq('company_id', companyId).eq('supplier_id', id).order('id').range(from, to)),
+    readAll((from, to) => sb.from('acc_credit_notes').select('id, note_number, note_date, total_sen')
+      .eq('company_id', companyId).eq('supplier_id', id).eq('kind', 'SCN').eq('status', 'POSTED').order('id').range(from, to)),
     sb.from('payment_vouchers').select('id, pv_number, voucher_date, total_sen, currency, exchange_rate, status, purpose')
       .eq('company_id', companyId).eq('supplier_id', id).order('voucher_date', { ascending: false }).limit(10),
   ]);
@@ -213,8 +213,8 @@ export const getSupplierMaintenanceHandler = async (c: any): Promise<Response> =
   const noteRows = (notes.data ?? []) as Row[];
   const taken = new Map<string, number>();
   if (noteRows.length > 0) {
-    const { data: allocs, error: allocErr } = await sb.from('acc_credit_note_allocations').select('note_id, applied_sen')
-      .eq('company_id', companyId).in('note_id', noteRows.map((n) => String(n.id)));
+    const { data: allocs, error: allocErr } = await readAllIn(noteRows.map((n) => String(n.id)), (batch, from, to) => sb.from('acc_credit_note_allocations').select('note_id, applied_sen')
+      .eq('company_id', companyId).in('note_id', batch).order('id').range(from, to));
     if (allocErr) return c.json({ error: 'load_failed', reason: allocErr.message }, 500);
     for (const a of (allocs ?? []) as Row[]) taken.set(String(a.note_id), (taken.get(String(a.note_id)) ?? 0) + Number(a.applied_sen ?? 0));
   }
