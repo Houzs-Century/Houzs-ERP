@@ -54,7 +54,7 @@ import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { mintMonthlyDocNo, insertWithDocNoRetry, docMonthTag } from '../lib/doc-no';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAll } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY } from '../lib/companyScope';
 import { badgeCountViaSql, countSql, statusCountSql } from '../lib/badge-counts-sql';
@@ -158,12 +158,12 @@ const fetchScopedSkus = async (
   const balByCode = new Map<string, Array<{ variant_key: string; product_name: string | null; qty: number }>>();
   for (let i = 0; i < codes.length; i += 200) {
     const chunk = codes.slice(i, i + 200);
-    const { data: balData, error: balErr } = await scopeToCompany(
+    const { data: balData, error: balErr } = await readAll((from, to) => scopeToCompany(
       pgrestIn(sb.from('inventory_balances')
         .select('item_code, variant_key, product_name, qty')
         .eq('warehouse_id', warehouseId), 'item_code', chunk),
       c,
-    );
+    ).order('item_code').order('variant_key').order('company_id').range(from, to));
     if (balErr) return { rows: [], error: balErr.message };
     for (const b of (balData as Array<{
       item_code: string; variant_key: string | null; product_name: string | null; qty: number | null;
@@ -216,7 +216,7 @@ stockTakes.get('/', async (c) => {
     if (dateFrom)    q = q.gte('take_date', dateFrom);
     if (dateTo)      q = q.lte('take_date', dateTo);
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -228,7 +228,7 @@ stockTakes.get('/', async (c) => {
     const { data: lineRows } = await chunkIn<{ stock_take_id: string; variance: number | null; counted_qty: number | null }>(ids, (batch, pFrom, pTo) => sb
       .from('stock_take_lines')
       .select('stock_take_id, variance, counted_qty')
-      .in('stock_take_id', batch)
+      .in('stock_take_id', batch).order('created_at').order('id')
       .range(pFrom, pTo));
     const list = (lineRows as unknown as Array<{
       stock_take_id: string; variance: number | null; counted_qty: number | null;
@@ -309,7 +309,7 @@ const lineLotFacts = async (
         .select('item_code, variant_key, unit_cost_sen, qty_remaining, source_doc_type, source_doc_id, batch_no, received_at')
         .eq('warehouse_id', warehouseId), 'item_code', chunk),
       c,
-    ).range(pFrom, pTo));
+    ).order('id').range(pFrom, pTo));
     if (error) return { costByKey: new Map(), posByKey: new Map() };
     for (const l of (lots as LotFactRow[] | null) ?? []) {
       const key = `${l.item_code} ${l.variant_key ?? ''}`;
@@ -365,8 +365,8 @@ export const getStockTakeDetailHandler = async (c: any) => {
     scopeToCompany(sb.from('stock_takes')
       .select(`${HEADER}, warehouse:warehouses(id, code, name)`)
       .eq('id', id), c).maybeSingle(),
-    sb.from('stock_take_lines').select(LINE).eq('stock_take_id', id)
-      .order('item_code').order('variant_key').order('id'),
+    readAll((from, to) => sb.from('stock_take_lines').select(LINE).eq('stock_take_id', id)
+      .order('item_code').order('variant_key').order('id').range(from, to)),
   ]);
 
   if (headerRes.error) return c.json({ error: 'load_failed', reason: headerRes.error.message }, 500);
@@ -410,10 +410,10 @@ export const getStockTakeDetailHandler = async (c: any) => {
      this feature, or until a backfill mints one. */
   let adjustment: { id: string; adjustment_no: string } | null = null;
   if (take.status === 'POSTED') {
-    const { data: movs, error: movsErr } = await sb.from('inventory_movements')
+    const { data: movs, error: movsErr } = await readAll((from, to) => sb.from('inventory_movements')
       .select('item_code, product_name, variant_key, qty, unit_cost_sen')
       .eq('source_doc_type', 'STOCK_TAKE')
-      .eq('source_doc_id', id);
+      .eq('source_doc_id', id).order('id').range(from, to));
     if (movsErr) {
       // eslint-disable-next-line no-console
       console.error('[stock-takes] adjustments read failed:', (movsErr as { message?: unknown }).message ?? movsErr);
@@ -1060,7 +1060,7 @@ stockTakes.patch('/:id/reopen', reopenStockTakeHandler);
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Supabase client / Hono context without generated types; same as every handler in this file
 async function reopenKeepingCounts(sb: any, c: any, id: string, rows: ScopedSku[]): Promise<{ ok: true; updated: number; added: number } | { ok: false; reason: string }> {
-  const { data: lines, error } = await sb.from('stock_take_lines').select('id, item_code, variant_key').eq('stock_take_id', id);
+  const { data: lines, error } = await readAll((from, to) => sb.from('stock_take_lines').select('id, item_code, variant_key').eq('stock_take_id', id).order('created_at').order('id').range(from, to));
   if (error) return { ok: false, reason: error.message };
   const keyOf = (code: string, variant: string | null) => `${code}\u0000${variant ?? ''}`;
   const have = new Map<string, string>();

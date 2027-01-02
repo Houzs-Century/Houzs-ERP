@@ -12,6 +12,7 @@
 //   - any counted line of the code has no rack → the code is left alone: a
 //     partial answer would wipe placements nobody re-stated.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { readAll, readAllIn } from './paginate-all';
 import { todayMyt } from './my-time';
 import { refreshRackStatus } from './grn-rack-sync';
 import { rackMoveStamp } from './doc-rack-sync';
@@ -58,26 +59,26 @@ export async function applyStockTakeRacks(
   sb: any,
   args: { takeId: string; takeNo: string; warehouseId: string; companyId: number; performedBy: string },
 ): Promise<{ moved: number; skippedCodes: string[]; error: string | null }> {
-  const { data: lines, error: lErr } = await sb.from('stock_take_lines')
+  const { data: lines, error: lErr } = await readAll((from, to) => sb.from('stock_take_lines')
     .select('item_code, variant_key, product_name, counted_qty, rack_id')
-    .eq('stock_take_id', args.takeId).eq('company_id', args.companyId);
+    .eq('stock_take_id', args.takeId).eq('company_id', args.companyId).order('created_at').order('id').range(from, to));
   if (lErr) return { moved: 0, skippedCodes: [], error: lErr.message };
   const counted = ((lines ?? []) as RackCountLine[]).filter((l) => (l.counted_qty ?? 0) > 0 && l.rack_id);
   if (counted.length === 0) return { moved: 0, skippedCodes: [], error: null };
 
-  const { data: racks, error: rErr } = await sb.from('warehouse_racks')
-    .select('id, rack').eq('warehouse_id', args.warehouseId).eq('company_id', args.companyId);
+  const { data: racks, error: rErr } = await readAll((from, to) => sb.from('warehouse_racks')
+    .select('id, rack').eq('warehouse_id', args.warehouseId).eq('company_id', args.companyId).order('id').range(from, to));
   if (rErr) return { moved: 0, skippedCodes: [], error: rErr.message };
   const rackRows = (racks ?? []) as Array<{ id: string; rack: string }>;
   const label = new Map(rackRows.map((r) => [r.id, r.rack]));
   const codes = [...new Set(counted.map((l) => l.item_code))];
   const { data: existing, error: eErr } = rackRows.length === 0
     ? { data: [], error: null }
-    : await sb.from('warehouse_rack_items')
+    : await readAllIn(rackRows.map((r) => r.id), (batch, from, to) => sb.from('warehouse_rack_items')
       .select('id, rack_id, item_code, variant_key, product_name, qty')
       .eq('company_id', args.companyId)
-      .in('rack_id', rackRows.map((r) => r.id))
-      .in('item_code', codes);
+      .in('rack_id', batch)
+      .in('item_code', codes).order('id').range(from, to));
   if (eErr) return { moved: 0, skippedCodes: [], error: eErr.message };
 
   const plan = planStockTakeRackMoves((lines ?? []) as RackCountLine[], (existing ?? []) as RackPlacement[]);

@@ -143,7 +143,7 @@ async function loadDoJobs(c: Ctx, from: string, to: string): Promise<Loaded<Lorr
     sb.from('delivery_order_crew')
       .select('do_id, lorry_id, lorry_plate')
       .in('do_id', batch)
-      .order('do_id')
+      .order('do_id').order('id')
       .range(lo, hi),
   );
   if (crewErr) return { data: [], error: crewErr.message };

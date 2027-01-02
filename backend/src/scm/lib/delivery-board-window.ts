@@ -129,7 +129,7 @@ async function ownSoDocs(
     drivers.length
       ? paginateAll<{ so_doc_no: string | null }>((from, to) => sb.from('delivery_orders').select('so_doc_no').in('driver_id', drivers).order('id').range(from, to))
       : Promise.resolve({ data: [], error: null }),
-    paginateAll<{ do_id: string | null }>((from, to) => sb.from('delivery_order_crew').select('do_id').or(seats).order('do_id').range(from, to)),
+    paginateAll<{ do_id: string | null }>((from, to) => sb.from('delivery_order_crew').select('do_id').or(seats).order('do_id').order('id').range(from, to)),
   ]);
   if (byHeader.error) return { err: byHeader.error };
   if (byCrew.error) return { err: byCrew.error };
@@ -171,7 +171,7 @@ async function ownSoDocsByPlate(
   for (let i = 0; i < doIds.length; i += 100) {
     const batch = doIds.slice(i, i + 100);
     const { data, error } = await paginateAll<{ do_id: string | null; lorry_plate: string | null }>((from, to) =>
-      sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', batch).order('do_id').range(from, to));
+      sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', batch).order('do_id').order('id').range(from, to));
     if (error) return { err: error };
     for (const cr of data ?? []) {
       const doc = cr.do_id ? docByDoId.get(String(cr.do_id)) : undefined;

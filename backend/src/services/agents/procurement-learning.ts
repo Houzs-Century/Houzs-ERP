@@ -370,7 +370,7 @@ export async function loadCapacityEvidence(
         .from('grn_items')
         .select('grn_id, qty_accepted, item_group')
         .in('grn_id', grnIds.slice(i, i + 200))
-        .order('grn_id')
+        .order('grn_id').order('id')
         .range(from, to),
     );
     if (iErr) throw new Error(`procurement_capacity_item_load_failed: ${iErr.message}`);
@@ -557,7 +557,7 @@ export async function loadReceiptSamples(
         .select('purchase_order_id, received_at')
         .in('purchase_order_id', chunk)
         .eq('status', 'POSTED')
-        .order('purchase_order_id')
+        .order('purchase_order_id').order('id')
         .range(from, to),
     );
     if (gErr) throw new Error(`procurement_learning_grn_load_failed: ${gErr.message}`);

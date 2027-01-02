@@ -130,7 +130,7 @@ export async function dsLineClaims(
 ): Promise<HeldClaim[]> {
   const dsNos = [...new Set(batchNos.filter((b) => isDsBatch(b)))];
   if (!dsNos.length) return [];
-  const lots = await chunkIn<{ item_code: string }>(dsNos, (b, f, t) => scopeToCompanyId(sb.from('v_inventory_lots_open').select('item_code'), companyId).in('batch_no', b).gt('qty_remaining', 0).order('item_code').range(f, t));
+  const lots = await chunkIn<{ item_code: string }>(dsNos, (b, f, t) => scopeToCompanyId(sb.from('v_inventory_lots_open').select('item_code'), companyId).in('batch_no', b).gt('qty_remaining', 0).order('item_code').order('id').range(f, t));
   if (lots.error) throw new Error(`DS lot read failed: ${lots.error.message}`);
   const pieces = await loadDsLinePieces(sb, companyId, lots.data.map((l) => l.item_code));
   const wanted = new Set(dsNos);

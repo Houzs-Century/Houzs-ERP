@@ -87,7 +87,7 @@ async function walkPoToSo(
   const poItems = await chunkIn<{ so_item_id: string | null }>(poIds, (batch, from, to) =>
     scope(sb.from('purchase_order_items').select('so_item_id'))
       .in('purchase_order_id', batch)
-      .not('so_item_id', 'is', null)
+      .not('so_item_id', 'is', null).order('created_at').order('id')
       .range(from, to),
   );
   if (poItems.error) throw new Error(`PO line lookup failed: ${poItems.error.message}`);

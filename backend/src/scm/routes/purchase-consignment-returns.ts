@@ -15,7 +15,7 @@ import {
 import { writeMovements, defaultWarehouseId, resolveWarehouseLotBatches } from '../lib/inventory-movements';
 import { withReversalRefs } from '../lib/reversal-pairing';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAllIn } from '../lib/paginate-all';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { todayMyt } from '../lib/my-time';
 import { enrichLinesWithFabricSupplierCode } from '../lib/fabric-supplier-code';
@@ -258,7 +258,7 @@ purchaseConsignmentReturns.get('/returnable-receive-lines', async (c) => {
     c,
   )
     .neq('status', 'CANCELLED')
-    .order('receive_number', { ascending: false })
+    .order('receive_number', { ascending: false }).order('id')
     .range(from, to));
   if (rErr) return c.json({ error: 'load_failed', reason: rErr.message }, 500);
   const recvList = (receives ?? []) as Array<{ id: string; receive_number: string; supplier_id: string | null; supplier?: { name?: string | null } | null }>;
@@ -269,7 +269,7 @@ purchaseConsignmentReturns.get('/returnable-receive-lines', async (c) => {
   const { data: items, error: iErr } = await chunkIn<Record<string, unknown>>(recvIds, (batch, from, to) => sb
     .from('purchase_consignment_receive_items')
     .select('id, pc_receive_id, material_kind, item_code, material_name, item_group, description, uom, qty_accepted, returned_qty, unit_price_sen, variants')
-    .in('pc_receive_id', batch)
+    .in('pc_receive_id', batch).order('created_at').order('id')
     .range(from, to));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const itemList = (items ?? []) as Array<Record<string, unknown>>;
@@ -493,10 +493,11 @@ export const createPcReturnFromPcReceivesHandler = async (c: Context<{ Bindings:
   }
   const supplierId = [...supplierIds][0]!;
 
-  const { data: items } = await scopeToCompany(sb.from('purchase_consignment_receive_items')
+  const { data: items, error: itemsErr } = await readAllIn(receiveIds, (batch, from, to) => scopeToCompany(sb.from('purchase_consignment_receive_items')
     .select('id, pc_receive_id, material_kind, item_code, material_name, qty_accepted, qty_rejected, returned_qty, rejection_reason, unit_price_sen, item_group, variants, description, description2, uom')
-    .in('pc_receive_id', receiveIds)
-    .gt('qty_rejected', 0), c);
+    .in('pc_receive_id', batch)
+    .gt('qty_rejected', 0), c).order('created_at').order('id').range(from, to));
+  if (itemsErr) return c.json({ error: 'load_failed', reason: itemsErr.message }, 500);
   const rejectedItems = ((items ?? []) as Array<{
     id: string; pc_receive_id: string; material_kind: string; item_code: string; material_name: string;
     qty_accepted: number; qty_rejected: number; returned_qty: number; rejection_reason: string | null; unit_price_sen: number;

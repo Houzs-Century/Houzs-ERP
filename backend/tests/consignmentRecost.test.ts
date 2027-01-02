@@ -18,6 +18,8 @@ class Q {
   select() { return this; }
   update(v: Row) { this.patch = v; return this; }
   eq(c: string, v: unknown) { this.preds.push((r) => r[c] === v); return this; }
+  order() { return this; }
+  range() { return this; }
   in(c: string, v: unknown[]) { this.preds.push((r) => v.includes(r[c])); return this; }
   not(c: string, op: string, v: unknown) {
     if (op === 'is' && v === null) this.preds.push((r) => r[c] !== null && r[c] !== undefined);

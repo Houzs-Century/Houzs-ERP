@@ -82,7 +82,7 @@ for (const [slug, { view, dateCol, cols }] of Object.entries(MODULES)) {
       if (slug === "si") q = q.neq("status", "DRAFT");
       if (from) q = q.gte(dateCol, from);
       if (to) q = q.lte(dateCol, to);
-      return q.range(pFrom, pTo);
+      return q.order(slug === "so" ? "doc_no" : "id").range(pFrom, pTo);
     });
     if (error) {
       if (/relation .* does not exist/i.test(error.message)) {
@@ -144,7 +144,7 @@ outstanding.get("/po-lines", async (c) => {
     if (outstandingParam !== "false") q = q.gt("remaining_qty", 0);
     if (from) q = q.gte("po_date", from);
     if (to) q = q.lte("po_date", to);
-    return q.range(pFrom, pTo);
+    return q.order('po_item_id').range(pFrom, pTo);
   });
   if (error) {
     if (/relation .* does not exist/i.test(error.message)) {

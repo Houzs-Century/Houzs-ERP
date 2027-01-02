@@ -2,7 +2,7 @@ import { scopeToCompanyId, scopeToCompanyIdOrOpen } from './companyScope';
 import { writeMovements } from './inventory-movements';
 import { pairReversalRows, type DocMove } from './reversal-pairing';
 import { reconcileUncostedAfterIn } from './oversell-retrocost';
-import { chunkIn } from './paginate-all';
+import { chunkIn, readAll } from './paginate-all';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM PostgREST client is untyped at every call site in this tree.
 type Sb = any;
@@ -541,9 +541,9 @@ export async function loadOnLoan(
   if (!loan.id) return { ok: true, enabled: false, rows: [] };
   const loanWh = loan.id;
   type Lot = { movement_id: string | null; item_code: string; variant_key: string | null; qty_remaining: number; unit_cost_sen: number | null; received_at: string | null };
-  const { data: lotData, error: lotErr } = await scopeToCompanyId(sb.from('inventory_lots')
+  const { data: lotData, error: lotErr } = await readAll((from, to) => scopeToCompanyId(sb.from('inventory_lots')
     .select('id, movement_id, item_code, variant_key, qty_remaining, unit_cost_sen, received_at')
-    .eq('warehouse_id', loanWh).gt('qty_remaining', 0), companyId).order('id').limit(5000);
+    .eq('warehouse_id', loanWh).gt('qty_remaining', 0), companyId).order('id').range(from, to));
   if (lotErr) return { ok: false, reason: `the ON LOAN stock could not be read: ${lotErr.message ?? String(lotErr)}` };
   const lots = (lotData ?? []) as Lot[];
   const movIds = [...new Set(lots.map((l) => l.movement_id).filter((x): x is string => !!x))];

@@ -55,7 +55,7 @@ import { findIncompleteVariantLines } from '../lib/so-variant-check';
 import { collectProcessingGateProblems, validationFailedBody } from '../shared/so-save-problems';
 import { soDatePairCascadeColumns, soDatePairRefusal } from '../shared/so-processing-date';
 import { validateItemCodes, unknownItemCodeResponse } from '../lib/validate-item-codes';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAll, readAllIn } from '../lib/paginate-all';
 import { moneySkipsCancelled, NOT_CANCELLED_OR } from '../lib/list-money-cancelled';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { linkedSoDocNosByDoc } from '../lib/loaner-so-link';
@@ -125,12 +125,13 @@ export async function selfScopedConsignmentBlocked(c: any, docNo: string): Promi
 
 
 async function loadActiveSofaCombos(sb: any): Promise<SofaComboRow[]> {
-  const { data } = await sb
+  const { data, error } = await readAll((from, to) => sb
     .from('sofa_combo_pricing')
     .select('id, base_model, modules, tier, customer_id, prices_by_height, selling_prices_by_height, pwp_prices_by_height, label, effective_from, created_at, deleted_at')
     .is('deleted_at', null)
     .is('customer_id', null)
-    .is('supplier_id', null);
+    .is('supplier_id', null).order('id').range(from, to));
+  if (error) throw new Error(`sofa_combo_pricing: ${error.message}`);
   return ((data ?? []) as Array<{
     id: string; base_model: string; modules: string[][]; tier: SofaPriceTier | null;
     customer_id: string | null; prices_by_height: Record<string, number | null>;
@@ -237,7 +238,7 @@ consignmentOrders.get('/', async (c) => {
       .eq('cancelled', false)
       .order('doc_no')
       .order('created_at', { ascending: true })
-      .range(from, to));
+      .order('id').range(from, to));
     const cats = new Map<string, Set<string>>();
     const firstCat = new Map<string, string>();
     const firstBranding = new Map<string, string | null>();
@@ -284,10 +285,11 @@ consignmentOrders.get('/', async (c) => {
 
     const paymentMethods = new Map<string, Set<string>>();
     {
-      const { data: payRows } = await sb
+      const { data: payRows, error: payErr } = await readAllIn(docNos, (batch, from, to) => sb
         .from('consignment_sales_order_payments')
         .select('so_doc_no, method, online_type')
-        .in('so_doc_no', docNos);
+        .in('so_doc_no', batch).order('id').range(from, to));
+      if (payErr) return c.json({ error: 'load_failed', reason: payErr.message }, 500);
       for (const p of (payRows ?? []) as Array<{ so_doc_no: string; method: string | null; online_type: string | null }>) {
         const m = (p.method ?? '').trim().toLowerCase();
         let label: string;
@@ -303,8 +305,9 @@ consignmentOrders.get('/', async (c) => {
     }
 
     const downstreamDocNos = new Set<string>();
-    const noteRowsRes = await sb.from('consignment_delivery_orders')
-      .select('consignment_so_doc_no').in('consignment_so_doc_no', docNos).neq('status', 'CANCELLED');
+    const noteRowsRes = await readAllIn(docNos, (batch, from, to) => sb.from('consignment_delivery_orders')
+      .select('consignment_so_doc_no').in('consignment_so_doc_no', batch).neq('status', 'CANCELLED').order('id').range(from, to));
+    if (noteRowsRes.error) return c.json({ error: 'load_failed', reason: noteRowsRes.error.message }, 500);
     for (const d of ((noteRowsRes.data ?? []) as Array<{ consignment_so_doc_no: string | null }>)) {
       if (d.consignment_so_doc_no) downstreamDocNos.add(d.consignment_so_doc_no);
     }
@@ -363,12 +366,13 @@ consignmentOrders.get('/mine', async (c) => {
   const docNos = rows.map((r) => r.doc_no).filter((x): x is string => !!x);
   const itemsByDoc = new Map<string, Array<{ item_code: string; description: string | null; qty: number; total_sen: number; variants: unknown }>>();
   if (docNos.length > 0) {
-    const { data: itemRows } = await sb
+    const { data: itemRows, error: itemErr } = await readAllIn(docNos, (batch, from, to) => sb
       .from('consignment_sales_order_items')
       .select('doc_no, item_code, description, qty, total_sen, variants')
-      .in('doc_no', docNos)
+      .in('doc_no', batch)
       .eq('cancelled', false)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: true }).order('id').range(from, to));
+    if (itemErr) return c.json({ error: 'load_failed', reason: itemErr.message }, 500);
     for (const it of (itemRows ?? []) as Array<{ doc_no: string; item_code: string; description: string | null; qty: number; total_sen: number; variants: unknown }>) {
       const arr = itemsByDoc.get(it.doc_no) ?? [];
       arr.push({ item_code: it.item_code, description: it.description, qty: it.qty, total_sen: it.total_sen, variants: it.variants });
@@ -378,10 +382,11 @@ consignmentOrders.get('/mine', async (c) => {
 
   const paidLedgerByDoc = new Map<string, number>();
   if (docNos.length > 0) {
-    const { data: payRows } = await sb
+    const { data: payRows, error: payErr } = await readAllIn(docNos, (batch, from, to) => sb
       .from('consignment_sales_order_payments')
       .select('so_doc_no, amount_sen')
-      .in('so_doc_no', docNos);
+      .in('so_doc_no', batch).order('id').range(from, to));
+    if (payErr) return c.json({ error: 'load_failed', reason: payErr.message }, 500);
     for (const p of (payRows ?? []) as Array<{ so_doc_no: string; amount_sen: number }>) {
       paidLedgerByDoc.set(p.so_doc_no, (paidLedgerByDoc.get(p.so_doc_no) ?? 0) + (p.amount_sen ?? 0));
     }
@@ -408,10 +413,11 @@ async function coLineDeliveries(
 ): Promise<Map<string, CoLineDelivery[]>> {
   const out = new Map<string, CoLineDelivery[]>();
   if (soItemIds.length === 0) return out;
-  const { data: doLines } = await sb
+  const { data: doLines, error: doLinesErr } = await readAllIn(soItemIds, (batch, from, to) => sb
     .from('consignment_delivery_order_items')
     .select('consignment_so_item_id, qty, consignment_delivery_order_id')
-    .in('consignment_so_item_id', soItemIds);
+    .in('consignment_so_item_id', batch).order('id').range(from, to));
+  if (doLinesErr) throw new Error(`consignment_delivery_order_items: ${doLinesErr.message}`);
   const rows = (doLines ?? []) as Array<{
     consignment_so_item_id: string | null; qty: number; consignment_delivery_order_id: string;
   }>;

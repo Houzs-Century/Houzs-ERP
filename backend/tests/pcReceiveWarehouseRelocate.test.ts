@@ -38,6 +38,7 @@ class FakeQuery {
   gt(col: string, val: number) { this.preds.push((r) => Number(r[col]) > val); return this; }
   gte() { return this; }
   order() { return this; }
+  range() { return this; }
   limit() { return this; }
   private run(): { data: Row[]; error: { message: string } | null } {
     if (this.op === 'insert') {

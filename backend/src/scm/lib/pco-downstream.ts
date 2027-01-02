@@ -30,7 +30,7 @@ export async function pcoHasDownstream(sb: Sb, pcoId: string): Promise<{ error: 
   if (lErr) return failed(lErr.message);
   const lineIds = ((lines ?? []) as Array<{ id: string }>).map((l) => l.id);
   const recvLines = await chunkIn<{ pc_receive_id: string | null }>(lineIds, (batch, from, to) =>
-    sb.from('purchase_consignment_receive_items').select('pc_receive_id').in('pc_order_item_id', batch).range(from, to));
+    sb.from('purchase_consignment_receive_items').select('pc_receive_id').in('pc_order_item_id', batch).order('created_at').order('id').range(from, to));
   if (recvLines.error) return failed(recvLines.error.message);
   const recvIds = [...new Set(recvLines.data.map((r) => r.pc_receive_id).filter((x): x is string => !!x))];
   const recvs = await chunkIn<{ status: string | null }>(recvIds, (batch, from, to) =>

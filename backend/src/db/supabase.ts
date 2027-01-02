@@ -3,6 +3,7 @@ import type { Env } from "../types";
 import { recordStep } from "../lib/step-timing";
 import { countRestBytes } from "@houzs-it/egress-tracking";
 import { isMissingPacker, unsealRows } from "./packed";
+import { warnWhenCapped } from "./row-cap";
 
 
 function requireConfig(env: Env): { url: string; serviceKey: string } {
@@ -30,7 +31,9 @@ async function retryingFetch(input: RequestInfo | URL, init?: RequestInit): Prom
         await new Promise((r) => setTimeout(r, 300 + i * 500));
         continue;
       }
-      return countRestBytes(res, input instanceof Request ? input.url : String(input), method);
+      const url = input instanceof Request ? input.url : String(input);
+      warnWhenCapped(url, res.headers.get("content-range"));
+      return countRestBytes(res, url, method);
     } catch (e) {
       if (!isRead || i >= REST_RETRIES) throw e;
       await new Promise((r) => setTimeout(r, 300 + i * 500));

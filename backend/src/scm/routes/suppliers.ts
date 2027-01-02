@@ -9,7 +9,7 @@ import { bindingToProductPatch } from '../lib/cost-anchor-sync';
 import { autoDeriveEnabled, recomputeDerivedProductCostSafe, recordSupplierPriceHistorySafe } from '../lib/auto-derive-cost';
 import { applyDueSupplierPrices } from '../lib/supplier-price-apply';
 import { todayMyt } from '../lib/my-time';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll, readAllIn } from '../lib/paginate-all';
 import { scopeToCompany, activeCompanyId, stampCompany,
   requireActiveCompanyId, scopeToCompanyId, NOT_THIS_COMPANY,
   detailMissResponse } from '../lib/companyScope';
@@ -92,7 +92,7 @@ export const SUPPLIER_COLS =
 const NOT_FOR_PURCHASING = { error: 'not_found', message: 'That supplier is not one you can open.' };
 
 async function financeOnlySupplierIds(supabase: SupabaseClient, c: SupplierCtx): Promise<{ ok: true; ids: string[] } | { ok: false; reason: string }> {
-  const { data, error } = await scopeToCompany(supabase.from('suppliers').select('id').eq('for_purchasing', false), c);
+  const { data, error } = await readAll((from, to) => scopeToCompany(supabase.from('suppliers').select('id').eq('for_purchasing', false), c).order('id').range(from, to));
   if (error) return { ok: false, reason: error.message };
   return { ok: true, ids: ((data ?? []) as Array<{ id: string }>).map((r) => String(r.id)) };
 }
@@ -322,14 +322,14 @@ export const listSuppliersHandler = async (c: SupplierCtx) => {
     let q = supabase
       .from('suppliers_with_derived_category')
       .select(SUPPLIER_LIST_COLS)
-      .order('name', { ascending: true })
-      .limit(2000);
+      .order('name', { ascending: true });
     if (status && SUPPLIER_STATUSES.has(status)) q = q.eq('status', status);
     if (search) { const s = escapeForOr(search); if (s) q = q.or(`code.ilike.%${s}%,name.ilike.%${s}%,contact_person.ilike.%${s}%`); }
     if (hidden.length > 0) q = q.not('id', 'in', pgrestInList(hidden));
     q = scopeToCompany(q, c);
 
-    const { data, error } = await q;
+    q = q.order('id');
+    const { data, error } = await readAll((from, to) => q.range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     return c.json({ suppliers: readable(data ?? []) });
   }
@@ -407,9 +407,9 @@ export const getSupplierHandler = async (c: SupplierCtx) => {
 };
 async function takenSupplierCodes(c: SupplierCtx): Promise<{ ok: true; codes: string[] } | { ok: false; reason: string }> {
   const supabase = c.get('supabase');
-  const own = await scopeToCompany(supabase.from('suppliers').select('code'), c);
+  const own = await readAll((from, to) => scopeToCompany(supabase.from('suppliers').select('code'), c).order('id').range(from, to));
   if (own.error) return { ok: false, reason: own.error.message };
-  const copy = await supabase.schema('public').from('creditors').select('creditor_code').eq('company_id', activeCompanyId(c));
+  const copy = await readAll((from, to) => supabase.schema('public').from('creditors').select('creditor_code').eq('company_id', activeCompanyId(c)).order('creditor_code').range(from, to));
   if (copy.error) return { ok: false, reason: copy.error.message };
   return {
     ok: true,
@@ -660,14 +660,14 @@ suppliers.patch('/:id', patchSupplierHandler);
 suppliers.get('/:id/bindings', async (c) => {
   const id = c.req.param('id');
   const supabase = c.get('supabase');
-  const { data, error } = await scopeToCompany(
+  const { data, error } = await readAll((from, to) => scopeToCompany(
     supabase
       .from('supplier_material_bindings')
       .select(BINDING_COLS)
       .eq('supplier_id', id),
     c,
   )
-    .order('item_code');
+    .order('item_code').order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   return c.json({ bindings: data ?? [] });
 });
@@ -776,10 +776,10 @@ export const createSupplierBindingsBatchHandler = async (c: any) => {
   }
 
   const codes = list.map((b) => String(b.itemCode ?? '')).filter(Boolean);
-  const { data: existing, error: existingErr } = await pgrestIn(supabase
+  const { data: existing, error: existingErr } = await readAllIn(codes, (batch, from, to) => pgrestIn(supabase
     .from('supplier_material_bindings')
     .select('item_code, material_kind')
-    .eq('supplier_id', supplierId), 'item_code', codes);
+    .eq('supplier_id', supplierId), 'item_code', batch).order('id').range(from, to));
   if (existingErr) return c.json({ error: 'load_failed', reason: existingErr.message }, 500);
   const seen = new Set<string>(
     ((existing ?? []) as Array<{ item_code: string; material_kind: string }>)
@@ -1248,14 +1248,14 @@ suppliers.get('/:id/scorecard', async (c) => {
     return c.json(await detailMissResponse(c, supabase.from('suppliers').select('company_id').eq('id', id), 'supplier'), 404);
   }
 
-  const { data: pos, error: posErr } = await scopeToCompany(
+  const { data: pos, error: posErr } = await readAll((from, to) => scopeToCompany(
     supabase
       .from('purchase_orders')
       .select('id, po_number, status, po_date, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, received_at, total_sen')
       .eq('supplier_id', id),
     c,
   )
-    .order('po_date', { ascending: false });
+    .order('po_date', { ascending: false }).order('id').range(from, to));
 
   if (posErr) return c.json({ error: 'load_failed', reason: posErr.message }, 500);
 
@@ -1291,14 +1291,15 @@ suppliers.get('/:id/scorecard', async (c) => {
   const onTimeRate = receivedPOs > 0 ? (onTimeCount / receivedPOs) * 100 : 0;
   const averageLeadDays = receivedPOs > 0 ? leadDaysSum / receivedPOs : 0;
 
-  const { data: grnAgg } = await scopeToCompany(
+  const { data: grnAgg, error: grnErr } = await readAll((from, to) => scopeToCompany(
     supabase
       .from('grn_items')
       .select('qty_received, qty_rejected, grn:grns!inner(supplier_id, status)')
       .eq('grn.supplier_id', id)
       .eq('grn.status', 'POSTED'),
     c,
-  );
+  ).order('created_at').order('id').range(from, to));
+  if (grnErr) return c.json({ error: 'load_failed', reason: grnErr.message }, 500);
 
   let totalReceived = 0;
   let totalRejected = 0;

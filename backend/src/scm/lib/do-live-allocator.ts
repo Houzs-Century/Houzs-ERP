@@ -26,6 +26,7 @@
 // Same-batch-per-set is SOFA-ONLY (owner: "bedframe 是不需要的").
 // ----------------------------------------------------------------------------
 
+import { readAllIn } from './paginate-all';
 import { computeVariantKey, effectiveDelivery } from '../shared';
 import type { OutstandingCommitment } from './ship-commitment';
 import { sofaSetKey } from '../shared/sofa-set-identity';
@@ -261,15 +262,15 @@ export function allocateExpectedBatches(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadIncomingLines(sb: any, itemCodes: string[], warehouseId: string | null): Promise<IncomingLine[]> {
   if (itemCodes.length === 0) return [];
-  const { data, error } = await pgrestIn(sb
+  const { data, error } = await readAllIn(itemCodes, (batch, from, to) => pgrestIn(sb
     .from('purchase_order_items')
     .select(`
       item_code, item_group, variants, qty, received_qty, delivery_date,
       supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4,
       warehouse_id,
       po:purchase_orders!inner ( po_number, status, expected_at, supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4, purchase_location_id )
-    `), 'item_code', itemCodes)
-    .not('po.status', 'in', '("CANCELLED","DRAFT")');
+    `), 'item_code', batch)
+    .not('po.status', 'in', '("CANCELLED","DRAFT")').order('created_at').order('id').range(from, to));
   if (error) throw new Error(`incoming_load_failed: ${error.message}`);
   const out: IncomingLine[] = [];
   for (const r of (data ?? []) as Array<Record<string, unknown>>) {

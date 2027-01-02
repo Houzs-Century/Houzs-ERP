@@ -5,6 +5,7 @@
 // supplier only. HC-0119 / HC-0120.
 // ---------------------------------------------------------------------------
 
+import { readAll } from './paginate-all';
 import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { nameMatchItem, normalizeCode, type GrnMatchResult, type OpenPoLine, type ScannedGrnLine, type SupplierSkuBinding } from './grn-scan-match';
 
@@ -14,7 +15,8 @@ type SupabaseClient = SupabaseClientGeneric<any, any, any>;
 export async function loadScanCodes(svc: SupabaseClient, companyId: number | null, supplierId: string): Promise<SupplierSkuBinding[]> {
   let q = svc.from('supplier_scan_codes').select('printed_code, item_code').eq('supplier_id', supplierId);
   if (companyId != null) q = q.eq('company_id', companyId);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) { console.warn('[scan-gr] supplier_scan_codes read failed:', error.message); return []; }
   return ((data as Array<{ printed_code: string; item_code: string }> | null) ?? [])
     .map((r) => ({ supplierSku: r.printed_code, acItemCode: null, itemCode: r.item_code }));

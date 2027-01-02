@@ -9,7 +9,7 @@
 // ----------------------------------------------------------------------------
 import { scopeToCompanyId } from './companyScope';
 import { claimDocNoSuffix } from './doc-no';
-import { chunkIn, paginateAll } from './paginate-all';
+import { chunkIn, paginateAll, readAll } from './paginate-all';
 import { isConsignmentBatch } from './inventory-movements';
 
 const DS_TAIL = /(?:^|-)DS(\d{3,})$/i;
@@ -44,7 +44,7 @@ export async function mintDsNumbers(sb: any, companyId: number, docPrefix: strin
   const series = dsSeries(docPrefix);
   const { data, error } = await paginateAll<{ ds_no: string }>((from, to) => scopeToCompanyId(
     sb.from('dead_stock_tags').select('ds_no').like('ds_no', `${series}%`), companyId,
-  ).order('ds_no').range(from, to));
+  ).order('ds_no').order('id').range(from, to));
   if (error) throw new Error(`DS numbers could not be read: ${error.message}`);
   let floor = maxDsSuffix(series, (data ?? []).map((r) => r.ds_no));
   const out: string[] = [];
@@ -370,7 +370,7 @@ export type DsAllocInfo = {
 
 export async function loadDsAllocInfo(sb: any): Promise<DsAllocInfo> {
   const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null; condition: string | null }>((from, to) => sb
-    .from('dead_stock_tags').select('ds_no, set_key, so_item_id, condition').eq('status', 'ACTIVE').order('ds_no').range(from, to));
+    .from('dead_stock_tags').select('ds_no, set_key, so_item_id, condition').eq('status', 'ACTIVE').order('ds_no').order('id').range(from, to));
   if (error) throw new Error(`DS number load failed: ${error.message}`);
   const info: DsAllocInfo = { setKeyByDs: new Map(), handByDs: new Map(), handBySoItem: new Map(), damaged: new Set(), lots: [] };
   for (const r of data ?? []) {
@@ -399,7 +399,7 @@ export async function loadDsAllocInfo(sb: any): Promise<DsAllocInfo> {
 export async function loadDsSetKeys(sb: any, companyId: number): Promise<{ setKeyByDs: Map<string, string | null>; hand: Set<string> }> {
   const { data, error } = await paginateAll<{ ds_no: string; set_key: string | null; so_item_id: string | null }>((from, to) => scopeToCompanyId(
     sb.from('dead_stock_tags').select('ds_no, set_key, so_item_id').eq('status', 'ACTIVE'), companyId,
-  ).order('ds_no').range(from, to));
+  ).order('ds_no').order('id').range(from, to));
   if (error) throw new Error(`DS set keys could not be read: ${error.message}`);
   const rows = data ?? [];
   return { setKeyByDs: new Map(rows.map((r) => [r.ds_no, r.set_key])), hand: new Set(rows.filter((r) => r.so_item_id).map((r) => r.ds_no)) };
@@ -432,14 +432,14 @@ export const isDsCondition = (v: unknown): v is DsCondition => typeof v === 'str
 /** The open lots of one company's DAMAGED DS pieces, which MRP must not count as
  *  supply (owner 2026-12-15: a damaged piece is never given to an order). */
 export async function damagedDsLots(sb: any, companyId: number): Promise<Array<{ warehouseId: string; itemCode: string; variantKey: string; qty: number }>> {
-  const { data, error } = await scopeToCompanyId(sb.from('dead_stock_tags').select('ds_no'), companyId).eq('status', 'ACTIVE').eq('condition', 'DAMAGED').limit(5000);
+  const { data, error } = await readAll((from, to) => scopeToCompanyId(sb.from('dead_stock_tags').select('ds_no'), companyId).eq('status', 'ACTIVE').eq('condition', 'DAMAGED').order('id').range(from, to));
   if (error) throw new Error(`damaged DS load failed: ${error.message}`);
   const nos = ((data ?? []) as Array<{ ds_no: string }>).map((r) => r.ds_no);
   const out: Array<{ warehouseId: string; itemCode: string; variantKey: string; qty: number }> = [];
   for (let i = 0; i < nos.length; i += 150) {
     // eslint-disable-next-line no-await-in-loop -- a few chunks of DS numbers
-    const { data: lots, error: lotErr } = await scopeToCompanyId(sb.from('v_inventory_lots_open').select('warehouse_id, item_code, variant_key, qty_remaining'), companyId)
-      .in('batch_no', nos.slice(i, i + 150)).gt('qty_remaining', 0);
+    const { data: lots, error: lotErr } = await readAll((from, to) => scopeToCompanyId(sb.from('v_inventory_lots_open').select('warehouse_id, item_code, variant_key, qty_remaining'), companyId)
+      .in('batch_no', nos.slice(i, i + 150)).gt('qty_remaining', 0).order('id').range(from, to));
     if (lotErr) throw new Error(`damaged DS lot load failed: ${lotErr.message}`);
     for (const l of (lots ?? []) as Array<{ warehouse_id: string; item_code: string; variant_key: string | null; qty_remaining: number }>) {
       out.push({ warehouseId: l.warehouse_id, itemCode: l.item_code, variantKey: l.variant_key ?? '', qty: Number(l.qty_remaining) });

@@ -1,3 +1,4 @@
+import { readAll } from './paginate-all';
 import { restampDoActualCost } from '../routes/delivery-orders-mfg';
 
 export type RepriceLot = {
@@ -58,8 +59,8 @@ export async function repriceLotsAndRestamp(
         total_cost_sen: Number(lot.qty_received ?? 0) * newCost,
       }).eq('id', lot.movement_id);
     }
-    const { data: cons, error: consErr } = await sb.from('inventory_lot_consumptions')
-      .select('id, qty_consumed, movement_id').eq('lot_id', lot.id);
+    const { data: cons, error: consErr } = await readAll((from, to) => sb.from('inventory_lot_consumptions')
+      .select('id, qty_consumed, movement_id').eq('lot_id', lot.id).order('id').range(from, to));
     if (consErr) {
       // eslint-disable-next-line no-console -- server log: the cost rewrite stopped here
       console.error(`[${tag}] consumption read failed — lot re-costed, its consumers NOT (next PI touch reconverges):`, lot.id, consErr.message);

@@ -1,3 +1,4 @@
+import { readAll } from "../scm/lib/paginate-all";
 import { soPoLinks, type SoConvertedPo } from "../scm/lib/so-converted-po";
 
 export type AssrOrderPo = SoConvertedPo;
@@ -231,7 +232,7 @@ export async function supplierPickerResults(
   creditorHits: PickerHit[],
 ): Promise<PickerHit[]> {
   try {
-    const res = await sb.from("suppliers").select("code, name, phone").in("company_id", companyIds);
+    const res = await readAll((from, to) => sb.from("suppliers").select("code, name, phone").in("company_id", companyIds).order("id").range(from, to));
     if (res.error) return creditorHits;
     const all = (res.data ?? []) as Array<{ code: string; name: string | null; phone: string | null }>;
     const erpCodes = new Set(all.map((s) => s.code));

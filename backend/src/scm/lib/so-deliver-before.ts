@@ -71,7 +71,7 @@ export async function poListDeliverBefore(sb: any, c: CompanyScopeCtx, poIds: st
     sb.from('purchase_order_items').select('id, purchase_order_id, so_item_id').in('purchase_order_id', batch).order('id').range(from, to));
   if (itemErr) throw new Error(`purchase_order_items read failed: ${itemErr.message}`);
   const { data: allocs, error: allocErr } = await chunkIn<{ purchase_order_item_id: string; so_item_id: string | null }>(items.map((i) => i.id), (batch, from, to) =>
-    sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id').in('purchase_order_item_id', batch).order('purchase_order_item_id').range(from, to));
+    sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id').in('purchase_order_item_id', batch).order('purchase_order_item_id').order('id').range(from, to));
   if (allocErr) throw new Error(`purchase_order_item_allocations read failed: ${allocErr.message}`);
   const lines = poLinesWithAllocations(items, allocs);
   const byLine = await poLineDeliverBefore(sb, c, lines);

@@ -17,7 +17,7 @@ import { writeMovements, defaultWarehouseId, resolveWarehouseLotCosts } from '..
 import { withReversalRefs } from '../lib/reversal-pairing';
 import { loadKnownPurchaseCostSen, normalizeMaterialCode } from '../lib/zero-cost-receipt-guard';
 import { reconcileUncostedAfterIn } from '../lib/oversell-retrocost';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAllIn, readAll } from '../lib/paginate-all';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { assertSourceLinesInCompany, assertWarehouseInCompany } from '../lib/ref-in-company';
 import { mintMonthlyDocNo } from '../lib/doc-no';
@@ -269,7 +269,7 @@ async function verifyPcReceiveOverReceipt(
   sb: any,
   receiveId: string,
   pcoItemIds: Array<string | null | undefined>,
-): Promise<{ pcoItemId: string; requested: number; remaining: number } | null> {
+): Promise<{ pcoItemId: string; requested: number; remaining: number } | { unreadable: string } | null> {
   const ids = [...new Set(pcoItemIds.filter((x): x is string => Boolean(x)))];
   if (ids.length === 0) return null;
   try {
@@ -278,9 +278,10 @@ async function verifyPcReceiveOverReceipt(
     const capById = new Map<string, number>(
       ((pcoItems ?? []) as Array<{ id: string; qty: number }>).map((r) => [r.id, r.qty ?? 0]),
     );
-    const { data: sib } = await sb.from('purchase_consignment_receive_items')
+    const { data: sib, error: sibErr } = await readAllIn(ids, (batch, from, to) => sb.from('purchase_consignment_receive_items')
       .select('pc_order_item_id, qty_accepted, pc_receive_id')
-      .in('pc_order_item_id', ids);
+      .in('pc_order_item_id', batch).order('created_at').order('id').range(from, to));
+    if (sibErr) return { unreadable: sibErr.message };
     const sibRows = (sib ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number; pc_receive_id: string }>;
     const receiveIds = [...new Set(sibRows.map((r) => r.pc_receive_id).filter(Boolean))];
     const cancelled = new Set<string>();
@@ -320,9 +321,10 @@ export async function recomputePcoReceived(
   if (ids.length === 0) return { ok: true };
 
   try {
-    const { data: rlines } = await sb.from('purchase_consignment_receive_items')
+    const { data: rlines, error: rlinesErr } = await readAllIn(ids, (batch, from, to) => sb.from('purchase_consignment_receive_items')
       .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
-      .in('pc_order_item_id', ids);
+      .in('pc_order_item_id', batch).order('created_at').order('id').range(from, to));
+    if (rlinesErr) return { ok: false, reason: `received lines: ${rlinesErr.message}` };
     const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number; returned_qty: number; returned_closed_qty: number; pc_receive_id: string }>;
     const receiveIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
     const cancelled = new Set<string>();
@@ -415,17 +417,18 @@ purchaseConsignmentReceives.get('/', async (c) => {
   const status = c.req.query('status'); if (status) q = q.eq('status', status);
   const supplierId = c.req.query('supplierId'); if (supplierId) q = q.eq('supplier_id', supplierId);
   q = scopeToCompany(q, c);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
   const ids = rows.map((g) => g.id);
   const linesByReceive = new Map<string, Array<{ qty_accepted: number | null; returned_qty: number | null }>>();
   if (ids.length > 0) {
-    const { data: lineRows, error: lineErr } = await sb
+    const { data: lineRows, error: lineErr } = await readAllIn(ids, (batch, from, to) => sb
       .from('purchase_consignment_receive_items')
       .select('pc_receive_id, qty_accepted, returned_qty')
-      .in('pc_receive_id', ids);
+      .in('pc_receive_id', batch).order('created_at').order('id').range(from, to));
     if (lineErr) return c.json({ error: 'load_failed', reason: lineErr.message }, 500);
     for (const li of (lineRows ?? []) as Array<{ pc_receive_id: string; qty_accepted: number | null; returned_qty: number | null }>) {
       const arr = linesByReceive.get(li.pc_receive_id) ?? [];
@@ -434,7 +437,7 @@ purchaseConsignmentReceives.get('/', async (c) => {
     }
   }
   const { data: returnRows, error: returnErr } = ids.length > 0
-    ? await scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', ids), c).neq('status', 'CANCELLED').order('return_date', { ascending: true }).order('return_number', { ascending: true })
+    ? await readAllIn(ids, (batch, from, to) => scopeToCompany(sb.from('purchase_consignment_returns').select('pc_receive_id, return_number').in('pc_receive_id', batch), c).neq('status', 'CANCELLED').order('return_date', { ascending: true }).order('return_number', { ascending: true }).order('id').range(from, to))
     : { data: [], error: null };
   if (returnErr) return c.json({ error: 'load_failed', reason: returnErr.message }, 500);
   const returnsByReceive = pcReturnNumbersByReceive(returnRows as Array<{ pc_receive_id: string; return_number: string }>);
@@ -513,10 +516,11 @@ export async function pcReceiveLineDownstream(
   const ids = [...new Set(receiveItemIds.filter((x): x is string => Boolean(x)))];
   if (ids.length === 0) return out;
 
-  const { data: prLines } = await sb
+  const { data: prLines, error: prLinesErr } = await readAllIn(ids, (batch, from, to) => sb
     .from('purchase_consignment_return_items')
     .select('pc_receive_item_id, qty_returned, purchase_consignment_return_id')
-    .in('pc_receive_item_id', ids);
+    .in('pc_receive_item_id', batch).order('id').range(from, to));
+  if (prLinesErr) throw new Error(`purchase_consignment_return_items: ${prLinesErr.message}`);
   const rows = (prLines ?? []) as Array<{ pc_receive_item_id: string | null; qty_returned: number; purchase_consignment_return_id: string }>;
   const prIds = [...new Set(rows.map((r) => r.purchase_consignment_return_id).filter(Boolean))];
   if (prIds.length === 0) return out;
@@ -546,7 +550,7 @@ purchaseConsignmentReceives.get('/outstanding-order-lines', async (c) => {
     c,
   )
     .neq('status', 'CANCELLED')
-    .order('pc_number', { ascending: false })
+    .order('pc_number', { ascending: false }).order('id')
     .range(from, to));
   if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
   const orderList = (orders ?? []) as Array<{ id: string; pc_number: string; supplier_id: string | null; supplier?: { name?: string | null } | null }>;
@@ -557,7 +561,7 @@ purchaseConsignmentReceives.get('/outstanding-order-lines', async (c) => {
   const { data: items, error: iErr } = await chunkIn<Record<string, unknown>>(orderIds, (batch, from, to) => sb
     .from('purchase_consignment_order_items')
     .select('id, purchase_consignment_order_id, material_kind, item_code, material_name, supplier_sku, item_group, description, uom, qty, received_qty, unit_price_sen, variants')
-    .in('purchase_consignment_order_id', batch)
+    .in('purchase_consignment_order_id', batch).order('created_at').order('id')
     .range(from, to));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const itemList = (items ?? []) as Array<Record<string, unknown>>;
@@ -776,6 +780,7 @@ purchaseConsignmentReceives.post('/', async (c) => {
     if (over) {
       await sb.from('purchase_consignment_receive_items').delete().eq('pc_receive_id', h.id);
       await sb.from('purchase_consignment_receives').delete().eq('id', h.id);
+      if ('unreadable' in over) return c.json({ error: 'load_failed', reason: over.unreadable }, 500);
       return c.json({ error: 'qty_exceeds_remaining', pcoItemId: over.pcoItemId, requested: over.requested, remaining: over.remaining }, 409);
     }
   }
@@ -814,11 +819,12 @@ export const createPcReceiveFromPcosHandler = async (c: Context<{ Bindings: Env;
   }
   const supplierId = [...supplierIds][0]!;
 
-  const { data: items } = await scopeToCompany(sb.from('purchase_consignment_order_items')
+  const { data: items, error: itemsErr } = await readAllIn(pcoIds, (batch, from, to) => scopeToCompany(sb.from('purchase_consignment_order_items')
     .select('id, purchase_consignment_order_id, material_kind, item_code, material_name, qty, received_qty, unit_price_sen, ' +
       'item_group, description, description2, uom, variants, gap_inches, divan_height_inches, divan_price_sen, ' +
       'leg_height_inches, leg_price_sen, custom_specials, line_suffix, special_order_price_sen, discount_sen, unit_cost_sen, delivery_date')
-    .in('purchase_consignment_order_id', pcoIds), c);
+    .in('purchase_consignment_order_id', batch), c).order('created_at').order('id').range(from, to));
+  if (itemsErr) return c.json({ error: 'load_failed', reason: itemsErr.message }, 500);
   const itemList = ((items ?? []) as unknown as Array<{
     id: string; purchase_consignment_order_id: string; material_kind: string; item_code: string;
     material_name: string; qty: number; received_qty: number; unit_price_sen: number;
@@ -892,6 +898,7 @@ export const createPcReceiveFromPcosHandler = async (c: Context<{ Bindings: Env;
     if (over) {
       await sb.from('purchase_consignment_receive_items').delete().eq('pc_receive_id', h.id);
       await sb.from('purchase_consignment_receives').delete().eq('id', h.id);
+      if ('unreadable' in over) return c.json({ error: 'load_failed', reason: over.unreadable }, 500);
       return c.json({ error: 'qty_exceeds_remaining', pcoItemId: over.pcoItemId, requested: over.requested, remaining: over.remaining }, 409);
     }
   }
@@ -1236,9 +1243,9 @@ async function livePcoNetReceived(
   sb: any,
   pcoItemIds: string[],
 ): Promise<{ ok: true; byId: Map<string, number> } | { ok: false; reason: string }> {
-  const { data: rlines, error } = await sb.from('purchase_consignment_receive_items')
+  const { data: rlines, error } = await readAllIn(pcoItemIds, (batch, from, to) => sb.from('purchase_consignment_receive_items')
     .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
-    .in('pc_order_item_id', pcoItemIds);
+    .in('pc_order_item_id', batch).order('created_at').order('id').range(from, to));
   if (error) return { ok: false, reason: error.message };
   const rows = (rlines ?? []) as Array<{ pc_order_item_id: string; qty_accepted: number | null; returned_qty: number | null; returned_closed_qty: number | null; pc_receive_id: string }>;
   const receiveIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];

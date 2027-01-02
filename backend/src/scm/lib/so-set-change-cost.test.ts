@@ -76,7 +76,7 @@ function stub(lines: Array<Record<string, unknown>>, combos: SofaComboRow[]) {
     const q: Record<string, unknown> = {};
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a PostgREST builder stand-in: every method hands itself back.
     const b: any = {
-      select: () => b, in: () => b, is: () => b,
+      select: () => b, in: () => b, is: () => b, order: () => b, range: () => b,
       eq: (col: string, v: unknown) => { q[col] = v; filters[`${table}.${col}`] = v; return b; },
       update: (p: Record<string, unknown>) => { patch = p; return b; },
       then: (ok: (v: unknown) => unknown) => {

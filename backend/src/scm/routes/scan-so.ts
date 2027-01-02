@@ -288,7 +288,7 @@ async function loadCatalogFresh(sb: SupabaseClient, db: D1Database, companyId?: 
       .from('fabric_trackings')
       .select('fabric_code, fabric_description')
       .eq('is_active', true)
-      .order('fabric_code')
+      .order('fabric_code').order('id')
       .range(from, to)),
     scopeToCompanyIdOrOpen(sb.from('maintenance_config_history').select('config'), companyId)
       .eq('scope', 'master')
@@ -303,19 +303,19 @@ async function loadCatalogFresh(sb: SupabaseClient, db: D1Database, companyId?: 
       .eq('active', true)
       .order('category', { ascending: true })
       .order('sort_order', { ascending: true })
-      .order('label', { ascending: true })
+      .order('label', { ascending: true }).order('id')
       .range(from, to)),
     paginateAll((from, to) => sb
       .from('my_localities')
       .select('state, city, postcode')
-      .order('state', { ascending: true })
+      .order('state', { ascending: true }).order('id')
       .range(from, to)),
     paginateAll((from, to) => sb
       .from('special_addons')
       .select('code, label, so_description, categories')
       .eq('active', true)
       .order('sort_order', { ascending: true })
-      .order('code', { ascending: true })
+      .order('code', { ascending: true }).order('id')
       .range(from, to)),
     paginateAll((from, to) => {
       let q = sb
@@ -323,7 +323,7 @@ async function loadCatalogFresh(sb: SupabaseClient, db: D1Database, companyId?: 
         .select('model_code, category, allowed_options')
         .in('category', ['SOFA', 'BEDFRAME']);
       if (companyId != null) q = q.eq('company_id', companyId);
-      return q.order('model_code').range(from, to);
+      return q.order('model_code').order('id').range(from, to);
     }),
     loadVenueNames(db),
   ]);
@@ -1661,7 +1661,7 @@ export async function distillAllSalespersonRules(
     .eq('status', SAMPLE_CORRECTED)
     .or(LEARNING_POOL_BASELINE_FILTER)
     .not('salesperson', 'is', null)
-    .order('created_at', { ascending: false })
+    .order('created_at', { ascending: false }).order('id')
     .range(from, to));
   if (error) {
     console.error('[scan-so weekly distill] sample scan failed:', error.message);

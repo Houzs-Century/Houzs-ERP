@@ -1,4 +1,5 @@
 
+import { readAll } from './paginate-all';
 import { writeMovements } from './inventory-movements';
 import { reconcileUncostedAfterIn } from './oversell-retrocost';
 
@@ -66,12 +67,12 @@ async function resolveSourceBatches(
 ): Promise<Map<string, string | null>> {
   const batchByBucket = new Map<string, string | null>();
   try {
-    const { data: lots, error } = await sb
+    const { data: lots, error } = await readAll((from, to) => sb
       .from('v_inventory_lots_open')
       .select('warehouse_id, item_code, variant_key, batch_no, qty_remaining')
       .eq('warehouse_id', fromWh)
       .not('batch_no', 'is', null)
-      .gt('qty_remaining', 0);
+      .gt('qty_remaining', 0).order('id').range(from, to));
     if (!error) {
       const batchesByBucket = new Map<string, Set<string>>();
       for (const r of (lots ?? []) as Array<{
@@ -86,6 +87,9 @@ async function resolveSourceBatches(
       for (const [k, set] of batchesByBucket.entries()) {
         batchByBucket.set(k, set.size === 1 ? [...set][0]! : null);
       }
+    } else {
+      // eslint-disable-next-line no-console -- the movement goes on without this fact, so the Worker log has to say so
+      console.error('[consignment-loaner] batch lots read failed:', error.message);
     }
   } catch { }
   return batchByBucket;

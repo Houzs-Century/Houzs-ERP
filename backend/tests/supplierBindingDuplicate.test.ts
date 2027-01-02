@@ -27,6 +27,7 @@ class FakeQuery {
   constructor(private rows: Row[], private seq: { n: number }, private writeErr: Row | null = null) {}
   select() { return this; }
   order() { return this; }
+  range() { return this; }
   limit() { return this; }
   update(p: Row) { this.op = 'update'; this.patch = p; return this; }
   delete() { this.op = 'delete'; return this; }

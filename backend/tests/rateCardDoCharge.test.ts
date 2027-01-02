@@ -21,9 +21,9 @@ const CO = 1;
 const card = { id: 'card-sg', company_id: CO, name: 'TEST SG CARRIER', carrier_company_id: 'car-sg', carrier_lorry_id: null, is_own_fleet: false, basis: 'SET', aggregation: 'UNIT', rounding: 'NONE', is_active: true };
 const rule = (id: string, extra: Row) => ({ id, card_id: 'card-sg', company_id: CO, rule_type: 'DO_CHARGE', amount_sen: 0, sort_order: 0, ...extra });
 /* Fresh rows per test: the fake database keeps the objects it is given, and a PATCH changes them. */
-const tax = () => rule('r-tax', { params: { label: 'Tax', bps: 700 } });
+const tax = () => rule('r-tax', { created_at: '2026-01-01', params: { label: 'Tax', bps: 700 } });
 const fee = () => rule('r-fee', { params: { label: 'Fee', bps: 500 } });
-const permit = () => rule('r-permit', { amount_sen: 2_500, params: { label: 'Permit', bps: 0 } });
+const permit = () => rule('r-permit', { created_at: '2026-01-02', amount_sen: 2_500, params: { label: 'Permit', bps: 0 } });
 
 function harness(extra: Partial<Record<string, Row[]>> = {}) {
   const sb = fakeSb({
