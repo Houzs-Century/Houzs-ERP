@@ -6416,15 +6416,17 @@ mfgSalesOrders.delete('/:docNo/items/:itemId', async (c) => {
 
 
 const TBC_TYPED_ORDER_KEYS = ['extraAddonNote', 'extraAddonAmountRM'] as const;
-const TBC_ADDON_KEYS = ['specials', 'specialIds', 'specialLabels', 'specialChoices'] as const;
 const TBC_VARIANT_KEYS = [
   'fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex',
   'sofaLegHeight',
   'gap', 'gapLabel', 'legHeight', 'legHeightLabel', 'divanHeight', 'divanHeightLabel',
-  ...TBC_ADDON_KEYS,
+  'specials', 'specialIds', 'specialLabels', 'specialChoices',
   ...TBC_TYPED_ORDER_KEYS,
 ] as const;
-const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight', ...TBC_ADDON_KEYS] as const;
+const TBC_BUILD_SHARED_KEYS = [
+  'fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight',
+  'specials', 'specialIds', 'specialLabels', 'specialChoices',
+] as const;
 
 const tbcClears = (v: unknown): boolean =>
   v === null || v === '' || (typeof v === 'object' && Object.keys(v).length === 0);
@@ -6652,7 +6654,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
         variants: asSold(merged),
         description2: buildVariantSummary('sofa', merged) || null,
-        ...(followsTypedOrder || TBC_ADDON_KEYS.some((k) => k in patch) ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
+        ...(followsTypedOrder || 'specials' in patch ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
         ...(moved ? {
           unit_price_sen: buildUnitById.get(moved.id)!,
           total_sen: movedTotal,
