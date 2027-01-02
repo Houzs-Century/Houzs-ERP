@@ -36,6 +36,13 @@ const MOVEMENT_TYPE_OPTIONS: readonly MovementType[] = ['IN', 'OUT', 'ADJUSTMENT
 
 const fmtRm = (sen: number | null | undefined): string => fmtSen(sen);
 
+const stateOf = (q: { data: unknown; isLoading: boolean; refetch: () => unknown }) => ({
+  pending: !q.data && q.isLoading,
+  failed: !q.data && !q.isLoading,
+  onRetry: () => void q.refetch(),
+});
+const NOT_LOADED = 'Failed to load';
+
 const docHrefFor = (m: InventoryMovement): string | null => {
   switch (m.source_doc_type) {
     case 'GRN':              return m.source_doc_id ? `/scm/grns/${m.source_doc_id}` : null;
@@ -67,6 +74,10 @@ export const StockCard = () => {
     warehouseId,
     includeClosed,
   });
+
+  const stock = stateOf(breakdownQ);
+  const moves = stateOf(movementsQ);
+  const lotsRead = stateOf(lotsQ);
 
   const warehouses = warehousesQ.data ?? [];
   const breakdownAll = (breakdownQ.data?.balances ?? []).filter((b) => b.item_code === itemCode);
@@ -259,6 +270,8 @@ export const StockCard = () => {
   const lastMovementAt = movementsDesc[0]?.created_at ?? null;
   const bd = useMemo(() => buildStockBreakdown(lots), [lots]);
   const scopedTo = warehouseId ? warehouses.find((x) => x.id === warehouseId)?.code ?? null : null;
+  const about = productName
+    ?? (movementsQ.data?.length === 0 ? 'No movements yet for this SKU.' : moves.pending ? 'Loading…' : null);
 
   return (
     <div className="space-y-4">
@@ -267,18 +280,20 @@ export const StockCard = () => {
         eyebrow="Stock Card"
         title={itemCode}
         titleSize="sm"
-        description={`${productName ?? 'No movements yet for this SKU.'}${scopedTo ? ` · scoped to ${scopedTo}` : ''}`}
+        description={[about, scopedTo && `scoped to ${scopedTo}`].filter(Boolean).join(' · ')}
       />
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="Current Qty" value={fmtQty(totalQty)} />
-        <StatCard label="Warehouses" value={warehouseCount} />
+        <StatCard {...stock} label="Current Qty" value={fmtQty(totalQty)} />
+        <StatCard {...stock} label="Warehouses" value={warehouseCount} />
         <StatCard
+          {...moves}
           label="Last Movement"
           value={lastMovementAt ? fmtDate(lastMovementAt) : '—'}
           subtitle={lastMovementAt ? fmtDateTime(lastMovementAt) : 'No activity yet'}
         />
         <StatCard
+          {...lotsRead}
           label="Owned Value"
           value={fmtRm(bd.ownedValueSen)}
           subtitle={bd.consignmentQty > 0
@@ -332,6 +347,7 @@ export const StockCard = () => {
             exportName="warehouse-balance"
             rows={breakdownQ.isLoading ? null : breakdownAll}
             loading={breakdownQ.isLoading}
+            error={stock.failed ? NOT_LOADED : null}
             emptyLabel="No warehouse balances for this SKU."
             getRowKey={(b) => b.warehouse_id}
             columns={[
@@ -371,10 +387,10 @@ export const StockCard = () => {
       <section className={chrome.card}>
         <header className={chrome.cardHeader}>
           <h2 className={chrome.cardTitle}>
-            Movements ({movementsWithBalance.length}{warehouseId ? ' · filtered' : ''})
+            Movements{movementsQ.data && ` (${movementsQ.data.length}${warehouseId ? ' · filtered' : ''})`}
           </h2>
         </header>
-        {!movementsQ.isLoading && !movementsQ.error && movementsWithBalance.length > 0 && (
+        {movementsWithBalance.length > 0 && (
           <>
             <div className={styles.movementFilters}>
               <div className={styles.mvGroup}>
@@ -467,30 +483,22 @@ export const StockCard = () => {
             )}
           </>
         )}
-        {!movementsQ.isLoading && movementsQ.error ? (
-          <div className="m-3 rounded-lg border border-err/40 bg-err/10 px-4 py-3 text-[13px] text-err">
-            <strong>Failed to load.</strong>{' '}
-            {movementsQ.error instanceof Error
-              ? movementsQ.error.message
-              : String(movementsQ.error)}
-          </div>
-        ) : (
-          <DataTable<MovementRow>
-            tableId="stockcard-movements"
-            layoutFamily="stockcard-movements"
-            exportName="stock-card-movements"
-            rows={movementsQ.isLoading ? null : visibleMovements}
-            loading={movementsQ.isLoading}
-            emptyLabel={anyNarrowing ? 'No movements match the filter.' : 'No movements for this SKU yet.'}
-            getRowKey={(m) => m.id}
-            columns={movementColumns}
-            search={{
-              value: movementSearch,
-              onChange: setMovementSearch,
-              placeholder: 'Search movements…',
-            }}
-          />
-        )}
+        <DataTable<MovementRow>
+          tableId="stockcard-movements"
+          layoutFamily="stockcard-movements"
+          exportName="stock-card-movements"
+          rows={movementsQ.isLoading ? null : visibleMovements}
+          loading={movementsQ.isLoading}
+          error={moves.failed ? NOT_LOADED : null}
+          emptyLabel={anyNarrowing ? 'No movements match the filter.' : 'No movements for this SKU yet.'}
+          getRowKey={(m) => m.id}
+          columns={movementColumns}
+          search={{
+            value: movementSearch,
+            onChange: setMovementSearch,
+            placeholder: 'Search movements…',
+          }}
+        />
       </section>
 
       <section className={chrome.card}>
@@ -501,7 +509,7 @@ export const StockCard = () => {
         >
           <h2 className={chrome.cardTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             {lotsOpen ? <ChevronDown size={14} strokeWidth={1.75} /> : <ChevronRight size={14} strokeWidth={1.75} />}
-            FIFO Lots ({lots.length}{includeClosed ? ' · incl closed' : ' · open only'})
+            FIFO Lots{lotsQ.data && ` (${lotsQ.data.length}${includeClosed ? ' · incl closed' : ' · open only'})`}
           </h2>
           <label
             style={{
@@ -526,6 +534,7 @@ export const StockCard = () => {
             exportName="fifo-lots"
             rows={lotsQ.isLoading ? null : lots}
             loading={lotsQ.isLoading}
+            error={lotsRead.failed ? NOT_LOADED : null}
             emptyLabel={includeClosed ? 'No lots ever recorded for this SKU.' : 'No open lots — switch on "Show closed lots" to see consumed ones.'}
             getRowKey={(l) => l.id}
             getRowClassName={(l) => (l.qty_remaining === 0 ? 'opacity-50' : undefined)}
