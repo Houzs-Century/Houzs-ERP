@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { readAuthToken } from "../../lib/authToken";
 import { pinPlace } from "../../lib/leaveGuard";
+import { LOGO } from "./upgradeLogo";
 import { cancelledOn, clockTime, minutesLeft, oneTime, plannedOn, startsAtWords, SYSTEM_NAME, WORDS } from "./upgradeWords";
 import { CustomerBox, customerPage } from "./CustomerBox";
 import { noticeSeen, upgradeNotice } from "./upgradeNotice";
@@ -87,14 +88,15 @@ function Cover({ answer, now, ask, openAgain, onUnsent, onClose }: CoverProps) {
   const end = answer?.expectedEndAt ?? null;
   const serverNow = now + (answer?.clockAhead ?? 0);
   const back = end !== null && end > serverNow ? clockTime(end, serverNow) : null;
+  const [clock, day] = (back ?? "").split(", ").reverse();
   return (
     <dialog ref={ref} className="hz-upgrade-cover" aria-labelledby={title}>
-      <div className="hz-upgrade-name">{SYSTEM_NAME}</div>
+      <div className="hz-upgrade-name"><img src={LOGO} alt="" />{SYSTEM_NAME}</div>
       <div className="hz-upgrade-main">
         <h1 id={title} tabIndex={-1}>{openAgain ? WORDS.openAgain : WORDS.title}</h1>
         {!openAgain && end !== null && (
-          <div className="hz-upgrade-back" data-long={back?.includes(",") || undefined}>
-            {back ? <><div>{WORDS.back}</div><strong>{back}</strong></> : WORDS.late}
+          <div className="hz-upgrade-back">
+            {back ? <><div>{WORDS.back}</div>{day && <b>{day}</b>}<strong>{clock}</strong></> : WORDS.late}
           </div>
         )}
         {!openAgain && answer?.note && <p className="hz-upgrade-note">{answer.note}</p>}

@@ -192,7 +192,9 @@ describe("the maintenance screen", () => {
     mount();
     await pass(100);
     expect(screen.getByText("Made-up note")).toBeTruthy();
-    expect(screen.getByText("Back around").parentElement).toHaveTextContent("Sat 2 Mar, 1:00 am");
+    expect(screen.getByText("Back around").parentElement).toContainElement(screen.getByText("Sat 2 Mar"));
+    expect(screen.getByText("1:00 am")).toBeTruthy();
+    expect(screen.getByText("Houzs ERP").querySelector("img")?.getAttribute("src")).toMatch(/^data:image\/png/);
     expect(document.body.textContent).not.toMatch(/[\u4e00-\u9fff]/);
     await pass(4 * 60 * MIN);
     expect(screen.getByText("It is taking a little longer than expected.")).toBeTruthy();
