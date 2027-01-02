@@ -6,9 +6,12 @@ import { bandOfDay, bandOrder, mergeBands, type BandNo } from "../../../../share
 import { progressMapOf, type JobProgress } from "../../../../shared/src/lib/fleet-day/delivery-job";
 import { mytClock } from "../../../../shared/src/lib/fleet-day/delivery-stop-status";
 import { addDays } from "../../../../shared/src/lib/fleet-day/fleet-day-cards";
-import { fleetDaySummaryOf } from "../../../../shared/src/lib/fleet-day/day-model";
+import { fleetDayModel, fleetDaySummaryOf } from "../../../../shared/src/lib/fleet-day/day-model";
 import type { PlanningOrder, FleetDayTrip, FleetDayDriver } from "../../../../shared/src/lib/fleet-day/types";
 import type { LorryMaster } from "../../../../shared/src/lib/fleet-day/lorry-cards";
+import type { FleetDayRoom } from "../../../../shared/src/lib/fleet-day/lorry-room";
+import { lorryRoomOf, type RoomLorryRow } from "../lib/lorry-room";
+import { readGoods, readOffRoad, RoomReadFailed, seesOnlySomeCompanies, type RoomFacts } from "../lib/lorry-room-reads";
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
@@ -70,6 +73,12 @@ async function optional<T>(p: Promise<T>, empty: T, name: string, unavailable: s
   }
 }
 
+function sourceFailed(c: Ctx, e: unknown): Response {
+  if (!(e instanceof InnerReadFailed)) throw e;
+  const status = e.status === 401 || e.status === 403 ? e.status : 502;
+  return c.json({ error: "source_failed", source: e.source, status: e.status, reason: `The ${e.source} read answered HTTP ${e.status}.` }, status);
+}
+
 /** The GET /summary handler over any dispatcher and clock (tests pass fakes). */
 export function fleetDaySummaryHandler(dispatch: FleetDayDispatch, now: () => Date) {
   return async (c: Ctx) => {
@@ -98,9 +107,41 @@ export function fleetDaySummaryHandler(dispatch: FleetDayDispatch, now: () => Da
       c.header("Cache-Control", "private, no-store");
       return c.json({ ...summary, warehouseId: warehouseId || null, computedAt: at.toISOString(), unavailable });
     } catch (e) {
-      if (!(e instanceof InnerReadFailed)) throw e;
-      const status = e.status === 401 || e.status === 403 ? e.status : 502;
-      return c.json({ error: "source_failed", source: e.source, status: e.status, reason: `The ${e.source} read answered HTTP ${e.status}.` }, status);
+      return sourceFailed(c, e);
+    }
+  };
+}
+
+/** The GET /room handler: every own lorry's load that day, and a 3PL lorry's on a day it has work. Nothing is written. */
+export function fleetDayRoomHandler(dispatch: FleetDayDispatch, now: () => Date, facts: RoomFacts) {
+  return async (c: Ctx) => {
+    const at = now();
+    const today = mytClock(at).today;
+    const date = c.req.query("date") ?? today;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: "invalid_date", reason: "date=YYYY-MM-DD" }, 400);
+    try {
+      const [board, day, lorries, offRoad] = await Promise.all([
+        readWholeBoard(dispatch, c, date, today),
+        readJson<{ trips?: FleetDayTrip[] }>(dispatch, c, "trips/day", `/trips/day?date=${date}`),
+        readJson<{ lorries?: Array<LorryMaster & RoomLorryRow> }>(dispatch, c, "lorries", "/lorries").then((r) => r.lorries ?? []),
+        facts.offRoad(c, date),
+      ]);
+      const { runs } = fleetDayModel({ date, now: at, board, trips: day.trips ?? [], lorries, drivers: [], progress: new Map() }, () => "");
+      const shown = runs.flatMap((run) => {
+        const lorry = lorries.find((l) => l.id === run.lorryId);
+        return lorry && (run.isInternal || run.docs.length > 0) ? [{ lorry, docs: run.docs }] : [];
+      });
+      const goods = await facts.goods(c, shown.flatMap((s) => s.docs.filter((d) => d.rowType === "so").map((d) => d.order)));
+      const body: FleetDayRoom = {
+        date,
+        lorries: shown.map((s) => lorryRoomOf(s.lorry, s.docs, goods, offRoad.has(s.lorry.id))),
+        someCompaniesHidden: seesOnlySomeCompanies(c),
+      };
+      c.header("Cache-Control", "private, no-store");
+      return c.json(body);
+    } catch (e) {
+      if (e instanceof RoomReadFailed) return c.json({ error: "load_failed", reason: e.message }, 500);
+      return sourceFailed(c, e);
     }
   };
 }
@@ -118,9 +159,12 @@ export function setFleetDayDispatch(dispatch: FleetDayDispatch): void {
   appDispatch = dispatch;
 }
 
-export const fleetDaySummary = new Hono<{ Bindings: Env; Variables: Variables }>();
-fleetDaySummary.use("*", supabaseAuth);
-fleetDaySummary.get("/summary", fleetDaySummaryHandler((c, req) => {
+const dispatchThroughApp: FleetDayDispatch = (c, req) => {
   if (!appDispatch) return Promise.reject(new Error("fleet-day dispatch not wired"));
   return appDispatch(c, req);
-}, () => new Date()));
+};
+
+export const fleetDaySummary = new Hono<{ Bindings: Env; Variables: Variables }>();
+fleetDaySummary.use("*", supabaseAuth);
+fleetDaySummary.get("/summary", fleetDaySummaryHandler(dispatchThroughApp, () => new Date()));
+fleetDaySummary.get("/room", fleetDayRoomHandler(dispatchThroughApp, () => new Date(), { goods: readGoods, offRoad: readOffRoad }));

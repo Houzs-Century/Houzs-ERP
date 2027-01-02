@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 import { cn } from "../../../lib/utils";
 import { fmtSen } from "../../../../../shared/src/vendor/shared/format";
+import { USUAL_MAX_SETS, USUAL_MAX_STOPS } from "../../../../../shared/src/lib/fleet-day/lorry-room";
 import { expiryStatus, type ComplianceTone } from "../../../vendor/shared/lorry-compliance";
 import { LORRY_TYPE_LABEL, engineOffIds, useLorries, useLorryPositions, type LorryRow } from "../../../vendor/scm/lib/lorries-queries";
 import { useDrivers } from "../../../vendor/scm/lib/drivers-queries";
@@ -13,6 +14,8 @@ import { useWarehouses } from "../../../vendor/scm/lib/inventory-queries";
 import { boxOf, byHome, lorryHome, lorryMatches } from "./lorryModel";
 import { LorrySide } from "./Lorry3D";
 import { LorryDrawer } from "./LorryDrawer";
+import { RoomDayPicker, RoomLine, useRoomDay } from "./LorryRoom";
+import { useFleetDayRoom } from "../../../vendor/scm/lib/fleet-day-queries";
 
 const RANK: Record<ComplianceTone, number> = { expired: 4, critical: 3, warning: 2, none: 1, ok: 0 };
 const docsTone = (l: LorryRow): ComplianceTone =>
@@ -33,6 +36,9 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
   const [owner, setOwner] = useState<"all" | "own" | "3pl">("all");
   const [q, setQ] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [day, setDay] = useRoomDay();
+  const room = useFleetDayRoom(day);
+  const roomOf = useMemo(() => new Map((room.data?.lorries ?? []).map((r) => [r.lorryId, r])), [room.data]);
 
   const ws = useMemo(() => (warehouses.data ?? []).map((w) => ({ id: w.id, code: w.code, name: w.name })), [warehouses.data]);
   const driverName = useMemo(() => new Map((drivers.data ?? []).map((d) => [d.id, d.name])), [drivers.data]);
@@ -62,6 +68,7 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
         <label className="flex items-center gap-1.5 text-[12.5px] text-ink"><input type="checkbox" checked={showStopped} onChange={(e) => setShowStopped(e.target.checked)} />Show lorries not in use</label>
         <button type="button" onClick={onNew} className="ml-auto min-h-[40px] rounded-md bg-primary px-4 text-[13px] font-semibold text-white">New lorry</button>
       </div>
+      <RoomDayPicker day={day} onDay={setDay} read={room} />
       <p className="text-[12px] text-ink-muted">Showing {shown.length} of {all.length}</p>
       {lorries.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">Lorries could not be loaded.</p>}
       {lorries.isLoading && <p className="text-[13px] text-ink-muted">Loading lorries…</p>}
@@ -91,8 +98,9 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
                   <div className="flex flex-wrap gap-x-3 text-[12px] text-ink">
                     {box ? <span>{box.length} × {box.width} × {box.height} ft · {box.m3} m³</span> : <span className="text-[#80501c]">Box size not entered</span>}
                   </div>
-                  <div className="mt-1 text-[12px] text-ink-secondary">Up to {l.max_sets ?? 10} sets · {fmtSen(l.max_revenue_sen ?? 3_000_000)}</div>
+                  <div className="mt-1 text-[12px] text-ink-secondary">Up to {l.max_sets ?? USUAL_MAX_SETS} sets · {l.max_stops ?? USUAL_MAX_STOPS} stops · {fmtSen(l.max_revenue_sen ?? 3_000_000)}</div>
                   <div className="mt-1 text-[12px] text-ink-secondary">Driver: {l.usual_driver_id ? driverName.get(l.usual_driver_id) ?? "—" : "Not set"}</div>
+                  {roomOf.has(l.id) && <RoomLine room={roomOf.get(l.id)!} />}
                   {note && <div className={cn("mt-1 text-[12px] font-semibold", note[1])}>{note[0]}</div>}
                 </button>
               );
@@ -101,7 +109,7 @@ export function LorriesBoard({ onNew }: { onNew: () => void }) {
         </div>
       ))}
       {open && <LorryDrawer lorry={open} warehouses={ws} drivers={drivers.data ?? []} helpers={helpers.data ?? []} carriers={carriers.data ?? []}
-        gpsAt={gpsAt.get(open.id) ?? null} onClose={() => setOpenId(null)} />}
+        gpsAt={gpsAt.get(open.id) ?? null} day={day} room={roomOf.get(open.id) ?? null} onClose={() => setOpenId(null)} />}
     </section>
   );
 }

@@ -23,6 +23,8 @@ import type { HelperRow } from "../../../vendor/scm/lib/helpers-queries";
 import type { ThreePLCompanyRow } from "../../../vendor/scm/lib/threepl-companies-queries";
 import { alsoServes, boxOf, groupWarehouses, lorryHome, type WarehouseLite } from "./lorryModel";
 import { Lorry3D } from "./Lorry3D";
+import { LorryRoomPanel } from "./LorryRoom";
+import { USUAL_MAX_STOPS, type LorryRoom } from "../../../../../shared/src/lib/fleet-day/lorry-room";
 import { ServiceRecords } from "./LorryService";
 import { todayMyt } from "../../../vendor/scm/lib/dates";
 import { OffRoadPanel } from "../../fleet/OffRoadPanel";
@@ -55,9 +57,9 @@ const fullWhen = (l: LorryRow): string => {
 const docPhrase = (days: number | null, date: string | null) =>
   date == null ? "Not recorded" : days != null && days < 0 ? `Expired ${fmtDate(date)}` : days != null && days <= 45 ? `Expires in ${days} days` : `Valid to ${fmtDate(date)}`;
 
-export function LorryDrawer({ lorry, warehouses, drivers, helpers, carriers, gpsAt, onClose }: {
+export function LorryDrawer({ lorry, warehouses, drivers, helpers, carriers, gpsAt, day, room, onClose }: {
   lorry: LorryRow; warehouses: WarehouseLite[]; drivers: DriverRow[]; helpers: HelperRow[]; carriers: ThreePLCompanyRow[];
-  gpsAt: string | null; onClose: () => void;
+  gpsAt: string | null; day: string; room: LorryRoom | null; onClose: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const own = lorry.is_internal !== false;
@@ -77,6 +79,7 @@ export function LorryDrawer({ lorry, warehouses, drivers, helpers, carriers, gps
         ? <LorryEdit lorry={lorry} warehouses={warehouses} drivers={drivers} helpers={helpers} carriers={carriers} onDone={() => setEditing(false)} />
         : (
           <div className="space-y-3 p-4">
+            {room && <Card title={`Room on ${fmtDate(day)}`}><LorryRoomPanel lorry={lorry} room={room} /></Card>}
             <section className="rounded-xl bg-primary p-4 text-white">
               <div className="text-[11px] font-semibold uppercase tracking-wide opacity-80">Home warehouse</div>
               <div className="text-[18px] font-semibold">{whName(home)}</div>
@@ -99,8 +102,9 @@ export function LorryDrawer({ lorry, warehouses, drivers, helpers, carriers, gps
             <RoadThisMonth lorryId={lorry.id} />
             <Card title="How much it can carry">
               <Lorry3D box={box} height={230} />
-              <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="mt-3 grid grid-cols-3 gap-2">
                 <div className="rounded-lg bg-surface-2 p-2.5"><div className="text-[11px] text-ink-muted">Max sets per trip</div><div className="text-[16px] font-semibold">{lorry.max_sets ?? 10}</div>{lorry.max_sets == null && <div className="text-[11px] text-ink-muted">Usual is 10</div>}</div>
+                <div className="rounded-lg bg-surface-2 p-2.5"><div className="text-[11px] text-ink-muted">Max stops per day</div><div className="text-[16px] font-semibold">{lorry.max_stops ?? USUAL_MAX_STOPS}</div>{lorry.max_stops == null && <div className="text-[11px] text-ink-muted">Usual is {USUAL_MAX_STOPS}</div>}</div>
                 <div className="rounded-lg bg-surface-2 p-2.5"><div className="text-[11px] text-ink-muted">Max order value per trip</div><div className="text-[16px] font-semibold">{fmtSen(lorry.max_revenue_sen ?? 3_000_000)}</div>{lorry.max_revenue_sen == null && <div className="text-[11px] text-ink-muted">Usual is RM 30,000</div>}</div>
               </div>
               <p className="mt-2 text-[12px] text-ink-secondary">{fullWhen(lorry)}</p>
@@ -218,19 +222,19 @@ function LorryEdit({ lorry, warehouses, drivers, helpers, carriers, onDone }: {
     home: lorryHome(lorry) ?? "", serves: new Set(alsoServes(lorry)),
     carrier: lorry.threepl_company_id ?? "", driver: lorry.usual_driver_id ?? "", helper: lorry.usual_helper_id ?? "",
     length: s(lorry.length_ft), width: s(lorry.width_ft), height: s(lorry.height_ft),
-    maxSets: s(lorry.max_sets), maxRm: lorry.max_revenue_sen == null ? "" : String(lorry.max_revenue_sen / 100),
+    maxSets: s(lorry.max_sets), maxStops: s(lorry.max_stops), maxRm: lorry.max_revenue_sen == null ? "" : String(lorry.max_revenue_sen / 100),
     layer: (lorry.capacity_layer ?? "SETS") as CapacityLayer,
   });
   const n = (v: string) => (v.trim() === "" ? null : Number(v));
   const m3 = useMemo(() => { const l = n(f.length), w = n(f.width), h = n(f.height); return l && w && h ? Math.round(l * w * h * 0.0283168 * 10) / 10 : null; }, [f.length, f.width, f.height]);
   const toggle = (id: string) => { const next = new Set(f.serves); if (next.has(id)) next.delete(id); else next.add(id); setF({ ...f, serves: next }); };
-  const bad = [f.length, f.width, f.height, f.maxSets, f.maxRm].some((v) => v.trim() !== "" && !(Number(v) >= 0));
+  const bad = [f.length, f.width, f.height, f.maxSets, f.maxStops, f.maxRm].some((v) => v.trim() !== "" && !(Number(v) >= 0));
   const save = () => update.mutate({
     id: lorry.id, plate: f.plate, type: f.type, model: f.model.trim() || null,
     homeWarehouseId: f.home || null, warehouseIds: [...f.serves].filter((id) => id !== f.home),
     threeplCompanyId: f.carrier || null, usualDriverId: f.driver || null, usualHelperId: f.helper || null,
     lengthFt: n(f.length), widthFt: n(f.width), heightFt: n(f.height),
-    maxSets: n(f.maxSets), maxRevenueSen: f.maxRm.trim() === "" ? null : Math.round(Number(f.maxRm) * 100), capacityLayer: f.layer,
+    maxSets: n(f.maxSets), maxStops: n(f.maxStops), maxRevenueSen: f.maxRm.trim() === "" ? null : Math.round(Number(f.maxRm) * 100), capacityLayer: f.layer,
   }, { onSuccess: onDone, onError: writeFailedAs("The lorry was not saved") });
   const box = n(f.length) && n(f.width) && n(f.height) ? { length: n(f.length)!, width: n(f.width)!, height: n(f.height)! } : null;
   const label = "text-[11px] font-semibold uppercase tracking-wide text-ink-muted";
@@ -271,8 +275,9 @@ function LorryEdit({ lorry, warehouses, drivers, helpers, carriers, onDone }: {
         </div>
         <p className="mt-1 text-[12.5px] text-ink">{m3 != null ? `${m3} m³` : "Enter all three sides for the space in m³"}</p>
       </div>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <label className={label}>Max sets<input inputMode="numeric" placeholder="10" value={f.maxSets} onChange={(e) => setF({ ...f, maxSets: e.target.value })} className={inputCls} /></label>
+        <label className={label}>Max stops<input inputMode="numeric" placeholder={String(USUAL_MAX_STOPS)} value={f.maxStops} onChange={(e) => setF({ ...f, maxStops: e.target.value })} className={inputCls} /></label>
         <label className={label}>Max value (RM)<input inputMode="decimal" placeholder="30000" value={f.maxRm} onChange={(e) => setF({ ...f, maxRm: e.target.value })} className={inputCls} /></label>
         <label className={label}>Full when<select value={f.layer} onChange={(e) => setF({ ...f, layer: e.target.value as CapacityLayer })} className={inputCls}>{CAPACITY_LAYERS.map((c) => <option key={c} value={c}>{CAPACITY_LAYER_LABEL[c]}</option>)}</select></label>
       </div>

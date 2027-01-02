@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import type { HistoryRow } from './fleet-day-cards';
 
+import type { FleetDayRoom } from '../../../../../shared/src/lib/fleet-day/lorry-room';
 import type { FleetDayResponse } from '../../../../../shared/src/lib/fleet-day/types';
 
 export type { FleetDayWarehouse, FleetDayStop, FleetDayTrip, FleetDayResponse } from '../../../../../shared/src/lib/fleet-day/types';
@@ -33,5 +34,16 @@ export function useFleetDay(opts: { date: string | null; warehouseId?: string | 
     },
     enabled: !!date,
     staleTime: 30_000,
+  });
+}
+
+export const FLEET_DAY_ROOM_KEY = ['fleet-day-room'] as const;
+
+/** Each lorry's sets and stops that day against its limits. */
+export function useFleetDayRoom(date: string) {
+  return useQuery({
+    queryKey: [...FLEET_DAY_ROOM_KEY, date],
+    queryFn: () => authedFetch<FleetDayRoom>(`/fleet-day/room?date=${encodeURIComponent(date)}`),
+    staleTime: 60_000,
   });
 }

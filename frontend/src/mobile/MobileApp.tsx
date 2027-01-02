@@ -53,6 +53,7 @@ import type { MobileConvertPrefill } from "./MobileOrderMoney";
 import type { ConvertTarget } from "./MobileConvertWizard";
 import { MODULE_TO_PURCHASE_DOC, convertInsteadFor, mayCreatePurchaseDoc, type PurchaseDocKind } from "./mobile-purchase-doc";
 import { ScanInvoiceLauncher } from "./MobileScanInvoiceLauncher";
+import { MobileLorryRoomDay } from "./MobileLorryRoom";
 import { MobilePackingLists } from "./MobilePackingLists";
 const MobileAmendments = lazyPage(() => import("./MobileAmendments").then((m) => ({ default: m.MobileAmendments })));
 const MobilePoAmendments = lazyPage(() => import("./MobilePoAmendments").then((m) => ({ default: m.MobilePoAmendments })));
@@ -866,6 +867,8 @@ function MobileAppInner() {
       ? <MobileInvitations />
       : k === "delivery-orders-mfg"
         ? <MobilePackingLists />
+      : k === "fleet"
+        ? <MobileLorryRoomDay />
       : k === "consignment-notes"
         ? <div className="mb-3"><OnLoanCard noteId={null} /></div>
       : canScanPi
