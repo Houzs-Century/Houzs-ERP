@@ -155,7 +155,8 @@ export function FleetHealth() {
 
   const kpis = dash.data?.kpis;
   const statusCounts = dash.data?.statusCounts ?? {};
-  const pending = dash.loading && !dash.data;
+  const notLoaded = !dash.data && !dash.fetching;
+  const pending = !dash.data && dash.fetching;
 
   return (
     <div className="flex flex-col gap-5">
@@ -179,7 +180,12 @@ export function FleetHealth() {
           onChange={(v) => setParam("view", v === "map" ? "map" : "ALL")} />
       </div>
 
-      {view === "map" ? <LorryLiveMap embedded /> : <>
+      {view === "map" ? <LorryLiveMap embedded /> : notLoaded ? (
+        <div role="alert" className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 border-err/30 px-5 py-6")}>
+          <span className="text-[14px] font-semibold text-err">Couldn't load the fleet.</span>
+          <button type="button" onClick={() => dash.reload()} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-[14px] font-semibold text-white">Try again</button>
+        </div>
+      ) : <>
 
       {dash.error && dash.data && (
         <p role="alert" className="rounded-xl border border-err/30 bg-err-bg px-4 py-3 text-[13px] font-semibold text-err">Could not refresh the fleet: {dash.error}. Showing what was loaded before.</p>
@@ -188,7 +194,7 @@ export function FleetHealth() {
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-[13px] font-semibold text-ink-secondary">Warehouse</span>
         <Segmented label="Warehouse" value={region} options={regionOptions} onChange={(r) => setParam("region", r)} />
-        <span className="ml-auto text-[13px] text-ink-muted">{visible.length} {visible.length === 1 ? "lorry" : "lorries"}</span>
+        <span className="ml-auto text-[13px] text-ink-muted">{pending ? "Loading…" : `${visible.length} ${visible.length === 1 ? "lorry" : "lorries"}`}</span>
       </div>
 
       {/* Four tiles (owner, 2026-10-16: the eight small tiles read as clutter).
@@ -197,31 +203,31 @@ export function FleetHealth() {
         <KpiTile
           label="Cannot dispatch"
           value={pending ? "…" : `${kpis?.cantDispatch ?? 0} of ${kpis?.fleetSize ?? 0}`}
-          sub={grounded.length ? grounded.slice(0, 3).map((v) => `${v.plate} · ${v.statusLabel}`).join(", ") + (grounded.length > 3 ? ` +${grounded.length - 3}` : "") : "Every lorry can go out"}
+          sub={pending ? "Loading…" : grounded.length ? grounded.slice(0, 3).map((v) => `${v.plate} · ${v.statusLabel}`).join(", ") + (grounded.length > 3 ? ` +${grounded.length - 3}` : "") : "Every lorry can go out"}
           tone={kpis?.cantDispatch ? "crit" : "neutral"}
           onClick={() => toggleStatus("COMPLIANCE_BLOCKED")} active={statusFilter === "COMPLIANCE_BLOCKED"}
         />
         <KpiTile
           label="Documents"
           value={pending ? "…" : kpis?.expiredDocs ? `${kpis.expiredDocs} expired` : "None expired"}
-          sub={`Due in 30 days ${kpis?.expiring30 ?? 0} · 60 days ${kpis?.expiring60 ?? 0} · 90 days ${kpis?.expiring90 ?? 0}`}
+          sub={pending ? "Loading…" : `Due in 30 days ${kpis?.expiring30 ?? 0} · 60 days ${kpis?.expiring60 ?? 0} · 90 days ${kpis?.expiring90 ?? 0}`}
           tone={kpis?.expiredDocs ? "crit" : kpis?.expiring30 ? "warn" : "neutral"}
         />
         <KpiTile
           label="Breakdowns & service"
           value={pending ? "…" : `${kpis?.activeBreakdowns ?? 0} breakdown${kpis?.activeBreakdowns === 1 ? "" : "s"}`}
-          sub={`${kpis?.openWorkOrders ?? 0} open work order${kpis?.openWorkOrders === 1 ? "" : "s"} · service due ${kpis?.serviceDue ?? 0}${kpis?.serviceOverdue ? ` (${kpis.serviceOverdue} overdue)` : ""}`}
+          sub={pending ? "Loading…" : `${kpis?.openWorkOrders ?? 0} open work order${kpis?.openWorkOrders === 1 ? "" : "s"} · service due ${kpis?.serviceDue ?? 0}${kpis?.serviceOverdue ? ` (${kpis.serviceOverdue} overdue)` : ""}`}
           tone={kpis?.activeBreakdowns ? "crit" : kpis?.serviceOverdue ? "warn" : "neutral"}
           onClick={() => toggleStatus("BREAKDOWN")} active={statusFilter === "BREAKDOWN"}
         />
         <KpiTile
           label="Repairs this month"
           value={pending ? "…" : kpis?.repairSpendThisMonthSen != null ? money(kpis.repairSpendThisMonthSen) : "—"}
-          sub={kpis?.costliestVehicle ? `Costliest ${kpis.costliestVehicle} ${money(kpis.costliestVehicleSen ?? 0)}` : "No repairs logged"}
+          sub={pending ? "Loading…" : kpis?.costliestVehicle ? `Costliest ${kpis.costliestVehicle} ${money(kpis.costliestVehicleSen ?? 0)}` : "No repairs logged"}
         />
       </section>
 
-      <FleetHealthCharts vehicles={all} kpis={kpis ?? null} onOpen={openRecord} />
+      {dash.data && <FleetHealthCharts vehicles={all} kpis={dash.data.kpis} onOpen={openRecord} />}
 
       {reminders.length > 0 && (
         <section className={cn(CARD, "overflow-hidden")}>
@@ -269,32 +275,25 @@ export function FleetHealth() {
                 )}
               >
                 {tone && <span className={cn("h-2.5 w-2.5 rounded-full", TONE_DOT[tone])} />}
-                {status === "ALL" ? "All" : statusLabel(status)} <b className="tabular-nums">{count}</b>
+                {status === "ALL" ? "All" : statusLabel(status)} <b className="tabular-nums">{pending ? "…" : count}</b>
               </button>
             );
           })}
         </div>
-        {dash.error && !dash.data ? (
-          <div role="alert" className={cn(CARD, "flex flex-wrap items-center justify-between gap-3 border-err/30 px-5 py-6")}>
-            <span className="text-[14px] font-semibold text-err">Could not load the fleet: {dash.error}</span>
-            <button type="button" onClick={() => dash.reload()} className="inline-flex h-10 items-center rounded-lg bg-primary px-4 text-[14px] font-semibold text-white">Try again</button>
-          </div>
-        ) : (
         <div className={cn(CARD, "overflow-hidden [&>div>div:first-child]:px-4 [&>div>div:first-child]:pt-3")}>
           <DataTable<VehicleRow>
             tableId="fleet-health-board"
             exportName="fleet-health"
             exportXlsx
             columns={boardColumns}
-            rows={dash.loading && !dash.data ? null : visible}
-            loading={dash.loading && !dash.data}
+            rows={pending ? null : visible}
+            loading={pending}
             emptyLabel="No lorries in this view. Add one with New lorry."
             getRowKey={(v) => v.id}
             onRowClick={(v) => peek(v.id)}
             onRowDoubleClick={(v) => openRecord(v.id)}
           />
         </div>
-        )}
       </section>
 
       </>}
