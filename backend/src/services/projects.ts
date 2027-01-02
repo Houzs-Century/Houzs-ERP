@@ -2494,7 +2494,7 @@ export async function syncFinanceRollup(env: Env, projectId: number) {
   }
 
   const entriesSum = await env.DB.prepare(
-    `SELECT COALESCE(SUM(amount), 0) as total
+    `SELECT CAST(COALESCE(SUM(amount), 0) AS DOUBLE PRECISION) as total
        FROM sales_entries
       WHERE project_id = ?
         AND archived_at IS NULL
