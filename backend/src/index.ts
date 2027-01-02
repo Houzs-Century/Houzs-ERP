@@ -143,6 +143,7 @@ import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
 import { pushVenturePortalDeliveryPhotos } from "./scm/lib/venture-portal-delivery-photos";
+import { pullVenturePortalProductPhotos } from "./scm/lib/venture-portal-product-photos";
 import { vpPushOrThrow } from "./scm/lib/vp-push-verdict";
 import { retryConnectSignals } from "./services/connectSignalRetry";
 import { readGithubChecks } from "./services/githubChecks";
@@ -653,6 +654,15 @@ const worker = {
         recordDatabaseMemory(env, event.scheduledTime)
           .catch((e) => console.error("[cron database-memory]", e instanceof Error ? e.message : e))
       );
+      if (new Date(event.scheduledTime).getUTCMinutes() % 5 !== 0) {
+        ctx.waitUntil(
+          pullVenturePortalProductPhotos(env)
+            .then((r) => {
+              if (r.companies.some((x) => x.action === "taken" || x.action === "retry")) console.log(`[cron vp-product-photos] ${JSON.stringify(r)}`);
+            })
+            .catch((e) => console.error("[cron vp-product-photos]", e instanceof Error ? e.message : e))
+        );
+      }
       const missed = await takeMissedTimer(env, event.scheduledTime);
       if (missed) {
         console.log(`[system-upgrade] timer ${missed.cron}, missed during maintenance, runs now`);
@@ -773,6 +783,13 @@ const worker = {
             if (r.processed) console.log(`[cron amendment-cmd] ${JSON.stringify(r)}`);
           })
           .catch((e) => console.error("[cron amendment-cmd]", e))
+      );
+      ctx.waitUntil(
+        track("vp-product-photos", () => pullVenturePortalProductPhotos(env).then(vpPushOrThrow))
+          .then((r) => {
+            if (r.companies.some((x) => x.action === "taken")) console.log(`[cron vp-product-photos] ${JSON.stringify(r)}`);
+          })
+          .catch((e) => console.error("[cron vp-product-photos] FAILED", e))
       );
       const vpOrderDrain = track("vp-feed", () => drainVenturePortalOutbox(env))
         .then((r) => {
