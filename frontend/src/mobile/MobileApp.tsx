@@ -26,8 +26,7 @@ import { openPhoneScreen } from "../lib/pageSpeedStart";
 import { phoneScreenName } from "../lib/phoneScreenName";
 import { useAnnouncementUnread } from "./useAnnouncementUnread";
 import { MobileCrashBoundary } from "./MobileCrashBoundary";
-import { IosInstallGuide } from "../components/IosInstallGuide";
-import { AndroidInstallGuide } from "../components/AndroidInstallGuide";
+import { setUpdateBarSlot } from "../lib/updateBarSlot";
 import { MobileModuleList, MODULE_CONFIGS, FORM_MEMBERS_EDIT } from "./MobileModuleList";
 import { MobileInvitations } from "./MobileInvitations";
 import { MobileSalesOrders } from "./ordersStart";
@@ -560,8 +559,6 @@ export function MobileApp() {
           <ChoiceProvider>
             <MobileDialogBridge />
             <VpBrandPromptBridge />
-            <IosInstallGuide />
-            <AndroidInstallGuide />
             <MobileAppInner />
           </ChoiceProvider>
         </PromptProvider>
@@ -1108,6 +1105,7 @@ function MobileAppInner() {
         </MobileCrashBoundary>
       </div>
 
+      <div ref={setUpdateBarSlot} />
       <div className="navwrap">
         <nav className="tabbar">
           <div className="tab-side">{tabs.slice(0, leftTabs)}</div>

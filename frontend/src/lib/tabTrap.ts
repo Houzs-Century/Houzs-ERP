@@ -3,15 +3,22 @@ import { useEffect, type RefObject } from "react";
 export const FOCUSABLE_SELECTOR =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** Keeps Tab and Shift+Tab inside an open window, so the page behind it cannot take the keyboard. */
+const openPanels: RefObject<HTMLElement | null>[] = [];
+
+const tabStopsAt = (el: HTMLElement, panel: HTMLElement) =>
+  !(el instanceof HTMLInputElement) || el.type !== "radio" || el.checked ||
+  !Array.from(panel.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked')).some((r) => r.name === el.name);
+
+/** Keeps Tab and Shift+Tab inside the window opened last, so the page behind it cannot take the keyboard. */
 export function useTabTrap(panelRef: RefObject<HTMLElement | null>, open: boolean): void {
   useEffect(() => {
     if (!open) return;
+    openPanels.push(panelRef);
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Tab" && panelRef.current) {
+      if (e.key === "Tab" && panelRef.current && openPanels[openPanels.length - 1] === panelRef) {
         const focusables = Array.from(
           panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
-        ).filter((el) => el.offsetParent !== null);
+        ).filter((el) => el.offsetParent !== null && tabStopsAt(el, panelRef.current!));
         if (focusables.length === 0) return;
         const first = focusables[0];
         const last = focusables[focusables.length - 1];
@@ -31,6 +38,9 @@ export function useTabTrap(panelRef: RefObject<HTMLElement | null>, open: boolea
       }
     };
     window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
+    return () => {
+      openPanels.splice(openPanels.lastIndexOf(panelRef), 1);
+      window.removeEventListener("keydown", handler);
+    };
   }, [open, panelRef]);
 }

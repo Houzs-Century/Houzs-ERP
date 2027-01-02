@@ -64,7 +64,7 @@ describe("NewVersionBanner", () => {
     disposers.push(dispose);
     useVersionCheck.mockReturnValue({ updateReady: true });
     await again();
-    expect(await screen.findByText(/A newer version is ready/)).toBeTruthy();
+    expect(await screen.findByText("Update ready")).toBeTruthy();
   });
 
   it.each(["./VersionBar", "../lib/newVersionMoments"])(
@@ -88,8 +88,8 @@ describe("NewVersionBanner", () => {
 
   it("offers the upgrade when a poll finds a newer build", async () => {
     disposers.push((await mount({ updateReady: true })).dispose);
-    expect(screen.getByText(/A newer version is ready/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Refresh now/ })).toBeTruthy();
+    expect(screen.getByText("Update ready")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update now" })).toBeTruthy();
   });
 
   it("asks first when something is unsaved, and Later only hides it for half an hour", async () => {
@@ -98,7 +98,7 @@ describe("NewVersionBanner", () => {
     disposers.push((await mount({ updateReady: true })).dispose, () => vi.doUnmock("../hooks/useDialog"));
     const { holdUnsavedWork } = await import("../lib/unsavedWork");
     disposers.push(holdUnsavedWork());
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Refresh now/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Update now" })); });
     await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
 
     vi.useFakeTimers();
@@ -106,6 +106,27 @@ describe("NewVersionBanner", () => {
     fireEvent.click(screen.getByRole("button", { name: "Later" }));
     expect(screen.queryByRole("status")).toBeNull();
     act(() => { vi.advanceTimersByTime(30 * 60_000); });
+    expect(screen.getByRole("status")).toBeTruthy();
+  });
+
+  it("on a phone or tablet has one button, and keeps the close button only for a broken tab", async () => {
+    vi.doMock("../mobile/useIsMobile", () => ({ isTouchDevice: () => true }));
+    disposers.push((await mount({ updateReady: true })).dispose, () => vi.doUnmock("../mobile/useIsMobile"));
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Update now"]);
+    dispatchPreloadError(CHUNK_GONE);
+    expect(screen.getByRole("button", { name: "Refresh now" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Later" })).toBeTruthy();
+  });
+
+  it("goes above the bottom tabs when a phone screen gives it a place", async () => {
+    disposers.push((await mount({ updateReady: true })).dispose);
+    const { setUpdateBarSlot } = await import("../lib/updateBarSlot");
+    const slot = document.body.appendChild(document.createElement("div"));
+    disposers.push(() => { act(() => setUpdateBarSlot(null)); slot.remove(); });
+    act(() => setUpdateBarSlot(slot));
+    expect(slot.contains(screen.getByRole("status"))).toBe(true);
+    act(() => setUpdateBarSlot(null));
+    expect(slot.childElementCount).toBe(0);
     expect(screen.getByRole("status")).toBeTruthy();
   });
 
@@ -155,7 +176,7 @@ describe("NewVersionBanner", () => {
     fireEvent.pointerMove(pill, { clientX: 0, clientY: 0, pointerId: 1 });
     expect(pill.style.transform).toBe("translate(-50px,-200px)");
 
-    fireEvent.pointerDown(screen.getByRole("button", { name: /Refresh now/ }), {
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Update now" }), {
       clientX: 0,
       clientY: 0,
       pointerId: 2,
@@ -179,27 +200,30 @@ describe("NewVersionBanner is mounted where BOTH surfaces see it", () => {
   });
 });
 
-describe("below the computer width the bar sits above the app and covers nothing", () => {
+describe("the card covers neither the tabs nor a button", () => {
   afterEach(() => cleanup());
 
-  it("is in the page flow there, floats only from the computer width, and Later is readable", async () => {
+  it("is in the page flow below the computer width, and floats only from that width", async () => {
     const { dispose } = await mount({ updateReady: true });
     const bar = screen.getByRole("status");
     expect(bar.hasAttribute("data-update-bar")).toBe(true);
     expect(bar.className).toBe("");
-    const rule = src("index.css").match(/\[data-update-bar\] \{([^}]*)\}/)![1];
-    expect(rule).toContain("lg:fixed");
-    expect(rule).not.toMatch(/ fixed /);
-    expect(rule).toContain("env(safe-area-inset-top)");
-    expect(screen.getByRole("button", { name: "Later" }).className).not.toContain("text-ink-muted");
+    const css = src("index.css");
+    const rule = css.match(/\[data-update-bar\] \{([^}]*)\}/)![1];
+    expect(rule).not.toMatch(/\bfixed\b/);
+    expect(rule).toContain("order-last");
+    expect(rule).toContain("env(safe-area-inset-bottom)");
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\[data-update-bar\] \{[^}]*\bfixed\b/);
     dispose();
   });
 
-  it("gives the app the rest of the screen, at the breakpoint useIsMobile uses", () => {
+  it("takes its own room above the phone shell's tabs, and beside the app on other screens", () => {
     expect(src("main.tsx")).toMatch(/<div data-app-frame[^>]*>\s*<AuthGate>/);
+    expect(src("mobile/MobileApp.tsx")).toMatch(/<div ref=\{setUpdateBarSlot\} \/>\s*<div className="navwrap">/);
     const css = src("index.css");
     expect(css).toContain("@media screen and (max-width: 1023.98px)");
     expect(css).toContain("#root:has(> [data-update-bar]) > [data-app-frame]");
+    expect(css).toMatch(/\.hz-m \[data-update-bar\] \{[^}]*env\(safe-area-inset-bottom\) \+ 98px/);
     expect(src("mobile/useIsMobile.ts")).toContain("breakpoint = 1024");
     expect(readFileSync(join(process.cwd(), "tailwind.config.js"), "utf8")).not.toMatch(/\bscreens\b/);
   });

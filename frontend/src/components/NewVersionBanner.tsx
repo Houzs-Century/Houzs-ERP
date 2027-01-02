@@ -42,7 +42,7 @@ const fetchBar = () => import("./VersionBar");
  * useLocation is read HERE and not in App(): App creates the element tree for
  * 137 lazy routes on every render, and subscribing it to the location would
  * re-run all of that on every navigation. This banner is a leaf, so the
- * subscription costs one re-render of one pill. On the phone layout most screens
+ * subscription costs one re-render of one card. On the phone layout most screens
  * change without changing the address, so the page-change moment rarely fires
  * there; the other two moments do.
  *
@@ -77,5 +77,5 @@ export function NewVersionBanner({ loadBar = fetchBar }: { loadBar?: typeof fetc
       </div>
     );
   }
-  return Bar && <Bar updateReady={updateReady} version={version} chunkFailed={chunkFailed} />;
+  return Bar && <Bar updateReady={updateReady} chunkFailed={chunkFailed} />;
 }

@@ -10,4 +10,11 @@ describe("PrivacyPolicy", () => {
     expect(screen.getByRole("link", { name: "it@houzscentury.com" })).toHaveAttribute("href", "mailto:it@houzscentury.com");
     expect(screen.getByRole("main")).not.toHaveTextContent(/location|collect|hello@/i);
   });
+
+  it("takes its background and text from the theme, so the dark theme stays readable", () => {
+    const page = render(<PrivacyPolicy />).container.firstElementChild!;
+    expect(page.classList.contains("bg-surface")).toBe(true);
+    expect(page.classList.contains("text-ink")).toBe(true);
+    expect(page.getAttribute("style")).toBeNull();
+  });
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Eye, EyeOff } from "lucide-react";
+import { Check, Eye, EyeOff, Mail, UserRound } from "lucide-react";
+import { IconTile, PRIMARY_BUTTON } from "../components/PlainSheet";
 import { CrewPinForm } from "./CrewPinForm";
 import { useAuth } from "./AuthContext";
 import { resetLinkErrorMessage, signInErrorMessage, signInStepMessage } from "./loginErrors";
@@ -441,34 +442,39 @@ export function ForgotPasswordScreen({ onBack }: { onBack?: () => void }) {
     }
   }
 
+  const back = (
+    <a
+      href="#"
+      onClick={goBack}
+      className="mt-1 flex min-h-[48px] items-center justify-center rounded-2xl text-[16px] font-semibold text-primary underline-offset-2 hover:underline dark:text-primary-ink"
+    >
+      Back to sign in
+    </a>
+  );
+
   if (sent) {
     return (
-      <AuthShell
-        eyebrow="Password Reset"
+      <PlainPage
+        icon={mailOut ? <Mail size={28} strokeWidth={1.7} /> : <Check size={28} strokeWidth={1.9} />}
         title={mailOut ? "No email sent" : "Check your email"}
         subtitle={mailOut ?? `If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
       >
-        <a
-          href="#"
-          onClick={goBack}
-          className="text-[12px] font-semibold text-accent underline-offset-2 hover:underline"
-        >
-          Back to sign in
-        </a>
-      </AuthShell>
+        <div className="mt-6">{back}</div>
+      </PlainPage>
     );
   }
 
   return (
-    <AuthShell
-      eyebrow="Password Reset"
+    <PlainPage
+      icon={<UserRound size={28} strokeWidth={1.7} />}
       title="Forgot your password?"
-      subtitle="Enter your account email and we'll send you a link to set a new one."
+      subtitle="We email you a link to set a new one."
     >
-      <form onSubmit={submit} className="space-y-4">
+      <form onSubmit={submit} className="mt-6 space-y-4">
         <div>
-          <FieldLabel>Email</FieldLabel>
-          <TextInput
+          <label htmlFor="forgot-email" className="mb-1.5 block text-[14px] font-semibold">Email</label>
+          <input
+            id="forgot-email"
             type="email"
             autoComplete="email"
             value={email}
@@ -476,23 +482,35 @@ export function ForgotPasswordScreen({ onBack }: { onBack?: () => void }) {
             placeholder="you@houzscentury.com"
             required
             autoFocus
+            className="h-[54px] w-full rounded-2xl border border-border-strong bg-surface px-4 text-[16px] text-ink outline-none placeholder:text-ink-muted focus:border-primary focus:ring-2 focus:ring-primary/20"
           />
         </div>
         {err && <SignInError>{err}</SignInError>}
-        <Button variant="brass" className="w-full" disabled={busy}>
-          {busy ? "Sending…" : "Send reset link"}
-        </Button>
-        <div className="text-center">
-          <a
-            href="#"
-            onClick={goBack}
-            className="text-[11px] text-ink-secondary underline-offset-2 hover:text-accent hover:underline"
-          >
-            Back to sign in
-          </a>
+        <div>
+          <button type="submit" className={PRIMARY_BUTTON} disabled={busy}>
+            {busy ? "Sending…" : "Send reset link"}
+          </button>
+          {back}
         </div>
       </form>
-    </AuthShell>
+    </PlainPage>
+  );
+}
+
+function PlainPage({ icon, title, subtitle, children }: { icon: ReactNode; title: string; subtitle: string; children: ReactNode }) {
+  const branding = useBranding();
+  return (
+    <div className="flex min-h-dvh flex-col bg-surface text-ink sm:items-center sm:justify-center sm:bg-bg sm:p-6">
+      <main className="w-full flex-1 px-6 pb-6 pt-[calc(env(safe-area-inset-top)+40px)] sm:max-w-[440px] sm:flex-none sm:rounded-[26px] sm:border sm:border-border sm:bg-surface sm:p-8 sm:shadow-stone">
+        <IconTile tone="primary">{icon}</IconTile>
+        <h1 className="text-[25px] font-bold leading-tight">{title}</h1>
+        <p className="mt-2 text-[16px] leading-snug text-ink-secondary">{subtitle}</p>
+        {children}
+      </main>
+      <div className="px-6 pb-[calc(env(safe-area-inset-bottom)+16px)] pt-2 text-center text-[12px] text-ink-secondary sm:pb-0 sm:pt-4">
+        {todayMyt().slice(0, 4)} {branding.companyName}
+      </div>
+    </div>
   );
 }
 

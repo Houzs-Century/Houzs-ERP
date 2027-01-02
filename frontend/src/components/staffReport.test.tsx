@@ -53,13 +53,15 @@ function Composer({ userId, onSend }: { userId: number; onSend: () => void }) {
   );
 }
 
+const rulesShown = () => screen.getAllByRole("listitem").map((li) => li.textContent).join(" ");
+
 describe("the chat rules before the first post", () => {
   it("holds the post until I agree, and does not ask again", async () => {
     get.mockResolvedValue({ agreed: false });
     const onSend = vi.fn();
     render(<Composer userId={1} onSend={onSend} />);
     fireEvent.click(screen.getByText("post"));
-    await waitFor(() => expect(screen.getByText(CHAT_RULES)).toBeTruthy());
+    await waitFor(() => expect(rulesShown()).toBe(CHAT_RULES));
     expect(onSend).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "I agree" }));
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
@@ -75,9 +77,9 @@ describe("the chat rules before the first post", () => {
     const onSend = vi.fn();
     render(<Composer userId={2} onSend={onSend} />);
     fireEvent.click(screen.getByText("post"));
-    await waitFor(() => expect(screen.getByText(CHAT_RULES)).toBeTruthy());
+    await waitFor(() => expect(rulesShown()).toBe(CHAT_RULES));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByText(CHAT_RULES)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(onSend).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
   });
@@ -88,6 +90,6 @@ describe("the chat rules before the first post", () => {
     render(<Composer userId={3} onSend={onSend} />);
     fireEvent.click(screen.getByText("post"));
     await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(CHAT_RULES)).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

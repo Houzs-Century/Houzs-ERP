@@ -69,7 +69,8 @@ export function useShellIsMobile(): boolean {
   return holdable ? shell : live;
 }
 
-function isTouchDevice(): boolean {
+/** A phone or tablet (an iPad that calls itself a Mac included), as against a computer. */
+export function isTouchDevice(): boolean {
   try {
     return (
       window.matchMedia("(pointer: coarse)").matches ||

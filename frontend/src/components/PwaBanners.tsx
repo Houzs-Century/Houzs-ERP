@@ -11,11 +11,13 @@ import {
   isStandalone,
 } from "../pwa";
 import { shouldShowPwaPrompt } from "./pwaDismissal";
+import { isTouchDevice } from "../mobile/useIsMobile";
 
 
 const DISMISS_KEY = "pwa:install:dismissed-at";
 const NAG_AFTER_DAYS = 7;
 
+/** The install card is for computers only: on a phone or tablet staff get the app from the store. */
 export function PwaBanners() {
   const installBranding = useBranding();
   const [canInstall, setCanInstall] = useState(false);
@@ -26,7 +28,7 @@ export function PwaBanners() {
   useEffect(() => onOnline(setOnline), []);
 
   useEffect(() => {
-    if (!canInstall || isStandalone()) {
+    if (!canInstall || isStandalone() || isTouchDevice()) {
       setShowInstall(false);
       return;
     }

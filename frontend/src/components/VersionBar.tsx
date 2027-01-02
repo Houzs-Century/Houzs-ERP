@@ -1,23 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { GripVertical, RefreshCw } from "lucide-react";
-import { mayLoadByItself } from "../hooks/useNewVersionOnPageChange";
+import { createPortal } from "react-dom";
+import { RefreshCw, X } from "lucide-react";
 import { useDialogOptional } from "../hooks/useDialog";
 import { askThenReload } from "../lib/askBeforeReload";
+import { useUpdateBarSlot } from "../lib/updateBarSlot";
+import { isTouchDevice } from "../mobile/useIsMobile";
+import { cn } from "../lib/utils";
 
 export const LATER_MS = 30 * 60_000;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /**
- * The bar NewVersionBanner shows. Below the computer width it is a row above the
- * app. From that width it floats and can be dragged off whatever it sits on; the
- * move lasts until reload. Later hides only the message it was pressed on.
+ * The card NewVersionBanner shows. Below the computer width it sits above the
+ * bottom tabs, or in its own row at the bottom of the screen. From that width it
+ * floats and can be dragged off whatever it sits on; the move lasts until reload.
+ * Later hides only the message it was pressed on; a phone or tablet has it only
+ * on the broken-tab message.
  */
 export function VersionBar(
-  { updateReady, version, chunkFailed }: { updateReady: boolean; version: string | null; chunkFailed: boolean },
+  { updateReady, chunkFailed }: { updateReady: boolean; chunkFailed: boolean },
 ) {
   const dialog = useDialogOptional();
+  const slot = useUpdateBarSlot();
   const [later, setLater] = useState<"update" | "chunk" | null>(null);
   useEffect(() => {
     if (!later) return;
@@ -64,7 +70,7 @@ export function VersionBar(
     });
   };
 
-  return (
+  const card = (
     <div
       role="status"
       data-update-bar
@@ -77,37 +83,36 @@ export function VersionBar(
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         style={{ transform: `translate(${offset[0]}px,${offset[1]}px)` }}
-        className="flex items-center gap-3 px-3 py-2 max-lg:!transform-none lg:pointer-events-auto lg:cursor-grab lg:touch-none lg:select-none lg:rounded-full lg:bg-ink lg:py-2.5 lg:pl-2.5 lg:pr-3 lg:shadow-slab lg:active:cursor-grabbing"
+        className="mx-auto flex w-full max-w-[440px] flex-wrap items-center gap-2.5 rounded-[20px] border border-border bg-surface py-2.5 pl-3 pr-2.5 text-ink shadow-slab max-lg:!transform-none lg:pointer-events-auto lg:w-max lg:cursor-grab lg:touch-none lg:select-none lg:active:cursor-grabbing"
       >
-        <GripVertical size={14} className="hidden shrink-0 text-ink-muted lg:block" aria-hidden />
-        <span className="relative flex h-2 w-2 shrink-0">
-          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60" />
-          <span className="relative inline-flex h-2 w-2 rounded-full bg-primary" />
+        <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft max-[359px]:h-9 max-[359px]:w-9 text-primary dark:text-primary-ink">
+          <RefreshCw size={20} strokeWidth={1.8} className={reloading ? "motion-safe:animate-spin" : ""} />
         </span>
-        <span className="min-w-0 leading-snug">
-          {chunkFailed
-            ? "This tab is on an older version. Refresh to finish that action."
-            : mayLoadByItself(version)
-              ? "A newer version is ready. It will load by itself when you are free."
-              : "A newer version is ready."}
+        <span className={cn("flex-1 text-[15px] font-semibold leading-snug", chunkFailed ? "min-w-[150px] lg:max-w-[300px]" : "whitespace-nowrap")}>
+          {chunkFailed ? "This tab is on an older version. Refresh to finish that action." : "Update ready"}
         </span>
-        <button
-          type="button"
-          onClick={reload}
-          disabled={reloading}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 text-[11px] font-bold text-white hover:bg-primary-ink disabled:opacity-80"
-        >
-          <RefreshCw size={14} strokeWidth={2} className={reloading ? "animate-spin" : ""} />
-          {reloading ? "Refreshing…" : "Refresh now"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setLater(chunkFailed ? "chunk" : "update")}
-          className="shrink-0 rounded-full px-1.5 py-1.5 text-[11px] font-semibold text-white underline"
-        >
-          Later
-        </button>
+        <span className="ml-auto flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={reload}
+            disabled={reloading}
+            className="min-h-[44px] rounded-[13px] bg-primary-soft px-3 text-[15px] min-[360px]:px-4 font-semibold text-primary-ink disabled:opacity-70"
+          >
+            {reloading ? "Updating…" : chunkFailed ? "Refresh now" : "Update now"}
+          </button>
+          {(chunkFailed || !isTouchDevice()) && (
+            <button
+              type="button"
+              aria-label="Later"
+              onClick={() => setLater(chunkFailed ? "chunk" : "update")}
+              className="flex h-11 w-9 items-center justify-center rounded-xl text-ink-secondary hover:bg-surface-2"
+            >
+              <X size={18} aria-hidden />
+            </button>
+          )}
+        </span>
       </div>
     </div>
   );
+  return slot ? createPortal(card, slot) : card;
 }

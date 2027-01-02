@@ -18,7 +18,7 @@ export const accountRemovalSent = (at: string): string =>
 
 const URL_PATH = "/api/it-support/account-removal";
 
-/** The open request's date, and the one action. A failed send is returned as `error`. */
+/** The open request's date, and the one action. `send` answers whether it went; a failure is returned as `error`. */
 export function useAccountRemoval() {
   const [sentAt, setSentAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,9 +40,11 @@ export function useAccountRemoval() {
     setError(null);
     try {
       setSentAt((await api.post<{ sentAt: string }>(URL_PATH)).sentAt);
+      return true;
     } catch (e) {
       const why = e instanceof Error ? e.message : "";
       setError(`Your request was not sent. ${why} You can also email it@houzscentury.com.`);
+      return false;
     } finally {
       setBusy(false);
     }

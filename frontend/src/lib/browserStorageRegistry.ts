@@ -154,7 +154,6 @@ export const PRODUCTION_STORAGE_CALLERS = [
   // sticky list/calendar filters. Removes by key in a loop, never .clear().
   "auth/AuthContext.tsx",
   "auth/devicePass.ts",
-  "components/AndroidInstallGuide.tsx",
   "components/announcementLocalAcks.ts",
   "components/AssistantLauncher.tsx",
   "components/AssistantPanelBody.tsx",
@@ -164,7 +163,6 @@ export const PRODUCTION_STORAGE_CALLERS = [
   // `dt:funnels:<idKey>` — funnels a persistFilters="always" table keeps (the
   // delivery boards, owner 2026-10-05); the dt: device-pref family above.
   "components/dataTableColFilterMemory.ts",
-  "components/IosInstallGuide.tsx",
   "components/PwaBanners.tsx",
   "components/pwaDismissal.ts",
   "components/ResizableDrawer.tsx",

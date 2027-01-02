@@ -1,8 +1,8 @@
-import { useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useRef, useState } from "react";
+import { Check, MessageSquare } from "lucide-react";
 import { api } from "../api/client";
-import { useEscapeLayer } from "../lib/escapeStack";
 import { cn } from "../lib/utils";
+import { IconTile, PlainSheet, PRIMARY_BUTTON, QUIET_BUTTON, SheetTitle } from "./PlainSheet";
 
 /** Report a message or a person, and the rules accepted before the first chat post; computer and phone. */
 export const REPORT_REASONS = [
@@ -16,27 +16,8 @@ export const CHAT_RULES =
   "Keep it for work. No threats, insults, sexual content, or private details that are not needed for the job. Messages that break this can be removed.";
 export const REPORT_SENT = "Thank you. Your report was sent to the management.";
 
-const PRIMARY = "rounded-md bg-primary px-4 py-2 text-[13px] font-semibold text-white disabled:opacity-50";
-const QUIET = "rounded-md border border-border px-4 py-2 text-[13px] text-ink-secondary";
 const LINK =
-  "rounded px-1 py-1 text-[10.5px] text-ink-muted underline underline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary";
-
-function Sheet({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
-  useEscapeLayer(onClose, true);
-  return createPortal(
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-ink/40 p-4">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={label}
-        className="max-h-full w-full max-w-sm overflow-y-auto rounded-xl border border-border bg-surface p-4 text-left text-ink shadow-slab"
-      >
-        {children}
-      </div>
-    </div>,
-    document.body,
-  );
-}
+  "min-h-[44px] rounded px-1 py-1 text-[12px] text-ink-secondary underline underline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary lg:min-h-0 lg:text-[10.5px] lg:text-ink-muted";
 
 type Sent = { reason: string; note: string };
 
@@ -59,22 +40,33 @@ function ReportForm({ title, send, onClose }: { title: string; send: (r: Sent) =
   }
 
   return (
-    <Sheet label={title} onClose={onClose}>
+    <PlainSheet label={title} onClose={onClose} onBackdrop={null}>
       {state === "sent" ? (
         <>
-          <p role="status" className="text-[13.5px]">{REPORT_SENT}</p>
-          <div className="mt-4 flex justify-end">
-            <button type="button" autoFocus className={PRIMARY} onClick={onClose}>Close</button>
-          </div>
+          <IconTile tone="primary"><Check size={28} strokeWidth={1.9} /></IconTile>
+          <SheetTitle>Report sent</SheetTitle>
+          <p role="status" className="mt-2 text-[16px] leading-snug text-ink-secondary">{REPORT_SENT}</p>
+          <button type="button" autoFocus className={`mt-6 ${PRIMARY_BUTTON}`} onClick={onClose}>Close</button>
         </>
       ) : (
         <>
-          <h2 className="text-[15px] font-bold">{title}</h2>
-          <fieldset className="mt-2">
-            <legend className="text-[12px] text-ink-secondary">What is wrong?</legend>
+          <SheetTitle>{title}</SheetTitle>
+          <p className="mt-1.5 text-[15px] leading-snug text-ink-secondary">Only the people who handle reports see this.</p>
+          <fieldset className="mt-3">
+            <legend className="sr-only">What is wrong?</legend>
             {REPORT_REASONS.map(([value, words], i) => (
-              <label key={value} className="flex items-center gap-2 py-2 text-[13.5px]">
-                <input type="radio" name="report-reason" autoFocus={i === 0} checked={reason === value} onChange={() => setReason(value)} />
+              <label
+                key={value}
+                className="flex min-h-[52px] cursor-pointer items-center gap-4 border-b border-border-subtle text-[16px] has-[:checked]:font-semibold"
+              >
+                <input
+                  type="radio"
+                  name="report-reason"
+                  autoFocus={i === 0}
+                  checked={reason === value}
+                  onChange={() => setReason(value)}
+                  className="h-5 w-5 shrink-0 accent-primary"
+                />
                 {words}
               </label>
             ))}
@@ -86,39 +78,27 @@ function ReportForm({ title, send, onClose }: { title: string; send: (r: Sent) =
             rows={2}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            className="mt-1 w-full resize-none rounded-md border border-border bg-bg px-3 py-2 text-[13px] text-ink"
+            className="mt-3 w-full resize-none rounded-xl border border-border-strong bg-bg px-3.5 py-2.5 text-[16px] text-ink placeholder:text-ink-secondary"
           />
-          {failed && <p role="alert" className="mt-2 text-[12px] text-err">{failed}</p>}
-          <div className="mt-3 flex justify-end gap-2">
-            <button type="button" className={QUIET} onClick={onClose}>Cancel</button>
-            <button type="button" className={PRIMARY} disabled={!reason || state === "sending"} onClick={() => void submit()}>
-              {state === "sending" ? "Sending…" : "Send report"}
-            </button>
-          </div>
+          {failed && <p role="alert" className="mt-2 text-[14px] text-err">{failed}</p>}
+          <button type="button" className={`mt-4 ${PRIMARY_BUTTON}`} disabled={!reason || state === "sending"} onClick={() => void submit()}>
+            {state === "sending" ? "Sending…" : "Send report"}
+          </button>
+          <button type="button" className={`mt-1 ${QUIET_BUTTON}`} onClick={onClose}>Cancel</button>
         </>
       )}
-    </Sheet>
+    </PlainSheet>
   );
 }
 
 function ReportLink({ label, title, send, className }: { label: string; title: string; send: (r: Sent) => Promise<unknown>; className?: string }) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
   return (
     <>
-      <button ref={trigger} type="button" className={cn(LINK, className)} onClick={() => setOpen(true)}>
+      <button type="button" className={cn(LINK, className)} onClick={(e) => { e.currentTarget.focus(); setOpen(true); }}>
         {label}
       </button>
-      {open && (
-        <ReportForm
-          title={title}
-          send={send}
-          onClose={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }}
-        />
-      )}
+      {open && <ReportForm title={title} send={send} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -193,15 +173,21 @@ export function useChatRules(userId: number | null) {
   }
 
   const notice = asking ? (
-    <Sheet label="Before you post" onClose={() => setAsking(null)}>
-      <h2 className="text-[15px] font-bold">Before you post</h2>
-      <p className="mt-2 text-[13.5px] leading-relaxed">{CHAT_RULES}</p>
-      {failed && <p role="alert" className="mt-2 text-[12px] text-err">That was not saved. Try again.</p>}
-      <div className="mt-4 flex justify-end gap-2">
-        <button type="button" className={QUIET} onClick={() => setAsking(null)}>Cancel</button>
-        <button type="button" autoFocus className={PRIMARY} onClick={() => void agree()}>I agree</button>
-      </div>
-    </Sheet>
+    <PlainSheet label="Before you post" onClose={() => setAsking(null)} onBackdrop={null}>
+      <IconTile tone="primary"><MessageSquare size={28} strokeWidth={1.7} /></IconTile>
+      <SheetTitle>Before you post</SheetTitle>
+      <ul className="mt-3 space-y-3 text-[16px] leading-snug">
+        {CHAT_RULES.match(/[^.]+\./g)?.map((rule) => (
+          <li key={rule} className="flex gap-3">
+            <Check aria-hidden size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-primary" />
+            <span>{rule.trim()}</span>
+          </li>
+        ))}
+      </ul>
+      {failed && <p role="alert" className="mt-3 text-[14px] text-err">That was not saved. Try again.</p>}
+      <button type="button" autoFocus className={`mt-6 ${PRIMARY_BUTTON}`} onClick={() => void agree()}>I agree</button>
+      <button type="button" className={`mt-1 ${QUIET_BUTTON}`} onClick={() => setAsking(null)}>Cancel</button>
+    </PlainSheet>
   ) : null;
 
   return { whenAgreed, notice };
