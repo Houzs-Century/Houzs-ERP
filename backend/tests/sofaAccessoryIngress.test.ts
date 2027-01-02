@@ -142,7 +142,7 @@ function storedHarness(includedParent = true) {
     }],
     mfg_sales_order_items: includedParent ? [parent, child] : [parent],
     mfg_products: [
-      { code: 'SOFA-2NA', company_id: 2, category: 'SOFA', status: 'ACTIVE', sell_price_sen: 250000 },
+      { code: 'SOFA-2NA', company_id: 2, category: 'SOFA', status: 'ACTIVE', sell_price_sen: 250000, seat_height_prices: [{ height: '24', tier: 'PRICE_2', priceSen: 60000 }] },
       { code: 'BC06', company_id: 2, category: 'FABRIC_ACCESSORY', status: 'ACTIVE', sell_price_sen: 25000 },
     ],
   };
@@ -203,6 +203,7 @@ describe('editing an existing accessory-inclusive sofa parent', () => {
     ['a cleared special order', { extraAddonNote: 'Seat to be softer' }, { extraAddonNote: '', extraAddonAmountRM: 0 }],
     ['a reworded special order that already carries a charge', { extraAddonNote: 'Softer seat', extraAddonAmountRM: 150 }, { extraAddonNote: 'Seat to be softer' }],
     ['the remark, which the phone also writes into the options', {}, { remark: 'Seat to be softer' }],
+    ['an add-on ticked and taken off again', {}, { specials: [], specialLabels: [], specialChoices: {} }],
   ])('saves %s and moves no price, cost or piece', async (_label, stored, text) => {
     const { parent, child, call } = storedHarness();
     Object.assign(parent.variants, stored);
