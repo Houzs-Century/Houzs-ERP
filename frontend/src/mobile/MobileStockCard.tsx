@@ -17,6 +17,7 @@ import {
   type InventoryReservation,
 } from "../vendor/scm/lib/inventory-queries";
 import { signedQty, withRunningBalance } from "../vendor/scm/lib/running-balance";
+import { PhoneRetry, readStateOf } from "./PhoneRetry";
 
 
 const TYPE_PILL: Record<InventoryMovement["movement_type"], { cls: string; label: (m: InventoryMovement) => string }> = {
@@ -117,6 +118,15 @@ function LotCard({ l, consignment, first }: { l: InventoryReservation; consignme
   );
 }
 
+function NotLoaded({ q, text }: { q: Parameters<typeof readStateOf>[0]; text: string }) {
+  const read = readStateOf(q);
+  return (
+    <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "20px 0" }}>
+      {read.loading ? "Loading…" : <PhoneRetry text={text} retrying={read.retrying} onRetry={() => void q.refetch()} />}
+    </div>
+  );
+}
+
 export function MobileStockCard({
   itemCode,
   productName,
@@ -168,11 +178,13 @@ export function MobileStockCard({
       <div className="hz-scroll" style={{ flex: 1, overflowY: "auto", padding: 14, paddingBottom: 40, display: "flex", flexDirection: "column", gap: 12 }}>
         <div className="sc-hero">
           <div className="l">On hand (owned) · {selectedWh ? selectedWh.code : "all warehouses"}</div>
-          <div className="v tnum">{bd.ownedQty} <span className="u">units</span></div>
+          <div className="v tnum">{reservationsQ.data ? <>{bd.ownedQty} <span className="u">units</span></> : "—"}</div>
           {/* Owner 2026-07-25 — assigned/free split from the ONE MRP engine. Free
               (un-assigned) owned stock is the dead-stock slice. */}
           <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, opacity: 0.9 }}>
-            <span className="tnum">{bd.ownedAssignedQty}</span> assigned · <span className="tnum">{bd.ownedFreeQty}</span> free
+            {reservationsQ.data
+              ? <><span className="tnum">{bd.ownedAssignedQty}</span> assigned · <span className="tnum">{bd.ownedFreeQty}</span> free</>
+              : readStateOf(reservationsQ).loading ? "Loading…" : "Couldn't load"}
           </div>
           {bd.consignmentQty > 0 && (
             <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, opacity: 0.85 }}>
@@ -189,7 +201,7 @@ export function MobileStockCard({
               opacity: 0.85,
             }}
           >
-            Owned value · <span className="tnum">{fmtSen(bd.ownedValueSen)}</span>
+            Owned value · <span className="tnum">{reservationsQ.data ? fmtSen(bd.ownedValueSen) : "—"}</span>
           </div>
         </div>
 
@@ -216,10 +228,8 @@ export function MobileStockCard({
         )}
 
         <div className="sc-sl"><span className="t">Stock lots · oldest first</span><span className="ln" /></div>
-        {reservationsQ.isLoading ? (
-          <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "20px 0" }}>Loading…</div>
-        ) : reservationsQ.error ? (
-          <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "20px 0" }}>Couldn't load stock lots.</div>
+        {!reservationsQ.data ? (
+          <NotLoaded q={reservationsQ} text="Couldn't load the stock lots." />
         ) : bd.ownedLots.length === 0 && bd.consignmentLots.length === 0 ? (
           <div className="empty"><div className="empty-t">No open lots for this SKU.</div></div>
         ) : (
@@ -245,10 +255,8 @@ export function MobileStockCard({
         )}
 
         <div className="sc-sl"><span className="t">Movements{warehouseId ? " · filtered" : ""}</span><span className="ln" /></div>
-        {movementsQ.isLoading ? (
-          <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "20px 0" }}>Loading…</div>
-        ) : movementsQ.error ? (
-          <div style={{ textAlign: "center", color: "var(--red)", fontSize: 12, padding: "20px 0" }}>Couldn't load movements.</div>
+        {!movementsQ.data ? (
+          <NotLoaded q={movementsQ} text="Couldn't load the movements." />
         ) : rows.length === 0 ? (
           <div className="empty"><div className="empty-t">No movements yet.</div></div>
         ) : (
