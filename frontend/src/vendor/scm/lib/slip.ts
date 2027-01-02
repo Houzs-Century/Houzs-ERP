@@ -98,6 +98,10 @@ export async function fetchBackdateRequestSlipUrl(requestId: string): Promise<Sl
   return fetchSlipAsObjectUrl(`/payment-backdate-requests/${encodeURIComponent(requestId)}/slip-url`);
 }
 
+export async function fetchConnectPaymentSlipUrl(id: string): Promise<SlipUrlResponse> {
+  return fetchSlipAsObjectUrl(`/accounting/todo/connect-payments/${encodeURIComponent(id)}/slip`);
+}
+
 /** Authed GET of a scanned "Original Slip" image (GET /scan-so/slip-image?key=…)
  *  as a blob → object URL the SO detail page hands to <img src>. Mirrors the
  *  bearer-token proxy fetch used for payment slips; the caller is responsible

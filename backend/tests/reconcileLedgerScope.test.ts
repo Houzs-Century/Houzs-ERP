@@ -35,6 +35,7 @@ class FakeQuery {
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
   neq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) !== String(val)); return this; }
   in(col: string, vals: unknown[]) { const s = new Set((vals ?? []).map(String)); this.preds.push((r) => s.has(String(r[col]))); return this; }
+  order() { return this; }
   range() { return this; }
   then(resolve: (v: any) => any, reject?: (e: any) => any) {
     const data = this.rows.filter((r) => this.preds.every((p) => p(r)));
@@ -81,5 +82,32 @@ describe('reconcileLedger -- PC-Return read is company-scoped (both directions)'
     const r = await reconcileLedger(fakeSb(fixture()), null);
     expect(pcReturnDocNos(r)).toContain('PCR-A-1');
     expect(pcReturnDocNos(r)).toContain('PCR-B-1');
+  });
+
+  test('copied paper and fees move no stock; goods, and a document without lines, are listed', async () => {
+    const doc = (id: string, more: Row = {}) => ({ id, company_id: CO_A, migrated_no_stock: false, ...more });
+    const line = (parent: Row, item_group: string, item_code = 'X') => ({ ...parent, item_group, item_code });
+    const r = await reconcileLedger(fakeSb({
+      grns: ['goods', 'copied', 'fee'].map((id) => doc(id, { grn_number: `G-${id}`, status: 'POSTED', migrated_no_stock: id === 'copied' })),
+      grn_items: [line({ grn_id: 'goods' }, 'sofa'), line({ grn_id: 'copied' }, 'sofa'), line({ grn_id: 'fee' }, 'service')],
+      delivery_orders: ['goods', 'mixed', 'fee', 'code', 'empty', 'copied'].map((id) => doc(id, { do_number: `D-${id}`, status: 'LOADED', migrated_no_stock: id === 'copied' })),
+      delivery_order_items: [
+        line({ delivery_order_id: 'goods' }, 'sofa'),
+        line({ delivery_order_id: 'mixed' }, 'service'), line({ delivery_order_id: 'mixed' }, 'accessory'),
+        line({ delivery_order_id: 'fee' }, 'service'),
+        line({ delivery_order_id: 'code' }, '', 'SVC-DELIVERY'),
+      ],
+      inventory_movements: [],
+    }), null);
+    expect(r.issues.map((i) => i.docNo)).toEqual(['G-goods', 'D-goods', 'D-mixed', 'D-empty']);
+    expect(r.issueCount).toBe(4);
+    expect(r.issues[0].companyId).toBe(CO_A);
+  });
+
+  test('a document list that cannot be read is an error, never a clean answer', async () => {
+    const good = fakeSb({});
+    const broken = { select: () => broken, eq: () => broken, neq: () => broken, in: () => broken, range: async () => ({ data: null, error: { message: 'timeout' } }) };
+    const sb = { from: (t: string) => (t === 'delivery_orders' ? broken : good.from(t)) };
+    await expect(reconcileLedger(sb, null)).rejects.toThrow('timeout');
   });
 });

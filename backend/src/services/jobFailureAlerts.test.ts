@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DB } from "../db/client";
 import { readJobs, type JobRow } from "./healthMeasures";
-import { JOB_CADENCE_MIN, RETIRED_JOBS } from "./jobHealth";
+import { AUTOCOUNT_SYNC_JOBS, JOB_CADENCE_MIN, RETIRED_JOBS } from "./jobHealth";
 import {
   JOB_ALERT_COOLDOWN_MS, jobAlertBody, jobAlertTitle, jobFromAlertTitle, pickJobAlerts,
 } from "./jobFailureAlerts";
@@ -9,7 +9,7 @@ import {
 const NOW = Date.parse("2026-11-10T10:00:00Z");
 const H = 3600_000;
 const job = (name: string, verdict: JobRow["verdict"], reason = "Last run failed"): JobRow => ({
-  job: name, cadence_min: 5, last_start: null, last_status: verdict === "critical" ? "error" : "ok", last_error: null,
+  job: name, cadence_min: 5, last_start: null, last_status: verdict === "critical" ? "error" : "ok", last_good_at: null, last_error: null,
   duration_ms: null, runs_24h: 0, failures_24h: 0, verdict, reason,
 });
 
@@ -48,6 +48,7 @@ describe("alert dedupe", () => {
     expect(body).not.toContain("abc123");
     expect(body).not.toContain("sekret");
     expect(body).toContain("Last run failed.");
+    expect(body).toMatch(/No good run in the last 14 days\. Failed in 24 hours: \d+ of \d+\./);
   });
 });
 
@@ -55,7 +56,8 @@ describe("job classification reuse", () => {
   const fakeDb = (rows: Array<Record<string, unknown>>) => ({ execute: async () => rows }) as unknown as DB;
   const run = (job: string, startedMinAgo: number, status: string) => ({
     job, started_at: new Date(NOW - startedMinAgo * 60_000).toISOString(), status, error: status === "error" ? "boom" : null,
-    duration_ms: 100, runs_24h: 10, failures_24h: status === "error" ? 1 : 0, median_ms: 100, samples_7d: 50,
+    duration_ms: 100, runs_24h: 10, failures_24h: status === "error" ? 3 : 0, median_ms: 100, samples_7d: 50,
+    failures_in_a_row: status === "error" ? 3 : 0, last_ok_at: null,
   });
 
   it("alerts exactly the jobs System Health marks critical: failed, missed and never-finished", async () => {
@@ -86,14 +88,14 @@ describe("job classification reuse", () => {
     expect(Object.keys(JOB_CADENCE_MIN).filter((name) => RETIRED_JOBS.has(name))).toEqual([]);
   });
 
-  it("so-pull is checked only while AutoCount sync is on", async () => {
-    const rows = Object.keys(JOB_CADENCE_MIN).map((j) => run(j, j === "so-pull" ? 24 * 60 : 1, "ok"));
+  it("the AutoCount jobs are checked only while AutoCount sync is on", async () => {
+    const rows = Object.keys(JOB_CADENCE_MIN).map((j) => run(j, AUTOCOUNT_SYNC_JOBS.has(j) ? 24 * 60 : 1, "ok"));
     const off = await readJobs(fakeDb(rows), { AUTOCOUNT_SYNC_DISABLED: "true" }, NOW);
-    expect(off.map((j) => j.job)).not.toContain("so-pull");
+    expect(off.filter((j) => AUTOCOUNT_SYNC_JOBS.has(j.job))).toEqual([]);
     expect(off.filter((j) => j.verdict !== "ok")).toEqual([]);
-    expect(off).toHaveLength(rows.length - 1);
+    expect(off).toHaveLength(rows.length - AUTOCOUNT_SYNC_JOBS.size);
 
     const on = await readJobs(fakeDb(rows), { AUTOCOUNT_SYNC_DISABLED: "false" }, NOW);
-    expect(on.filter((j) => j.verdict === "critical").map((j) => j.job)).toEqual(["so-pull"]);
+    expect(on.filter((j) => j.verdict === "critical").map((j) => j.job)).toEqual([...AUTOCOUNT_SYNC_JOBS].sort());
   });
 });

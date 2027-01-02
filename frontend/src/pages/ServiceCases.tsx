@@ -46,6 +46,7 @@ import {
 } from "lucide-react";
 import { HubGrid } from "../components/HubGrid";
 import { PageHeader } from "../components/Layout";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { NumberInput } from "../vendor/scm/components/NumberInput";
 import {
   DetailLayout,
@@ -75,6 +76,7 @@ import { SupplierReturnsList } from "../components/assr/SupplierReturnsList";
 import { ReopenCaseControl } from "../components/assr/ReopenCaseControl";
 import { CaseTimeline } from "../components/assr/CaseTimeline";
 import { InlineEdit } from "../components/InlineEdit";
+import { LoadFailed } from "../components/LoadFailed";
 import { CasePhoneEdit } from "../components/assr/CasePhoneEdit";
 import { PickupTrackingFields } from "../components/assr/PickupTrackingFields";
 import { CaseSection } from "../components/assr/CaseSection";
@@ -370,7 +372,10 @@ export function ServiceCases() {
       )}
 
       {view === "cases" && (
-        <CasesView showCreate={showCreate} setShowCreate={setShowCreate} />
+        <>
+          {can("service_cases.write") && <KeptAnswersPanel kind="cases" className="mb-3" />}
+          <CasesView showCreate={showCreate} setShowCreate={setShowCreate} />
+        </>
       )}
       {view === "metrics" && <ServiceMetrics />}
       {view === "lead_time" &&
@@ -6840,10 +6845,9 @@ function SupplierField({ c, id, detail, toast, onUpdated }: {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<
-    { creditor_code: string; company_name: string | null; phone1: string | null }[]
-  >([]);
-  const [searching, setSearching] = useState(false);
+  type Supplier = { creditor_code: string; company_name: string | null; phone1: string | null };
+  const [found, setFound] = useState<Supplier[] | "searching" | "failed">("searching");
+  const [tries, setTries] = useState(0);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [newCode, setNewCode] = useState("");
@@ -6852,22 +6856,23 @@ function SupplierField({ c, id, detail, toast, onUpdated }: {
 
   useEffect(() => {
     if (!open || adding) return;
-    setSearching(true);
+    let latest = true;
+    setFound("searching");
     const handle = setTimeout(async () => {
       try {
-        const res = await api.get<{ results: typeof results }>(
+        const res = await api.get<{ results: Supplier[] }>(
           `/api/assr/creditors/search?q=${encodeURIComponent(q.trim())}`
         );
-        setResults(res.results);
+        if (latest) setFound(res.results);
       } catch {
-        setResults([]);
-      } finally {
-        setSearching(false);
+        if (latest) setFound("failed");
       }
     }, 250);
-    return () => clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, open, adding]);
+    return () => {
+      latest = false;
+      clearTimeout(handle);
+    };
+  }, [q, open, adding, tries]);
 
   if (isSalesStaff(user)) return null;
 
@@ -6990,10 +6995,16 @@ function SupplierField({ c, id, detail, toast, onUpdated }: {
                 className={inputCls}
               />
               <div className="mt-1.5 max-h-44 overflow-auto">
-                {searching ? (
+                {found === "searching" ? (
                   <div className="px-1 py-2 text-[11px] text-ink-muted">Searching…</div>
-                ) : results.length ? (
-                  results.map((r) => (
+                ) : found === "failed" ? (
+                  <LoadFailed
+                    className="px-1 py-2"
+                    text="Couldn't search the suppliers. This one may already be listed."
+                    onRetry={() => setTries((n) => n + 1)}
+                  />
+                ) : found.length ? (
+                  found.map((r) => (
                     <button
                       key={r.creditor_code}
                       type="button"
@@ -7016,19 +7027,21 @@ function SupplierField({ c, id, detail, toast, onUpdated }: {
                 )}
               </div>
               <div className="mt-1.5 flex items-center justify-between border-t border-border-subtle/60 pt-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAdding(true)}
-                  className="text-[11px] font-semibold text-accent hover:underline"
-                >
-                  + New supplier
-                </button>
+                {Array.isArray(found) && (
+                  <button
+                    type="button"
+                    onClick={() => setAdding(true)}
+                    className="text-[11px] font-semibold text-accent hover:underline"
+                  >
+                    + New supplier
+                  </button>
+                )}
                 {c.creditor_code && (
                   <button
                     type="button"
                     disabled={saving}
                     onClick={() => assign(null)}
-                    className="text-[11px] text-ink-muted transition-colors hover:text-err"
+                    className="ml-auto text-[11px] text-ink-muted transition-colors hover:text-err"
                   >
                     Unlink current
                   </button>

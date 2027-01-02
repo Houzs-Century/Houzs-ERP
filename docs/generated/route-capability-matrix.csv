@@ -11,6 +11,8 @@ GET,/api/admin/health/autocount/reconcile,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTE
 POST,/api/admin/health/autocount/snapshot,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
 POST,/api/admin/health/autocount/so-pull,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealth.ts
 GET,/api/admin/health/database,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthDatabase.ts
+GET,/api/admin/health/database/memory,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthDatabase.ts
+GET,/api/admin/health/github-checks,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/hub-report,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/jobs,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/ledger,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
@@ -18,6 +20,8 @@ GET,/api/admin/health/live,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,require
 GET,/api/admin/health/logins,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthLogins.ts
 GET,/api/admin/health/perf,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealthPerf.ts
 GET,/api/admin/health/queues,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
+POST,/api/admin/health/queues/:name/close,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,YES,DECLARED_GATE,backend/src/routes/systemHealthJobs.ts
+GET,/api/admin/health/queues/:name/failures,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthJobs.ts
 GET,/api/admin/health/rest-page-ceiling,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/systemHealth.ts
 GET,/api/admin/health/services,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/systemHealthServices.ts
 GET,/api/admin/ocr,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requireItPages(),,,NO,INHERITED_ONLY,backend/src/routes/ocrDashboard.ts
@@ -235,6 +239,7 @@ POST,/api/client-errors,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUT
 GET,/api/client-errors/summary,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/clientErrors.ts
 GET,/api/companies,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/companies.ts
 POST,/api/connect/payments,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requirePermission('*'),,,YES,DECLARED_GATE,backend/src/routes/connect-payments.ts
+POST,/api/connect/payments/marks,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requirePermission('*'),,,YES,DECLARED_GATE,backend/src/routes/connect-payments.ts
 GET,/api/content-reports,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/content-reports.ts
 POST,/api/content-reports/:id/done,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/content-reports.ts
 POST,/api/content-reports/assistant,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/content-reports.ts
@@ -315,6 +320,8 @@ GET,/api/hr/attendance,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHr
 PUT,/api/hr/attendance,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 DELETE,/api/hr/attendance/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/attendance/:id/photo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
+GET,/api/hr/attendance/hr-refused,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
+POST,/api/hr/attendance/hr-refused/:id/done,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/attendance/transactions,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/employees,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr.ts
 POST,/api/hr/employees,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
@@ -1011,6 +1018,9 @@ GET,/api/scm/accounting/stock-close,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"au
 POST,/api/scm/accounting/stock-close/run,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/calendar,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+POST,/api/scm/accounting/todo/connect-payments/:id/entered,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+GET,/api/scm/accounting/todo/connect-payments/:id/slip,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+POST,/api/scm/accounting/todo/connect-payments/:id/undo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/count,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 POST,/api/scm/accounting/todo/groups,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/link-search,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
@@ -1423,6 +1433,8 @@ GET,/api/scm/inventory/warehouses,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth
 POST,/api/scm/inventory/warehouses,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.warehouse.inventory"", { openReadPaths: [""/inventory/warehouses""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/inventory.ts
 DELETE,/api/scm/inventory/warehouses/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.warehouse.inventory"", { openReadPaths: [""/inventory/warehouses""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/inventory.ts
 PATCH,/api/scm/inventory/warehouses/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.warehouse.inventory"", { openReadPaths: [""/inventory/warehouses""] })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/inventory.ts
+GET,/api/scm/kept-answers,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.sales.orders"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/kept-answers.ts
+POST,/api/scm/kept-answers/:id/:how{again|settled},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.sales.orders"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/kept-answers.ts
 GET,/api/scm/loading-list,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.warehouse.inventory"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/loading-list.ts
 GET,/api/scm/localities,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/localities.ts
 POST,/api/scm/localities,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/localities.ts
@@ -2122,9 +2134,13 @@ POST,/api/scm/upgrade-prices,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + re
 DELETE,/api/scm/upgrade-prices/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.procurement.products"", { openRead: true })",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/upgrade-prices.ts
 POST,/api/scm/venture-portal-feed/catalogue/send,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 PUT,/api/scm/venture-portal-feed/connection,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
+GET,/api/scm/venture-portal-feed/delivery-photos,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
+POST,/api/scm/venture-portal-feed/delivery-photos/:id/resend,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
+PUT,/api/scm/venture-portal-feed/delivery-photos/switch,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-delivery-photos.ts
 POST,/api/scm/venture-portal-feed/drain,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/probe,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/queue-undelivered,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
+POST,/api/scm/venture-portal-feed/retail/send,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 GET,/api/scm/venture-portal-feed/rows,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 POST,/api/scm/venture-portal-feed/rows/:id/requeue,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
 PUT,/api/scm/venture-portal-feed/scope,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireScmAccess,supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/venture-portal-feed.ts
@@ -2167,6 +2183,11 @@ POST,/api/sync/customer-mirror,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTE
 POST,/api/sync/so-mirror,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTEXT,,,,mirrorAuthed,YES,HANDLER_GUARD_REVIEW,backend/src/scm/routes/so-mirror.ts
 POST,/api/sync/staff-mirror,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTEXT,,,,mirrorAuthed,YES,HANDLER_GUARD_REVIEW,backend/src/scm/routes/staff-mirror.ts
 POST,/api/sync/warehouse-mirror,HANDLER_CREDENTIAL_REVIEW,NO_GLOBAL_COMPANY_CONTEXT,,,,mirrorAuthed,YES,HANDLER_GUARD_REVIEW,backend/src/scm/routes/warehouse-mirror.ts
+GET,/api/system-upgrade/clock-ins,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requireAnyPermission([""hr.employees.read"", ""hr.employees.manage""])",,NO,DECLARED_GATE,backend/src/routes/systemUpgradeItems.ts
+POST,/api/system-upgrade/clock-ins/done,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""hr.employees.manage"")",,YES,DECLARED_GATE,backend/src/routes/systemUpgradeItems.ts
+GET,/api/system-upgrade/service-calls,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"requirePermission(""service_cases.write"")",,,NO,DECLARED_GATE,backend/src/routes/keptServiceCalls.ts
+POST,/api/system-upgrade/service-calls/:id/:how{again|settled},AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"requirePermission(""service_cases.write"")",,,YES,DECLARED_GATE,backend/src/routes/keptServiceCalls.ts
+GET,/api/system-upgrade/service-calls/:id/file,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,"requirePermission(""service_cases.write"")",,,NO,DECLARED_GATE,backend/src/routes/keptServiceCalls.ts
 GET,/api/table-layouts,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 DELETE,/api/table-layouts/:tableKey,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts
 PUT,/api/table-layouts/:tableKey,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/tableLayouts.ts

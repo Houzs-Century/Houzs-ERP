@@ -47,6 +47,8 @@ jobs:
   sentinel:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      COMPARES_ORDER_CHANGES: ${{ secrets.SENTINEL_2990_DB_URL != '' }}
     defaults:
       run:
         working-directory: backend
@@ -56,6 +58,11 @@ jobs:
         with:
           node-version: 22
       - run: npm ci
+      # The ERP health report reads this step by its name (backend/src/services/githubChecks.ts):
+      # skipped means the order changes (amendments) are not compared, only the orders.
+      - name: Compare the 2990 order changes
+        if: env.COMPARES_ORDER_CHANGES == 'true'
+        run: echo "The order changes are compared in the next step."
       - run: node scripts/mirror-drift-sentinel.mjs
         env:
           # Preferred (unset today): direct Postgres, one aggregate per side.

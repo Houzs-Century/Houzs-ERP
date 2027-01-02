@@ -19,7 +19,10 @@ import {
   useUpdateMfgProductStatus,
   useUpdateMfgProductPrices,
   type MfgProductRow,
+  type PricesSeen,
 } from "../../../vendor/scm/lib/mfg-products-queries";
+import { priceClashesOf } from "../../../vendor/scm/lib/save-blocker";
+import { ontoCurrentPrices } from "./SkuEditRow";
 import { authedFetch } from "../../../vendor/scm/lib/authed-fetch";
 import { SearchableSelect, type SearchableSelectOption } from "../../../vendor/scm/components/SearchableSelect";
 import { classifyLoadError, errMsg } from "../../../components/scm-v2/PhotoGallery";
@@ -49,6 +52,7 @@ type ProductModel = {
 
 type StagedEdit = {
   sellPriceSen?: number | null;
+  was?: PricesSeen;
   status?: "ACTIVE" | "INACTIVE";
 };
 
@@ -180,13 +184,19 @@ export function VariantsTab() {
           await priceMut.mutateAsync({
             id,
             price1Sen: edit.sellPriceSen,
+            was: edit.was,
           });
         }
         if (edit.status !== undefined) {
           await statusMut.mutateAsync({ id, status: edit.status });
         }
       } catch (e) {
-        failures.push(`${id}: ${errMsg(e)}`);
+        failures.push(`${skus.find((s) => s.id === id)?.code ?? id}: ${errMsg(e)}`);
+        const clashes = priceClashesOf(e);
+        if (clashes.length > 0) {
+          stageEdit(id, { was: ontoCurrentPrices({ was: edit.was }, clashes).was });
+          void skusQ.refetch();
+        }
       }
     }
     setSaving(false);
@@ -678,7 +688,7 @@ function VariantRow({
   onStage: (patch: StagedEdit) => void;
 }) {
   const basePriceSen = row.base_price_sen ?? 0;
-  const liveSellSen = staged?.sellPriceSen ?? row.sell_price_sen ?? row.price1_sen ?? null;
+  const liveSellSen = staged?.sellPriceSen !== undefined ? staged.sellPriceSen : row.sell_price_sen ?? row.price1_sen ?? null;
   const liveStatus = staged?.status ?? row.status;
   const enabled = liveStatus === "ACTIVE";
   const effectiveSen = liveSellSen ?? basePriceSen;
@@ -690,17 +700,14 @@ function VariantRow({
   useEffect(() => {
     setOverrideStr(overrideHasValue ? (liveSellSen! / 100).toFixed(2) : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [row.id]);
+  }, [row.id, liveSellSen]);
 
   const commitOverride = () => {
     const t = overrideStr.trim();
-    if (t === "") {
-      onStage({ sellPriceSen: null });
-      return;
-    }
-    const n = Number(t);
-    if (!Number.isFinite(n) || n < 0) return;
-    onStage({ sellPriceSen: Math.round(n * 100) });
+    const typed = t === "" ? null : Math.round(Number(t) * 100);
+    if (typed === liveSellSen) return;
+    if (typed !== null && (!Number.isFinite(typed) || typed < 0)) return;
+    onStage({ sellPriceSen: typed, was: staged?.was ?? { price1Sen: row.price1_sen } });
   };
 
   const variantSummary = useMemo(() => {

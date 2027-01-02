@@ -26,13 +26,16 @@
    - Another tab's write that covers the board's rows (lib/cross-tab-sync) runs
      the change feed at once instead of re-reading every band; `others` then
      re-reads in full, since a write just happened. A screen without the 30 s
-     feed reads its cursor on the first such write (and re-reads in full once). */
+     feed reads its cursor on the first such write (and re-reads in full once).
+     A write that did not say what it touched does the same, plus one full
+     re-read once OTHERS_REREAD_MS has passed since the last one, for anything
+     the change log does not record. */
 import { useEffect, useMemo, useRef } from 'react';
 import { useQueryClient, type Query, type QueryClient } from '@tanstack/react-query';
 import { authedFetch } from './authed-fetch';
 import { scheduleRowRefresh } from './board-row-refresh';
 import { todayMY } from '../../../../../shared/src/vendor/shared/format';
-import { claimCrossTabRefresh } from '../../../lib/cross-tab-sync';
+import { claimCrossTabRefresh, type CrossTabRefreshReason } from '../../../lib/cross-tab-sync';
 import { loadedBoardCounts, runBoardRequest, COUNTS_PRIORITY } from './delivery-board-bands';
 import type { PlanningCounts } from './delivery-planning-queries';
 
@@ -138,7 +141,8 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
       const first = cursor == null;
       const ch = await d.feed.read(cursor);
       cursor = ch.cursor;
-      if (first || ch.full || ch.others) spreadFull(); else d.feed.rows(ch);
+      if (!first && !ch.full) d.feed.rows(ch);
+      if (first || ch.full || ch.others) spreadFull();
     } catch {
       spreadFull();
     } finally {
@@ -188,7 +192,10 @@ export function createBoardRefresher(d: BoardRefreshDeps) {
     stop: stopAll,
     onVisibility,
     refreshNow: full,
-    nudge: () => { void nudge(); },
+    nudge: (reason: CrossTabRefreshReason) => {
+      if (reason === 'unscoped') othersSeen = true;
+      void nudge();
+    },
   };
 }
 

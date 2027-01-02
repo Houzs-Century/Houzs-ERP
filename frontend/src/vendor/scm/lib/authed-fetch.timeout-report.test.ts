@@ -1,6 +1,6 @@
 // ----------------------------------------------------------------------------
 // HC-0167: Sim's approve-so hit the 30-second deadline at the evening peak and
-// System Health had no trace of it — reportSlowRequest only runs on a response,
+// IT had no trace of it — reportSlowRequest only runs on a response,
 // and a timed-out request never gets one. The timeout is now reported too.
 // ----------------------------------------------------------------------------
 import { beforeEach, describe, expect, test, vi } from "vitest";
@@ -23,7 +23,7 @@ beforeEach(() => {
   reporter.reportTimedOutRequest.mockClear();
 });
 
-describe("a timed-out SCM request reaches System Health", () => {
+describe("a timed-out SCM request reaches the error list", () => {
   test("approve-so past the deadline is reported once", async () => {
     const original = Object.getOwnPropertyDescriptor(AbortSignal, "timeout");
     const deadline = new AbortController();

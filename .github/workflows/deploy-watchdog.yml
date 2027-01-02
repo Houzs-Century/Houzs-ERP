@@ -8,7 +8,10 @@
 #
 # CI deploys stamp the Worker with the commit they were built from
 # (deploy.yml: `wrangler deploy --var GIT_SHA:<sha>`, surfaced at GET /health).
-# A bare local deploy carries no stamp. Every 15 minutes this workflow:
+# A bare local deploy carries no stamp. The Worker's own */15 cron starts this
+# workflow (backend/src/lib/github-workflow.ts). The schedule below is the second
+# chance: GitHub starts it hours late, but it still runs when the Worker that
+# replaced ours is too old to ask for it. Every run:
 #   · stamp == main tip                          → healthy, green exit
 #   · stamp's backend/ tree == tip's backend/    → frontend-only drift, green
 #     (backend deploys are path-filtered, so the Worker legitimately lags main
@@ -96,9 +99,10 @@ jobs:
           fi
 
           # A legitimate release may already be on its way to fixing this.
-          ACTIVE=$(gh run list --workflow deploy.yml --branch main --status in_progress --json databaseId --jq 'length')
-          QUEUED=$(gh run list --workflow deploy.yml --branch main --status queued --json databaseId --jq 'length')
-          if [ "$ACTIVE" != "0" ] || [ "$QUEUED" != "0" ]; then
+          # One question, not one per status: between two jobs a run goes from
+          # queued to in_progress, and two calls missed it (2026-12-15).
+          UNFINISHED=$(gh run list --workflow deploy.yml --branch main --limit 20 --json status --jq 'map(select(.status != "completed")) | length')
+          if [ "$UNFINISHED" != "0" ]; then
             echo "a Deploy run is already queued/in progress — letting it land"
             exit 0
           fi
@@ -112,5 +116,6 @@ jobs:
           fi
 
           echo "::error::prod Worker (stamp $LIVE) does not match main ($TIP) — dispatching redeploy"
-          gh workflow run deploy.yml --ref main
+          # Without the flag Deploy skips the server: main has not changed since its last release.
+          gh workflow run deploy.yml --ref main -f republish_server=true
           exit 1

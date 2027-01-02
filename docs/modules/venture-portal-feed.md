@@ -8,7 +8,8 @@ checking delivery status. The same switch and key also push the product
 catalogue, **items only** — see [Catalogue push](#catalogue-push-items-only) —
 the PMS's Sales Attending — see [Sales Attending push](#sales-attending-push) —
 the commission paid on each order — see [Commission push](#commission-push) —
-and [2990's retail prices](#retail-price-push-2990-only).
+[2990's retail prices](#retail-price-push-2990-only) and, on a switch of its own,
+[2990's delivery photos](#delivery-photo-push-2990-sofas-only).
 
 ## Statuses and flow
 
@@ -254,9 +255,57 @@ is `vp.url` with its trailing `/sales-orders` replaced by `/sales-attending`
 ## Retail price push (2990 only)
 
 `scm.vp_build_retail` → `/retail-prices`, on the `*/5` cron when its digest moved
-(`scm.venture_portal_retail_state`; `GET /status` → `retail`). Selling columns only,
-each named one by one: never a cost, never another company (NULL). Sofa sets come
-from `scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
+(`scm.venture_portal_retail_state`; `GET /status` → `retail`). Sofa sets come from
+`scm.pos_sofa_combos`. Sender: `venture-portal-retail.ts`; `vpRetailPrices.pg.test.ts`.
+
+- **Selling columns only**, each named one by one: never a cost, never another company
+  (NULL). `venturePortalRetailNoCost.test.ts` stops a merge that reads a cost.
+- **Keys are only added.** The portal's 2990 Sales page reads the old ones.
+- **A level with no row is not for sale there**; no other level stands in. `PRICE_HTL` is
+  the POS's Price 4 and `PRICE_4` its Price 5. `fabrics[].sofaAddOn` A / B is tier
+  `PRICE_2` / `PRICE_3` of `fabric`, where the code names the Add-on, not the level. With a
+  CNR the `sofa with` amount replaces the normal one; a row at 0 means free on purpose.
+- `combos[].pickOrder`: when several sets fit a sofa the POS takes the smallest. It must
+  stay `rankComboMatches`' own order. `includes`: cushions the price covers and needs.
+- `promotions`: only the ones switched on, with Models that are not on the POS left out. `pwp`
+  without a PWP price cannot be used; `promo` without one is free. `delivery.rules`: the fee
+  replaces the base fee, the highest wins. `orderAddOns` `floor_item`: the first
+  `freeFloors` are free. Never a customer, an order, a voucher code or a staff name; home
+  vouchers are not in this database.
+- **A 200 is a delivery only when the answer says the new parts were kept**
+  (`VP_RETAIL_COUNTS`): a receiver older than the list drops what it does not know.
+  Otherwise `retry`, and the list goes again every five minutes.
+- *Send price list again* on the feed page (`POST /retail/send`, the manage keys) sends it
+  also when unchanged or refused.
+
+## Delivery photo push (2990 sofas only)
+
+2990's delivered sofas with the crew's photos, for Marketing to choose from: `POST
+/delivery-photos` with the words, then `PUT /delivery-photos/<photoId>` for each photo in the
+answer's `want`. `GET /venture-portal-feed/delivery-photos` shows it.
+
+- **Its own switch**: `scm.app_config` `scm.venture_portal_delivery_photos`, sent only when
+  `on`, and only while the feed covers 2990. Off stops within 30 seconds; what was sent stays there.
+- **Nothing in the driver's path**: no trigger and no call in Complete. On the `*/5` cron
+  `scm.vp_deliveries_due` compares what each delivery is now with the digest the portal last took in
+  full, so Complete, photos added later, Undo delivered, a cancel and a repair by hand are all found.
+- **Delivered** = `DO_ARRIVED_STATES`, at least one photo, a line whose `item_group` is sofa. One that
+  no longer stands goes as `withdrawn`, no photos or sofas. `photos` is always the whole list.
+- **Never**: a name, phone, email, address, postcode, signature, GPS, price, cost, driver, salesperson
+  or note; town only when the locality list knows it. Hidden camera data is taken off each photo,
+  orientation kept. Every photo goes as it is (owner): what a picture itself shows is for Marketing to
+  judge before using it. `venturePortalDeliveryPrivacy.test.ts` stops a merge that reads a private column.
+- **Sofas** (`vp-delivery-sofas.ts`): one per build. Without a build a whole code (2S, 3S) is its own
+  sofa and the loose parts of one model and fabric are one. Quantity counts. Parts read left to right
+  along the plan at the sofa's own seat size, LHF first and RHF last (never by `x` alone: a corner sofa
+  comes out wrong). Seat from `seatHeight`, colour from `colourLabel`, never `variants.summary` (it goes
+  stale). `modelId` = the product's model. A one-off code leaves without the remark it was made from.
+- **Sent** only once every wanted photo has a final answer; 400 / 410 / 413 / 415 / 422 on a photo is
+  final and listed. Words refused (400 / 422) wait for a change or Send again; anything else is tried
+  on each run, one photo further each time, after six tries once an hour. A state row is written before
+  the first request.
+- **Changing what is sent**: the digest covers `vp_delivery_rows`, not what the sender makes of it, so a
+  change in the sender alone does not reach deliveries already sent. Change a key there to send all again.
 
 ## Commission push
 
@@ -318,6 +367,11 @@ scope, `vp.url` and `vp.secret`; the receiver is `vp.url` with its trailing
 - `backend/src/db/migrations-pg/*_scm_vp_commission.sql` and
   `backend/src/scm/lib/venture-portal-commission.ts` — the commission builder,
   digest, state, marks and sender; executed by `vpCommission.pg.test.ts`.
+- `backend/src/db/migrations-pg/*_scm_vp_delivery_photos.sql`, `backend/src/scm/lib/venture-portal-delivery-photos.ts`,
+  `vp-delivery-sofas.ts`, `strip-photo-metadata.ts` and `routes/venture-portal-delivery-photos.ts` — the
+  delivery photos; the SQL is executed by `vpDeliveryPhotos.pg.test.ts`. The card:
+  `frontend/src/lib/venturePortalDeliveryPhotos.ts`, `pages/VpDeliveryPhotosCard.tsx`,
+  `mobile/MobileVpDeliveryPhotosCard.tsx`.
 - `backend/src/scm/lib/venture-portal-outbox.ts` — sender, taxonomy, reconcile, secret.
 - `backend/src/scm/lib/venture-portal-kick.ts` — the request-triggered drain
   middleware; the catalogue, Sales Attending and commission steps ride the same task.

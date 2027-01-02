@@ -220,7 +220,7 @@ jobs:
           grep -qF "\"$GITHUB_SHA\"" src/build-info.ts || { echo "::error title=Build stamp failed::src/build-info.ts export line did not become $GITHUB_SHA — did the anchor change?"; exit 1; }
       # Deploy the Worker to the staging env block in wrangler.toml
       # ([env.staging] → name autocount-sync-api-staging, isolated Hyperdrive,
-      # crons=[]). Same Cloudflare account as prod, so the existing
+      # one cron for kept customer answers). Same Cloudflare account as prod, so the existing
       # CLOUDFLARE_API_TOKEN works — the token's scope (Workers:Edit,
       # Account:Read) already covers both env names.
       - uses: cloudflare/wrangler-action@ebbaa1584979971c8614a24965b4405ff95890e0 # v4

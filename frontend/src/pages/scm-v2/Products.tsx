@@ -98,7 +98,7 @@ import { parseMoneyToSen } from '../../lib/money';
 import styles from './Products.module.css';
 import { buildSkuImportRows, gridToSkuRecords, importFailureMessage, priceSheetRinggit, withSkuImportHeaders } from './products-import-headers';
 import { readImportGrid } from '../../lib/import-sheet';
-import { ProductRow, fmtRm, fmtUnit, priceForHeightTier, useSkuGridOrder, saveStagedEdits, stageRowEdit, type ProductEditPatch } from './products/SkuEditRow';
+import { ProductRow, fmtRm, fmtUnit, priceForHeightTier, useSkuGridOrder, ontoCurrentPrices, saveStagedEdits, stageRowEdit, type ProductEditPatch } from './products/SkuEditRow';
 import { fmtCostPct } from '../../vendor/scm/lib/cost-pct';
 import { renameCompartmentMeta } from './compartmentRename';
 import { guardFormula } from '../../lib/csv';
@@ -227,9 +227,10 @@ const SkuMasterTab = () => {
     setPendingEdits((prev) => {
       const out = { ...prev };
       for (const id of savedIds) if (out[id] === snapshot[id]) delete out[id];
+      for (const { id, clashes } of failures) if (clashes?.length && out[id]) out[id] = ontoCurrentPrices(out[id], clashes);
       return out;
     });
-    if (savedIds.length > 0) await qc.refetchQueries({ queryKey: ['mfg-products'], type: 'active' });
+    if (savedIds.length > 0 || failures.some((f) => f.clashes?.length)) await qc.refetchQueries({ queryKey: ['mfg-products'], type: 'active' });
     setSavingEdits(false);
     const plural = (n: number) => `${n} SKU${n === 1 ? '' : 's'}`;
     if (failures.length === 0) {
@@ -876,7 +877,7 @@ const SkuMasterTab = () => {
       }</div>
 
       {editMode && (
-      <div className={styles.tableCard}>
+      <div className={styles.tableCard} inert={savingEdits}>
         <div className={styles.skuScroll}>
         <table className={`${styles.table} ${styles.tableCompact}`}>
           <thead>

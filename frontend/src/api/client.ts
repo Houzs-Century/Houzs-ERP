@@ -13,6 +13,7 @@ import { clearAuthToken, readAuthToken, writeAuthToken, readAuthPass, writeAuthP
 import {
   consumeCorrelated,
   correlateError,
+  aroundUpgrade,
   correlatedFetch,
   requestIdFromError,
   requestIdFromResponse,
@@ -69,7 +70,7 @@ export function onForbidden(fn: ForbiddenListener): () => void {
  *
  * This exists because the window-level crash capture is blind to the two things
  * staff actually report. A slow request still RESOLVES, and a failed one is
- * turned into a toast — neither reaches `window.onerror`, so System Health
+ * turned into a toast — neither reaches `window.onerror`, so IT Support
  * could only ever show crashes, never "it's slow" or "it failed to load".
  */
 export type RequestTelemetry =
@@ -280,7 +281,7 @@ async function handleResponse<T>(
       }
       emitTelemetry({ kind: "forbidden", method, path });
     }
-    if (res.status >= 500) {
+    if (res.status >= 500 && !aroundUpgrade(res)) {
       emitTelemetry({ kind: "server-error", method, path, status: res.status });
     }
     throw new HttpError(
@@ -346,7 +347,7 @@ async function sendRequest<T>(path: string, opts?: RequestInit): Promise<T> {
       });
       const ms = Math.round(performance.now() - startedAt);
       const responseId = requestIdFromResponse(res);
-      if (ms >= SLOW_FETCH_MS && visibleThroughout(startedAt)) {
+      if (ms >= SLOW_FETCH_MS && visibleThroughout(startedAt) && !aroundUpgrade(res)) {
         console.warn(`[perf] slow ${method} ${path} - ${ms}ms id=${responseId}`);
         emitTelemetry({ kind: "slow", method, path, ms });
       }

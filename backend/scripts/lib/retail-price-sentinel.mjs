@@ -27,7 +27,7 @@
 //                This is the 2026-09-16 shape exactly. ALARM.
 //   disagreeing  the row holds a different number than the last audited one.
 //                Either an unaudited edit or a partial overwrite. ALARM.
-//   guard rows   `scm.retail_price_guard_log` is non-empty: the trigger had to
+//   guard rows   `scm.retail_price_guard_log` has a row OLD_PUT_BACK_RULE does not know: the trigger had to
 //                intervene, so some writer is STILL rewriting retail prices and
 //                only the database is stopping it. ALARM — the writer should be
 //                found and fixed, not left leaning on the guard.
@@ -54,11 +54,37 @@
 // detect anything.
 // ---------------------------------------------------------------------------
 
+import { growthAlarm, judgeKnown, knownLines } from './known-allowed.mjs';
+
 /** The retail fields that live in flat columns, and the column each one names. */
 export const FLAT_FIELDS = [
   { field: 'sell_price_sen', column: 'sell_price_sen' },
   { field: 'pwp_price_sen', column: 'pwp_price_sen' },
 ];
+
+export const SKU_DELETED_RULE = {
+  key: 'sku_deleted_unused',
+  label: 'seat price(s) in the history of a SKU that was deleted and never sold',
+  where: 'backend/src/scm/routes/mfg-products.ts deleteMfgProductHandler: a SKU can be deleted only while nothing uses it',
+  limit: 1,
+};
+
+export const OLD_PUT_BACK_RULE = {
+  key: 'put_back_before_overlap_fix',
+  label: 'selling price put-back(s) up to 16 Dec 2026, when two overlapping saves of one product could still undo each other',
+  where: 'backend/src/scm/lib/product-price-save.ts: a save now lands only on the prices it read, so any later put-back is new',
+  limit: 6,
+  reviewedUntilMs: Date.parse('2026-12-16T16:00:00Z'),
+};
+
+/** Put-backs from before overlapping saves were made safe, apart from any later one. */
+export const judgePutBacks = (rows) => judgeKnown({
+  rows, rules: [OLD_PUT_BACK_RULE], classify: () => OLD_PUT_BACK_RULE.key, writtenAt: (r) => r.at,
+});
+
+const SKU_DELETED_SQL = `(
+  NOT EXISTS (SELECT 1 FROM scm.mfg_products p WHERE p.company_id = $1 AND p.code = n.item_code)
+  AND NOT EXISTS (SELECT 1 FROM scm.mfg_sales_order_items s WHERE s.company_id = $1 AND s.item_code = n.item_code))`;
 
 /* The newest audited value per (item, seat slot), against the live jsonb.
    $1 = company id. Counts come from count(*) over the whole population, never
@@ -77,8 +103,9 @@ WITH newest AS (
   SELECT item_code,
          split_part(slot, '|', 1) AS height,
          split_part(slot, '|', 2) AS tier,
-         new_value_sen AS want_sen
-    FROM newest
+         new_value_sen AS want_sen,
+         ${SKU_DELETED_SQL} AS sku_deleted
+    FROM newest n
    WHERE new_value_sen IS NOT NULL
 ), live AS (
   SELECT p.code AS item_code,
@@ -99,7 +126,8 @@ SELECT
   (SELECT count(*) FROM live)                                              AS live_slots,
   (SELECT count(*) FROM expected x
       LEFT JOIN live l USING (item_code, height, tier)
-     WHERE l.item_code IS NULL)                                            AS missing,
+     WHERE l.item_code IS NULL AND NOT x.sku_deleted)                       AS missing,
+  (SELECT count(*) FROM expected x WHERE x.sku_deleted)                     AS sku_deleted,
   (SELECT count(*) FROM expected x
       JOIN live l USING (item_code, height, tier)
      WHERE l.have_sen IS DISTINCT FROM x.want_sen)                         AS disagreeing,
@@ -124,8 +152,9 @@ WITH newest AS (
   SELECT item_code,
          split_part(slot, '|', 1) AS height,
          split_part(slot, '|', 2) AS tier,
-         new_value_sen AS want_sen
-    FROM newest
+         new_value_sen AS want_sen,
+         ${SKU_DELETED_SQL} AS sku_deleted
+    FROM newest n
    WHERE new_value_sen IS NOT NULL
 ), live AS (
   SELECT p.code AS item_code,
@@ -139,7 +168,7 @@ WITH newest AS (
    WHERE p.company_id = $1
      AND jsonb_typeof(e.elem->'sellingPriceSen') = 'number'
 )
-SELECT 'missing' AS kind, x.item_code, x.height, x.tier, x.want_sen, NULL::bigint AS have_sen
+SELECT CASE WHEN x.sku_deleted THEN 'sku deleted' ELSE 'missing' END AS kind, x.item_code, x.height, x.tier, x.want_sen, NULL::bigint AS have_sen
   FROM expected x LEFT JOIN live l USING (item_code, height, tier)
  WHERE l.item_code IS NULL
 UNION ALL
@@ -217,12 +246,6 @@ SELECT at, item_code, slots_carried_forward, slots_readded
  ORDER BY at DESC
 `;
 
-export const GUARD_COUNT_SQL = `
-SELECT count(*) AS rows, max(at) AS newest
-  FROM scm.retail_price_guard_log
- WHERE company_id = $1
-`;
-
 /* Which companies have the cost auto-derive switched on. The flag is per
    company (it was read WITHOUT a company predicate until 2026-09-20, which is
    how one company's decision reached another's catalogue). */
@@ -262,6 +285,9 @@ export function verdict({ companyId, seat, flat, guard, flags }) {
         'this is the 2026-09-16 shape. Restore from master_price_history and find the writer.',
     );
   }
+  const deleted = { rule: SKU_DELETED_RULE, count: Number(seat.sku_deleted) };
+  if (deleted.count > 0) notes.push(...knownLines([deleted]).map((l) => l.trim()));
+  if (deleted.count > SKU_DELETED_RULE.limit) alarms.push(growthAlarm(deleted));
   if (Number(seat.disagreeing) > 0) {
     alarms.push(
       `${seat.disagreeing} seat retail price(s) hold a different value than the last audited change — ` +
@@ -292,11 +318,16 @@ export function verdict({ companyId, seat, flat, guard, flags }) {
       'scm.retail_price_guard_log is not present, so the trigger leg was not checked — ' +
         'migration 20260920T1300 has not been applied to this database.',
     );
-  } else if (Number(guard.rows) > 0) {
-    alarms.push(
-      `scm.retail_price_guard_log has ${guard.rows} row(s) (newest ${guard.newest}): the database had to put a retail ` +
-        'price back. Some writer is still rewriting them and is only being stopped by the guard.',
-    );
+  } else {
+    const { fresh, known, grew } = judgePutBacks(guard.rows);
+    if (guard.rows.length > fresh.length) notes.push(...knownLines(known).map((l) => l.trim()));
+    alarms.push(...grew.map(growthAlarm));
+    if (fresh.length > 0) {
+      alarms.push(
+        `${fresh.length} new row(s) in scm.retail_price_guard_log: the database had to put a retail price back. ` +
+          'Some writer is still rewriting them and is only being stopped by the guard.',
+      );
+    }
   }
 
   // Auto-derive being on is no longer an alarm (owner 2026-09-25: both companies

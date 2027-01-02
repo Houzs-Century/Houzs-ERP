@@ -60,7 +60,7 @@ import {
 } from '../lib/venture-portal-catalogue';
 import { VP_ATTENDANCE_URL_PROBLEM, vpAttendanceUrl } from '../lib/venture-portal-attendance';
 import { VP_COMMISSION_URL_PROBLEM, vpCommissionUrl } from '../lib/venture-portal-commission';
-import { VP_RETAIL_URL_PROBLEM, vpRetailUrl } from '../lib/venture-portal-retail';
+import { VP_RETAIL_URL_PROBLEM, resendVenturePortalRetail, vpRetailUrl } from '../lib/venture-portal-retail';
 import { writeAudit } from '../../services/audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
 
@@ -75,13 +75,13 @@ const MIN_SECRET_LEN = 32;
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
-function denyRead(c: Ctx) {
+export function denyRead(c: Ctx) {
   return READ_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: READ_KEYS }, 403);
 }
 
-function denyManage(c: Ctx) {
+export function denyManage(c: Ctx) {
   return MANAGE_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: MANAGE_KEYS }, 403);
@@ -461,6 +461,12 @@ venturePortalFeed.post('/catalogue/send', async (c) => {
   return c.json(result);
 });
 
+venturePortalFeed.post('/retail/send', async (c) => {
+  const denied = denyManage(c);
+  if (denied) return denied;
+  return c.json(await resendVenturePortalRetail(c.env));
+});
+
 venturePortalFeed.post('/rows/:id/requeue', async (c) => {
   // company-scope: scm.venture_portal_outbox HAS NO company_id COLUMN — a row is
   // a doc_no and a delivery state, and this page is deliberately cross-company
@@ -491,13 +497,17 @@ venturePortalFeed.post('/rows/:id/requeue', async (c) => {
   if (status === 'sent') return c.json({ error: 'already_delivered' }, 409);
   if (status === 'pending') return c.json({ ok: true, unchanged: 'already_pending' });
 
+  const now = new Date().toISOString();
   const { error: updErr } = await sb
     .from('venture_portal_outbox')
     .update({
       status: 'pending',
       attempts: 0,
       last_error: null,
-      updated_at: new Date().toISOString(),
+      updated_at: now,
+      queued_at: now,
+      closed_at: null,
+      closed_by: null,
     })
     .eq('id', id)
     .eq('status', status);

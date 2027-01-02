@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { fmtDate, fmtDateTime } from '@2990s/shared';
+import { fmtDate, fmtDateTime, fmtSen } from '@2990s/shared';
+import { useAuth } from '../../auth/AuthContext';
+import { canOperateDeliveryOrders } from '../../auth/salesAccess';
 import { PageHeader } from '../../components/Layout';
 import { DoPodUpload } from '../../components/scm-v2/DoPodUpload';
 import { ReportCaseForm } from '../../components/assr/ReportCaseForm';
 import { markDocLinkOpen } from '../../lib/openDocInTab';
 import {
-  groupDeliveryProblems, problemChip, problemOutcome, useDeliveryProblemConfig, useDeliveryProblems,
-  type DeliveryProblem, type NoPhotoDelivery,
+  groupDeliveryProblems, groupUnpressed, nothingToDecide, problemChip, problemOutcome, unpressedCrew, UNPRESSED_HEADING, UNPRESSED_HINT, UNPRESSED_OPEN, unpressedTotalSen,
+  useDeliveryProblemConfig, useDeliveryProblems, type DeliveryProblem, type NoPhotoDelivery, type UnpressedDelivery,
 } from '../../vendor/scm/lib/delivery-problem-queries';
 import { useProblemDecisions } from './use-problem-decisions';
 import { useRowInView } from '../../lib/rowInView';
@@ -30,7 +32,7 @@ export const DriverProblems = () => {
   return (
     <div className="space-y-4">
       <PageHeader eyebrow="Transportation" title="Delivery Problems"
-        info="Deliveries a driver could not complete, and complaints reported after delivery. A delivery with a Problem is not invoiced until it is decided here."
+        info="Deliveries a driver could not complete, complaints reported after delivery, and deliveries whose day passed with nobody pressing Delivered. A delivery with a Problem is not invoiced until it is decided here."
         actions={<Link to="/scm/delivery-to-invoice" className={cn(secondaryBtn, 'inline-flex items-center')}>Problem reasons</Link>} />
       <div role="tablist" aria-label="Delivery Problems" className="flex gap-1 border-b border-border">
         {(['open', 'done'] as const).map((v) => (
@@ -48,7 +50,7 @@ export const DriverProblems = () => {
       )}
       {list.isError && <p className="text-[13px] text-[color:var(--hz-dk-err,#8a2c2c)]">The reports could not be loaded.</p>}
       {list.isLoading && <p className="text-[13px] text-ink-muted">Loading reports...</p>}
-      {data && data.problems.length === 0 && (
+      {data && nothingToDecide(data) && (
         <p className="text-[13px] text-ink-muted">{view === 'open' ? 'Nothing to decide.' : 'No decided reports yet.'}</p>
       )}
       {data && groupDeliveryProblems(data.problems, reasons).map((g) => (
@@ -65,6 +67,7 @@ export const DriverProblems = () => {
           ))}
         </section>
       ))}
+      {data && data.unpressed.length > 0 && <UnpressedList rows={data.unpressed} />}
       {data && view === 'open' && data.noPhoto.length > 0 && <NoPhotoList rows={data.noPhoto} />}
       {caseFor && <ReportCaseForm issueId={caseFor} onClose={() => setCaseFor(null)} />}
     </div>
@@ -107,6 +110,50 @@ function ProblemRow({ p, focused, canSettle, onOpenCase }: { p: DeliveryProblem;
         <p className="mt-2 text-[12px] text-ink-muted">Deciding needs the Delivery problems permission for your position.</p>
       )}
     </div>
+  );
+}
+
+function UnpressedList({ rows }: { rows: UnpressedDelivery[] }) {
+  const { user, can, pageAccess } = useAuth();
+  const mayPress = canOperateDeliveryOrders(user, can, pageAccess);
+  const [openId, setOpenId] = useState<string | null>(null);
+  return (
+    <section data-testid="unpressed-list" className="space-y-2">
+      <div>
+        <h2 className="flex flex-wrap items-baseline justify-between gap-2 text-[14px] font-semibold text-ink">
+          {`${UNPRESSED_HEADING} (${rows.length})`}<span className="tabular-nums">{fmtSen(unpressedTotalSen(rows))}</span>
+        </h2>
+        <p className="text-[12.5px] text-ink-muted">{UNPRESSED_HINT}</p>
+      </div>
+      {groupUnpressed(rows).map((g) => (
+        <div key={g.carrier} className="space-y-2">
+          <h3 className="flex flex-wrap items-baseline justify-between gap-2 border-l-2 border-primary pl-2 text-[12.5px] font-semibold text-ink-secondary">
+            {`${g.carrier} (${g.rows.length})`}<span className="tabular-nums">{fmtSen(g.amountSen)}</span>
+          </h3>
+          {g.rows.map((d) => (
+            <div key={d.doId} data-testid="unpressed-delivery" className="rounded-xl border border-border bg-surface px-4 py-3">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                    <Link to={`/scm/delivery-orders/${d.doId}`} className="font-semibold text-primary">{d.doNumber ?? 'Delivery order'}</Link>
+                    {d.soDocNo && <Link to={`/scm/sales-orders/${encodeURIComponent(d.soDocNo)}`} className="text-ink-secondary underline">{d.soDocNo}</Link>}
+                    {d.customer && <span className="text-ink-secondary">{d.customer}</span>}
+                  </div>
+                  <div className="text-[12px] text-ink-muted">{`Delivery day ${fmtDate(d.dueDay)} · ${unpressedCrew(d)}`}</div>
+                </div>
+                <span className="text-[13px] tabular-nums text-ink">{fmtSen(d.amountSen)}</span>
+                {mayPress && (
+                  <button type="button" className={secondaryBtn} onClick={() => setOpenId(openId === d.doId ? null : d.doId)}>
+                    {openId === d.doId ? 'Close' : UNPRESSED_OPEN}
+                  </button>
+                )}
+              </div>
+              {openId === d.doId && <DoPodUpload h={{ id: d.doId, do_number: d.doNumber, status: d.status, delivered_at: null, pod_r2_key: null, pod_photo_keys: [] }} />}
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
   );
 }
 

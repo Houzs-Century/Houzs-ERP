@@ -6,36 +6,44 @@ import {
   combineListMrpMeta, withListMrpRefresh, type ListMrpMeta, type ListMrpStatus,
 } from '../../../lib/listMrpStatus';
 
-export function useListMrpEnrichmentChunks<E>(opts: {
+export type ListMrpSource = { queryKeyPrefix: string; urlPrefix: string; chunkSize: number };
+
+/** Where the Sales Order lists (computer and phone) read their stock figures. */
+export const SO_LIST_MRP: ListMrpSource = {
+  queryKeyPrefix: 'mfg-sales-orders-list-mrp-enrichment',
+  urlPrefix: '/mfg-sales-orders/list-mrp-enrichment?docNos=',
+  chunkSize: 100,
+};
+
+/** One request per chunk of documents. A head start and the list ask with this, so they share the request. */
+export function listMrpChunkQueries<E>(source: ListMrpSource, ids: readonly string[], refresh: () => boolean) {
+  const uniq = [...new Set(ids.filter(Boolean))].sort();
+  const chunks: string[] = [];
+  for (let i = 0; i < uniq.length; i += source.chunkSize) chunks.push(uniq.slice(i, i + source.chunkSize).join(','));
+  return chunks.map((chunk) => ({
+    queryKey: [source.queryKeyPrefix, chunk],
+    queryFn: ({ signal }: { signal?: AbortSignal }) =>
+      authedFetch<{ enrichment: Record<string, E>; mrp?: ListMrpMeta }>(
+        withListMrpRefresh(`${source.urlPrefix}${encodeURIComponent(chunk)}`, refresh()),
+        { signal },
+      ),
+    staleTime: 30_000,
+    retry: retryUnlessClientError,
+    retryDelay: 800,
+  }));
+}
+
+export function useListMrpEnrichmentChunks<E>(opts: ListMrpSource & {
   ids: string[];
   enabled: boolean;
-  queryKeyPrefix: string;
-  urlPrefix: string;
-  chunkSize: number;
 }): { byId: Map<string, E>; isFetching: boolean; mrp: ListMrpStatus } {
   const { ids, enabled, queryKeyPrefix, urlPrefix, chunkSize } = opts;
-  const chunks = useMemo(() => {
-    const uniq = [...new Set(ids.filter(Boolean))].sort();
-    const out: string[][] = [];
-    for (let i = 0; i < uniq.length; i += chunkSize) out.push(uniq.slice(i, i + chunkSize));
-    return out;
-  }, [ids, chunkSize]);
-
   const refreshRef = useRef(false);
-  const results = useQueries({
-    queries: chunks.map((chunk) => ({
-      enabled: enabled && chunk.length > 0,
-      queryKey: [queryKeyPrefix, chunk.join(',')],
-      queryFn: ({ signal }: { signal?: AbortSignal }) =>
-        authedFetch<{ enrichment: Record<string, E>; mrp?: ListMrpMeta }>(
-          withListMrpRefresh(`${urlPrefix}${encodeURIComponent(chunk.join(','))}`, refreshRef.current),
-          { signal },
-        ),
-      staleTime: 30_000,
-      retry: retryUnlessClientError,
-      retryDelay: 800,
-    })),
-  });
+  const queries = useMemo(
+    () => listMrpChunkQueries<E>({ queryKeyPrefix, urlPrefix, chunkSize }, ids, () => refreshRef.current),
+    [ids, queryKeyPrefix, urlPrefix, chunkSize],
+  );
+  const results = useQueries({ queries: queries.map((query) => ({ ...query, enabled })) });
 
   const sig = results.map((r) => r.dataUpdatedAt).join('|');
   const isFetching = results.some((r) => r.isFetching);

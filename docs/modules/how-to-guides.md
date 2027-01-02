@@ -65,7 +65,7 @@ Staff ask Claude "how do I ..."; the connector's `how_to` tool returns the full 
 - **Mail Center** (sidebar "Mail Center"): The shared company mailboxes inside the ERP: read incoming mail, assign it to a colleague and reply.
 - **Announcements** (sidebar "Announcements"): Company notices for all staff.
 - **Team** (sidebar "Team"): Who is who and who can do what: staff directory, org chart, departments, mailboxes, and roles and permissions.
-- **IT** (sidebar "IT"): IT's own pages: System Health, AI Usage and OCR.
+- **IT** (sidebar "IT"): IT's own pages: Change History, AI Usage and OCR.
 - **AI Connector** (sidebar "AI Connector"): Connect an AI app such as Claude to the ERP with your own login.
 - **AutoCount Sync** (sidebar "AutoCount Sync"): Watch the documents the ERP writes back to AutoCount (SO, PO, DO, GRN, SI, PI) and re-send any that were not accepted.
 - **Venture Portal Feed** (sidebar "Venture Portal Feed"): The feed of ERP figures sent to the venture portal.

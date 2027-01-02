@@ -25,8 +25,10 @@ const CO_A = 1;
 const CO_B = 2;
 const CALLER = { id: 'staff-uuid', email: 'x@houzs.test', app_metadata: {}, user_metadata: {}, aud: 'authenticated', created_at: '' } as unknown as User;
 
-type Caller = { perms?: string[]; capabilities?: string[] };
+type Caller = { perms?: string[]; capabilities?: string[]; sales?: boolean };
 let tables: Record<string, Array<Record<string, unknown>>>;
+let onTheWay: Array<Record<string, unknown>>;
+let onTheWayReads: unknown[][];
 
 const NAMES: Record<number, string> = { 7: 'Driver Ali', 9: 'Ops Mei' };
 const CASE_STAGE: Record<number, string> = { 32: 'completed' };
@@ -34,11 +36,17 @@ const env = {
   DB: {
     prepare: (sql: string) => ({
       bind: (...ids: number[]) => ({
-        all: async () => ({
-          results: sql.includes('FROM users')
-            ? ids.map((id) => ({ id, name: NAMES[id] ?? null }))
-            : ids.map((id) => ({ id, stage: CASE_STAGE[id] ?? 'In progress' })),
-        }),
+        all: async () => {
+          if (sql.includes('FROM scm.delivery_orders')) {
+            onTheWayReads.push(ids);
+            return { results: onTheWay };
+          }
+          return {
+            results: sql.includes('FROM users')
+              ? ids.map((id) => ({ id, name: NAMES[id] ?? null }))
+              : ids.map((id) => ({ id, stage: CASE_STAGE[id] ?? 'In progress' })),
+          };
+        },
       }),
     }),
   },
@@ -56,6 +64,7 @@ function app(who: Caller) {
       id: 9, name: 'Ops Mei',
       permissions: who.perms ?? [], permissions_set: new Set(who.perms ?? []),
       position_capabilities: who.capabilities ?? [],
+      ...(who.sales ? { position_name: 'Sales Executive', department_name: 'Sales' } : {}),
     } as unknown as Variables['houzsUser']);
     await next();
   });
@@ -77,8 +86,17 @@ const issue = (over: Record<string, unknown>) => ({
   ...over,
 });
 
+const unpressedRow = (id: string, over: Record<string, unknown> = {}) => ({
+  id, do_number: `HC-DO-${id}`, so_doc_no: `HC-SO-${id}`, debtor_name: 'Chong', status: 'LOADED', local_total_sen: 250000,
+  do_date: '2026-12-15', customer_delivery_date: '2026-12-17', amended_delivery_date: null, so_amended_delivery_date: null,
+  customer_state: 'Johor', customer_country: 'Malaysia', salesperson_id: 'rep-other',
+  driver: 'Driver Ali', plate: 'AAA1', own_lorry: false, transporter: 'Carrier One', ...over,
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
+  onTheWay = [];
+  onTheWayReads = [];
   tables = {
     acc_company_settings: [
       { company_id: CO_A, delivery_invoice_flow_enabled: true, delivery_invoice_flow_from: '2026-12-15' },
@@ -209,6 +227,42 @@ describe('GET / — the list Operation decides from', () => {
     const done = await (await call(OPS, '?state=done')).json() as { problems: Array<Record<string, unknown>> };
     expect(open.problems).toEqual([]);
     expect(done.problems[0]).toMatchObject({ caseId: 31, caseNo: 'ASSR/2612-001', caseStage: 'In progress' });
+  });
+});
+
+describe('GET / — deliveries whose day passed with nobody pressing Delivered', () => {
+  type Listed = { unpressed: Array<Record<string, unknown>> };
+  beforeEach(() => {
+    onTheWay = [unpressedRow('61'), unpressedRow('62', { customer_delivery_date: '2026-12-20' })];
+    tables.delivery_orders!.push(
+      { id: '61', company_id: CO_A, status: 'LOADED', do_number: 'HC-DO-61' },
+      { id: '62', company_id: CO_A, status: 'LOADED', do_number: 'HC-DO-62' },
+    );
+    tables.delivery_order_items = [
+      { id: 'di-61', delivery_order_id: '61', item_code: 'BED', qty: 1, unit_price_sen: 250000, discount_sen: 0 },
+      { id: 'di-62', delivery_order_id: '62', item_code: 'BED', qty: 1, unit_price_sen: 250000, discount_sen: 0 },
+    ];
+  });
+
+  it('to decide: the active company\'s, due since the flow started and before today', async () => {
+    const body = await (await call(OPS, '?state=open')).json() as Listed;
+    expect(onTheWayReads).toEqual([[String(CO_A), '2026-12-15']]);
+    expect(body.unpressed).toEqual([{
+      doId: '61', doNumber: 'HC-DO-61', soDocNo: 'HC-SO-61', customer: 'Chong', status: 'LOADED', dueDay: '2026-12-17',
+      amountSen: 250000, driver: 'Driver Ali', lorryPlate: 'AAA1', transporter: 'Carrier One', ownLorry: false,
+    }]);
+  });
+
+  it('a salesperson gets their own deliveries only', async () => {
+    tables.staff = [{ id: 'rep-me', user_id: 9 }];
+    expect((await (await call({ sales: true }, '?state=open')).json() as Listed).unpressed).toEqual([]);
+  });
+
+  it('decided, or a company whose flow is off: nothing is read', async () => {
+    expect((await (await call(OPS, '?state=done')).json() as Listed).unpressed).toEqual([]);
+    tables.acc_company_settings![0]!.delivery_invoice_flow_enabled = false;
+    expect((await (await call(OPS, '?state=open')).json() as Listed).unpressed).toEqual([]);
+    expect(onTheWayReads).toEqual([]);
   });
 });
 

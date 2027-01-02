@@ -157,6 +157,7 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
   const mayRaise = usePaymentRequests(false).data?.mayRaise ?? true;
   const labels = useEventLabels(r ? [r.project_id] : [], EVENTS_PATH);
   const files = usePaymentRequestFiles(id);
+  const filesRead = readStateOf(files);
   const upload = useUploadPaymentRequestFile();
   const remove = useDeletePaymentRequestFile();
   /* 补正式单 (item 3). */
@@ -297,7 +298,14 @@ function RequestDetailScreen({ id, onBack, onEdit, onBalance }: { id: string; on
 
       <div className="sc-sl"><span className="t">{refund ? "Files" : "The bill"}</span><span className="ln" /></div>
       {fileError && <div className="st-warn" role="alert">{fileError}</div>}
-      {(files.data?.files ?? []).length === 0 && (
+      {!files.data && filesRead.loading && <Note>Loading…</Note>}
+      {!files.data && !filesRead.loading && (
+        <Note>
+          <PhoneRetry text={refund ? "Couldn't load the files. Some may already be attached." : "Couldn't load the bill. One may already be attached."}
+            retrying={filesRead.retrying} onRetry={() => void files.refetch()} />
+        </Note>
+      )}
+      {files.data?.files.length === 0 && (
         <Note>{refund ? "No file — a refund request needs none." : r.parent_request_id ? `The bill is on ${r.family?.rootNo ?? "the first request"} — nothing to upload again.` : "No bill attached yet."}</Note>
       )}
       {(files.data?.files ?? []).map((f) => (

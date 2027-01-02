@@ -23,7 +23,6 @@ import {
   DERIVE_FLAG_SQL,
   FLAT_COUNTS_SQL,
   FLAT_OFFENDERS_SQL,
-  GUARD_COUNT_SQL,
   GUARD_LOG_SQL,
   GUARD_ROWS_SQL,
   SEAT_COUNTS_SQL,
@@ -54,6 +53,8 @@ async function resetFixture(s: Sql): Promise<void> {
     DROP TABLE IF EXISTS scm.master_price_history CASCADE;
     DROP TABLE IF EXISTS scm.app_config CASCADE;
     DROP TABLE IF EXISTS scm.mfg_products CASCADE;
+    DROP TABLE IF EXISTS scm.mfg_sales_order_items CASCADE;
+    CREATE TABLE scm.mfg_sales_order_items (company_id bigint NOT NULL, item_code text NOT NULL);
     CREATE TABLE scm.mfg_products (
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
       company_id bigint NOT NULL,
@@ -125,12 +126,9 @@ async function run(companyId = CO) {
   const flat = await sql.unsafe(FLAT_COUNTS_SQL, [companyId]);
   const flatOffenders = await sql.unsafe(FLAT_OFFENDERS_SQL, [companyId]);
   const [{ present }] = await sql.unsafe(GUARD_LOG_SQL);
-  const guard = present
-    ? { present, ...(await sql.unsafe(GUARD_COUNT_SQL, [companyId]))[0] }
-    : { present, rows: 0, newest: null };
-  const guardRows = present ? await sql.unsafe(GUARD_ROWS_SQL, [companyId]) : [];
+  const guard = { present, rows: present ? await sql.unsafe(GUARD_ROWS_SQL, [companyId]) : [] };
   const flags = await sql.unsafe(DERIVE_FLAG_SQL);
-  return { seat, seatOffenders, flat, flatOffenders, guard, guardRows, flags, ...verdict({ companyId, seat, flat, guard, flags }) };
+  return { seat, seatOffenders, flat, flatOffenders, guard, flags, ...verdict({ companyId, seat, flat, guard, flags }) };
 }
 
 describePg('the 2990 retail-price sentinel, against real Postgres', () => {
@@ -139,6 +137,7 @@ describePg('the 2990 retail-price sentinel, against real Postgres', () => {
     await resetFixture(sql);
   });
   afterAll(async () => {
+    await sql?.unsafe('DROP TABLE IF EXISTS scm.mfg_sales_order_items CASCADE');
     await sql?.end({ timeout: 5 });
   });
   beforeEach(async () => {
@@ -226,6 +225,27 @@ describePg('the 2990 retail-price sentinel, against real Postgres', () => {
     expect(r.ok).toBe(false);
   });
 
+  test('a deleted SKU is known only while it was never sold, and only up to the reviewed count', async () => {
+    await sql`INSERT INTO scm.master_price_history (company_id, item_code, field, new_value_sen)
+              VALUES (${CO}, 'OLD-1S', 'seat_height_selling:Flat|PRICE_1', 5000)`;
+    const unsold = await run();
+    expect([Number(unsold.seat.missing), Number(unsold.seat.sku_deleted)]).toEqual([0, 1]);
+    expect(unsold.seatOffenders.map((r) => r.kind)).toEqual(['sku deleted']);
+    expect(unsold.ok).toBe(true);
+
+    await sql`INSERT INTO scm.mfg_sales_order_items (company_id, item_code) VALUES (${OTHER}, 'OLD-1S')`;
+    expect((await run()).ok).toBe(true);
+    await sql`INSERT INTO scm.mfg_sales_order_items (company_id, item_code) VALUES (${CO}, 'OLD-1S')`;
+    const sold = await run();
+    expect([Number(sold.seat.missing), Number(sold.seat.sku_deleted)]).toEqual([1, 0]);
+    expect(sold.ok).toBe(false);
+    await sql`DELETE FROM scm.mfg_sales_order_items`;
+
+    await sql`DELETE FROM scm.mfg_products WHERE company_id = ${CO} AND code = 'PANTTI-1A'`;
+    const grown = await run();
+    expect(grown.alarms.join(' ')).toMatch(/known cases grew: 2 now, 1 reviewed/);
+  });
+
   test('the flat columns are watched: an unaudited pwp_price_sen edit alarms', async () => {
     await sql`UPDATE scm.mfg_products SET pwp_price_sen = 1 WHERE company_id = ${CO} AND code = 'FLAT-ONLY'`;
     const r = await run();
@@ -238,10 +258,27 @@ describePg('the 2990 retail-price sentinel, against real Postgres', () => {
     await sql`INSERT INTO scm.retail_price_guard_log (company_id, item_code, slots_carried_forward, slots_readded)
               VALUES (${CO}, 'BOOQIT-1A', 2, 1)`;
     const r = await run();
-    expect(Number(r.guard.rows)).toBe(1);
-    expect(r.guardRows).toHaveLength(1);
+    expect(r.guard.rows).toHaveLength(1);
     expect(r.alarms.join(' ')).toMatch(/had to put a retail price back/);
     expect(r.ok).toBe(false);
+  });
+
+  test('the six put-backs of 16 Dec 2026 are known; a seventh that day, or one later, is an alarm', async () => {
+    const putBack = (at: string, times: number) => sql`INSERT INTO scm.retail_price_guard_log (company_id, item_code, at, slots_readded)
+      SELECT ${CO}, 'BOOQIT-1A', ${at}::timestamptz, 1 FROM generate_series(1, ${times})`;
+    await putBack('2026-12-16 15:04:11+00', 6);
+    const old = await run();
+    expect(old.alarms).toEqual([]);
+    expect(old.notes.join(' ')).toMatch(/known, allowed: 6 \(limit 6\) selling price put-back/);
+
+    await putBack('2026-12-16 16:00:01+00', 1);
+    const later = await run();
+    expect(later.alarms).toHaveLength(1);
+    expect(later.alarms[0]).toMatch(/^1 new row\(s\).*had to put a retail price back/);
+
+    await sql`DELETE FROM scm.retail_price_guard_log WHERE at > '2026-12-16 16:00:00+00'`;
+    await putBack('2026-12-16 15:30:00+00', 1);
+    expect((await run()).alarms.join(' ')).toMatch(/known cases grew: 7 now, 6 reviewed/);
   });
 
   test('the guard log missing is a NOTE, so this runs before the migration lands', async () => {

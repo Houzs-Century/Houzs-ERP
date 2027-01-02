@@ -33,7 +33,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "service_cases.approve", resource: "Service Cases", verb: "manage", label: "Approve service cost", description: "Approve the quoted cost on an ASSR case (POST /api/assr/:id/approve)" },
   { key: "logs.read",     resource: "Activity Log", verb: "read", label: "View activity log", description: "See the system execution log" },
 
-  { key: "it.view", resource: "IT", verb: "read", label: "View IT pages", description: "See System Health and the other IT-only pages" },
+  { key: "it.view", resource: "IT", verb: "read", label: "View IT pages", description: "See the IT pages (Change History, AI Usage, OCR) and get the IT alarms" },
 
   { key: "fleet.read",  resource: "Fleet Maintenance", verb: "read",  label: "View Fleet Health",   description: "See the Fleet Health dashboard, lorry compliance vault and expiry reminders" },
   { key: "fleet.write", resource: "Fleet Maintenance", verb: "write", label: "Manage fleet vehicles", description: "Add and edit lorries, set out-of-service, and append compliance-document renewals" },
@@ -138,6 +138,7 @@ export const PERMISSIONS: PermissionDef[] = [
   { key: "scm.payment_voucher.cancel", resource: "Supply Chain", verb: "manage", label: "Cancel payment voucher",   description: "Cancel a Payment Voucher (reverses the GL entry + any PI settlement)" },
   { key: "scm.payment_voucher.check", resource: "Supply Chain", verb: "manage", label: "Check payment voucher", description: "The first of the two yeses (owner 2026-09-02): check a prepared Payment Voucher — checking locks it and reserves it against Daily Bank's available money; a checker may also reject back to draft" },
   { key: "scm.payment_voucher.approve", resource: "Supply Chain", verb: "manage", label: "Approve payment voucher", description: "The second yes: approve a checked Payment Voucher — approval posts the GL entry in the same breath; an approver may also reject back to draft" },
+  { key: "scm.connect_payment.close", resource: "Supply Chain", verb: "manage", label: "Work on customer payments from Houzs Connect", description: "See the customer payments Houzs Connect could not put on an order (Finance > To do), with the bank slip, and mark each one as already entered. The name is kept. Marking changes nothing in the books" },
   // 申请付款 (owner 2026-09-30, 4a: Event 的 rental 要还的要相关负责人 upload，然后我
   // finance 这里负责做 payment). The requester's half of a payment: who to pay, how
   // much, for which event, and the bill itself. Finance answers with a voucher

@@ -599,9 +599,6 @@
       "@typescript-eslint/no-explicit-any": 2,
       "@typescript-eslint/no-floating-promises": 1
     },
-    "src/pages/SystemHealth.tsx": {
-      "@typescript-eslint/no-unnecessary-condition": 1
-    },
     "src/pages/Team.tsx": {
       "@typescript-eslint/no-explicit-any": 22,
       "@typescript-eslint/no-floating-promises": 6,

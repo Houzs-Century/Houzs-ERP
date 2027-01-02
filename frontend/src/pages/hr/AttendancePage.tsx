@@ -1,3 +1,4 @@
+import { RefusedClockIns } from "./RefusedClockIns";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
@@ -11,6 +12,7 @@ import { punchOf, type PunchState } from "./attendanceToday";
 import { HR, useAttendance, useWorkingHours, type WorkDay } from "./hrApi";
 import { cellOf, monthBounds, pad2, type Cell } from "./attendanceMonth";
 import { AttendanceDayPunches } from "./AttendanceDayPunches";
+import { ClockRecordsHrRefused } from "./ClockRecordsHrRefused";
 import { AttendanceTransactions } from "./AttendanceTransactions";
 import { lateLabel, minutesLabel, parseShow } from "./attendanceTransactionRules";
 import { todayMY } from "../../../../shared/src/vendor/shared/format";
@@ -150,6 +152,7 @@ export function AttendancePage() {
         }
       />
       <div className="flex min-h-0 flex-1 flex-col gap-3 px-6 py-4">
+        {canManage && <RefusedClockIns />}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {STATUS.map((s) => {
             const list = todayRows.filter((r) => r.state === s.key);
@@ -167,6 +170,8 @@ export function AttendancePage() {
             );
           })}
         </div>
+
+        {canManage && <ClockRecordsHrRefused onOpenDay={(iso) => setParam({ view: "day", date: iso })} />}
 
         <div className="flex gap-1 self-start rounded-lg border border-border bg-surface p-0.5 text-[12px] font-semibold">
           <button type="button" aria-pressed={monthView} onClick={() => setParam({ view: "month" })} className={cx("rounded-md px-3 py-1", monthView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Month</button>

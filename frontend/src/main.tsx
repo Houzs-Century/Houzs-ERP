@@ -37,6 +37,7 @@ import { canonicalRedirectUrl } from "./lib/canonicalHost";
 import { appSurfaceForPath, useAppSurface } from "./routing/appSurface";
 
 void import("./lib/theme").then((m) => m.initTheme());
+void import("./components/systemUpgrade/start").then((m) => m.startSystemUpgrade());
 setPageTable({ StaffRoutes, chunks: () => import("./routing/pageChunks").then((m) => m.PAGE_CHUNKS) });
 
 // Canonical-domain guard (owner 2026-07: "我要全部看到 .houzscentury.com").
@@ -248,6 +249,7 @@ if (!canonicalTarget && readAuthToken() && appSurfaceForPath(window.location.pat
       void Promise.all([import("./mobile/calendarMonth"), primed])
         .then(([m, user]) => user && m.startCalendarEarly(user))
         .catch(headStartFailed);
+      void import("./mobile/ordersStart").then((m) => m.startOrders(primed)).catch(headStartFailed);
     }
   } else {
     preloadRouteChunks(window.location.pathname);

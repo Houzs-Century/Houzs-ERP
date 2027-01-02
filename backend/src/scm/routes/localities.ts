@@ -28,6 +28,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { supabaseAuth } from "../middleware/auth";
 import { canWriteScmConfig } from "../lib/houzs-perms";
+import { loadLocalitiesSql, localitiesBody } from "../lib/localities-sql";
 import type { Env, Variables } from "../env";
 
 export const localities = new Hono<{ Bindings: Env; Variables: Variables }>();
@@ -48,6 +49,13 @@ function etagMatches(header: string | undefined, etag: string): boolean {
 }
 
 localities.get("/", async (c) => {
+  const list = await loadLocalitiesSql(c.env, c.req.header("if-none-match") ?? null);
+  if (list) {
+    const headers = { "cache-control": "private, no-cache", etag: list.etag };
+    if (list.body === null) return c.body(null, 304, headers);
+    return c.body(list.body, 200, { ...headers, "content-type": "application/json; charset=UTF-8" });
+  }
+
   const sb = c.get("supabase");
   const PAGE = 1000;
   const MAX_ROWS = 50000;
@@ -87,17 +95,7 @@ localities.get("/", async (c) => {
     }
   }
 
-  const localitiesRows = data.map((r: Record<string, unknown>) => ({
-    id: r.id,
-    postcode: r.postcode,
-    city: r.city,
-    state: r.state,
-    stateCode: r.stateCode ?? r.state_code ?? "",
-    country: r.country ?? "Malaysia",
-    warehouseId: r.warehouseId ?? r.warehouse_id ?? null,
-  }));
-
-  const body = JSON.stringify({ localities: localitiesRows });
+  const body = localitiesBody(data);
   const etag = await bodyEtag(body);
   const validators = { "cache-control": "private, no-cache", etag };
   if (etagMatches(c.req.header("if-none-match"), etag)) return c.body(null, 304, validators);

@@ -44,6 +44,7 @@ describe("useUpdateMfgDeliveryOrderStatus carries proof of delivery", () => {
         podLng: 101.6869,
         podAccuracyM: 12,
         podLocatedAt: "2026-08-21T02:00:00.000Z",
+        deliveredOn: "2026-08-20",
       },
     });
 
@@ -59,6 +60,7 @@ describe("useUpdateMfgDeliveryOrderStatus carries proof of delivery", () => {
       podLng: 101.6869,
       podAccuracyM: 12,
       podLocatedAt: "2026-08-21T02:00:00.000Z",
+      deliveredOn: "2026-08-20",
     });
   });
 
@@ -68,13 +70,14 @@ describe("useUpdateMfgDeliveryOrderStatus carries proof of delivery", () => {
     await result.current.mutateAsync({
       id: "do-1",
       status: "DELIVERED",
-      evidence: { signatureData: "data:image/png;base64,SIGNED" },
+      evidence: { signatureData: "data:image/png;base64,SIGNED", deliveredOn: null },
     });
 
     await waitFor(() => expect(authedFetch).toHaveBeenCalled());
     expect(sentBody()).toEqual({
       status: "DELIVERED",
       signatureData: "data:image/png;base64,SIGNED",
+      deliveredOn: null,
     });
   });
 

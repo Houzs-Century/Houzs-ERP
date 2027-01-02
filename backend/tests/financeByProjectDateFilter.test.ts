@@ -99,8 +99,8 @@ describe("GET /finance/by-project — sales agrees with the project page", () =>
     // The thing tested for > 0 is the SUM of individual sales lines, and the
     // fallback is the lump box.
     expect(sql).toContain(
-      "l.category = 'sales' AND l.archived_at IS NULL THEN l.amount ELSE 0 END), 0) > 0 THEN",
+      "l.category = 'sales' AND l.archived_at IS NULL THEN CAST(l.amount AS DOUBLE PRECISION) ELSE 0 END), 0) > 0 THEN",
     );
-    expect(sql).toContain("ELSE COALESCE(MAX(pf.total_sales), 0) END AS sales");
+    expect(sql).toContain("ELSE COALESCE(MAX(CAST(pf.total_sales AS DOUBLE PRECISION)), 0) END AS sales");
   });
 });

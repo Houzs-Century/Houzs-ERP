@@ -25,7 +25,7 @@ const day = (v: unknown): string | null => (v == null || v === '' ? null : Strin
 const marks = (n: number) => Array.from({ length: n }, () => '?').join(', ');
 const FAIR_COLS = `p.id AS id, p.code AS code, p.name AS name, p.state AS state, p.venue AS venue,
                 p.start_date AS startdate, p.end_date AS enddate, p.brand AS brand,
-                (SELECT f.total_sales FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS totalsales`;
+                (SELECT CAST(f.total_sales AS DOUBLE PRECISION) FROM project_finance f WHERE f.project_id = p.id LIMIT 1) AS totalsales`;
 const LIVE_FAIR = `p.archived_at IS NULL AND lower(coalesce(p.status, '')) <> 'cancelled' AND ${notShowroomSql('p')}`;
 
 export type FairRow = Fair & { brand: string | null; totalSales: number | null };

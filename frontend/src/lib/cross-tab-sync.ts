@@ -3,7 +3,8 @@ import { hashKey, partialMatchKey, type Query, type QueryClient, type QueryKey }
 
 const CHANNEL = "houzs-scm-data-sync";
 
-/** keys absent = a legacy or unscoped write: the receiver re-reads everything. */
+/** keys absent = a legacy or unscoped write: the receiver re-reads everything on
+    screen, except what a screen claimed (claimCrossTabRefresh) and refreshes itself. */
 export type WriteMessage = { t: "changed"; keys?: QueryKey[] };
 
 let channel: BroadcastChannel | null = null;
@@ -93,9 +94,11 @@ export function mutationSettled(m: object): void {
 }
 
 
+/** "covered" = the write named these queries; "unscoped" = it did not say what it touched. */
+export type CrossTabRefreshReason = "covered" | "unscoped";
 export type CrossTabClaim = {
   owns: (q: Query) => boolean;
-  refresh: () => void;
+  refresh: (reason: CrossTabRefreshReason) => void;
 };
 
 const claims = new Set<CrossTabClaim>();
@@ -148,13 +151,20 @@ export function listenForWrites(
     return due;
   };
 
+  const applyAll = (refetchType: "active" | "none") => {
+    void remote(() => qc.invalidateQueries({ predicate: notOwned, refetchType }));
+    if (refetchType === "none") return;
+    const cached = qc.getQueryCache().getAll();
+    for (const c of [...claims]) if (cached.some((q) => c.owns(q))) c.refresh("unscoped");
+  };
+
   ch.onmessage = (e: MessageEvent) => {
     const keys = readKeys(e.data);
     if (keys === null) return;
     const hidden = isHidden();
     if (keys === "all") {
       if (hidden) missedAll = true;
-      void remote(() => qc.invalidateQueries({ refetchType: hidden ? "none" : "active" }));
+      applyAll(hidden ? "none" : "active");
       return;
     }
     if (hidden) {
@@ -162,17 +172,17 @@ export function listenForWrites(
       for (const c of apply(keys, "none")) missedClaims.add(c);
       return;
     }
-    for (const c of apply(keys, "active")) c.refresh();
+    for (const c of apply(keys, "active")) c.refresh("covered");
   };
 
   const onVisible = () => {
     if (isHidden()) return;
     if (missedAll) {
-      void remote(() => qc.invalidateQueries({ refetchType: "active" }));
+      applyAll("active");
     } else if (missedKeys.size > 0 || missedClaims.size > 0) {
       const due = apply([...missedKeys.values()], "active");
       for (const c of missedClaims) if (claims.has(c)) due.add(c);
-      for (const c of due) c.refresh();
+      for (const c of due) c.refresh("covered");
     }
     missedAll = false;
     missedKeys.clear();

@@ -20,7 +20,7 @@ export function parseDpRowKey(key: string): string | null {
   return DP_ROW_KEY_RE.exec(key)?.[1] ?? null;
 }
 
-const dpRowKey = (id: string): string => `DP:${id}`;
+export const dpRowKey = (id: string): string => `DP:${id}`;
 
 type DpMessageRow = {
   id: string; company_id: number | null; dp_no: string | null; job_type: string | null; status: string | null;
@@ -142,21 +142,27 @@ const propertyNote = (p: ChatTapInput['property']): string =>
 /** Record a customer's tap on a DP delivery: the log row, then the job's Delivery Message Status. A date
  *  the customer asks for stays a request; the job's own date is never written. */
 export async function recordDpChatTap(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult> {
-  const { docNo, event, companyId, note, property } = input;
-  const answers = propertyNote(property);
-  const logged = await logChatTap(sb, { ...input, note: [note, answers].filter(Boolean).join(' | ') || null });
+  const { docNo } = input;
+  const logged = await logDpChatTap(sb, input);
   if (logged.duplicate) return { docNo, ...logged, so_request: { written: false, reason: 'duplicate' } };
+  return { docNo, ...logged, so_request: await writeDpChatStatus(sb, input) };
+}
 
+export const logDpChatTap = (sb: AnySchemaClient, input: ChatTapInput): ReturnType<typeof logChatTap> =>
+  logChatTap(sb, { ...input, note: [input.note, propertyNote(input.property)].filter(Boolean).join(' | ') || null });
+
+export async function writeDpChatStatus(sb: AnySchemaClient, input: ChatTapInput): Promise<ChatTapResult['so_request']> {
+  const { docNo, event, companyId } = input;
   const status = CHAT_MESSAGE_STATUS[event];
   const id = parseDpRowKey(docNo);
-  if (!status || !id) return { docNo, ...logged, so_request: { written: false, reason: 'nothing_to_write' } };
+  if (!status || !id) return { written: false, reason: 'nothing_to_write' };
   const { error } = await scopeToCompanyIdOrOpen(
     sb.from('dp_orders')
       .update({ delivery_message_status: status, updated_at: new Date().toISOString() })
       .eq('id', id),
     companyId,
   );
-  return { docNo, ...logged, so_request: error ? { written: false, reason: error.message.slice(0, 160) } : { written: true } };
+  return error ? { written: false, reason: error.message.slice(0, 160) } : { written: true };
 }
 
 /** Put the customer's requested date and reason onto each open DP delivery row, in place. Best-effort: a

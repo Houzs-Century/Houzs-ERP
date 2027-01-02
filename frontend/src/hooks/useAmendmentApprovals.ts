@@ -169,7 +169,7 @@ export function useApprovalBadgeCounts(): Record<ApprovalBadgeSource, number> {
     "it-support-replies": enabled && itConnected,
     "fair-links-to-settle": enabled && can("scm.access"),
     "product-request-approvals": enabled && can("scm.product_request.approve"),
-    "finance-todo": enabled && (can("scm.payment_voucher.create") || can("scm.payment_voucher.post")),
+    "finance-todo": enabled && (can("scm.payment_voucher.create") || can("scm.payment_voucher.post") || can("scm.connect_payment.close")),
     /* Owner 2026-11-21: a customer email waiting on me (assigned to me, or in my
        own mailbox) shows on Mail Center. */
     "mail-waiting": enabled && can("mail_center.read"),

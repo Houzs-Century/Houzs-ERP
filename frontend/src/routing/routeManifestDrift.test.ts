@@ -143,7 +143,8 @@ describe("executable route contract", () => {
     // 206 since 2026-12-25: /my-requests, where the answer to a leave, punch or overtime request opens.
     // 207 since 2026-12-25: /overview, the home overview by its own address: "/" opens Sales Orders on a phone.
     // 208 since 2026-12-30: /scm/board-report, one finished month in A4 pages.
-    expect(STAFF_ROUTE_PATTERNS).toHaveLength(208);
+    // 209 since 2027-01-01: /change-history, the change list that stood on System Health.
+    expect(STAFF_ROUTE_PATTERNS).toHaveLength(209);
     expect(new Set(STAFF_ROUTE_PATTERNS).size).toBe(STAFF_ROUTE_PATTERNS.length);
     expect([...STAFF_ROUTE_PATTERNS].sort()).toEqual([...appPages].sort());
   });
@@ -164,7 +165,7 @@ describe("executable route contract", () => {
       .filter((path) => path !== "*");
     expect([...new Set(["/survey/:token", ...mountedPublic])].sort())
       .toEqual([...PUBLIC_ROUTE_PATTERNS].sort());
-    expect(ROUTE_CONTRACT).toHaveLength(219);
+    expect(ROUTE_CONTRACT).toHaveLength(220);
   });
 
   it("keeps every desktop nav destination on a live staff route", () => {

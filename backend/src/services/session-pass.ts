@@ -1,13 +1,13 @@
 import type { AuthUser } from './auth';
 import type { Env } from '../types';
 import { signSessionToken, verifySessionToken, type SessionClaims } from './session-token';
-import { passIsRevoked, sidFor } from './session-revocation';
+import { passIsStopped, sidFor } from './session-revocation';
 import type { PositionPolicyRow } from './positionPolicyRows';
 
 /** The claims shape this build mints and honours. Bump it whenever a field that
  *  decides authorization joins the pass: an older pass is then refused on the
  *  fast path and re-issued by the DB path, instead of authorizing with a hole. */
-export const SESSION_PASS_CLAIMS_VERSION = 6;
+export const SESSION_PASS_CLAIMS_VERSION = 7;
 
 /** 8 hours — one working day. A pass self-expires at the end of the day; the
  *  revocation list (stage 4) handles anything faster than that. Long enough
@@ -145,8 +145,8 @@ export function authUserFromPass(claims: SessionPassClaims): AuthUser {
 
 /**
  * The request-path entry point (stage 3): turn a signed pass into an AuthUser
- * with NO database read, or return null so the caller falls back to the DB
- * session path.
+ * with one small database read (passIsStopped), or return null so the caller
+ * falls back to the DB session path.
  *
  * Returns null on ANY doubt, and every one of these is a SAFE fall-through to
  * the authoritative DB path — which is exactly why the whole feature turns off
@@ -156,11 +156,11 @@ export function authUserFromPass(claims: SessionPassClaims): AuthUser {
  *   • bad / expired signature;
  *   • an older claims shape (SESSION_PASS_CLAIMS_VERSION) — re-minted by the
  *     DB path with the fields the old shape lacked;
- *   • the pass is on the revocation board (logged out, or the user's authz
- *     changed after it was issued).
+ *   • the session is gone or over, the member is not active, or their rights
+ *     changed after the pass was issued.
  * The caller (middleware/auth.ts) then runs the existing getUserBySession path,
- * so a revoked or unverifiable pass never grants access — it only ever SKIPS
- * the DB when it is genuinely valid and current.
+ * so a revoked or unverifiable pass never grants access — it only ever skips
+ * the full rights read when it is genuinely valid and current.
  */
 export async function tryPassAuth(
   env: unknown,
@@ -176,6 +176,15 @@ export async function tryPassAuth(
   if (claims.v !== SESSION_PASS_CLAIMS_VERSION) return null;
   if (!claims.sid || claims.sid !== (await sidFor(token))) return null;
   const iat = typeof claims.iat === 'number' ? claims.iat : 0;
-  if (await passIsRevoked(env as Env, claims.uid, claims.sid, iat)) return null;
+  const holder = {
+    uid: claims.uid,
+    sid: claims.sid,
+    iatMs: iat,
+    role_id: claims.role_id,
+    position_id: claims.position_id,
+    department_id: claims.department_id,
+    manager_id: claims.manager_id,
+  };
+  if (await passIsStopped(env as Env, token, holder, nowMs)) return null;
   return authUserFromPass(claims);
 }

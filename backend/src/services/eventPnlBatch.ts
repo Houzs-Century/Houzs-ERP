@@ -47,7 +47,7 @@ export async function pnlAndLinesForProjects(
   try {
     const [ledger, sales, books, so, rates] = await Promise.all([
       env.DB.prepare(
-        `SELECT id, project_id, kind, category, amount, auto_source
+        `SELECT id, project_id, kind, category, CAST(amount AS DOUBLE PRECISION) AS amount, auto_source
            FROM project_finance_lines WHERE archived_at IS NULL AND project_id IN (${marks})`,
       ).bind(...ids).all<LedgerRow>(),
       env.DB.prepare(

@@ -10,13 +10,14 @@ import { isPdfAttachment, openAssrAttachment } from "../lib/assrAttachmentOpen";
 import { UploadDropZone, clipboardFiles, useStrayFileDropGuard } from "../lib/uploadDropZone";
 import { loadThumbFirst } from "../lib/imagePipeline";
 import { useAuth } from "../auth/AuthContext";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { usePeopleNames } from "../hooks/peopleReads";
 import { isSalesStaff, isSalesNonDirector } from "../auth/salesAccess";
 import { capability } from "../auth/capabilities";
 import { MobileVirtualList } from "./MobileVirtualList";
 import { MobileMyCaseDetail } from "./MobileMyCaseDetail";
 import { SearchProgress } from "../components/SearchProgress";
-import { useSearchResultTransition } from "../hooks/useServerSearch";
+import { useDebouncedSearchTerm, useSearchResultTransition } from "../hooks/useServerSearch";
 import { useConfirm } from "../vendor/scm/components/ConfirmDialog";
 import { useNotify } from "../vendor/scm/components/NotifyDialog";
 import { useChoice } from "../vendor/scm/components/ChoiceDialog";
@@ -444,6 +445,7 @@ function CaseList({
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
+        {can("service_cases.write") && <KeptAnswersPanel kind="cases" className="mb-3" />}
         {listRead.loading && <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "26px 0" }}>Loading…</div>}
         {listRead.failed && <div style={{ textAlign: "center", fontSize: 12, padding: "26px 0" }}><PhoneRetry text="Couldn't load service cases." retrying={listRead.retrying} onRetry={listRead.retry} /></div>}
         {!listRead.loading && !listRead.failed && (
@@ -2748,24 +2750,25 @@ function MobileSupplierPick({ c, onChanged, notify, disabled }: { c: Any; onChan
   const source = String(get(c, "creditorSource", "creditor_source") ?? "");
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const [results, setResults] = useState<Any[]>([]);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [newCode, setNewCode] = useState("");
 
-  useEffect(() => {
-    if (!open || adding) return;
-    const h = setTimeout(async () => {
-      try {
-        const res = await api.get<{ results: Any[] }>(`/api/assr/creditors/search?q=${encodeURIComponent(q.trim())}`);
-        setResults(res.results ?? []);
-      } catch {
-        setResults([]);
-      }
-    }, 250);
-    return () => clearTimeout(h);
-  }, [q, open, adding]);
+  const { requestTerm, isDebouncing } = useDebouncedSearchTerm(q, 250);
+  const term = requestTerm.trim();
+  const search = useQuery({
+    queryKey: ["mobile-assr-creditor-search", term],
+    enabled: open && !adding,
+    staleTime: 0,
+    networkMode: "always",
+    queryFn: ({ signal }) => api.get<{ results?: Any[] }>(`/api/assr/creditors/search?q=${encodeURIComponent(term)}`, { signal }),
+  });
+  const searchRead = readStateOf(search);
+  const searchFailed = !isDebouncing && searchRead.failed;
+  const searching = isDebouncing || (search.isFetching && !searchFailed);
+  const found = searching || searchFailed ? undefined : search.data;
+  const results = found?.results ?? [];
 
   if (isSalesStaff(user)) return null;
 
@@ -2839,11 +2842,17 @@ function MobileSupplierPick({ c, onChanged, notify, disabled }: { c: Any; onChan
                     <div className="money" style={{ fontSize: 10, color: GREY }}>{String(get(r, "creditor_code"))}</div>
                   </button>
                 ))}
-                {!results.length && <div style={{ fontSize: 11, color: GREY, padding: "8px 2px" }}>No suppliers match.</div>}
+                {found && !results.length && <div style={{ fontSize: 11, color: GREY, padding: "8px 2px" }}>No suppliers match.</div>}
+                {searching && <div style={{ fontSize: 11, color: GREY, padding: "8px 2px" }}>Searching…</div>}
               </div>
+              {searchFailed && (
+                <div style={{ fontSize: 12.5, lineHeight: 1.5 }}>
+                  <PhoneRetry text="Couldn't search the suppliers. This one may already be listed." retrying={searchRead.retrying} onRetry={searchRead.retry} />
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-                <button onClick={() => setAdding(true)} style={{ border: "none", background: "none", color: TEAL, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}>+ New supplier</button>
-                {code ? <button disabled={busy} onClick={() => assign(null)} style={{ border: "none", background: "none", color: GREY, fontSize: 11, cursor: "pointer", padding: 0 }}>Unlink</button> : null}
+                {found && <button onClick={() => setAdding(true)} style={{ border: "none", background: "none", color: TEAL, fontSize: 11, fontWeight: 700, cursor: "pointer", padding: 0 }}>+ New supplier</button>}
+                {code ? <button disabled={busy} onClick={() => assign(null)} style={{ border: "none", background: "none", color: GREY, fontSize: 11, cursor: "pointer", padding: 0, marginLeft: "auto" }}>Unlink</button> : null}
               </div>
             </>
           ) : (

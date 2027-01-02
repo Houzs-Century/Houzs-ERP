@@ -1,7 +1,8 @@
 # Nightly database backup: setup and restore
 
 **What this is.** Every night at 03:00 Malaysia time a GitHub job copies the
-whole Houzs ERP database (every sales order, delivery, stock and money record),
+whole Houzs ERP database (every sales order, delivery, stock and money record,
+and the Houzs Connect data kept beside it),
 locks it with a key only the owner holds, and puts the locked copy in a private
 Cloudflare R2 storage bucket that is used for nothing else. Thirty nights are
 kept. If the database is ever lost or damaged, last night's copy can be put
@@ -15,8 +16,13 @@ GitHub machine before it is sent anywhere. Someone who stole the R2 password
 would get only scrambled bytes; opening a copy needs the owner's private key,
 which never leaves the owner.
 
-**Until setup is done, the job does nothing.** It logs one line,
-`backup not configured: <names> missing`, and finishes green. Nothing is read.
+**Until setup is done, there is no backup, and the system says so.** While any
+of the settings of Part 1 is missing, the job copies nothing and the nightly
+run FAILS with one line: "the nightly backup is not set up, so no copy of the
+database was stored". IT Support (System health) shows "Nightly copy of the database" in
+red ("Not set up. No copy is stored"), and the report to the IT Hub carries it
+as a critical check. A run started by hand only reports it. Once all settings
+are there, a night that fails or stores nothing is red in the same way.
 
 The job: `.github/workflows/nightly-db-backup.yml`. The check that stops
 anyone removing the lock: `scripts/check-workflow-dump-artifacts.mjs`.
@@ -142,7 +148,7 @@ openssl pkeyutl -decrypt -inkey ~/houzs-backup-key/houzs-backup-private.pem \
   -in "$N.key.enc" -out data.key
 openssl enc -d -aes-256-cbc -pbkdf2 -pass file:data.key -in "$N.tgz.enc" | tar xz
 rm data.key
-ls backup/     # houzs-erp-<stamp>.dump  and  extensions.txt
+ls backup/     # houzs-erp-<stamp>.dump, extensions.txt and manifest.tsv
 ```
 
 The unlocked `backup/` folder is the real database, customers and money
@@ -181,10 +187,12 @@ runs on Supabase, which has those roles and extensions; plain Postgres does
 not. A few errors about Supabase-only extensions are expected and harmless for
 checking the data.
 
-Check it, for example:
+Check it. `manifest.tsv` holds the row count every table had at the moment the
+copy was taken. The drill script does Step 3 and that comparison in one go,
+into an EMPTY scratch database, and fails on any table that differs:
 
 ```sh
-psql "$L/restore" -c "select count(*) from scm.mfg_sales_orders"
+DRILL_DATABASE_URL="$L/restore" scripts/backup-restore-drill.sh backup
 ```
 
 ### Step 4. Putting it back into production
@@ -197,11 +205,33 @@ Supabase account itself is lost.
 
 ---
 
+## Part 3 — the monthly restore drill
+
+`.github/workflows/restore-drill.yml` runs on the 1st of every month (and by
+hand): it takes the newest copy in the bucket, unlocks it, restores it into a
+scratch Postgres 17 that exists only for that run, and compares every table's
+row count with `manifest.tsv`. It fails when a table differs, when the bucket
+is empty, when the newest copy is more than 3 days old, or when it is not set
+up. The log shows table names and how many differ, never a row or a count.
+
+One more secret, read by that job only:
+
+| secret name | value |
+| --- | --- |
+| `BACKUP_PRIVKEY` | `base64 < ~/houzs-backup-key/houzs-backup-private.pem \| tr -d '\n'` |
+
+This is a trade: the drill cannot open a copy without the private key, so the
+key then also lives in GitHub, where anyone who can change a workflow on
+`main` could read it. Without this secret the nightly copy still works and
+only the drill fails. Keep the offline copies of the key either way.
+
+---
+
 ## What this backup does and does not cover
 
-- **Covers:** the two schemas the app owns, `public` and `scm` — all ERP data.
-  Same scope as `local-dev-snapshot.yml`, whose dump was 209,540,992 bytes on
-  2026-10-16 (run 38923168411).
+- **Covers:** the three schemas the app owns: `public` and `scm` (all ERP
+  data) and `connect` (Houzs Connect, the WhatsApp system, in the same
+  database).
 - **Does not cover:** Supabase's own internal schemas (`auth`, `storage`),
   and uploaded FILES (photos, PDFs) — those live in the app's R2 file bucket,
   not in the database.

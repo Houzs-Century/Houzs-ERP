@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DO_ITEMS, DO_JOBS, SO_LINES, isRealDate, parseIncoming, stockOf, toItem, toJob } from "./deliveries";
+import { DO_ITEMS, DO_JOBS, SO_LINES, parseIncoming, stockOf, toItem, toJob } from "./deliveries";
 
 const row = (over: Record<string, unknown> = {}) => ({
   key: "do-1", so_doc_no: "SO-1", do_number: "DO-1", debtor_name: "Tan", address1: "1 Jalan A", address2: null, city: "Klang",
@@ -41,12 +41,6 @@ describe("3PL deliveries", () => {
     expect(item.qty).toBe(2);
     expect(item.poEta).toBe("2026-12-22");
     expect(item.incoming).toHaveLength(3);
-  });
-
-  it("accepts only real calendar dates", () => {
-    expect(isRealDate("2026-12-31")).toBe(true);
-    expect(isRealDate("2026-02-30")).toBe(false);
-    expect(isRealDate("31/12/2026")).toBe(false);
   });
 
   it("binds the 3PL's own company on every statement and reads no price or cost", () => {

@@ -5,6 +5,8 @@
  *  - as the DEVICE itself afterwards (X-POS-Device token minted at Prepare),
  *    for /api/pos-device/*.
  * Every call has a timeout so a captive-portal hotspot cannot hang the app. */
+import { noteAnswer } from "./maintenance";
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: unknown) {
     super(message);
@@ -35,6 +37,7 @@ async function call<T>(path: string, init: RequestInit & { headers?: Record<stri
   if (saves) writing += 1;
   try {
     const res = await fetch(path, { ...init, signal: ctl.signal, headers: { Accept: "application/json", ...(init.body ? { "Content-Type": "application/json" } : {}), ...init.headers } });
+    noteAnswer(res);
     const text = await res.text();
     let body: unknown = null;
     try {

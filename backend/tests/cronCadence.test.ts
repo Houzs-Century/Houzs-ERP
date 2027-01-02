@@ -79,6 +79,14 @@ describe('schedule A: MRP cadence', () => {
   });
 });
 
+describe('the deploy watchdog is started by the worker itself', () => {
+  it('on every 15-minute tick, day and night', async () => {
+    const day = quarterHours('2026-12-06T00:00:00Z', 96);
+    expect(await ticksStarting('deploy-watchdog', day)).toEqual(day);
+    expect(JOB_CADENCE_MIN['deploy-watchdog']).toBe(15);
+  });
+});
+
 describe('the Procurement Overview is rebuilt once an hour, day and night', () => {
   it('starts 24 times on a weekday and on a Sunday, on the :00 tick', async () => {
     for (const day of ['2026-12-02', '2026-12-06']) {

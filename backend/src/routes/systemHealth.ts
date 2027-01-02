@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
 import { requirePermission, requireItPages } from "../middleware/auth";
-import { isOwnTrailRow, ownEventSql, ownTrailOr, seesAllHistory, trailOwnerOf } from "../services/own-history";
+import { isOwnTrailRow, ownEventSql, ownTrailOr, seesAllHistory, SENSITIVE_ACTIONS, trailOwnerOf } from "../services/own-history";
 import { isSupabaseConfigured, getSupabaseService } from "../db/supabase";
 import { reconcileLedger } from "../scm/lib/reconcile-ledger";
 import { PAGE as PAGINATE_ALL_PAGE } from "../scm/lib/paginate-all";
@@ -27,9 +27,6 @@ app.route("/", systemHealthServices);
 app.route("/", systemHealthDatabase);
 app.route("/", systemHealthJobs);
 app.route("/", systemHealthPerf);
-
-const SENSITIVE_SQL =
-  "(action LIKE 'user.disable%' OR action LIKE 'user.delete%' OR action LIKE 'user.reset_password%' OR action LIKE 'role.%' OR action LIKE 'user.totp%' OR action = 'finance.update')";
 
 const RANGE_MS: Record<string, number> = {
   "24h": 24 * 60 * 60 * 1000,
@@ -166,7 +163,7 @@ app.get("/live", async (c) => {
         .first<{ c: number }>();
       counts.audit_7d = Number(a7?.c ?? 0);
       const sens = await c.env.DB.prepare(
-        `SELECT COUNT(*) AS c FROM audit_events WHERE created_at >= ? AND ${SENSITIVE_SQL}`,
+        `SELECT COUNT(*) AS c FROM audit_events WHERE created_at >= ? AND ${SENSITIVE_ACTIONS}`,
       )
         .bind(iso24)
         .first<{ c: number }>();
@@ -400,7 +397,7 @@ app.get("/audit-feed", async (c) => {
   const sensitiveOnly = c.req.query("sensitive") === "1";
   const user = c.get("user");
   const all = seesAllHistory(user);
-  const filterSql = (sensitiveOnly ? ` AND ${SENSITIVE_SQL}` : "") + (all ? "" : ` AND ${ownEventSql("")}`);
+  const filterSql = (sensitiveOnly ? ` AND ${SENSITIVE_ACTIONS}` : "") + (all ? "" : ` AND ${ownEventSql("")}`);
   const own = all ? [] : [user.id];
 
   try {

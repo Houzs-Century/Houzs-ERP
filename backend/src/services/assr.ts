@@ -4,7 +4,8 @@ import { slaHoursFor, slaHoursForPriority } from "./assrSla";
 import { listSupplierReturns } from "./assrSupplierReturns";
 import { listReturnDos } from "./assrReturnDos";
 export { slaHoursFor, slaHoursForPriority };
-import { todayMyt } from "../scm/lib/my-time";
+import { mytDateOf, todayMyt } from "../scm/lib/my-time";
+import { arrivedAt } from "../lib/kept-arrival";
 import { BASE_COMPANY_CODE, MIRRORED_COMPANY_CODE, docPrefixForCode } from "../scm/lib/companyScope";
 import { claimFromCounter, yymmFor } from "./documentRefs";
 import { assrOpenStageSql } from "./assrStages";
@@ -302,7 +303,8 @@ export async function createAssrCase(
     address3: context?.InvAddr3, address4: context?.InvAddr4, postcode: null, city: null, customer_state: null });
 
   let assrNo = await nextAssrNumber(env);
-  const today = todayMyt();
+  const arrived = arrivedAt(env);
+  const today = mytDateOf(arrived);
   const complainedDate = /^\d{4}-\d{2}-\d{2}$/.test(String(input.complained_date ?? ""))
     ? String(input.complained_date)
     : today;
@@ -310,7 +312,7 @@ export async function createAssrCase(
 
   const prioritySlug = input.priority ?? "normal";
   const slaHours = await slaHoursForPriority(env, prioritySlug);
-  const deadlineAt = new Date(Date.now() + slaHours * 3600 * 1000).toISOString();
+  const deadlineAt = new Date(arrived.getTime() + slaHours * 3600 * 1000).toISOString();
 
   let defaultAssigneeId: number | null = null;
   let defaultAssignee2Id: number | null = null;
@@ -338,7 +340,7 @@ export async function createAssrCase(
   const initialStage: Stage = "pending_review";
   const initialTargetDays = await lookupStageTargetDays(env, initialStage, prioritySlug);
   const activeProfileId = await getActiveLeadTimeProfileId(env);
-  const nowIso = new Date().toISOString();
+  const nowIso = arrived.toISOString();
 
   const companyId = await resolveCaseCompanyId(env, soCompanyId ?? input.company_id);
   const companyCol = companyId != null ? ", company_id" : "";

@@ -1,7 +1,7 @@
 import { hasPermission, hasPermissionLiterally } from "./permissions";
 
 /**
- * Who may open the IT pages (System Health, AI usage): holders of `it.view`.
+ * Who may open the IT pages (Change History, AI Usage, OCR): holders of `it.view`.
  *
  * DEV-35 testing switch: while it is false the `*` wildcard does NOT pass, so
  * Owner and Super Admin (system roles, uneditable, always `*`) do not see the

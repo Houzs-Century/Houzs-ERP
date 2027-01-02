@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { brandingToneForCategory, type BrandTone } from "../lib/brandingTone";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
@@ -24,8 +25,8 @@ import { useEnrichedSoListRows } from "../vendor/scm/lib/sales-order-queries";
 import { MrpAsOf } from "../components/MrpAsOf";
 import { identityStorageKey } from "../lib/storageIdentity";
 import { useDebouncedSearchTerm, useSearchResultTransition } from "../hooks/useServerSearch";
-import { appendSoListFilterParams, useSoListFilters } from "../vendor/scm/lib/so-list-filter-state";
-import { soDatePresetRange, soTodayYmd } from "../vendor/shared/so-list-filter-model";
+import { useSoListFilters } from "../vendor/scm/lib/so-list-filter-state";
+import { ordersListQuery, type Range, type SoRow } from "./ordersList";
 import { MobileSoFilterSheet } from "./MobileSoFilterSheet";
 import { shownDeliveryDate, splitDeliveryDates } from "../vendor/scm/lib/shown-delivery-date";
 import { todayMyt } from "../vendor/scm/lib/dates";
@@ -35,34 +36,6 @@ import { SoCardCustomerLine, SoCardHeadlineStrip, SoCardPaymentRow, SoCardPlanni
 import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../vendor/scm/lib/deliver-before";
 import { MobileDeliverBefore } from "./MobileDeliverBefore";
 import "./mobile.css";
-
-type SoRow = {
-  doc_no: string; debtor_name: string | null; status: string | null;
-  sales_location: string | null; warehouse_name: string | null;
-  customer_state: string | null; ref: string | null; po_doc_no: string | null;
-  customer_so_no: string | null;
-  branding: string | null; first_item_branding: string | null;
-  first_item_category: string | null;
-  customer_delivery_date: string | null; amended_delivery_date?: string | null; processing_date: string | null;
-  customer_deliver_by_date?: string | null;
-  so_date: string | null; created_at: string | null;
-  local_total_sen: number | null; total_revenue_sen: number | null; paid_total_sen: number | null;
-  balance_sen: number | null; balance_sen_live: number | null;
-  planning_state: string | null;
-  shipped_qty?: number | null;
-  card_facts?: SoCardFacts | null;
-  is_fully_ready: boolean | null; is_main_ready: boolean | null; ready_categories: string[] | null;
-  /* Union of per-line source-PO chips (owner 2026-08-02) — the mobile twin of
-     the desktop list's PO No. column: shipped consumed batches ∪ READY
-     projections, from the ONE shared resolver. `converted_po_nos` (the POs
-     this SO's lines were raised INTO) rides alongside since 2026-08-11 and
-     renders as muted provenance chips — without it the card showed nothing at
-     all for a CONFIRMED, not-yet-shipped order that HAS a purchase order.
-     Both surfaces derive the split from lib/soPoChips. */
-  source_po_union?: string[] | null;
-  converted_po_nos?: string[] | null;
-  source_po_adj?: boolean;
-};
 
 const dm = (d: string | null | undefined) => formatDate(d);
 const total = (r: SoRow) => r.local_total_sen ?? r.total_revenue_sen ?? 0;
@@ -118,21 +91,11 @@ const jobTsMs = (s: string | null | undefined): number => {
   return Number.isNaN(t) ? 0 : t;
 };
 
-type Range = "all" | "this-month" | "last-month" | "next-month" | "this-year";
 const RANGES: [Range, string][] = [
   ["all", "All"], ["this-month", "This month"], ["last-month", "Last month"],
   ["next-month", "Next month"], ["this-year", "This year"],
 ];
-const PAGE_SIZE = 30;
 const CLEAR_BTN = { width: "auto", height: 44, margin: "12px auto 0", padding: "0 22px", fontSize: 13.5 };
-/* The same windows the desktop SO filter uses, counted from today in Malaysia —
-   not the phone's own clock and zone (owner 2026-11-09). */
-function rangeToDates(range: Range): { from?: string; to?: string } {
-  if (range === "all") return {};
-  const today = soTodayYmd(new Date());
-  if (range === "this-year") return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` };
-  return soDatePresetRange(range === "this-month" ? "this_month" : range === "last-month" ? "last_month" : "next_month", today);
-}
 
 type StatusFilter =
   | "all" | "draft" | "confirmed" | "in_production" | "ready_to_ship"
@@ -151,9 +114,6 @@ const STATUS_FILTERS: { key: StatusFilter; label: string }[] = [
   { key: "on_hold", label: "On Hold" },
   { key: "cancelled", label: "Cancelled" },
 ];
-function statusToParam(s: StatusFilter): string | null {
-  return s === "all" ? null : s.toUpperCase();
-}
 
 /** Sales Orders list — 1:1 with the owner's mobile prototype (`#so-list`), wired
  *  to the same /api/scm/mfg-sales-orders the desktop uses (row-scoped +
@@ -169,7 +129,6 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
   const canNewCase = !!onNewCase && quickActionAccess(user, can, pageAccess).canNewCase;
   const soFilters = useSoListFilters();
   const status = soFilters.status as StatusFilter;
-  const filterKey = soFilters.filters.map((r) => `${r.field}:${r.op}:${r.value}`).join("|");
   const [range, setRange] = useState<Range>("all");
   const [filterOpen, setFilterOpen] = useState(false);
 
@@ -182,33 +141,11 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
-  const buildParams = (page: number): string => {
-    const p = new URLSearchParams();
-    p.set("page", String(page));
-    p.set("pageSize", String(PAGE_SIZE));
-    p.set("sort", "so_date:desc");
-    p.set("lines", "0");
-    const st = statusToParam(status); if (st) p.set("status", st);
-    const { from, to } = rangeToDates(range);
-    if (from) p.set("from", from);
-    if (to) p.set("to", to);
-    if (debouncedQ) p.set("q", debouncedQ);
-    appendSoListFilterParams(p, soFilters.filters);
-    return p.toString();
-  };
-  type SoListPage = { salesOrders?: SoRow[]; total?: number; page?: number; pageSize?: number; statusCounts?: Record<string, number>; aggregates?: { revenueSen: number; outstandingSen: number; paidSen: number } };
   const {
     data, dataUpdatedAt, isLoading, isFetching, isPlaceholderData, error, refetch,
     fetchNextPage, hasNextPage, isFetchingNextPage,
   } = useInfiniteQuery({
-    queryKey: ["mobile-so-list-paged", status, range, debouncedQ, filterKey],
-    queryFn: ({ pageParam, signal }) => authedFetch<SoListPage>(`/mfg-sales-orders?${buildParams(pageParam)}`, { signal }),
-    initialPageParam: 0,
-    getNextPageParam: (last, pages) => {
-      const loaded = pages.reduce((n, p) => n + (p.salesOrders?.length ?? 0), 0);
-      return loaded < (last.total ?? 0) ? pages.length : undefined;
-    },
-    staleTime: 30_000,
+    ...ordersListQuery({ status, range, q: debouncedQ, filters: soFilters.filters }),
     placeholderData: (prev) => prev,
   });
   const searchTransition = useSearchResultTransition({
@@ -440,6 +377,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
+        <KeptAnswersPanel kind="orders" className="mb-3" />
         {!listLoading && !error && (
           <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 11.5, color: "var(--mut)", margin: "0 2px 11px" }}>
             <span><b style={{ color: "var(--ink)" }}>{totalCount}</b> orders</span>

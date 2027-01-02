@@ -57,7 +57,10 @@ import { QUESTION_RETENTION_DAYS } from "./services/mcp-wrong-answer";
 import meetings, { publicMeetings } from "./routes/meetings";
 import { MEETINGS_DIRECTORY_JOB, pushMeetingsDirectory } from "./services/meetingsDirectory";
 import { sendAiUsageToHub } from "./services/aiUsageHub";
+import { recordDatabaseMemory } from "./services/databaseMemory";
 import { HEALTH_HUB_JOB, sendHealthReportToHub } from "./services/healthHub";
+import { refreshHealthKept } from "./services/healthKept";
+import { watchItHub } from "./services/itHubWatch";
 import { runPushFleetReminders } from "./services/pushFleetReminders";
 import presence from "./routes/presence";
 import projects from "./routes/projects";
@@ -139,6 +142,10 @@ import { applyDueUpgradePrices } from "./scm/lib/upgrade-prices";
 import { pushVenturePortalAttendance } from "./scm/lib/venture-portal-attendance";
 import { pushVenturePortalCommission } from "./scm/lib/venture-portal-commission";
 import { pushVenturePortalRetail } from "./scm/lib/venture-portal-retail";
+import { pushVenturePortalDeliveryPhotos } from "./scm/lib/venture-portal-delivery-photos";
+import { vpPushOrThrow } from "./scm/lib/vp-push-verdict";
+import { retryConnectSignals } from "./services/connectSignalRetry";
+import { readGithubChecks } from "./services/githubChecks";
 import { venturePortalKick } from "./scm/lib/venture-portal-kick";
 import { reconcilePendingFairs } from "./scm/lib/fair-reconcile";
 import { claimReportedOrders } from "./scm/lib/fair-claim";
@@ -185,6 +192,7 @@ import { backfillOutboundMessageIds } from "./lib/mail-threading";
 import { DELIVERY_REFRESH_LIMIT, refreshOutboundDelivery } from "./lib/mail-delivery";
 import { pollVelocity } from "./scm/lib/velocity-poll";
 import { pollItrack } from "./scm/lib/itrack-poll";
+import { triggerDeployWatchdog } from "./lib/github-workflow";
 import { triggerMailSync } from "./lib/mail-sync-trigger";
 import { alertStaleMailSync } from "./lib/mail-sync-state";
 import { runMailAckEscalation } from "./lib/mail-acks";
@@ -222,6 +230,11 @@ import { jobTracker, markStaleJobRuns, purgeOldJobRuns } from "./services/jobRun
 import { pruneFailedLogins } from "./services/failedLogins";
 import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 import { healthDb } from "./services/healthDb";
+import { systemUpgradeGate, UPGRADE_HEADER } from "./lib/system-upgrade-gate";
+import { timersPaused } from "./lib/system-upgrade";
+import { putBackHeldAnswers } from "./services/heldAnswers";
+import systemUpgradeItems from "./routes/systemUpgradeItems";
+import keptServiceCalls from "./routes/keptServiceCalls";
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -265,7 +278,7 @@ function corsOriginAllowed(origin: string | undefined | null): string | undefine
    browser hides is a renewal that silently never happens. It carries no secret:
    the pass is signed, token-bound and revocable, and the client already holds it.
    docs/bugs/0593-*. */
-app.use("*", cors({ origin: corsOriginAllowed, exposeHeaders: ["X-Request-Id", "X-Company-Code", "X-Session-Pass", "Server-Timing"] }));
+app.use("*", cors({ origin: corsOriginAllowed, exposeHeaders: ["X-Request-Id", "X-Company-Code", "X-Session-Pass", "Server-Timing", UPGRADE_HEADER] }));
 
 app.use(
   "*",
@@ -430,6 +443,8 @@ setFleetDayDispatch((c, req) => {
   return Promise.resolve(app.fetch(req, c.env, ctx));
 });
 
+app.route("/api/system-upgrade/service-calls", keptServiceCalls);
+app.route("/api/system-upgrade", systemUpgradeItems);
 app.route("/api/push", pushDevices);
 app.route("/api/it-support", itSupport);
 app.use("/api/mcp-admin/*", noticeDecided);
@@ -577,18 +592,51 @@ app.onError((err, c) => {
   return res;
 });
 
+const QUEUE_WAIT_SECONDS = 300;
+async function putQueueOff(batch: MessageBatch<ScanQueueMessage>, env: Env): Promise<void> {
+  for (const msg of batch.messages) {
+    try {
+      if (!env.SCAN_QUEUE) throw new Error("no queue");
+      await env.SCAN_QUEUE.send(msg.body, { delaySeconds: QUEUE_WAIT_SECONDS });
+      msg.ack();
+    } catch {
+      msg.retry({ delaySeconds: QUEUE_WAIT_SECONDS });
+    }
+  }
+}
+
+async function putAnswersBack(env: Env, ctx: ExecutionContext): Promise<void> {
+  try {
+    const r = await putBackHeldAnswers(env, async (request, own) => app.fetch(request, own, ctx));
+    if (r.finished || r.waiting || r.failed) console.log(`[cron held-answers] finished=${r.finished} waiting=${r.waiting} failed=${r.failed}`);
+  } catch (e) {
+    console.error("[cron held-answers]", e instanceof Error ? e.message : e);
+  }
+}
+
+const STAGING_ONLY_CRON = "*/2 * * * *";
+
 setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
 
 export default {
-  fetch: (request: Request, env: Env, ctx: ExecutionContext) => {
+  fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
     watchOutsideCalls(env);
-    return app.fetch(request, withStagingFiles(env), ctx);
+    const own = withStagingFiles(env);
+    return (await systemUpgradeGate(request, own, (work) => ctx.waitUntil(work), corsOriginAllowed)) ?? app.fetch(request, own, ctx);
   },
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
+    if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
+      console.log(`[system-upgrade] timer ${event.cron} skipped: the system is under maintenance`);
+      return;
+    }
+    if (event.cron === STAGING_ONLY_CRON) {
+      await putAnswersBack(env, ctx);
+      return;
+    }
     const track = jobTracker(env);
     if (event.cron === "* * * * *") {
       ctx.waitUntil(
@@ -598,9 +646,14 @@ export default {
           })
           .catch((e) => console.error("[cron itrack]", e instanceof Error ? e.message : e))
       );
+      ctx.waitUntil(
+        recordDatabaseMemory(env, event.scheduledTime)
+          .catch((e) => console.error("[cron database-memory]", e instanceof Error ? e.message : e))
+      );
       return;
     }
     if (event.cron === "*/5 * * * *") {
+      ctx.waitUntil(putAnswersBack(env, ctx));
       ctx.waitUntil(
         track("keepwarm", () => env.DB.prepare("SELECT 1 AS ok").first()).catch((e) => console.error("[cron keepwarm]", e))
       );
@@ -642,9 +695,14 @@ export default {
         track("health-hub", () => sendHealthReportToHub(env, event.scheduledTime))
           .then((r) => { if (r.sent && !r.ok) console.log(`[cron ${HEALTH_HUB_JOB}] sent, health is not ok`); })
           .catch((e) => console.error(`[cron ${HEALTH_HUB_JOB}]`, e))
+          .then(() => refreshHealthKept(env, event.scheduledTime))
+          .catch((e) => console.error("[cron health-kept]", e))
       );
       ctx.waitUntil(
-        pollVelocity(env)
+        track("it-hub-watch", () => watchItHub(env)).catch((e) => console.error("[cron it-hub-watch]", e))
+      );
+      ctx.waitUntil(
+        track("gps-velocity", () => pollVelocity(env))
           .then((r) => {
             if (!r.skipped) console.log(`[cron velocity] ${JSON.stringify(r)}`);
           })
@@ -666,6 +724,40 @@ export default {
             .then((r) => console.log(`[cron so-pull] ${r.message}`))
             .catch((e) => console.error("[cron so-pull]", e))
         );
+        ctx.waitUntil(
+          track("ac-writeback", () => drainAutoCountOutbox(env))
+            .then((r) => {
+              if (r.failed) console.error(`[cron ac-writeback] FAILED ${JSON.stringify(r)}`);
+              else if (r.processed) console.log(`[cron ac-writeback] ${JSON.stringify(r)}`);
+            })
+            .catch((e) => console.error("[cron ac-writeback]", e))
+        );
+        ctx.waitUntil(
+          track("ac-relink-sweep", () => relinkHeldBackSweep(env))
+            .then((r) => {
+              if (r.mode !== "off" && (r.scanned || r.linesStamped || r.docsEnqueued)) {
+                console.log(`[cron ac-relink-sweep] ${JSON.stringify(r)}`);
+              }
+            })
+            .catch((e) => console.error("[cron ac-relink-sweep]", e))
+        );
+        /* Delivery-date sweep. Ships DARK twice over: no-op unless
+           scm.app_config 'scm.autocount_delivery_date_sweep' is 'plan' or
+           'apply', AND the host route /delivery-dates only exists once
+           AcSyncService is rebuilt on the office machine. It closes the
+           one-directional half of the sync: AutoCount keeps the delivery date on
+           the LINE, the inbound pull carries headers only, so a date changed in
+           the book after import never reached us (docs/bugs/0810). Best-effort —
+           a sweep failure can never break the slot. */
+        ctx.waitUntil(
+          track("ac-delivery-dates", () => deliveryDateSweep(env))
+            .then((r) => {
+              if (r.mode !== "off" && (r.linesWritten || r.headersWritten || r.remaining || r.hostError)) {
+                console.log(`[cron ac-delivery-dates] ${JSON.stringify(r)}`);
+              }
+            })
+            .catch((e) => console.error("[cron ac-delivery-dates]", e))
+        );
       }
       ctx.waitUntil(
         track("amendment-cmd", () => drainCommands(env))
@@ -674,14 +766,6 @@ export default {
           })
           .catch((e) => console.error("[cron amendment-cmd]", e))
       );
-      ctx.waitUntil(
-        track("ac-writeback", () => drainAutoCountOutbox(env))
-          .then((r) => {
-            if (r.failed) console.error(`[cron ac-writeback] FAILED ${JSON.stringify(r)}`);
-            else if (r.processed) console.log(`[cron ac-writeback] ${JSON.stringify(r)}`);
-          })
-          .catch((e) => console.error("[cron ac-writeback]", e))
-      );
       const vpOrderDrain = track("vp-feed", () => drainVenturePortalOutbox(env))
         .then((r) => {
           if (r.failed) console.error(`[cron vp-feed] FAILED ${JSON.stringify(r)}`);
@@ -689,88 +773,26 @@ export default {
         })
         .catch((e) => console.error("[cron vp-feed]", e));
       ctx.waitUntil(vpOrderDrain);
-      const vpCatalogue = vpOrderDrain
-        .then(() => track("vp-catalogue", () => pushVenturePortalCatalogue(env, { force: false })))
-        .then((r) => {
-          if (
-            r.skipped === "catalogue_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-catalogue] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-catalogue] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-catalogue]", e));
-      ctx.waitUntil(vpCatalogue);
-      const vpAttendance = vpCatalogue
-        .then(() => pushVenturePortalAttendance(env, { force: false }))
-        .then((r) => {
-          if (
-            r.skipped === "attendance_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-attendance] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-attendance] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-attendance]", e));
-      ctx.waitUntil(vpAttendance);
-      const vpCommission = vpAttendance
-        .then(() => pushVenturePortalCommission(env, { force: false }))
-        .then((r) => {
-          if (
-            r.skipped === "commission_url_unknown"
-            || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-          ) {
-            console.error(`[cron vp-commission] FAILED ${JSON.stringify(r)}`);
-          } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-            console.log(`[cron vp-commission] ${JSON.stringify(r)}`);
-          }
-        })
-        .catch((e) => console.error("[cron vp-commission]", e));
-      ctx.waitUntil(vpCommission);
+      const vpPushed = (job: string) => (r: { companies: ReadonlyArray<{ action: string }> }) => {
+        if (r.companies.some((x) => x.action === "sent")) console.log(`[cron ${job}] ${JSON.stringify(r)}`);
+      };
       ctx.waitUntil(
-        vpCommission
-          .then(() => pushVenturePortalRetail(env))
-          .then((r) => {
-            if (
-              r.skipped === "retail_url_unknown"
-              || r.companies.some((x) => x.action === "failed" || x.action === "build_failed")
-            ) {
-              console.error(`[cron vp-retail] FAILED ${JSON.stringify(r)}`);
-            } else if (r.companies.some((x) => x.action === "sent" || x.action === "retry")) {
-              console.log(`[cron vp-retail] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron vp-retail]", e))
-      );
-      ctx.waitUntil(
-        track("ac-relink-sweep", () => relinkHeldBackSweep(env))
-          .then((r) => {
-            if (r.mode !== "off" && (r.scanned || r.linesStamped || r.docsEnqueued)) {
-              console.log(`[cron ac-relink-sweep] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron ac-relink-sweep]", e))
-      );
-      /* Delivery-date sweep. Ships DARK twice over: no-op unless
-         scm.app_config 'scm.autocount_delivery_date_sweep' is 'plan' or
-         'apply', AND the host route /delivery-dates only exists once
-         AcSyncService is rebuilt on the office machine. It closes the
-         one-directional half of the sync: AutoCount keeps the delivery date on
-         the LINE, the inbound pull carries headers only, so a date changed in
-         the book after import never reached us (docs/bugs/0810). Best-effort —
-         a sweep failure can never break the slot. */
-      ctx.waitUntil(
-        track("ac-delivery-dates", () => deliveryDateSweep(env))
-          .then((r) => {
-            if (r.mode !== "off" && (r.linesWritten || r.headersWritten || r.remaining || r.hostError)) {
-              console.log(`[cron ac-delivery-dates] ${JSON.stringify(r)}`);
-            }
-          })
-          .catch((e) => console.error("[cron ac-delivery-dates]", e))
+        vpOrderDrain
+          .then(() => track("vp-catalogue", () => pushVenturePortalCatalogue(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-catalogue"))
+          .catch((e) => console.error("[cron vp-catalogue] FAILED", e))
+          .then(() => track("vp-attendance", () => pushVenturePortalAttendance(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-attendance"))
+          .catch((e) => console.error("[cron vp-attendance] FAILED", e))
+          .then(() => track("vp-commission", () => pushVenturePortalCommission(env, { force: false }).then(vpPushOrThrow)))
+          .then(vpPushed("vp-commission"))
+          .catch((e) => console.error("[cron vp-commission] FAILED", e))
+          .then(() => track("vp-retail", () => pushVenturePortalRetail(env).then(vpPushOrThrow)))
+          .then(vpPushed("vp-retail"))
+          .catch((e) => console.error("[cron vp-retail] FAILED", e))
+          .then(() => track("vp-delivery-photos", () => pushVenturePortalDeliveryPhotos(env).then(vpPushOrThrow)))
+          .then(vpPushed("vp-delivery-photos"))
+          .catch((e) => console.error("[cron vp-delivery-photos] FAILED", e))
       );
       /* SO allocation projection sweep.
 
@@ -822,6 +844,10 @@ export default {
         track("mcp-brief", () => runBriefs(env, ctx, event.scheduledTime))
           .then((r) => { if (r.due) console.log(`[cron mcp-brief] ${JSON.stringify(r)}`); })
           .catch((e) => console.error("[cron mcp-brief]", e))
+      );
+      ctx.waitUntil(
+        track("deploy-watchdog", () => triggerDeployWatchdog(env))
+          .catch((e) => console.error("[cron deploy-watchdog]", e instanceof Error ? e.message : e))
       );
     } else if (event.cron === "3,33 * * * *") {
       // Each month's forecast kept (owner 2026-12-22, his A): the running month as the
@@ -879,10 +905,22 @@ export default {
           .catch((e) => console.error("[cron connect-sync]", e))
       );
       ctx.waitUntil(
-        runPosAlerts(env)
+        track("connect-signals", () => retryConnectSignals(env, event.scheduledTime))
+          .then((r) => { if (r.tried) console.log(`[cron connect-signals] ${JSON.stringify(r)}`); })
+          .catch((e) => console.error("[cron connect-signals]", e))
+      );
+      ctx.waitUntil(
+        track("github-checks", () => readGithubChecks(env, event.scheduledTime, fetch))
+          .catch((e) => console.error("[cron github-checks]", e))
+      );
+      ctx.waitUntil(
+        track("pos-alerts", () => runPosAlerts(env).then((r) => {
+          if (r.errors) throw new Error(`${r.errors} of ${r.companies} companies could not be checked`);
+          return r;
+        }))
           .then((r) => {
-            if (r.opened || r.resolved || r.told || r.summaries || r.errors)
-              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries} errors=${r.errors}`);
+            if (r.opened || r.resolved || r.told || r.summaries)
+              console.log(`[cron pos-alerts] opened=${r.opened} resolved=${r.resolved} told=${r.told} summaries=${r.summaries}`);
           })
           .catch((e) => console.error("[cron pos-alerts]", e))
       );
@@ -1248,9 +1286,13 @@ export default {
       );
     }
   },
-  async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, _ctx: ExecutionContext) {
+  async queue(batch: MessageBatch<ScanQueueMessage>, env: Env, ctx: ExecutionContext) {
     watchOutsideCalls(env);
     env = withPgDb(withStagingFiles(env));
+    if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
+      await putQueueOff(batch, env);
+      return;
+    }
     for (const msg of batch.messages) {
       const body = msg.body;
       if (body && "distill" in body) {

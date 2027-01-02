@@ -67,6 +67,7 @@ import { saveProjectPatch } from "./projects/saveProjectPatch";
 import { useDialog } from "../hooks/useDialog";
 import { Skeleton, ListSkeleton } from "../components/Skeleton";
 import { EmptyState } from "../components/EmptyState";
+import { LoadFailed } from "../components/LoadFailed";
 import { useUdf } from "../hooks/useUdf";
 import {
   EntryPanel,
@@ -6604,16 +6605,16 @@ function ProjectSalesEntriesSection({
         <div className="text-[11px] text-ink-muted">Loading sales…</div>
       )}
       {list.error && (
-        <div className="rounded-md border border-err/40 bg-err/5 p-2 text-[11px] text-err">
-          {list.error}
-        </div>
+        <LoadFailed text="Couldn't load the sales entries. Some may already be recorded." onRetry={list.reload} className="py-2" />
       )}
-      {!list.loading && rows.length === 0 && (
+      {!list.loading && !list.error && rows.length === 0 && (
         <EmptyState
           compact
-          message="No sales entries drafted here yet."
+          message={statusFilter ? `No ${statusFilter} sales entries.` : "No sales entries drafted here yet."}
           cta={
-            canLogSale
+            statusFilter
+              ? { label: "Show all", onClick: () => setStatusFilter("") }
+              : canLogSale
               ? { label: "Draft your first sale", onClick: () => setCreating(true) }
               : undefined
           }

@@ -31,7 +31,6 @@ import {
   Wrench,
   FolderKanban,
   ShieldCheck,
-  Activity,
   RefreshCw,
   Bot,
   Boxes,
@@ -803,7 +802,7 @@ export const NAV_TABS: NavTab[] = [
     groupId: "it",
     requireCapability: "it.pages.view",
     children: [
-      { to: "/system-health", label: "System Health", icon: Activity, requireCapability: "it.pages.view" },
+      { to: "/change-history", label: "Change History", icon: History, requireCapability: "it.pages.view" },
       { to: "/ai-usage", label: "AI Usage", icon: Sparkles, requireCapability: "it.pages.view" },
     ],
   },

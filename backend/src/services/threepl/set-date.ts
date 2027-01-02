@@ -3,7 +3,8 @@ import { getSupabaseService } from "../../db/supabase";
 import { bindAuditSession } from "../audit-session";
 import { scheduleDeliveryHandler } from "../../scm/routes/delivery-planning";
 import { SCM_SYSTEM_STAFF_ID } from "../../scm/middleware/auth";
-import { isRealDate, listDeliveries } from "./deliveries";
+import { isRealDate } from "../../scm/lib/my-time";
+import { listDeliveries } from "./deliveries";
 import { recordEvent, type ThreeplUser } from "./session";
 import type { Db } from "./db";
 

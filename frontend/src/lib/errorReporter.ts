@@ -257,7 +257,7 @@ export function reportServerFailure(method: string, path: string, status: number
 /** 403 kept SEPARATE from the 5xx bucket on purpose. One 403 is a correct
  *  denial and not a fault; a PATTERN of them is a misconfigured permission or
  *  scope, which is invisible today because the app turns it into a toast and
- *  moves on. Labelling it lets System Health answer "is this RBAC, or is the
+ *  moves on. Labelling it lets IT Support answer "is this RBAC, or is the
  *  server broken" instead of leaving both looking like "it doesn't work". */
 export function reportAccessDenied(method: string, path: string): void {
   reportRequest("rbac 403", method, path);

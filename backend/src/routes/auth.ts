@@ -862,7 +862,7 @@ app.post("/me/password", async (c) => {
     const sessionPass = await mintSessionPass(c.env, token, Date.now());
     return c.json({ ok: true, token, device: await devicePassFor(c.env.DB, auth.user.id), ...(sessionPass ? { session_pass: sessionPass } : {}) });
   }
-  await bustUserSessions(c.env, auth.user.id, auth.token);
+  await bustUserSessions(c.env, auth.user.id);
   await c.env.DB.prepare(
     `DELETE FROM sessions WHERE user_id = ? AND token NOT IN (?, ?)`
   )

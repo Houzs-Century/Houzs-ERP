@@ -217,7 +217,7 @@ export async function runPODocsPull(
     const data = await client.getAllPODocs();
 
     const existing = await env.DB.prepare(
-      `SELECT doc_no, local_ex_tax, amount_source, amount_updated_at, amount_updated_by
+      `SELECT doc_no, CAST(local_ex_tax AS DOUBLE PRECISION) AS local_ex_tax, amount_source, amount_updated_at, amount_updated_by
          FROM purchase_order_docs`
     ).all<{
       doc_no: string;
