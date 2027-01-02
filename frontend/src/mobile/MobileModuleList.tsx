@@ -32,6 +32,7 @@ import { fmtCostPct } from "../vendor/scm/lib/cost-pct";
 import { supplierEmailList } from "../vendor/shared/supplier-emails";
 import { byStr } from "./mobile-list-compare";
 import { FullPageButton } from "./FullPageButton";
+import { MobileLorryRoom } from "./MobileLorryRoom";
 import { MobileTransferCardFooter } from "./MobileTransferCardFooter";
 import "./mobile.css";
 
@@ -1540,6 +1541,7 @@ export const MODULE_CONFIGS: Record<string, ModuleConfig> = {
       { key: "off", label: "Off", match: (r) => pick(r, "active") === false },
     ],
     sorts: [{ key: "plate", label: "Lorry", cmp: (a, b) => byStr(a.plate, b.plate) }],
+    cardActions: (r) => <MobileLorryRoom lorry={r} />,
     form: FORM_FLEET,
   },
 

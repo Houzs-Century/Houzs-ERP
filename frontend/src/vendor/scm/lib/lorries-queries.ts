@@ -1,4 +1,5 @@
 
+import { FLEET_DAY_ROOM_KEY } from './fleet-day-queries';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { authedFetch, API_URL, humanApiError } from './authed-fetch';
@@ -58,6 +59,7 @@ export type LorryRow = {
   insurance_expiry?: string | null;
   puspakom_expiry?: string | null;
   max_sets?: number | null;
+  max_stops?: number | null;
   max_revenue_sen?: number | null;
   capacity_layer?: CapacityLayer | null;
   length_ft?: number | string | null;
@@ -99,6 +101,7 @@ export type NewLorry = {
   insuranceExpiry?: string | null;
   puspakomExpiry?: string | null;
   maxSets?: number | null;
+  maxStops?: number | null;
   maxRevenueSen?: number | null;
   capacityLayer?: CapacityLayer;
   lengthFt?: number | null;
@@ -148,7 +151,7 @@ export function useUpdateLorry() {
       authedFetch<{ lorry: LorryRow }>(`/lorries/${id}`, {
         method: 'PATCH', body: JSON.stringify(body),
       }),
-    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['lorries'] }), qc.invalidateQueries({ queryKey: ['lorry-capacity'] })]),
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: ['lorries'] }), qc.invalidateQueries({ queryKey: ['lorry-capacity'] }), qc.invalidateQueries({ queryKey: FLEET_DAY_ROOM_KEY })]),
   });
 }
 

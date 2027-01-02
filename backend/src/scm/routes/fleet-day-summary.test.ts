@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { fleetDaySummaryRouter, type FleetDayDispatch } from "./fleet-day-summary";
+import { Hono } from "hono";
+import { fleetDayRoomHandler, fleetDaySummaryRouter, type FleetDayDispatch } from "./fleet-day-summary";
+import { RoomReadFailed, type RoomFacts } from "../lib/lorry-room-reads";
+import type { Env, Variables } from "../env";
 import { DO_ARRIVED_STATES } from "../shared/do-shipped-states";
 import { DO_DELIVERED_STATUSES } from "../../../../shared/src/lib/fleet-day/delivery-stop-status";
 import type { PlanningOrder, FleetDayTrip } from "../../../../shared/src/lib/fleet-day/types";
@@ -59,7 +62,7 @@ function fakeApp(overrides: Record<string, number> = {}) {
     if (path === "/delivery-jobs/progress") return json({ progress: [] });
     return new Response("{}", { status: 404 });
   };
-  return { router: fleetDaySummaryRouter(dispatch, () => NOW), seen };
+  return { router: fleetDaySummaryRouter(dispatch, () => NOW), dispatch, seen };
 }
 
 describe("GET /fleet-day/summary", () => {
@@ -110,5 +113,35 @@ describe("GET /fleet-day/summary", () => {
 
   it("reads a delivered DO the same way the backend does", () => {
     expect([...DO_DELIVERED_STATUSES]).toEqual([...DO_ARRIVED_STATES]);
+  });
+});
+
+describe("GET /fleet-day/room", () => {
+  const roomApp = (overrides: Record<string, number>, facts: Partial<RoomFacts>, allowed: number[]) => {
+    const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+    app.use("*", async (c, next) => {
+      c.set("companies", [{ id: 1, code: "HOUZS", name: "Houzs" }, { id: 2, code: "2990", name: "2990" }]);
+      c.set("allowedCompanyIds", allowed);
+      await next();
+    });
+    app.get("/room", fleetDayRoomHandler(fakeApp(overrides).dispatch, () => NOW, {
+      goods: async (_c, orders) => new Map(orders.map((o) => [`do:${o.delivery_orders[0]!.id}` as const, [{ category: "SOFA", qty: 1 }]])),
+      offRoad: async () => new Set<string>(),
+      ...facts,
+    }));
+    return app;
+  };
+
+  it("gives the lorry the board's orders of the day, and says when companies are hidden", async () => {
+    const res = await roomApp({}, {}, [1]).request(`/room?date=${DAY}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ date: DAY, someCompaniesHidden: true, lorries: [{ lorryId: "lorry-1", sets: 8, stops: 8, maxSets: 10, maxStops: 6 }] });
+    expect(((await (await roomApp({}, {}, [1, 2]).request(`/room?date=${DAY}`)).json()) as { someCompaniesHidden: boolean }).someCompaniesHidden).toBe(false);
+  });
+
+  it("fails instead of showing room it could not work out", async () => {
+    expect((await roomApp({ "/lorries": 500 }, {}, [1]).request(`/room?date=${DAY}`)).status).toBe(502);
+    expect((await roomApp({}, { goods: async () => { throw new RoomReadFailed("x"); } }, [1]).request(`/room?date=${DAY}`)).status).toBe(500);
+    expect((await roomApp({}, {}, [1]).request("/room?date=2-1-2027")).status).toBe(400);
   });
 });

@@ -1,3 +1,4 @@
+import { USUAL_MAX_STOPS } from "../../../../shared/src/lib/fleet-day/lorry-room";
 import { useMemo, useState } from "react";
 import {
   CAPACITY_LAYERS, CAPACITY_LAYER_LABEL, useUpdateLorry,
@@ -48,6 +49,7 @@ export function CapacityCard({ lorry }: { lorry: LorryRow }) {
   const initial = () => ({
     warehouseIds: servedWarehouseIds(lorry),
     maxSets: str(lorry.max_sets),
+    maxStops: str(lorry.max_stops),
     maxRevenueRm: lorry.max_revenue_sen != null ? String(lorry.max_revenue_sen / 100) : "",
     layer: (lorry.capacity_layer ?? "SETS") as CapacityLayer,
     lengthFt: str(lorry.length_ft), widthFt: str(lorry.width_ft), heightFt: str(lorry.height_ft),
@@ -58,8 +60,9 @@ export function CapacityCard({ lorry }: { lorry: LorryRow }) {
   const whName = useMemo(() => new Map((warehouses.data ?? []).map((w) => [w.id, warehouseLabel(w) ?? ""])), [warehouses.data]);
 
   const save = () => {
-    const sets = form.maxSets.trim(), rev = form.maxRevenueRm.trim();
+    const sets = form.maxSets.trim(), stops = form.maxStops.trim(), rev = form.maxRevenueRm.trim();
     if (sets && !(Number.isInteger(Number(sets)) && Number(sets) >= 0)) { setBad("Max sets must be a whole number."); return; }
+    if (stops && !(Number.isInteger(Number(stops)) && Number(stops) >= 0)) { setBad("Max stops must be a whole number."); return; }
     if (rev && !(Number.isFinite(Number(rev)) && Number(rev) >= 0)) { setBad("Max order value must be a number, 0 or more."); return; }
     for (const [label, v] of [["Length", form.lengthFt], ["Width", form.widthFt], ["Height", form.heightFt]] as const) {
       if (v.trim() && !(Number.isFinite(Number(v)) && Number(v) >= 0)) { setBad(`${label} must be a number, 0 or more.`); return; }
@@ -69,6 +72,7 @@ export function CapacityCard({ lorry }: { lorry: LorryRow }) {
       id: lorry.id,
       warehouseIds: form.warehouseIds,
       maxSets: sets ? Math.round(Number(sets)) : null,
+      maxStops: stops ? Number(stops) : null,
       maxRevenueSen: rev ? Math.round(Number(rev) * 100) : null,
       capacityLayer: form.layer,
       lengthFt: numOrNull(form.lengthFt), widthFt: numOrNull(form.widthFt), heightFt: numOrNull(form.heightFt),
@@ -92,6 +96,7 @@ export function CapacityCard({ lorry }: { lorry: LorryRow }) {
           <Fact label="Box (L × W × H)" value={box} />
           <Fact label="Capacity" value={m3} />
           <Fact label="Max sets per trip" value={lorry.max_sets != null ? String(lorry.max_sets) : "Usual (10)"} />
+          <Fact label="Max stops per day" value={lorry.max_stops != null ? String(lorry.max_stops) : `Usual (${USUAL_MAX_STOPS})`} />
           <Fact label="Max order value per trip" value={lorry.max_revenue_sen != null ? fmtSen(lorry.max_revenue_sen) : "Usual (RM 30,000)"} />
           <Fact label="A trip is full on" value={CAPACITY_LAYER_LABEL[(lorry.capacity_layer ?? "SETS") as CapacityLayer]} />
         </FactGrid>
@@ -118,6 +123,7 @@ export function CapacityCard({ lorry }: { lorry: LorryRow }) {
             <Field label="Width (ft)"><input className={INPUT} inputMode="decimal" value={form.widthFt} onChange={(e) => set("widthFt", e.target.value)} placeholder="e.g. 7" /></Field>
             <Field label="Height (ft)"><input className={INPUT} inputMode="decimal" value={form.heightFt} onChange={(e) => set("heightFt", e.target.value)} placeholder="e.g. 6.7" /></Field>
             <Field label="Max sets per trip"><input className={INPUT} inputMode="numeric" value={form.maxSets} onChange={(e) => set("maxSets", e.target.value)} placeholder="Blank for the usual 10" /></Field>
+            <Field label="Max stops per day"><input className={INPUT} inputMode="numeric" value={form.maxStops} onChange={(e) => set("maxStops", e.target.value)} placeholder={`Blank for the usual ${USUAL_MAX_STOPS}`} /></Field>
             <Field label="Max order value per trip (RM)"><input className={INPUT} inputMode="decimal" value={form.maxRevenueRm} onChange={(e) => set("maxRevenueRm", e.target.value)} placeholder="Blank for the usual 30000" /></Field>
             <Field label="A trip is full on">
               <select className={INPUT} value={form.layer} onChange={(e) => set("layer", e.target.value as CapacityLayer)}>

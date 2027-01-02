@@ -24,7 +24,7 @@ const COLS = [
   'model', 'purchase_date', 'purchase_price_sen',
   'purchase_invoice_key', 'purchase_invoice_name', 'purchase_invoice_mime', 'purchase_invoice_size',
   'road_tax_expiry', 'insurance_expiry', 'puspakom_expiry',
-  'max_sets', 'max_revenue_sen', 'capacity_layer',
+  'max_sets', 'max_stops', 'max_revenue_sen', 'capacity_layer',
   'length_ft', 'width_ft', 'height_ft',
   'threepl_company_id',
   'manufacture_date', 'registration_date', 'in_service_date',
@@ -128,6 +128,8 @@ lorries.post('/', async (c) => {
 
   const maxSets = toCapacityOrNull(body.maxSets);
   if (!maxSets.ok) return c.json({ error: 'invalid_capacity', reason: 'maxSets must be a non-negative integer or blank' }, 400);
+  const maxStops = toCapacityOrNull(body.maxStops);
+  if (!maxStops.ok) return c.json({ error: 'invalid_capacity', reason: 'maxStops must be a non-negative integer or blank' }, 400);
   const maxRevenue = toCapacityOrNull(body.maxRevenueSen);
   if (!maxRevenue.ok) return c.json({ error: 'invalid_capacity', reason: 'maxRevenueSen must be a non-negative integer (cents) or blank' }, 400);
   const layerRaw = body.capacityLayer === undefined || body.capacityLayer === null || body.capacityLayer === ''
@@ -166,6 +168,7 @@ lorries.post('/', async (c) => {
     purchase_price_sen: price.value,
     cost_per_km_sen: perKm.value,
     max_sets: maxSets.value,
+    max_stops: maxStops.value,
     max_revenue_sen: maxRevenue.value,
     capacity_layer: layerRaw,
     ...dates,
@@ -263,6 +266,11 @@ lorries.patch('/:id', async (c) => {
     const m = toCapacityOrNull(body.maxSets);
     if (!m.ok) return c.json({ error: 'invalid_capacity', reason: 'maxSets must be a non-negative integer or blank' }, 400);
     updates.max_sets = m.value;
+  }
+  if (body.maxStops !== undefined) {
+    const m = toCapacityOrNull(body.maxStops);
+    if (!m.ok) return c.json({ error: 'invalid_capacity', reason: 'maxStops must be a non-negative integer or blank' }, 400);
+    updates.max_stops = m.value;
   }
   if (body.maxRevenueSen !== undefined) {
     const m = toCapacityOrNull(body.maxRevenueSen);
