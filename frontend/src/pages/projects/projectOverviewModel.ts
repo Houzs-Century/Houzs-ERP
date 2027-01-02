@@ -4,6 +4,16 @@
 // note of which, so an event that is not settled yet still shows what it sold.
 // Rental and the other costs only come from the keyed books.
 
+import { monthEnd } from "../../lib/dateRangePresets";
+
+/** The event dates a dashboard period counts. "This month" is the WHOLE month
+ *  (owner 2026-11-19: next week's project was missing): an event booked later
+ *  this month carries its forecast. The shared period ends today. Project
+ *  Overview and the home page's project tiles both read this. */
+export function projectWindow(period: { key: string; from: string; to: string }, today: string): { from: string; to: string } {
+  return { from: period.from, to: period.key === "month" ? monthEnd(today) : period.to };
+}
+
 export interface OvProject {
   id: number; code: string; name: string; brand: string | null; organizer: string | null; venue: string | null;
   state: string | null; stage: string | null; startDate: string | null; endDate: string | null; eventType: string | null;

@@ -37,6 +37,7 @@ import { canonicalRedirectUrl } from "./lib/canonicalHost";
 import { appSurfaceForPath, useAppSurface } from "./routing/appSurface";
 
 void import("./lib/theme").then((m) => m.initTheme());
+void import("./components/systemUpgrade/start").then((m) => m.startSystemUpgrade());
 setPageTable({ StaffRoutes, chunks: () => import("./routing/pageChunks").then((m) => m.PAGE_CHUNKS) });
 
 // Canonical-domain guard (owner 2026-07: "我要全部看到 .houzscentury.com").

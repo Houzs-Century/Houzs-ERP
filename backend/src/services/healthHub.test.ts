@@ -38,6 +38,7 @@ const job = (over: Partial<JobRow>): JobRow => ({
   cadence_min: 5,
   last_start: "2026-11-08T09:58:00.000Z",
   last_status: "ok",
+  last_good_at: null,
   last_error: null,
   duration_ms: 100,
   runs_24h: 288,
@@ -327,9 +328,11 @@ describe("githubCheckCards", () => {
     expect(checks).toMatchObject({ status: "warning", value: "Not measured" });
   });
 
-  it("a copy or a comparison that was never set up is off, so the report stays good and the other checks are not touched", () => {
+  it("a copy that was never set up is an alarm; a comparison that was never set up is off and the other checks are not touched", () => {
     const never = { set_up: "none", last_good_at: null };
-    expect(cards(never).backup).toMatchObject({ status: "off", value: "Not set up" });
+    const unset = githubCheckCards(githubCheckRows(reading(never, "nightly-db-backup.yml"), true, NOW));
+    expect(unset[0]).toMatchObject({ status: "critical", value: "No copy", summary: "Not set up. No copy is stored", detail: "No good copy on record" });
+    expect(buildHealthReport({ nowMs: NOW, db: { ok: true, latency_ms: 1 }, checks: unset, problems: [], counts: {} }).ok).toBe(false);
     expect(cards(never, "2990-amendments").github_checks).toMatchObject({ status: "ok", summary: `${GITHUB_CHECKS.length - 2} checks passed on time` });
     const both = githubCheckCards(githubCheckRows(null, false, NOW));
     expect(both.map((c) => [c.status, c.value])).toEqual([["off", "Not set up"], ["off", "Not set up"]]);
@@ -398,6 +401,12 @@ describe("buildHealthReport", () => {
     expect(buildHealthReport({ nowMs: NOW, db: { ok: false, latency_ms: 1, error: "x" }, checks: [], problems: [], counts: {} }).ok).toBe(false);
   });
 
+  it("is not ok while the file storage is down, and says nothing about one not set up", () => {
+    const base = { nowMs: NOW, db, checks: [], problems: [], counts: {} };
+    expect(buildHealthReport({ ...base, r2: { bound: true, ok: false, latency_ms: 9 } }).ok).toBe(false);
+    expect(buildHealthReport({ ...base, r2: { bound: false, ok: false, latency_ms: 0 } }).ok).toBe(true);
+  });
+
   it("has exactly the sisters' top-level shape", () => {
     const r = buildHealthReport({ nowMs: NOW, db, checks: [], problems: [], counts: { ai_calls_24h: 1 } });
     expect(Object.keys(r).sort()).toEqual(["checks", "counts", "db", "ok", "problems", "time"]);
@@ -420,7 +429,7 @@ describe("sendHealthReportToHub", () => {
     const fetchSpy = vi.fn(async () => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const r = await sendHealthReportToHub({ ...ENV_OK, RESEND_API_KEY: "x", ANTHROPIC_API_KEY: "y" } as Env, NOW);
-    expect(r).toEqual({ sent: true, ok: false, checks: 13 });
+    expect(r).toEqual({ sent: true, ok: false, checks: 15 });
     const [url, init] = fetchSpy.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://hub.example/api/v1/sys/health");
     expect((init.headers as Record<string, string>).Authorization).toBe("Bearer hub-key");
@@ -440,6 +449,8 @@ describe("sendHealthReportToHub", () => {
       "db_memory:warning",
       "services:warning",
       "traffic:warning",
+      "connections:off",
+      "ledger:off",
     ]);
     expect(JSON.stringify(body)).not.toContain("no database in tests");
   });

@@ -61,7 +61,7 @@ export async function maybeAutoApplySummaryTotal(
     if (!canSaveSalesReport(user, attendeeEmails)) return;
 
     const prior = await env.DB.prepare(
-      `SELECT total_sales FROM project_finance WHERE project_id = ?`,
+      `SELECT CAST(total_sales AS DOUBLE PRECISION) AS total_sales FROM project_finance WHERE project_id = ?`,
     )
       .bind(projectId)
       .first<{ total_sales: number | null }>();

@@ -18,6 +18,7 @@ const { apiGet, apiPost, apiPatch, apiDel, authUser, choose } = vi.hoisted(() =>
   },
 }));
 
+vi.mock("../components/keptAnswers/KeptAnswersPanel", () => ({ KeptAnswersPanel: () => null }));
 vi.mock("../api/client", () => ({
   api: { get: apiGet, post: apiPost, patch: apiPatch, del: apiDel, put: vi.fn(), fetchBlobUrl: vi.fn() },
 }));

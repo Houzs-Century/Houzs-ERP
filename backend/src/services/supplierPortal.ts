@@ -1,4 +1,5 @@
 import type { Env } from "../types";
+import { arrivedAt } from "../lib/kept-arrival";
 import { generateToken } from "./auth";
 
 export const SUPPLIER_PORTAL_TTL_DAYS = 30;
@@ -34,7 +35,7 @@ export async function resolveSupplierToken(
     }>();
   if (!row) return null;
   if (row.revoked_at) return null;
-  if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) return null;
+  if (row.expires_at && new Date(row.expires_at).getTime() < arrivedAt(env).getTime()) return null;
 
   env.DB.prepare(
     `UPDATE assr_supplier_tokens SET last_seen_at = datetime('now') WHERE id = ?`

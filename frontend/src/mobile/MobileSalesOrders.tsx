@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { KeptAnswersPanel } from "../components/keptAnswers/KeptAnswersPanel";
 import { brandingToneForCategory, type BrandTone } from "../lib/brandingTone";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { authedFetch } from "../vendor/scm/lib/authed-fetch";
@@ -376,6 +377,7 @@ export function MobileSalesOrders({ onScan, onOpen, onNew, onNewCase }: { onScan
       </header>
 
       <div ref={scrollRef} className="scroll hz-scroll" style={{ padding: 14, paddingBottom: 120 }}>
+        <KeptAnswersPanel kind="orders" className="mb-3" />
         {!listLoading && !error && (
           <div style={{ display: "flex", alignItems: "center", gap: 9, flexWrap: "wrap", fontSize: 11.5, color: "var(--mut)", margin: "0 2px 11px" }}>
             <span><b style={{ color: "var(--ink)" }}>{totalCount}</b> orders</span>

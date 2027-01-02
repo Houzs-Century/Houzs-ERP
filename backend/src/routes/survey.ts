@@ -1,15 +1,16 @@
 import { Hono } from "hono";
 import type { Env } from "../types";
+import { arrivalSqlTime, arrivalStamp, arrivedAt } from "../lib/kept-arrival";
 import { checkRateLimit, visitorIp } from "../middleware/rateLimit";
 
 
 const app = new Hono<{ Bindings: Env }>();
 
-function isExpired(expiresAt: string | null): boolean {
+function isExpired(expiresAt: string | null, now: number): boolean {
   if (!expiresAt) return true;
   const t = new Date(expiresAt).getTime();
   if (!Number.isFinite(t)) return true;
-  return t < Date.now();
+  return t < now;
 }
 
 app.get("/:token", async (c) => {
@@ -38,7 +39,7 @@ app.get("/:token", async (c) => {
       satisfaction_notes: string | null;
     }>();
   if (!row) return c.json({ error: "Survey not found or expired" }, 404);
-  if (isExpired(row.expires_at)) {
+  if (isExpired(row.expires_at, Date.now())) {
     return c.json({ error: "Survey not found or expired" }, 404);
   }
 
@@ -76,7 +77,7 @@ app.post("/:token", async (c) => {
     .bind(token)
     .first<{ assr_id: number; submitted_at: string | null; expires_at: string | null }>();
   if (!tok) return c.json({ error: "Survey not found" }, 404);
-  if (isExpired(tok.expires_at)) {
+  if (isExpired(tok.expires_at, arrivedAt(c.env).getTime())) {
     return c.json({ error: "Survey not found or expired" }, 404);
   }
   if (tok.submitted_at) return c.json({ error: "Survey already submitted" }, 409);
@@ -90,16 +91,16 @@ app.post("/:token", async (c) => {
     .run();
 
   await c.env.DB.prepare(
-    `UPDATE assr_survey_tokens SET submitted_at = datetime('now') WHERE token = ?`
+    `UPDATE assr_survey_tokens SET submitted_at = ? WHERE token = ?`
   )
-    .bind(token)
+    .bind(arrivalSqlTime(c.env), token)
     .run();
 
   await c.env.DB.prepare(
-    `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id)
-     VALUES (?, 'survey_submitted', NULL, ?, ?, NULL)`
+    `INSERT INTO assr_activity (assr_id, action, from_value, to_value, note, user_id, created_at)
+     VALUES (?, 'survey_submitted', NULL, ?, ?, NULL, ?)`
   )
-    .bind(tok.assr_id, String(body.rating), notes)
+    .bind(tok.assr_id, String(body.rating), notes, arrivalStamp(c.env))
     .run();
 
   return c.json({ ok: true });

@@ -1,13 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   answers: {} as Record<string, { data?: unknown; error?: string }>,
   asked: [] as string[],
   may: [] as string[],
   cohort: null as string | null,
+  money: false,
   reload: vi.fn(),
 }));
 vi.mock("../hooks/useQuery", () => ({
@@ -19,7 +20,7 @@ vi.mock("../hooks/useQuery", () => ({
   buildQueryKey: (key: string) => ["uq", key],
 }));
 vi.mock("../auth/AuthContext", () => ({
-  useAuth: () => ({ user: { id: 1, name: "Mei", project_finance_viewer: false, position_policy: { cohort: h.cohort } }, can: (p: string) => h.may.includes(p), pageAccess: () => "none" }),
+  useAuth: () => ({ user: { id: 1, name: "Mei", project_finance_viewer: h.money, position_policy: { cohort: h.cohort } }, can: (p: string) => h.may.includes(p), pageAccess: (k: string) => (h.money && k === "projects.finances" ? "full" : "none") }),
 }));
 vi.mock("../components/AnnouncementDashboard", () => ({ AckTrendCard: () => null, AnnouncementBannerStack: () => null, TeamPendingCard: () => null }));
 import { Overview } from "./Overview";
@@ -30,7 +31,7 @@ const Where = () => <output data-testid="where">{useLocation().pathname}</output
 const show = () => render(
   <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/"]}><Overview /><Where /></MemoryRouter></QueryClientProvider>,
 );
-beforeEach(() => { h.answers = {}; h.asked = []; h.may = []; h.cohort = null; h.reload.mockReset(); });
+beforeEach(() => { h.answers = {}; h.asked = []; h.may = []; h.cohort = null; h.money = false; h.reload.mockReset(); });
 
 describe("the home page", () => {
   it("opens the very case that was pressed", () => {
@@ -89,5 +90,36 @@ describe("the home page", () => {
     const figure = screen.getByRole("button", { name: /Open service cases/ });
     expect(figure.textContent).toContain("Could not load");
     expect(figure.textContent).not.toContain("0");
+  });
+
+  describe("on 2 January", () => {
+    const event = (id: number, startDate: string) => ({
+      id, startDate, keyed: { income: 0, cogs: 0, rental: 0, commission: 0, setup: 0, transport: 0, merchandise: 0, other: 0 }, pnl: null, chatReport: null,
+      salesOrders: { sen: 100_000, costSen: 40_000, count: 1, costSplit: { mattSofa: 40_000, bedframe: 0, accessories: 0 } },
+    });
+    const books = { data: { projects: [event(1, "2027-01-01"), event(2, "2027-01-23"), event(3, "2027-02-06"), event(4, "2026-12-30")] } };
+    const tile = (name: RegExp) => screen.getByRole("button", { name }).textContent;
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-01-02T12:00:00+08:00"));
+      h.money = true;
+      h.answers = { "/api/inbox": { data: LIST }, "/api/projects/overview": books };
+    });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("the project tiles count the whole month, as Project Overview does, and say so", () => {
+      show();
+      expect(tile(/Project sales/)).toContain("2 projects");
+      expect(tile(/Project sales/)).toContain("includes events still to come");
+      expect(tile(/Project net profit/)).toContain("includes events still to come");
+    });
+
+    it("a past month says nothing about events to come", () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/?from=2026-12-01&to=2026-12-31"]}><Overview /></MemoryRouter></QueryClientProvider>,
+      );
+      expect(tile(/Project sales/)).toContain("1 project");
+      expect(tile(/Project sales/)).not.toContain("still to come");
+    });
   });
 });

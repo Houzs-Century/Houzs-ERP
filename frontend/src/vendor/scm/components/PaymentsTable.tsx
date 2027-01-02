@@ -584,6 +584,11 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
      unset. */
   const defaultStaffId = (props.defaultCollectedBy || '') || (auth.staff?.id ?? '');
 
+  const changeDrafts = (change: (cur: PaymentDraft[]) => PaymentDraft[]) => {
+    draftsRef.current = change(draftsRef.current);
+    (props as DraftModeProps).onChange(draftsRef.current);
+  };
+
   const addDraft = () => {
     const paidNow =
       persistedPayments.reduce((s, p) => s + (p.amount_sen || 0), 0) +
@@ -597,7 +602,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
     if (isSaved) {
       setSavedDrafts((prev) => [...prev, d]);
     } else {
-      (props as DraftModeProps).onChange([...(props as DraftModeProps).payments, d]);
+      changeDrafts((cur) => [...cur, d]);
     }
   };
 
@@ -605,10 +610,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
     if (isSaved) {
       setSavedDrafts((prev) => prev.map((d) => d.uid === uid ? { ...d, ...patch } : d));
     } else {
-      const cur = (props as DraftModeProps).payments;
-      (props as DraftModeProps).onChange(
-        cur.map((d) => d.uid === uid ? { ...d, ...patch } : d),
-      );
+      changeDrafts((cur) => cur.map((d) => d.uid === uid ? { ...d, ...patch } : d));
     }
   };
 
@@ -616,8 +618,7 @@ const PaymentsTableInner = (props: PaymentsTableProps) => {
     if (isSaved) {
       setSavedDrafts((prev) => prev.filter((d) => d.uid !== uid));
     } else {
-      const cur = (props as DraftModeProps).payments;
-      (props as DraftModeProps).onChange(cur.filter((d) => d.uid !== uid));
+      changeDrafts((cur) => cur.filter((d) => d.uid !== uid));
     }
   };
 

@@ -65,14 +65,25 @@ test("the nightly backup passes, and fails the moment its encryption step is rem
   assert.match(bad.findings[0].why, /no encryption step before it/);
 });
 
-function configStepScript() {
-  const lines = backupWf.split("\n");
-  const at = lines.findIndex((l) => /^\s*id: cfg\s*$/.test(l));
+function stepScript(marker, wf = backupWf) {
+  const lines = wf.split("\n");
+  const at = lines.findIndex((l) => marker.test(l));
   let r = lines.findIndex((l, i) => i > at && /^\s*run: \|\s*$/.test(l));
   const indent = lines[r].length - lines[r].trimStart().length;
   const body = [];
   for (r++; r < lines.length && (lines[r].trim() === "" || lines[r].length - lines[r].trimStart().length > indent); r++) body.push(lines[r]);
   return body.join("\n");
+}
+const configStepScript = () => stepScript(/^\s*id: cfg\s*$/);
+
+function runStep(script, env) {
+  const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || "/tmp", "backup-step-"));
+  const summary = path.join(dir, "summary");
+  const r = spawnSync("bash", ["-e", "-o", "pipefail", "-c", script], {
+    env: { PATH: process.env.PATH, GITHUB_STEP_SUMMARY: summary, ...env },
+    encoding: "utf8",
+  });
+  return { status: r.status, errors: r.stdout.split("\n").filter((l) => l.startsWith("::error::")) };
 }
 
 function runConfigStep(env) {
@@ -94,7 +105,7 @@ const ALL = {
 const onPosix = { skip: process.platform === "win32" };
 const stepNamed = (name) => backupWf.split("\n      - ").find((s) => s.startsWith(`name: ${name}\n`)) ?? "";
 
-test("never set up: the run says so, fails nothing, and the job that copies the database is skipped", onPosix, () => {
+test("never set up: the run says so, and the job that copies the database is skipped", onPosix, () => {
   const r = runConfigStep({ DATABASE_URL: "x" });
   assert.deepEqual([r.status, r.stdout.trim(), r.output.trim()], [0, "", "state=none"]);
   assert.match(stepNamed("Not set up, nothing stored"), /if: steps\.cfg\.outputs\.state == 'none'\n[\s\S]*GITHUB_STEP_SUMMARY/);
@@ -109,6 +120,50 @@ test("partly set up: a warning names what is missing", onPosix, () => {
   assert.equal(r.stdout.trim(), "::warning::the backup is only partly set up, nothing stored: BACKUP_PUBKEY missing");
   assert.equal(runConfigStep({ ...ALL, DATABASE_URL: "" }).output.trim(), "state=part");
   assert.match(stepNamed("Only partly set up, nothing stored"), /if: steps\.cfg\.outputs\.state == 'part'\n[\s\S]*GITHUB_STEP_SUMMARY/);
+});
+
+test("not set up or partly set up: the nightly run fails with one line, a run by hand only reports it", onPosix, () => {
+  for (const name of ["Not set up, nothing stored", "Only partly set up, nothing stored"]) {
+    const script = stepScript(new RegExp(`^\\s*- name: ${name}$`));
+    const nightly = runStep(script, { EVENT: "schedule" });
+    assert.equal(nightly.status, 1, name);
+    assert.equal(nightly.errors.length, 1, name);
+    assert.match(nightly.errors[0], /no copy of the database was stored/);
+    assert.deepEqual(runStep(script, { EVENT: "workflow_dispatch" }), { status: 0, errors: [] }, name);
+    assert.match(stepNamed(name), /EVENT: \$\{\{ github\.event_name \}\}/);
+  }
+});
+
+test("the copy is read back from R2 and compared before the run can pass", () => {
+  const upload = stepNamed("Upload the encrypted files to R2");
+  assert.match(upload, /aws s3api head-object[\s\S]*"\$remote_size" != "\$local_size"[\s\S]*exit 1/);
+  assert.match(upload, /test ! -e backup \|\|[^\n]*exit 1/);
+});
+
+const drillWf = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows", "restore-drill.yml"),
+  "utf8",
+);
+
+test("the restore drill fails when it is not set up, on every trigger", onPosix, () => {
+  const script = stepScript(/^\s*- name: Check the settings are there$/, drillWf);
+  const unset = runStep(script, {});
+  assert.equal(unset.status, 1);
+  assert.equal(unset.errors.length, 1);
+  assert.match(unset.errors[0], /not set up.*BACKUP_PRIVKEY missing/);
+  const all = { R2_ACCOUNT: "x", AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "x", R2_BUCKET: "x", BACKUP_PRIVKEY: "x" };
+  assert.deepEqual(runStep(script, all), { status: 0, errors: [] });
+});
+
+test("the restore drill runs monthly, keeps the private key to itself, and compares row counts with the manifest", () => {
+  assert.match(drillWf, /\n  schedule:\n    - cron: '0 21 1 \* \*'/);
+  assert.ok(!backupWf.includes("secrets.BACKUP_PRIVKEY"));
+  assert.ok(!drillWf.includes("upload-artifact"));
+  assert.match(backupWf, /pg_export_snapshot\(\)[\s\S]*--snapshot="\$DUMP_SNAPSHOT"[\s\S]*\\o backup\/manifest\.tsv/);
+  const drill = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "backup-restore-drill.sh"), "utf8");
+  assert.match(drillWf, /bash scripts\/backup-restore-drill\.sh/);
+  assert.match(drill, /manifest\.tsv/);
+  assert.match(drill, /if \[ "\$bad" -gt 0 \]; then[\s\S]*exit 1/);
 });
 
 test("all secrets set: ready, nothing printed", onPosix, () => {

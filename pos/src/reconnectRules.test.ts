@@ -15,6 +15,11 @@ describe("reconnectRules", () => {
     expect(requestRefused(new ApiError(503, "HTTP 503", null))).toBe(false);
     expect(requestRefused(new Error("Failed to fetch"))).toBe(false);
   });
+  test("maintenance is never read as a lost terminal, and the bills are not given up", () => {
+    const closed = new ApiError(503, "The system is under maintenance.", { error: "The system is under maintenance.", code: "SYSTEM_UPGRADE" });
+    expect(lostTerminal(closed)).toBe(false);
+    expect(requestRefused(closed)).toBe(false);
+  });
   test("the cashier is told the bills are safe and whether there is anything to do", () => {
     expect(lostTerminalText("no", "T01")).toBeNull();
     expect(lostTerminalText("waiting", "T01")).toContain("nothing to type here");

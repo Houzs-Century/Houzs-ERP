@@ -14,7 +14,7 @@ import { useSmallViewport } from "../hooks/useSmallViewport";
 import { oldestCachedAt, useCacheRefresh, withFresh } from "../lib/cacheStamp";
 import { cn, formatCurrency } from "../lib/utils";
 import { fmtDate, fmtSen, todayMY } from "../../../shared/src/vendor/shared/format";
-import { totalsOf, type OvProject } from "./projects/projectOverviewModel";
+import { projectWindow, totalsOf, type OvProject } from "./projects/projectOverviewModel";
 import { ManagementWatch, type WatchInputs } from "./overview/ManagementWatch";
 import { needsYou, type HomeList, type Why } from "./overview/needsYou";
 
@@ -85,12 +85,16 @@ export function Overview() {
   ].filter((x) => x.on && overseesTheBusiness);
   const watchInputs: WatchInputs = { logistic: logi.data ?? null, procurement: proc.data ?? null, service: cases.data ?? null, projectGaps: gaps.data ?? null };
 
-  const inPeriod = (d: { projects: OvProject[] }) => totalsOf(d.projects.filter((x) => !!x.startDate && x.startDate >= pFrom && x.startDate <= pTo));
+  const win = projectWindow(period, today);
+  const inPeriod = (d: { projects: OvProject[] }) => {
+    const rows = d.projects.filter((x) => !!x.startDate && x.startDate >= win.from && x.startDate <= win.to);
+    return { ...totalsOf(rows), coming: rows.some((x) => x.startDate! > today) ? " · includes events still to come" : "" };
+  };
   const profitPage = `/projects?view=finances&af_from=${pFrom}&af_to=${pTo}`;
   const figures: Array<Reading & { label: string; to: string }> = [
     ...(seesProfit ? [
-      { label: "Project sales", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.sales), sub: `${many(t.projects, "project", "projects")}${t.sales > 0 ? ` · gross profit ${pct(t.gp, t.sales)}` : ""}`, tone: null }; }) },
-      { label: "Project net profit", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.np), sub: t.sales > 0 ? `${pct(t.np, t.sales)} of sales` : "no sales yet", tone: t.np < 0 ? "bad" : "good" }; }) },
+      { label: "Project sales", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.sales), sub: `${many(t.projects, "project", "projects")}${t.sales > 0 ? ` · gross profit ${pct(t.gp, t.sales)}` : ""}${t.coming}`, tone: null }; }) },
+      { label: "Project net profit", to: profitPage, ...reading(pnl, (d) => { const t = inPeriod(d); return { value: formatCurrency(t.np), sub: `${t.sales > 0 ? `${pct(t.np, t.sales)} of sales` : "no sales yet"}${t.coming}`, tone: t.np < 0 ? "bad" : "good" }; }) },
     ] : []),
     ...(seesPurchasing ? [{ label: "Ordered, not received", to: "/scm/procurement-overview", ...reading(proc, (d) => ({ value: fmtSen(d.total.open.sen), sub: `${many(d.total.open.lines, "PO line", "PO lines")} · ${d.total.open.late} late`, tone: null })) }] : []),
     ...(seesDeliveries ? [{ label: "Lorry trips today", to: "/scm/logistic-overview", ...reading(logi, (d) => ({ value: d.runsToday == null ? "—" : String(d.runsToday), sub: many(d.weeks.find((w) => w.current)?.doCount ?? 0, "delivery order this week", "delivery orders this week"), tone: null })) }] : []),

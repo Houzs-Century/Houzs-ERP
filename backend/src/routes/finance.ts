@@ -119,7 +119,7 @@ function placeRow(
 
 async function rawSales(env: Env, start: string, end: string, companyId?: number) {
   const rows = await env.DB.prepare(
-    `SELECT doc_date AS d, COALESCE(local_total, 0) AS a
+    `SELECT doc_date AS d, COALESCE(CAST(local_total AS DOUBLE PRECISION), 0) AS a
        FROM sales_orders
       WHERE doc_date IS NOT NULL AND doc_date >= ? AND doc_date < ?
         ${companyId != null ? "AND company_id = ?" : ""}`
@@ -163,7 +163,7 @@ const costBinds = (start: string, end: string, companyId?: number) =>
 
 export async function rawProjectCost(env: Env, start: string, end: string, companyId?: number) {
   const rows = await env.DB.prepare(
-    `SELECT COALESCE(l.occurred_at, l.created_at) AS d, COALESCE(l.amount, 0) AS a
+    `SELECT COALESCE(l.occurred_at, l.created_at) AS d, COALESCE(CAST(l.amount AS DOUBLE PRECISION), 0) AS a
        ${projectCostFrom(companyId)}`
   )
     .bind(...costBinds(start, end, companyId))
@@ -183,7 +183,7 @@ export async function rawServiceCost(env: Env, start: string, end: string, compa
 
 async function rawPoCost(env: Env, start: string, end: string, companyId?: number) {
   const rows = await env.DB.prepare(
-    `SELECT doc_date AS d, COALESCE(local_ex_tax, 0) AS a
+    `SELECT doc_date AS d, COALESCE(CAST(local_ex_tax AS DOUBLE PRECISION), 0) AS a
        FROM purchase_order_docs
       WHERE local_ex_tax IS NOT NULL AND COALESCE(cancelled, 0) = 0
         AND doc_date IS NOT NULL AND doc_date >= ? AND doc_date < ?
@@ -296,7 +296,7 @@ app.get("/pnl", requirePermission("projects.read"), async (c) => {
 export async function bucketDrilldown(env: Env, start: string, end: string, companyId?: number) {
   const [sales, projectLines, cases, poLines] = await Promise.all([
     env.DB.prepare(
-      `SELECT doc_no, debtor_name, doc_date, local_total, sales_agent, region
+      `SELECT doc_no, debtor_name, doc_date, CAST(local_total AS DOUBLE PRECISION) AS local_total, sales_agent, region
          FROM sales_orders
         WHERE doc_date IS NOT NULL
           AND doc_date >= ? AND doc_date < ?
@@ -307,7 +307,7 @@ export async function bucketDrilldown(env: Env, start: string, end: string, comp
       .bind(start, end, ...(companyId != null ? [companyId] : []))
       .all(),
     env.DB.prepare(
-      `SELECT l.id, l.project_id, l.category, l.description, l.amount,
+      `SELECT l.id, l.project_id, l.category, l.description, CAST(l.amount AS DOUBLE PRECISION) AS amount,
               COALESCE(l.occurred_at, l.created_at) AS anchor_date,
               p.code AS project_code, p.name AS project_name
          ${projectCostFrom(companyId)}
@@ -329,7 +329,7 @@ export async function bucketDrilldown(env: Env, start: string, end: string, comp
     env.DB.prepare(
       `SELECT doc_no, '' AS item_code, ref AS item_description, creditor_name,
               doc_date AS anchor_date, NULL AS remaining_qty, NULL AS unit_price,
-              local_ex_tax AS amount, amount_source,
+              CAST(local_ex_tax AS DOUBLE PRECISION) AS amount, amount_source,
               CASE WHEN COALESCE(doc_status,'') != 'C' THEN 1 ELSE 0 END AS is_outstanding
          FROM purchase_order_docs
         WHERE local_ex_tax IS NOT NULL

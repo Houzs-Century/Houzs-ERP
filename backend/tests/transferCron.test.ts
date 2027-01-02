@@ -5,7 +5,7 @@ const { started, failed, fns } = vi.hoisted(() => {
   return {
     started: [] as string[],
     failed: [] as string[],
-    fns: { catalogue: vi.fn(ok), attendance: vi.fn(ok), commission: vi.fn(ok), retail: vi.fn(ok) },
+    fns: { catalogue: vi.fn(ok), attendance: vi.fn(ok), commission: vi.fn(ok), retail: vi.fn(ok), photos: vi.fn(ok) },
   };
 });
 vi.mock('../src/services/jobRuns', () => ({
@@ -21,6 +21,7 @@ vi.mock('../src/scm/lib/venture-portal-catalogue', async (orig) => ({ ...(await 
 vi.mock('../src/scm/lib/venture-portal-attendance', async (orig) => ({ ...(await orig<object>()), pushVenturePortalAttendance: fns.attendance }));
 vi.mock('../src/scm/lib/venture-portal-commission', async (orig) => ({ ...(await orig<object>()), pushVenturePortalCommission: fns.commission }));
 vi.mock('../src/scm/lib/venture-portal-retail', async (orig) => ({ ...(await orig<object>()), pushVenturePortalRetail: fns.retail }));
+vi.mock('../src/scm/lib/venture-portal-delivery-photos', async (orig) => ({ ...(await orig<object>()), pushVenturePortalDeliveryPhotos: fns.photos }));
 
 const worker = (await import('../src/index')).default;
 
@@ -50,7 +51,7 @@ describe('the five-minute slot', () => {
   it('records each Venture Portal feed as its own run; a refused one fails and the next still goes', async () => {
     fns.attendance.mockResolvedValueOnce({ companies: [{ companyId: 1, action: 'refused_unchanged' }] } as never);
     await slot('*/5 * * * *', { AUTOCOUNT_SYNC_DISABLED: 'true' });
-    expect(started.filter((j) => j.startsWith('vp-'))).toEqual(['vp-feed', 'vp-catalogue', 'vp-attendance', 'vp-commission', 'vp-retail']);
+    expect(started.filter((j) => j.startsWith('vp-'))).toEqual(['vp-feed', 'vp-catalogue', 'vp-attendance', 'vp-commission', 'vp-retail', 'vp-delivery-photos']);
     expect(failed).toEqual(['vp-attendance']);
     expect(started).toContain('gps-velocity');
   });

@@ -60,7 +60,7 @@ import {
 } from '../lib/venture-portal-catalogue';
 import { VP_ATTENDANCE_URL_PROBLEM, vpAttendanceUrl } from '../lib/venture-portal-attendance';
 import { VP_COMMISSION_URL_PROBLEM, vpCommissionUrl } from '../lib/venture-portal-commission';
-import { VP_RETAIL_URL_PROBLEM, vpRetailUrl } from '../lib/venture-portal-retail';
+import { VP_RETAIL_URL_PROBLEM, resendVenturePortalRetail, vpRetailUrl } from '../lib/venture-portal-retail';
 import { writeAudit } from '../../services/audit';
 import { resolveCallerStaffId } from '../lib/salesScope';
 
@@ -75,13 +75,13 @@ const MIN_SECRET_LEN = 32;
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
 
-function denyRead(c: Ctx) {
+export function denyRead(c: Ctx) {
   return READ_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: READ_KEYS }, 403);
 }
 
-function denyManage(c: Ctx) {
+export function denyManage(c: Ctx) {
   return MANAGE_KEYS.some((k) => hasHouzsPerm(c, k))
     ? null
     : c.json({ error: 'forbidden', need: MANAGE_KEYS }, 403);
@@ -459,6 +459,12 @@ venturePortalFeed.post('/catalogue/send', async (c) => {
   if (denied) return denied;
   const result = await pushVenturePortalCatalogue(c.env, { force: true });
   return c.json(result);
+});
+
+venturePortalFeed.post('/retail/send', async (c) => {
+  const denied = denyManage(c);
+  if (denied) return denied;
+  return c.json(await resendVenturePortalRetail(c.env));
 });
 
 venturePortalFeed.post('/rows/:id/requeue', async (c) => {

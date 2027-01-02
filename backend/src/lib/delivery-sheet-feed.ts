@@ -403,6 +403,18 @@ WHERE t.doc_no IN (${marks}) OR t.linked_ac_docno IN (${marks})
 ORDER BY t.so_date, t.doc_no`;
 }
 
+/** The sheet's order numbers whose remark or delivery date somebody changed in the ERP after the bound time. The sheet's own edits leave no history line. */
+export function changedLaterSql(rowCount: number): string {
+  return `
+SELECT DISTINCT v.sheet_doc_no
+  FROM (VALUES ${Array.from({ length: rowCount }, () => "(?::text)").join(", ")}) AS v(sheet_doc_no)
+  JOIN scm.mfg_sales_orders so ON so.linked_ac_docno = v.sheet_doc_no OR so.doc_no = v.sheet_doc_no
+  JOIN scm.mfg_so_audit_log l ON l.so_doc_no = so.doc_no
+ WHERE so.company_id = ?
+   AND l.created_at > ?::timestamptz
+   AND l.field_changes::text ~* 'remark_{0,1}4|customer_{0,1}delivery_{0,1}date'`;
+}
+
 /**
  * The write leg — ONE statement for a whole batch. Bare `?` binds, in order:
  * for each row `(sheet doc no, remark4 or null = keep, yyyy-mm-dd or null =

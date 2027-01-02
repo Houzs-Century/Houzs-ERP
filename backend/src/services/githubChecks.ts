@@ -78,14 +78,16 @@ async function stepsOf(env: Env, runId: number, fetchFn: typeof fetch): Promise<
   return r && r.jobs.flatMap((j) => j.steps ?? []);
 }
 
-/** Pure: what the steps of one backup run say. A run from before the two "set up" steps existed skipped the upload and
- *  finished green when its settings were missing. */
+/** Pure: what the steps of one backup run say. A "set up" step that ran names the state whether it passed (a run started
+ *  by hand) or failed (the nightly run, which fails when nothing is set up). A run from before those steps existed skipped
+ *  the upload and finished green when its settings were missing. */
 export function backupRun(steps: Step[], conclusion: string | null): { stored: boolean; setUp: SetUp } {
   const ended = (name: string) => steps.find((s) => s.name === name)?.conclusion ?? null;
+  const ran = (name: string) => ended(name) === "success" || ended(name) === "failure";
   if (ended(BACKUP_UPLOAD_STEP) === "success") return { stored: true, setUp: "all" };
-  if (ended(BACKUP_PARTLY_SET_UP_STEP) === "success") return { stored: false, setUp: "part" };
+  if (ran(BACKUP_PARTLY_SET_UP_STEP)) return { stored: false, setUp: "part" };
   const skippedGreen = conclusion === "success" && ended(BACKUP_UPLOAD_STEP) === "skipped";
-  return { stored: false, setUp: ended(BACKUP_NOT_SET_UP_STEP) === "success" || skippedGreen ? "none" : "all" };
+  return { stored: false, setUp: ran(BACKUP_NOT_SET_UP_STEP) || skippedGreen ? "none" : "all" };
 }
 
 export function amendmentsRun(steps: Step[], conclusion: string | null): SetUp | null {
@@ -153,7 +155,7 @@ function judge(of: (typeof GITHUB_CHECKS)[number], c: CheckReading, nowMs: numbe
   const missing = setUpVerdict(c.set_up, c.last_good_at !== null);
   if (missing) {
     if (!backup) return missing;
-    return { verdict: c.last_good_at !== null ? "critical" : missing.verdict, reason: `${missing.reason}. No copy is stored` };
+    return { verdict: "critical", reason: `${missing.reason}. No copy is stored` };
   }
   if (c.last_result === "nothing_stored") return { verdict: bad, reason: "The last run stored no copy" };
   if (c.last_result !== "success") {
