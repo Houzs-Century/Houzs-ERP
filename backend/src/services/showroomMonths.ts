@@ -103,7 +103,7 @@ export async function showroomMonthRows(
            FROM project_finance_lines WHERE archived_at IS NULL AND project_id IN (${marks})`,
       ).bind(...ids).all<Line>(),
       env.DB.prepare(
-        `SELECT project_id, amount, occurred_at FROM sales_entries
+        `SELECT project_id, CAST(amount AS DOUBLE PRECISION) AS amount, occurred_at FROM sales_entries
           WHERE archived_at IS NULL AND status != 'void' AND project_id IN (${marks})`,
       ).bind(...ids).all<{ project_id: number | string; amount: number | string; occurred_at: string | null }>(),
       readEventBooksMany(env.DB, ids, companyId),
