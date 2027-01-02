@@ -6,6 +6,7 @@ export interface SofaSplitCell {
   x?: number | null;
   y?: number | null;
   rot?: number | null;
+  depth?: string | null;
 }
 
 export interface SofaModuleLineSpec {
@@ -18,6 +19,9 @@ export interface SofaModuleLineSpec {
   x: number | null;
   y: number | null;
   rot: number | null;
+  /** The module's own seat size, in a sofa of several (2990 owner 2026-12-31): its row's
+   *  seatHeight. Absent = the build's. */
+  depth?: string;
 }
 
 /**
@@ -127,6 +131,7 @@ export function splitSofaBuildIntoModuleLines(args: {
       x: typeof c.x === 'number' ? c.x : null,
       y: typeof c.y === 'number' ? c.y : null,
       rot: typeof c.rot === 'number' ? c.rot : null,
+      depth: typeof c.depth === 'string' && c.depth ? c.depth : null,
     });
   }
 
@@ -136,6 +141,7 @@ export function splitSofaBuildIntoModuleLines(args: {
     x: src.x ?? Number.NaN,
     y: src.y ?? Number.NaN,
     rot: ((((src.rot ?? 0) % 360) + 360) % 360) as Rot,
+    ...(src.depth ? { depth: src.depth } : {}),
   }));
   /* CREATION-TIME ORDER. A sofa built in the ERP has no x/y, and the geometry
      sorter deliberately keeps the stored order rather than guess — which left a
@@ -170,5 +176,6 @@ export function splitSofaBuildIntoModuleLines(args: {
     x: cell.x ?? null,
     y: cell.y ?? null,
     rot: cell.rot ?? null,
+    ...(cell.depth ? { depth: cell.depth } : {}),
   }));
 }

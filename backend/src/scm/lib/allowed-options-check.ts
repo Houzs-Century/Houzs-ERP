@@ -17,6 +17,9 @@ export type AllowedOptionsLite = {
    *  e.g. 'CG-002'). The single ON/OFF authority for which fabrics a Model
    *  offers (Chairman 2026-06-01 "一切 on/off 以 Modular 为准"). */
   fabrics?:               string[] | null;
+  /** SOFA: 2990's Modular switch "Mix seat sizes". Only `true` lets one sofa
+   *  hold modules of several seat sizes (2990 owner 2026-12-31). */
+  mixed_seat_sizes?:      boolean | null;
 };
 
 /** Subset of mfg_products columns needed to validate. `model_id = null`
@@ -43,6 +46,7 @@ export type VariantsLite = {
   totalHeight?:   string | null;
   gap?:           string | null;
   seatHeight?:    string | null;
+  depth?:         string | null;
   sofaLegHeight?: string | null;
   cells?:         Array<{ moduleId?: string | null } | unknown> | null;
   specials?:      string[] | string | null;
@@ -109,6 +113,15 @@ const toSpecialsArray = (s: string[] | string | null | undefined): string[] => {
   return [String(s).trim()].filter(Boolean);
 };
 
+const seatSizesOf = (v: NonNullable<VariantsLite>): string[] => {
+  const whole = v.depth ?? v.seatHeight ?? '';
+  const sizes = (Array.isArray(v.cells) ? v.cells : []).map((cell) => {
+    const own = (cell as { depth?: unknown } | null)?.depth;
+    return foldForPool(typeof own === 'string' && own ? own : String(whole)).replace(/"$/, '');
+  });
+  return [...new Set(sizes)];
+};
+
 /** Run the per-Model allowed-options check against one line item. Returns
  *  the first violation found, or null when every variant the line sent is
  *  inside the Model's pool (or the pool is empty / not restricted).
@@ -129,6 +142,18 @@ export function checkAllowedOptions(
   model:    ModelForCheck   | null,
   variants: VariantsLite,
 ): AllowedCheckError | null {
+  if (product?.category === 'SOFA' && variants && model?.allowed_options?.mixed_seat_sizes !== true) {
+    const sizes = seatSizesOf(variants);
+    if (sizes.length > 1) {
+      return {
+        error: 'variant_not_allowed',
+        field: 'seat_size',
+        value: sizes.map((size) => `${size}"`).join(' + '),
+        allowed: model?.allowed_options?.sizes ?? [],
+      };
+    }
+  }
+
   if (!product || !product.model_id) return null;
   if (!model) return null;
   const opts = model.allowed_options ?? {};
@@ -250,13 +275,19 @@ export function checkAllowedOptions(
     };
   }
 
-  if (product.category === 'SOFA' && v.seatHeight && hasRestriction(opts.sizes)
-      && !inPool(opts.sizes, v.seatHeight)) {
+  // A sofa of several seat sizes (2990 owner 2026-12-31) says each module's; its own reads 36" + 32".
+  const ownSizes = (Array.isArray(v.cells) ? v.cells : []).flatMap((cell) => {
+    const size = (cell as { depth?: unknown } | null)?.depth;
+    return typeof size === 'string' && size ? [size] : [];
+  });
+  const seat = (ownSizes.length > 0 ? ownSizes : v.seatHeight ? [v.seatHeight] : [])
+    .find((size) => product.category === 'SOFA' && hasRestriction(opts.sizes) && !inPool(opts.sizes, size));
+  if (seat) {
     return {
       error: 'variant_not_allowed',
       field: 'seat_size',
-      value: v.seatHeight,
-      allowed: opts.sizes,
+      value: seat,
+      allowed: opts.sizes ?? [],
     };
   }
 

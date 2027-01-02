@@ -94,6 +94,7 @@ import {
   type ServiceLineSpec,
 } from '../shared/service-lines';
 import { splitSofaBuildIntoModuleLines, distributeBuildDiscount } from '../shared/so-sofa-split';
+import { sofaBuildDepth } from '../shared/sofa-build';
 import { orderSofaModuleRowsWithinBuilds, sortSoLinesByGroupRank } from '../shared/so-line-display';
 import { PAYMENT_METHOD_CODES } from '../shared/payment-methods';
 import { soPaidSen, soBalanceSen, soPaidInputsOf } from '../shared/so-outstanding';
@@ -642,7 +643,7 @@ function extractSofaComboLookupArgs(
   if (!Array.isArray(cells) || cells.length === 0) return null;
   const modules = cells.map((c) => String(c.moduleId ?? '')).filter(Boolean);
   if (modules.length === 0) return null;
-  const height = String(v.depth ?? v.seatHeight ?? '24');
+  const height = sofaBuildDepth(v, String(v.depth ?? v.seatHeight ?? '24'));
   const tier = (v.tier ?? v.fabricTier ?? 'PRICE_2') as SofaPriceTier;
   return { modules, height, tier };
 }
@@ -2234,7 +2235,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
     let selling: SellingBasis | null = tier && { prices: null, tier };
     let sofaModuleCostRows: SofaModuleCostRowLite[] | null = null;
     if (product?.category === 'SOFA') {
-      const depth = String((it.variants as { depth?: unknown } | null)?.depth ?? '24');
+      const depth = sofaBuildDepth(it.variants, String((it.variants as { depth?: unknown } | null)?.depth ?? '24'));
       const memoKey = `${product.base_model ?? ''}|${depth}`;
       let pending = sofaModulePricesMemo.get(memoKey);
       if (!pending) {
@@ -2445,7 +2446,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
         buildUnitCostSen: unitCost,
         modulePrices, moduleCostsSen: recomputed?.sofa_module_costs_sen ?? null,
         evenSplitPrice: extraRM > 0,
-        depth: String((it.variants as { depth?: unknown } | null)?.depth ?? '24'),
+        depth: sofaBuildDepth(it.variants, String((it.variants as { depth?: unknown } | null)?.depth ?? '24')),
       });
       if (split && split.length > 0) {
         const buildKey = `build-${idx + 1}`;
@@ -2460,6 +2461,7 @@ async function createSalesOrderCore(c: SoCreateContext): Promise<SoCreateOutcome
             x: s.x,
             y: s.y,
             rot: s.rot,
+            ...(s.depth ? { seatHeight: s.depth } : {}),
           };
           const moduleLineTotal = senOrZero((qty * s.unitPriceSen) - (moduleDiscounts[i] ?? 0));
           const moduleLineCost = senOrZero(qty * s.unitCostSen);
@@ -5455,7 +5457,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
     loadCompartmentFabricTierOverrides(sb),
   ]);
   const [sellingLite, sofaModuleCostRowsLite] = await Promise.all([
-    loadLineSellingBasis(sb, c, productLite, String((variantsObj as { depth?: unknown } | null)?.depth ?? '24'), variantsObj),
+    loadLineSellingBasis(sb, c, productLite, sofaBuildDepth(variantsObj, String((variantsObj as { depth?: unknown } | null)?.depth ?? '24')), variantsObj),
     productLite?.category === 'SOFA' ? loadModelSofaModuleCostRows(sb, productLite.base_model, activeCompanyId(c)) : null,
   ]);
   const addLineFreeItemCampaignId = String((it.freeItemCampaignId as string | null | undefined) ?? '').trim();
@@ -5700,7 +5702,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
       buildUnitPriceSen: unit,
       buildUnitCostSen: unitCost,
       modulePrices: recomputed.sofa_module_prices_sen, moduleCostsSen: recomputed.sofa_module_costs_sen,
-      depth: String((it.variants as { depth?: unknown } | null)?.depth ?? '24'),
+      depth: sofaBuildDepth(it.variants, String((it.variants as { depth?: unknown } | null)?.depth ?? '24')),
     });
     if (split && split.length > 0) {
       const buildKey = `build-add-${nextLineNo ?? crypto.randomUUID().slice(0, 8)}`;
@@ -5715,6 +5717,7 @@ mfgSalesOrders.post('/:docNo/items', async (c) => {
           x: s.x,
           y: s.y,
           rot: s.rot,
+          ...(s.depth ? { seatHeight: s.depth } : {}),
           ...(addLineFreeItem ? { freeItem: addLineFreeItem } : {}),
         };
         const moduleLineTotal = (qty * s.unitPriceSen) - (moduleDiscounts[i] ?? 0);
@@ -6067,7 +6070,7 @@ mfgSalesOrders.patch('/:docNo/items/:itemId', async (c) => {
       loadCompartmentFabricTierOverrides(sb),
     ]);
     const [sellingPatch, sofaModuleCostRowsPatch] = await Promise.all([
-      loadLineSellingBasis(sb, c, prodLite, String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24'), variantsAfter),
+      loadLineSellingBasis(sb, c, prodLite, sofaBuildDepth(variantsAfter, String((variantsAfter as { depth?: unknown } | null)?.depth ?? '24')), variantsAfter),
       prodLite?.category === 'SOFA' ? loadModelSofaModuleCostRows(sb, prodLite.base_model, activeCompanyId(c)) : null,
     ]);
     recomputedPatch = recomputeFromSnapshot(
@@ -7140,6 +7143,7 @@ async function planSofaRewardRevert(
       x: typeof v.x === 'number' ? v.x : 0,
       y: typeof v.y === 'number' ? v.y : 0,
       rot: typeof v.rot === 'number' ? v.rot : 0,
+      ...((v.depth ?? v.seatHeight) ? { depth: String(v.depth ?? v.seatHeight) } : {}),
     };
   });
   const depth = String(leadV.depth ?? leadV.seatHeight ?? '24');
@@ -7294,7 +7298,7 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
     if (aoErr) return c.json({ ...aoErr, itemCode: newCode }, 400);
   }
 
-  const depth = String((newVariants as { depth?: unknown; seatHeight?: unknown }).depth ?? (newVariants as { seatHeight?: unknown }).seatHeight ?? '24');
+  const depth = sofaBuildDepth(newVariants, String((newVariants as { depth?: unknown; seatHeight?: unknown }).depth ?? (newVariants as { seatHeight?: unknown }).seatHeight ?? '24'));
   const [cfg, fabLite, combos, sellingTiers, fabricAddonCfg, specialDefs, sofaSelling, moduleCostRows, modelOverridesSwap, compartmentOverridesSwap] = await Promise.all([
     loadMaintenanceConfig(sb, activeCompanyId(c)),
     loadFabricByCode(sb, (newVariants.fabricCode as string | undefined) ?? null, activeCompanyId(c)),
@@ -7509,6 +7513,7 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
     rows = split.map((s, i) => {
       const moduleVariants: Record<string, unknown> = {
         ...sharedVariants, buildKey: newBuildKey, cellIndex: s.cellIndex, x: s.x, y: s.y, rot: s.rot,
+        ...(s.depth ? { seatHeight: s.depth } : {}),
       };
       const moduleLineTotal = (qty * s.unitPriceSen) - (moduleDiscounts[i] ?? 0);
       const moduleLineCost = qty * s.unitCostSen;

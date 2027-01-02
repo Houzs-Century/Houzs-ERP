@@ -6,6 +6,7 @@ import {
   computeSofaSellingAtTier,
   distributeProportionally,
   fabricTierChange,
+  sofaBuildDepth,
   normalizeCompartmentCode,
   splitSofaCode,
   type Cell,
@@ -60,6 +61,9 @@ export function sofaCellsOfLines(lines: readonly SofaOrderLine[]): Cell[] {
   const whole = lines[0]?.variants?.cells;
   if (lines.length === 1 && Array.isArray(whole)) return whole as Cell[];
   const at = (v: unknown): number => (typeof v === 'number' ? v : Number.NaN);
+  const sizeOf = (l: SofaOrderLine): string => String(l.variants?.depth ?? l.variants?.seatHeight ?? '');
+  // A sofa of several seat sizes has its own on each row (2990 owner 2026-12-31).
+  const mixed = new Set(lines.map(sizeOf)).size > 1;
   return lines
     .map((l) => ({ l, order: Number(l.variants?.cellIndex ?? 0) }))
     .sort((a, b) => a.order - b.order)
@@ -69,6 +73,7 @@ export function sofaCellsOfLines(lines: readonly SofaOrderLine[]): Cell[] {
       x: at(l.variants?.x),
       y: at(l.variants?.y),
       rot: (typeof l.variants?.rot === 'number' ? l.variants.rot : 0) as Rot,
+      ...(mixed && sizeOf(l) ? { depth: sizeOf(l) } : {}),
     }));
 }
 
@@ -94,7 +99,7 @@ export async function sofaFabricChange(
   const soldAt = soldTier('SOFA', sofa.before);
   if (!from || !to || from === to || !sofa.baseModel) return { ok: true, deltaSen: 0, soldAt };
 
-  const depth = String(sofa.after.depth ?? sofa.after.seatHeight ?? '24');
+  const depth = sofaBuildDepth(sofa.after, String(sofa.after.depth ?? sofa.after.seatHeight ?? '24'));
   const [prices, allCombos, voucherComboIds] = await Promise.all([
     loadModelSofaModulePrices(sb, sofa.baseModel, depth, activeCompanyId(c)),
     loadSellingSofaCombos(sb, c),
