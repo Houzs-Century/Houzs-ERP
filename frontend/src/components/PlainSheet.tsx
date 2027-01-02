@@ -73,3 +73,24 @@ export function PlainSheet({
     document.body,
   );
 }
+
+const PARTS = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kuala_Lumpur" });
+
+function partsOf(value: string | null | undefined): Partial<Record<Intl.DateTimeFormatPartTypes, string>> | null {
+  if (!value) return null;
+  const at = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T12:00:00+08:00` : value);
+  if (Number.isNaN(at.getTime())) return null;
+  return Object.fromEntries(PARTS.formatToParts(at).map((p) => [p.type, p.value]));
+}
+
+/** "2 Jan 2027", Malaysia time. */
+export function dayWords(value: string | null | undefined): string {
+  const p = partsOf(value);
+  return p ? `${p.day} ${p.month} ${p.year}` : "-";
+}
+
+/** "2 Jan 2027, 6:07 PM", Malaysia time. */
+export function dayTimeWords(value: string | null | undefined): string {
+  const p = partsOf(value);
+  return p ? `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute} ${p.dayPeriod}` : "-";
+}

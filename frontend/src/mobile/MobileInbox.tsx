@@ -20,13 +20,19 @@ const LINK = "border-0 bg-transparent text-[13px] font-[650] text-primary disabl
 const SECTION = "flex min-h-[44px] items-center gap-2 border-b border-border-subtle bg-surface-2 px-[15px] text-[13px] font-bold text-ink";
 const PLAIN_BUTTON = "block w-full border-0 bg-transparent p-0 text-left";
 
-function RowText({ row }: { row: NoticeRow }) {
+function askedOf(row: NoticeRow): string {
+  if (row.notice?.approval?.state !== "waiting") return row.title;
+  const need = /needs Purchaser OK$/.test(row.fullTitle) ? "needs Purchaser OK" : /needs confirmation$|to confirm: /.test(row.fullTitle) ? "needs confirmation" : /needs (?:level-\d )?approval$|to approve: |^Approval needed: /.test(row.fullTitle) ? "needs approval" : null;
+  return need ? `${row.title} ${need}` : row.title;
+}
+
+function RowText({ row, title }: { row: NoticeRow; title: string }) {
   return (
     <span className="flex min-w-0 flex-col gap-[3px]">
-      <span className="flex items-center gap-1.5">
+      <span className="flex flex-wrap items-center gap-1.5">
         <span
           className={cn(
-            "rounded-full px-[7px] py-px text-[9.5px] font-bold uppercase tracking-[.05em]",
+            "whitespace-nowrap rounded-full px-[7px] py-px text-[9.5px] font-bold uppercase tracking-[.05em]",
             row.labelCls ?? "border border-border bg-surface-dim text-ink-secondary",
           )}
         >
@@ -34,7 +40,7 @@ function RowText({ row }: { row: NoticeRow }) {
         </span>
         <span className={cn("ml-auto shrink-0 text-[11px]", row.late ? "font-[650] text-err" : "text-ink-muted")}>{row.when}</span>
       </span>
-      <span className={TITLE}>{row.title}</span>
+      <span className={TITLE}>{title}</span>
       {row.detail && <span className="block whitespace-pre-wrap break-words text-[12.5px] leading-[1.45] text-ink-secondary">{row.detail}</span>}
       {row.status && <span className="text-[12.5px] font-[650] text-ink-secondary">{row.status}</span>}
     </span>
@@ -96,26 +102,27 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
     const open = openerOf(row);
     const human = row.kind === "announcement";
     const action = human ? "Acknowledge" : open ? "Open" : "Mark read";
+    const title = askedOf(row);
+    const button = cn("min-h-[44px] rounded-lg border border-solid border-primary px-3 text-[13px] font-bold", row.late ? "bg-primary text-white dark:text-bg" : "bg-surface text-primary");
     return (
-      <div key={row.key} className="grid grid-cols-[auto_1fr] gap-2.5 border-b border-border-subtle bg-surface px-[15px] py-3">
+      <div key={row.key} className="grid grid-cols-[auto_1fr_auto] items-start gap-2.5 border-b border-border-subtle bg-surface px-[15px] py-3">
         <span className="mt-1.5 h-[7px] w-[7px] rounded-full bg-err" />
         <div className="min-w-0">
-          {open ? <button type="button" onClick={open} className={PLAIN_BUTTON}><RowText row={row} /></button> : <RowText row={row} />}
-          <button
-            type="button"
-            onClick={() => (action === "Open" && open ? open() : groups.markRead(row))}
-            aria-label={`${action}: ${row.fullTitle}`}
-            className={cn(
-              "mt-2 min-h-[44px] rounded-md border border-solid border-primary px-4 text-[13px] font-bold",
-              row.late ? "bg-primary text-white" : "bg-surface text-primary",
-            )}
-          >
-            {action}
-          </button>
+          {open ? <button type="button" onClick={open} className={PLAIN_BUTTON}><RowText row={row} title={title} /></button> : <RowText row={row} title={title} />}
+          {action !== "Open" && (
+            <button type="button" onClick={() => groups.markRead(row)} aria-label={`${action}: ${row.fullTitle}`} className={cn("mt-2", button)}>
+              {action}
+            </button>
+          )}
           {row.openKeeps && open && (
-            <button type="button" onClick={() => groups.markRead(row)} aria-label={`Mark read: ${row.fullTitle}`} className={cn(LINK, "ml-3 min-h-[44px]")}>Mark read</button>
+            <button type="button" onClick={() => groups.markRead(row)} aria-label={`Mark read: ${row.fullTitle}`} className={cn(LINK, "mt-1 min-h-[44px]")}>Mark read</button>
           )}
         </div>
+        {action === "Open" && open && (
+          <button type="button" onClick={open} aria-label={`Open: ${row.fullTitle}`} className={cn("self-center", button)}>
+            Open
+          </button>
+        )}
       </div>
     );
   };
@@ -128,7 +135,7 @@ export function MobileInbox({ onBack, onOpenProject, onOpenAnnouncement, onOpenH
     const content = (
       <>
         <span className={cn("mt-1.5 h-[7px] w-[7px] rounded-full", row.unread ? "bg-primary" : "bg-border")} />
-        <RowText row={row} />
+        <RowText row={row} title={row.title} />
       </>
     );
     return tap

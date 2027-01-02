@@ -164,10 +164,11 @@ describe("MobileDriverProblems", () => {
     h.list = listOf([], { unpressed: [unpressed("5", null), unpressed("6", "Carrier One")] });
     renderIt();
     expect(screen.queryByText("Nothing to decide.")).toBeNull();
-    expect(screen.getByText("Day passed, not marked delivered (2)").textContent).toBe("Day passed, not marked delivered (2)RM 2,401.00");
+    expect(screen.getByText("Day passed, not marked delivered")).toBeTruthy();
+    expect(screen.getByText("2 deliveries · RM 2,401.00")).toBeTruthy();
     const cards = screen.getAllByTestId("m-unpressed-delivery");
     expect(cards.map((c) => c.textContent.match(/HC-DO-\d/)?.[0])).toEqual(["HC-DO-6", "HC-DO-5"]);
-    expect(cards[0]!.textContent).toContain("Delivery day 2026/12/29 · Driver Ali · AAA1");
+    expect(cards[0]!.textContent).toContain("Planned 29 Dec 2026Driver Ali · AAA1");
     fireEvent.click(screen.getByRole("button", { name: "HC-SO-5" }));
     expect(onOpenSo).toHaveBeenCalledWith("HC-SO-5");
     fireEvent.click(screen.getAllByRole("button", { name: "Delivered or Problem" })[0]!);

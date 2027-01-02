@@ -27,7 +27,7 @@ describe('customer payments from Houzs Connect', () => {
   test('each has its order number, amount, date, bank reference and reason; Open order only when an order was found', () => {
     show([pay(1), pay(2, { orderNo: 'SO-2' })]);
     for (const t of ['SO-1', 'RM 100.00', 'REF1']) expect(screen.getByText(t)).toBeTruthy();
-    expect(screen.getAllByText('Paid 2026/12/20')).toHaveLength(2);
+    expect(screen.getAllByText('Paid 20 Dec 2026')).toHaveLength(2);
     const links = screen.getAllByRole('link', { name: 'Open order' });
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/scm/sales-orders/SO-2']);
   });

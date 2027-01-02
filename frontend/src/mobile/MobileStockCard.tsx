@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { TriangleAlert } from "lucide-react";
 import { adjustmentReasonLabel, formatVariantKey } from "@2990s/shared";
 import { fmtSen } from "../lib/scm";
 import { formatDate } from "../lib/utils";
@@ -18,6 +19,7 @@ import {
 } from "../vendor/scm/lib/inventory-queries";
 import { signedQty, withRunningBalance } from "../vendor/scm/lib/running-balance";
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
+import { IconTile, PRIMARY_BUTTON, SheetTitle } from "../components/PlainSheet";
 
 
 const TYPE_PILL: Record<InventoryMovement["movement_type"], { cls: string; label: (m: InventoryMovement) => string }> = {
@@ -154,6 +156,16 @@ export function MobileStockCard({
   };
   const selectedWh = warehouseId ? warehouses.find((w) => w.id === warehouseId) ?? null : null;
 
+  const lotsRead = readStateOf(reservationsQ);
+  const movesRead = readStateOf(movementsQ);
+  const lotsFailed = !reservationsQ.data && !lotsRead.loading;
+  const movesFailed = !movementsQ.data && !movesRead.loading;
+  const retrying = lotsRead.retrying || movesRead.retrying;
+  const retry = () => {
+    void reservationsQ.refetch();
+    if (movesFailed) void movementsQ.refetch();
+  };
+
   const bd = useMemo(() => buildStockBreakdown(reservationsQ.data), [reservationsQ.data]);
 
   const rows = useMemo(
@@ -176,6 +188,16 @@ export function MobileStockCard({
       </header>
 
       <div className="hz-scroll" style={{ flex: 1, overflowY: "auto", padding: 14, paddingBottom: 40, display: "flex", flexDirection: "column", gap: 12 }}>
+        {lotsFailed ? (
+          <div role="alert" className="flex shrink-0 flex-col rounded-2xl border border-border bg-surface p-5">
+            <IconTile tone="danger"><TriangleAlert size={28} strokeWidth={1.8} /></IconTile>
+            <SheetTitle>Stock did not load</SheetTitle>
+            <p className="mt-2 text-[15px] leading-snug text-ink-secondary">The quantity is not known. It is not zero.</p>
+            <button type="button" className={`mt-4 ${PRIMARY_BUTTON}`} disabled={retrying} onClick={retry}>
+              {retrying ? "Trying again…" : "Try again"}
+            </button>
+          </div>
+        ) : (
         <div className="sc-hero">
           <div className="l">On hand (owned) · {selectedWh ? selectedWh.code : "all warehouses"}</div>
           <div className="v tnum">{reservationsQ.data ? <>{bd.ownedQty} <span className="u">units</span></> : "—"}</div>
@@ -184,7 +206,7 @@ export function MobileStockCard({
           <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, opacity: 0.9 }}>
             {reservationsQ.data
               ? <><span className="tnum">{bd.ownedAssignedQty}</span> assigned · <span className="tnum">{bd.ownedFreeQty}</span> free</>
-              : readStateOf(reservationsQ).loading ? "Loading…" : "Couldn't load"}
+              : "Loading…"}
           </div>
           {bd.consignmentQty > 0 && (
             <div style={{ marginTop: 6, fontSize: 11, fontWeight: 700, opacity: 0.85 }}>
@@ -204,9 +226,10 @@ export function MobileStockCard({
             Owned value · <span className="tnum">{reservationsQ.data ? fmtSen(bd.ownedValueSen) : "—"}</span>
           </div>
         </div>
+        )}
 
         {warehouses.length > 0 && (
-          <div className="chips">
+          <div className="chips" style={{ flexShrink: 0 }}>
             <button
               type="button"
               className={`chip${!warehouseId ? " on" : ""}`}
@@ -227,9 +250,11 @@ export function MobileStockCard({
           </div>
         )}
 
+        {!lotsFailed && (
+          <>
         <div className="sc-sl"><span className="t">Stock lots · oldest first</span><span className="ln" /></div>
         {!reservationsQ.data ? (
-          <NotLoaded q={reservationsQ} text="Couldn't load the stock lots." />
+          <div style={{ textAlign: "center", color: "var(--mut2)", fontSize: 12, padding: "20px 0" }}>Loading…</div>
         ) : bd.ownedLots.length === 0 && bd.consignmentLots.length === 0 ? (
           <div className="empty"><div className="empty-t">No open lots for this SKU.</div></div>
         ) : (
@@ -253,7 +278,11 @@ export function MobileStockCard({
             )}
           </>
         )}
+          </>
+        )}
 
+        {!(lotsFailed && movesFailed) && (
+          <>
         <div className="sc-sl"><span className="t">Movements{warehouseId ? " · filtered" : ""}</span><span className="ln" /></div>
         {!movementsQ.data ? (
           <NotLoaded q={movementsQ} text="Couldn't load the movements." />
@@ -286,6 +315,8 @@ export function MobileStockCard({
               );
             })}
           </div>
+        )}
+          </>
         )}
       </div>
 

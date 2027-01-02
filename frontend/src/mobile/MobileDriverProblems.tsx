@@ -11,7 +11,6 @@ import {
   problemOutcome,
   unpressedCrew,
   UNPRESSED_HEADING,
-  UNPRESSED_HINT,
   UNPRESSED_OPEN,
   unpressedTotalSen,
   useDeliveryProblemConfig,
@@ -25,6 +24,7 @@ import { focusCard, useRowInView } from "../lib/rowInView";
 import { CaseNumber } from "./DeliveryIssueForm";
 import { MobileReportCaseForm } from "./MobileReportCaseForm";
 import { FullPageButton } from "./FullPageButton";
+import { dayWords } from "../components/PlainSheet";
 import "./mobile.css";
 
 const TONE: Record<ProblemTone, { bg: string; ink: string }> = {
@@ -104,10 +104,11 @@ function UnpressedCards({ rows, onOpenSo, onOpenPod }: {
   const mayPress = canOperateDeliveryOrders(user, can, pageAccess);
   return (
     <section data-testid="m-unpressed-list" style={{ marginBottom: 16 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 14.5, fontWeight: 800 }}>
-        {`${UNPRESSED_HEADING} (${rows.length})`}<span className="tnum" style={{ whiteSpace: "nowrap" }}>{fmtSen(unpressedTotalSen(rows))}</span>
+      <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, lineHeight: 1.25 }}>{UNPRESSED_HEADING}</h2>
+      <div className="tnum" style={{ margin: "3px 0 2px", fontSize: 13.5, fontWeight: 700 }}>
+        {`${rows.length} deliver${rows.length === 1 ? "y" : "ies"} · ${fmtSen(unpressedTotalSen(rows))}`}
       </div>
-      <div style={{ fontSize: 11.5, color: "var(--mut)", marginBottom: 8 }}>{UNPRESSED_HINT}</div>
+      <div style={{ fontSize: 13, color: "var(--mut)", marginBottom: 12 }}>Not invoiced until marked delivered.</div>
       {groupUnpressed(rows).map((g) => (
         <div key={g.carrier}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderLeft: "2px solid var(--teal)", paddingLeft: 7, margin: "2px 0 8px", fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
@@ -115,20 +116,21 @@ function UnpressedCards({ rows, onOpenSo, onOpenPod }: {
           </div>
           {g.rows.map((d) => (
             <div key={d.doId} data-testid="m-unpressed-delivery" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700, fontSize: 13 }}>{d.doNumber ?? "Delivery order"}</span>
-                <span className="tnum" style={{ fontSize: 13, fontWeight: 700 }}>{fmtSen(d.amountSen)}</span>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 15, fontWeight: 800 }}>
+                <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{d.customer ?? d.doNumber ?? "Delivery order"}</span>
+                <span className="tnum" style={{ whiteSpace: "nowrap" }}>{fmtSen(d.amountSen)}</span>
               </div>
-              <div style={{ marginTop: 3, fontSize: 12, color: "var(--mut)" }}>
+              <div style={{ marginTop: 3, fontSize: 13, fontWeight: 600 }}>{`Planned ${dayWords(d.dueDay)}`}</div>
+              <div style={{ marginTop: 2, fontSize: 12.5, color: "var(--mut)" }}>{unpressedCrew(d)}</div>
+              <div style={{ marginTop: 4, fontSize: 12.5, color: "var(--mut)" }}>
+                {d.customer && <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700 }}>{d.doNumber ?? "Delivery order"}</span>}
+                {d.customer && d.soDocNo ? " · " : ""}
                 {d.soDocNo && (
-                  <button type="button" onClick={() => onOpenSo(d.soDocNo ?? "")} style={{ background: "none", border: 0, padding: 0, color: "var(--teal)", fontWeight: 600, fontSize: 12, fontFamily: "inherit" }}>
+                  <button type="button" onClick={() => onOpenSo(d.soDocNo ?? "")} style={{ background: "none", border: 0, padding: 0, color: "var(--teal)", fontWeight: 700, fontSize: 12.5, fontFamily: "inherit" }}>
                     {d.soDocNo}
                   </button>
                 )}
-                {d.soDocNo && d.customer ? " · " : ""}
-                {d.customer}
               </div>
-              <div style={{ marginTop: 3, fontSize: 11.5, color: "var(--mut)" }}>{`Delivery day ${fmtDate(d.dueDay)} · ${unpressedCrew(d)}`}</div>
               {mayPress && d.doNumber && (
                 <button type="button" className="btn-ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => onOpenPod(d.doNumber ?? "")}>{UNPRESSED_OPEN}</button>
               )}

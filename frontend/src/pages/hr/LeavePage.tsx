@@ -15,7 +15,7 @@ import { api } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { useDialog } from "../../hooks/useDialog";
-import { formatDate } from "../../lib/utils";
+import { dayWords } from "../../components/PlainSheet";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { Field, Pill, dangerBtn, errText, ghostBtn, inputCls, primaryBtn } from "../pos-admin/posAdminUi";
 import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
@@ -36,7 +36,7 @@ const useLeave = () => useQuery(LEAVE_URL, () => api.get<LeaveData>(LEAVE_URL), 
 
 const typeLabel = (r: LeaveRow, types: LeaveType[]) => leaveLabel(r, types);
 const daysText = (r: LeaveRow) => (r.claimAmountSen != null ? fmtRm(r.claimAmountSen) : String(leaveDays(r)));
-const dateRange = (r: LeaveRow) => (r.startDate === r.endDate ? formatDate(r.startDate) : `${formatDate(r.startDate)} to ${formatDate(r.endDate)}`);
+const dateRange = (r: LeaveRow) => (r.startDate === r.endDate ? dayWords(r.startDate) : `${dayWords(r.startDate)} to ${dayWords(r.endDate)}`);
 
 function StatusPill({ status }: { status: string }) {
   if (status === "APPROVED") return <Pill tone="ok">Approved</Pill>;
@@ -195,8 +195,8 @@ export function LeavePage() {
                         <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
                           <Td>{typeLabel(r, types)}</Td>
-                          <Td>{formatDate(r.startDate)}{r.startDate < today && <span className="ml-1 text-[9px] text-ink-muted">(backdated)</span>}</Td>
-                          <Td>{formatDate(r.endDate)}</Td>
+                          <Td><span className="whitespace-nowrap">{dayWords(r.startDate)}</span>{r.startDate < today && <span className="ml-1 text-[9px] text-ink-muted">(backdated)</span>}</Td>
+                          <Td><span className="whitespace-nowrap">{dayWords(r.endDate)}</span></Td>
                           <Td>{daysText(r)}</Td>
                           <Td><span className="line-clamp-2 max-w-[220px] text-ink-secondary">{r.reason || <span className="text-ink-muted">--</span>}</span></Td>
                           <Td><LeaveAttachmentLinks item={r} className={ghostBtn} onError={toast.error} /></Td>
@@ -238,8 +238,8 @@ export function LeavePage() {
                     {filteredMine.map((r) => (
                       <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                         <Td>{typeLabel(r, types)}</Td>
-                        <Td>{formatDate(r.startDate)}</Td>
-                        <Td>{formatDate(r.endDate)}</Td>
+                        <Td><span className="whitespace-nowrap">{dayWords(r.startDate)}</span></Td>
+                        <Td><span className="whitespace-nowrap">{dayWords(r.endDate)}</span></Td>
                         <Td>{daysText(r)}</Td>
                         <Td>{r.startDate < today ? "Yes" : "No"}</Td>
                         <Td>
@@ -276,13 +276,13 @@ export function LeavePage() {
                         <tr key={r.id} data-request-id={r.id} className={cx("border-b border-border-subtle last:border-0 hover:bg-row-hover", r.id === focusId && "bg-primary-soft")}>
                           <Td><span className="font-semibold text-ink">{r.employeeName}</span><span className="ml-1 font-mono text-[10px] text-accent">{r.empNo}</span></Td>
                           <Td>{typeLabel(r, types)}</Td>
-                          <Td>{formatDate(r.startDate)}</Td>
-                          <Td>{formatDate(r.endDate)}</Td>
+                          <Td><span className="whitespace-nowrap">{dayWords(r.startDate)}</span></Td>
+                          <Td><span className="whitespace-nowrap">{dayWords(r.endDate)}</span></Td>
                           <Td>{daysText(r)}</Td>
                           <Td><LeaveAttachmentLinks item={r} className={ghostBtn} onError={toast.error} /></Td>
                           <Td><StatusPill status={r.status} />{r.status === "REJECTED" && r.rejectReason && <span className="mt-0.5 block text-[10px] text-err">{r.rejectReason}</span>}</Td>
                           <Td>{r.reviewedByName ?? <span className="text-ink-muted">--</span>}</Td>
-                          <Td>{r.reviewedAt ? formatDate(r.reviewedAt.slice(0, 10)) : <span className="text-ink-muted">--</span>}</Td>
+                          <Td>{r.reviewedAt ? <span className="whitespace-nowrap">{dayWords(r.reviewedAt.slice(0, 10))}</span> : <span className="text-ink-muted">--</span>}</Td>
                         </tr>
                       ))}
                     </tbody>

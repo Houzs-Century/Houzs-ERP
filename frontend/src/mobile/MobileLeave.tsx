@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useUnsavedWork } from "../lib/unsavedWork";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
-import { formatDate } from "../lib/utils";
+import { dayWords } from "../components/PlainSheet";
 import { todayMyt } from "../vendor/scm/lib/dates";
 import { DateField } from "../vendor/scm/components/DateField";
 import { fmtRm } from "../pages/hr/hrApi";
@@ -17,7 +17,7 @@ type LrItem = LeaveItem & { status: LrStatus };
 type LrPending = LrItem & { employeeName: string; empNo: string };
 type LrData = { types: LeaveType[]; canApprove: boolean; mine: LrItem[]; pending: LrPending[] };
 
-const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate === c.endDate ? formatDate(c.startDate) : `${formatDate(c.startDate)} - ${formatDate(c.endDate)}`);
+const rangeLabel = (c: { startDate: string; endDate: string }) => (c.startDate === c.endDate ? dayWords(c.startDate) : `${dayWords(c.startDate)} - ${dayWords(c.endDate)}`);
 const STATUS_TONE: Record<LrStatus, string> = { PENDING: "var(--warn, var(--hz-dk-warning-text, #9a6b00))", APPROVED: "var(--green)", REJECTED: "var(--red)" };
 const STATUS_TEXT: Record<LrStatus, string> = { PENDING: "Waiting for your supervisor", APPROVED: "Approved", REJECTED: "Rejected" };
 
@@ -157,7 +157,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
       {data && data.mine.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>None applied yet.</div>}
       {(data?.mine ?? []).map((c) => (
         <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 8, color: "var(--ink)", fontWeight: 600 }}>
             <span>{typeLabel(c)}</span>
             <span>{rangeLabel(c)}</span>
           </div>
@@ -168,7 +168,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
               {STATUS_TEXT[c.status]}{c.status === "REJECTED" && c.rejectReason ? `: ${c.rejectReason}` : ""}{c.status === "APPROVED" && c.payrollPeriod ? ` · paid with ${c.payrollPeriod} salary` : ""}
             </span>
             {c.status === "PENDING" && (
-              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ minHeight: 28, fontSize: 12, padding: "0 10px" }}>
+              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ width: "auto", flex: "none", minHeight: 36, fontSize: 12.5, padding: "0 14px" }}>
                 Delete
               </button>
             )}

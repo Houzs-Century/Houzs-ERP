@@ -46,27 +46,30 @@ const open = () => {
 const top = () => screen.getByText(/^On hand \(owned\)/).parentElement?.textContent;
 const saysNone = () => SAYS_NONE.filter((words) => words.test(document.body.textContent)).map(String);
 const TOP = "On hand (owned) · all warehouses";
-const FAILED = `${TOP}—Couldn't loadOwned value · —`;
+const LOTS_FAILED = "Stock did not load";
 const LOADED = `${TOP}8 units2 assigned · 6 freeOwned value · RM4,000.00`;
 
 describe("the phone Stock Card when something did not load", () => {
   it("the lots: the top says so, and the movements stay", async () => {
     lots = refused;
     open();
-    expect(await screen.findByText("Couldn't load the stock lots.")).toBeTruthy();
+    expect(await screen.findByText(LOTS_FAILED)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("The quantity is not known. It is not zero.");
     expect(await screen.findByText("ZZGRN-9")).toBeTruthy();
-    expect(top()).toBe(FAILED);
+    expect(screen.queryByText(/^On hand \(owned\)/)).toBeNull();
     expect(saysNone()).toEqual([]);
   });
 
-  it("Retry reads the lots again and shows the stock", async () => {
+  it("Try again reads the lots again and shows the stock", async () => {
     lots = refused;
     open();
-    const retry = await screen.findByRole("button", { name: "Retry" });
+    await screen.findByText(LOTS_FAILED);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Try again" })).toHaveLength(1));
+    const retry = screen.getByRole("button", { name: "Try again" });
     lots = () => Promise.resolve(LOTS);
     fireEvent.click(retry);
     await waitFor(() => expect(top()).toBe(LOADED));
-    expect(screen.queryByText("Couldn't load the stock lots.")).toBeNull();
+    expect(screen.queryByText(LOTS_FAILED)).toBeNull();
   });
 
   it("the movements: it says so with Retry, and the stock stays", async () => {
@@ -79,11 +82,14 @@ describe("the phone Stock Card when something did not load", () => {
     expect(await screen.findByText("ZZGRN-9")).toBeTruthy();
   });
 
-  it("says the same when there is no connection", async () => {
+  it("says it once, with one button, when there is no connection", async () => {
     onlineManager.setOnline(false);
     open();
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(2));
-    expect(top()).toBe(FAILED);
+    expect(await screen.findByText(LOTS_FAILED)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+    expect(screen.getAllByRole("button", { name: /Retry|Try again|Trying again/ })).toHaveLength(1);
+    expect(screen.queryByText(/Couldn't load/)).toBeNull();
+    expect(screen.queryByText(/^On hand \(owned\)/)).toBeNull();
     expect(saysNone()).toEqual([]);
   });
 
