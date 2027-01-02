@@ -127,11 +127,11 @@ export function githubCheckCards(rows: GithubCheckRow[]): HealthCheck[] {
   const offValue = rows.some((r) => r.reason.startsWith("Not set up")) ? "Not set up" : "Not measured";
   const backup: HealthCheck = {
     key: "backup",
-    label: "Database copy",
+    label: "Our own database copy",
     value: off ? offValue : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Stored" : "No copy",
     status: copy?.verdict ?? "warning",
     summary: off ? copy.reason : !copy?.measured ? "Not measured" : copy.verdict === "ok" ? "Last night's copy of the database was stored" : copy.reason,
-    detail: copy?.last_good_at ? `Last good copy ${mytMinute(copy.last_good_at)} MYT` : "No good copy on record",
+    detail: copy?.last_good_at ? `Last good copy ${mytMinute(copy.last_good_at)} MYT` : "No good copy of our own on record",
   };
   const base = { key: "github_checks", label: "Checks on GitHub" };
   if (!others.length) return [backup, { ...base, value: offValue, status: "off", summary: rows[0]?.reason ?? "Not set up" }];
@@ -508,7 +508,7 @@ export async function measureHealthForHub(env: Env, nowMs: number): Promise<{ re
     checks.push(...githubCheckCards(readings.github));
   } catch {
     console.error("[health-hub] the GitHub checks could not be read");
-    checks.push(unchecked("backup", "Database copy", "warning"), unchecked("github_checks", "Checks on GitHub", "warning"));
+    checks.push(unchecked("backup", "Our own database copy", "warning"), unchecked("github_checks", "Checks on GitHub", "warning"));
   }
   try {
     if (!db) throw new Error("no database");

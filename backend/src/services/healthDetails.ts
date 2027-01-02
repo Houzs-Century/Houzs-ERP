@@ -62,7 +62,7 @@ export function jobsSection(jobs: JobRow[] | null, readAt: string): DetailSectio
       status: j.verdict,
       note: [
         j.reason,
-        j.last_status === "error" ? hidePersonal(j.last_error) : "",
+        j.last_status === "error" ? hidePersonal(j.last_error) : j.failure_24h ? `Last failure: ${hidePersonal(j.failure_24h)}` : "",
         j.duration_ms === null ? "" : `Took ${j.duration_ms >= 1000 ? `${(j.duration_ms / 1000).toFixed(1)} s` : `${j.duration_ms} ms`}`,
         `Failed in 24 hours: ${j.failures_24h} of ${j.runs_24h}`,
       ].filter(Boolean).join(". "),
@@ -104,7 +104,30 @@ export function transfersSection(queues: QueueRow[] | null, readAt: string, unre
   };
 }
 
-export function backupsSection(checks: GithubCheckRow[] | null, readAt: string, stock: Row[]): DetailSection {
+export type ProviderCopy = { last_kept_at: string | null; last_failed_at: string | null };
+const PROVIDER_COPY_LATE_MIN = 60;
+
+/** Supabase keeps every change of the database as it happens. That copy is real, and it is gone if the Supabase account is:
+ *  the copy of our own is another row. How far back it reaches cannot be seen from inside the database. */
+export function providerCopyRow(copy: ProviderCopy | null, readAt: string): Row & { name: string; status: DetailStatus; note: string; last_at: string | null } {
+  const base = { name: "Supabase's own running copy", last_at: copy?.last_kept_at ?? null };
+  if (!copy) return { ...base, status: "not_measured", note: "Could not be read" };
+  if (!copy.last_kept_at) return { ...base, status: "not_measured", note: "The database has not said when it last kept a change" };
+  const lateMin = Math.round((Date.parse(readAt) - Date.parse(copy.last_kept_at)) / 60_000);
+  const failing = copy.last_failed_at !== null && Date.parse(copy.last_failed_at) > Date.parse(copy.last_kept_at);
+  if (failing || lateMin > PROVIDER_COPY_LATE_MIN) {
+    return { ...base, status: "warning", note: `${failing ? "The last try to keep the changes failed" : "No change was kept for over an hour"}. Last kept ${malaysiaTime(copy.last_kept_at)}` };
+  }
+  return { ...base, status: "ok", note: "Changes are kept as they happen, inside Supabase. How many days it goes back is not measured here" };
+}
+
+async function readProviderCopy(db: DB): Promise<ProviderCopy | null> {
+  const row = (await db.execute<{ kept: string | null; failed: string | null }>(sql`SELECT last_archived_time AS kept, last_failed_time AS failed FROM pg_stat_archiver`)).at(0);
+  const iso = (v: string | null) => (v === null ? null : new Date(v).toISOString());
+  return row ? { last_kept_at: iso(row.kept), last_failed_at: iso(row.failed) } : null;
+}
+
+export function backupsSection(checks: GithubCheckRow[] | null, readAt: string, stock: Row[], copy: ProviderCopy | null): DetailSection {
   const rows = [
     ...(checks ?? []).map((c) => ({
       name: c.label,
@@ -113,10 +136,11 @@ export function backupsSection(checks: GithubCheckRow[] | null, readAt: string, 
       last_at: c.last_good_at,
     })),
     ...(checks ? [] : [{ name: "Checks on GitHub", status: "not_measured" as const, note: "Could not be read", last_at: null }]),
+    providerCopyRow(copy, readAt),
     ...(stock as Array<{ name: string; status: DetailStatus; note: string; last_at: string | null }>),
   ];
   const wrong = rows.filter((r) => RANKS[r.status] >= RANKS.not_measured).sort((a, b) => RANKS[b.status] - RANKS[a.status]);
-  const allOff = rows.every((r) => r.status === "off");
+  const allOff = !!checks?.length && checks.every((c) => c.verdict === "off");
   return {
     status: worst(rows.map((r) => r.status)),
     summary: wrong[0] ? `${wrong[0].name}: ${wrong[0].note}` : allOff ? rows[0]?.note ?? "Not set up" : "The last copy and the daily checks are good",
@@ -299,6 +323,7 @@ export async function buildHealthDetails(env: Env, db: DB, report: HubHealthRepo
   const errors = await extra("errors", async () => errorsSection(await limited(db, (tx) => readErrorList(tx, 1, nowMs)), readings.kept?.errors ?? null, crashes, nowMs), unread(why));
   const staffNumbers = await extra("staff numbers", () => limited(db, (tx) => readStaffNumbers(tx, readings.logins)), new Map<number, string>());
   const unreadSlips = await extra("order slips", () => limited(db, countUnreadSlips), null);
+  const providerCopy = await extra("Supabase's copy", () => limited(db, readProviderCopy), null);
   console.log(`[health-hub] added reads took ${Date.now() - t0} ms`);
   const tables = await tablesOfLastNight(env, readings.load, readAt);
   return {
@@ -308,7 +333,7 @@ export async function buildHealthDetails(env: Env, db: DB, report: HubHealthRepo
       transfers: transfersSection(readings.queues, readAt, unreadSlips),
       transfer_items: items,
       errors,
-      backups: backupsSection(readings.github, readAt, stockRows(readings.kept?.stock ?? null, nowMs)),
+      backups: backupsSection(readings.github, readAt, stockRows(readings.kept?.stock ?? null, nowMs), providerCopy),
       database: databaseSection(readings.load, readings.memory, tables, readAt),
       services: servicesSection(readings.services, readings.inside, readAt),
       sign_ins: signInsSection(readings.logins, staffNumbers, readAt),
