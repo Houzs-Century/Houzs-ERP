@@ -1,6 +1,6 @@
 // ---------------------------------------------------------------------------
 // grn-scan-extract — the GR (Goods Receipt) OCR: prompt, extraction shape,
-// defensive normaliser, the ONE Claude vision call, and the few-shot loader.
+// defensive normaliser and the ONE Claude vision call.
 //
 // The source document is a supplier DELIVERY ORDER (the DIGLANT samples are
 // computer-generated, clean text): a header (supplier, P.O. No, D.O. No, date)
@@ -10,7 +10,6 @@
 // tasks/PLAN-ocr-scan-gr-pi.md and docs/modules/scan-to-gr.md.
 // ---------------------------------------------------------------------------
 
-import type { SupabaseClient as SupabaseClientGeneric } from '@supabase/supabase-js';
 import { recordAi, type AiUsageTag } from '../../services/aiUsage';
 import {
   CLAUDE_MODEL,
@@ -19,8 +18,6 @@ import {
   type AnthropicResponse,
   type ContentBlock,
 } from './scan-ocr';
-
-type SupabaseClient = SupabaseClientGeneric<any, any, any>;
 
 export type GrnExtractedLine = {
   itemCode: string | null;
@@ -285,21 +282,4 @@ export function grnExamplesText(rows: Array<{ corrected?: unknown; extracted?: u
     'Here are past delivery orders read and confirmed by an operator. Use them to match this document\'s layout and coding conventions:\n\n' +
     examples.join('\n\n')
   );
-}
-
-export async function loadGrnFewShot(svc: SupabaseClient): Promise<string> {
-  try {
-    const { data, error } = await svc
-      .from('so_scan_samples')
-      .select('extracted, corrected, status')
-      .eq('document_type', 'GR')
-      .in('status', ['ACCEPTED', 'CONFIRMED'])
-      .order('updated_at', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .limit(5);
-    if (error || !Array.isArray(data) || data.length === 0) return '';
-    return grnExamplesText(data);
-  } catch {
-    return '';
-  }
 }

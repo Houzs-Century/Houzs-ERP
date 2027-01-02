@@ -36,7 +36,7 @@ import {
   type ContentBlock,
   type UploadedImage,
 } from '../lib/scan-ocr';
-import { NOTE_READ_FAILED, callClaudeGrExtract, emptyScanNote, loadGrnFewShot, type GrnExtracted } from '../lib/grn-scan-extract';
+import { NOTE_READ_FAILED, callClaudeGrExtract, emptyScanNote, type GrnExtracted } from '../lib/grn-scan-extract';
 import { readDeliveryOrder } from '../lib/grn-scan-pages';
 import { draftFromScan, matchScan, toScanned, type ScanDraftOutcome } from '../lib/grn-scan-draft';
 import { reviewOfRead } from '../lib/grn-scan-check-read';
@@ -195,10 +195,9 @@ async function runGrnScanJob(
     const apiKey = env.ANTHROPIC_API_KEY;
     if (!apiKey) { console.error('[scan-gr] ANTHROPIC_API_KEY missing'); return await fail(JOB_MSG.noKey); }
 
-    const fewShot = await loadGrnFewShot(svc);
     const usage = { env, feature: 'scan_gr', model: CLAUDE_MODEL, companyId: job.companyId, userId: job.houzsUserId, waitUntil: null };
     const call = await readDeliveryOrder(job.fileBlocks, job.firstBuffer,
-      (blocks) => callClaudeGrExtract(apiKey, blocks, fewShot, usage), () => touch({ status: 'running' }));
+      (blocks) => callClaudeGrExtract(apiKey, blocks, '', usage), () => touch({ status: 'running' }));
     const parsed = call.parsed;
 
     const imageSha256 = job.firstBuffer ? await sha256Hex(job.firstBuffer) : null;

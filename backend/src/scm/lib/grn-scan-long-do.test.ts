@@ -39,6 +39,16 @@ describe('the read call', () => {
     expect(got.errorMsg).toMatch(/Anthropic 503/);
   });
 
+  test('the request carries the rules, the file and the output format, and no past delivery orders', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => answer(JSON.stringify(doc([line(1)])), 'end_turn'));
+    vi.stubGlobal('fetch', fetchMock);
+    const file = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } } as const;
+    await callClaudeGrExtract('k', [file], '', usage);
+    const { content } = JSON.parse(String(fetchMock.mock.calls[0]![1].body)).messages[0];
+    expect(content.map((b: { type: string }) => b.type)).toEqual(['text', 'image', 'text']);
+    expect(content[2].text).toMatch(/^Extract the delivery order above/);
+  });
+
   test('a cut before the first line closed still keeps the header', () => {
     expect(salvageTruncatedJson('{"supplierName":"HOOKKA","poNo":null,"doNo":"DO-2611-037","deliveryDate":null,"lines":[{"itemCode":"BF-')).toMatchObject({ doNo: 'DO-2611-037', lines: [] });
     expect(salvageTruncatedJson('not json')).toBeNull();
