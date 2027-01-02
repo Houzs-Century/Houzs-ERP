@@ -7,6 +7,7 @@ import { monthBoundsMy, rangeBoundsMy, todayMyt } from '../../lib/my-time';
 import { escapeForOr, phoneSearchOrParts } from '../../lib/postgrest-search';
 import { normalizePhone } from '../../shared/phone';
 import { NO_VENUE, applySalesPlace, readSalesPlace } from '../../lib/pos-sales-place';
+import { withPosTicks } from '../../lib/pos-line-ticks';
 import { NO_RENAMES, loadCompanyVenueRenames } from '../../lib/venue-renames';
 import { pickReport, reportStaff, resolveCallerStaffId } from '../../lib/salesScope';
 import { resolveOwnerStaffId } from '../pwp-codes';
@@ -119,7 +120,7 @@ mfgSalesOrders.get('/mine', async (c) => {
       .order('created_at', { ascending: true }).order('id').range(from, to));
     for (const it of itemRows) {
       const arr = itemsByDoc.get(it.doc_no) ?? [];
-      arr.push({ id: it.id, item_code: it.item_code, item_group: it.item_group ?? null, description: it.description, qty: it.qty, unit_price_sen: it.unit_price_sen, discount_sen: it.discount_sen, total_sen: it.total_sen, variants: it.variants, remark: it.remark ?? null });
+      arr.push({ id: it.id, item_code: it.item_code, item_group: it.item_group ?? null, description: it.description, qty: it.qty, unit_price_sen: it.unit_price_sen, discount_sen: it.discount_sen, total_sen: it.total_sen, variants: withPosTicks(it.variants), remark: it.remark ?? null });
       itemsByDoc.set(it.doc_no, arr);
     }
   }

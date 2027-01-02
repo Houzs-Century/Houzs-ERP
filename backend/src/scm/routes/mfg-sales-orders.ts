@@ -6423,7 +6423,13 @@ const TBC_VARIANT_KEYS = [
   'specials', 'specialIds', 'specialLabels', 'specialChoices',
   ...TBC_TYPED_ORDER_KEYS,
 ] as const;
-const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight'] as const;
+const TBC_BUILD_SHARED_KEYS = [
+  'fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight',
+  'specials', 'specialIds', 'specialLabels', 'specialChoices',
+] as const;
+
+const tbcClears = (v: unknown): boolean =>
+  v === null || v === '' || (typeof v === 'object' && Object.keys(v).length === 0);
 
 function typedSpecialOrderRefusal(
   line: { item_code: string; item_group?: unknown; variants?: unknown },
@@ -6488,12 +6494,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
 
   const nextVariants: Record<string, unknown> = { ...prevVariants };
   for (const [k, v] of Object.entries(patch)) {
-    if (v === null || v === '' || (Array.isArray(v) && v.length === 0)
-        || (k === 'specialChoices' && typeof v === 'object' && v !== null && Object.keys(v as object).length === 0)) {
-      delete nextVariants[k];
-    } else {
-      nextVariants[k] = v;
-    }
+    if (tbcClears(v)) delete nextVariants[k]; else nextVariants[k] = v;
   }
   const typedOrderRefused = typedOrderChanged ? typedSpecialOrderRefusal(prev, sent.extraAddonAmountRM, nextVariants) : null;
   if (typedOrderRefused) return c.json(typedOrderRefused, 422);
@@ -6646,14 +6647,14 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       for (const k of [...TBC_BUILD_SHARED_KEYS, ...(followsTypedOrder ? TBC_TYPED_ORDER_KEYS : [])]) {
         if (!(k in patch)) continue;
         const v = patch[k];
-        if (v === null || v === '') delete merged[k]; else merged[k] = v;
+        if (tbcClears(v)) delete merged[k]; else merged[k] = v;
       }
       const moved = buildRows.find((r) => r.id === row.id && buildUnitById.has(r.id));
       const movedTotal = moved ? Number(moved.qty) * buildUnitById.get(moved.id)! - Number(moved.discount_sen ?? 0) : 0;
       const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
         variants: asSold(merged),
         description2: buildVariantSummary('sofa', merged) || null,
-        ...(followsTypedOrder ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
+        ...(followsTypedOrder || 'specials' in patch ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
         ...(moved ? {
           unit_price_sen: buildUnitById.get(moved.id)!,
           total_sen: movedTotal,
@@ -7220,7 +7221,7 @@ async function planSofaRewardRevert(
       divan_price_sen: i === 0 ? rec.breakdown.divanSurchargeSen : 0,
       leg_price_sen: i === 0 ? rec.breakdown.legSurchargeSen : 0,
       special_order_price_sen: i === 0 ? rec.breakdown.specialsSurchargeSen : 0,
-      custom_specials: i === 0 ? (rec.custom_specials ?? null) : null,
+      custom_specials: rec.custom_specials ?? null,
     };
   });
   return { ok: true, updates };
@@ -7556,7 +7557,7 @@ export async function tbcSwapSofaCommandHandler(c: any, sb: any): Promise<Respon
         divan_price_sen: i === 0 ? recomputed.breakdown.divanSurchargeSen : 0,
         leg_price_sen: i === 0 ? recomputed.breakdown.legSurchargeSen : 0,
         special_order_price_sen: i === 0 ? recomputed.breakdown.specialsSurchargeSen : 0,
-        custom_specials: i === 0 ? (recomputed.custom_specials ?? null) : null,
+        custom_specials: recomputed.custom_specials ?? null,
       };
     });
   } else {
