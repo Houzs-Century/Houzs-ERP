@@ -157,7 +157,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
       {data && data.mine.length === 0 && <div style={{ fontSize: 12.5, color: "var(--mut)", marginTop: 6 }}>None applied yet.</div>}
       {(data?.mine ?? []).map((c) => (
         <div key={c.id} data-request-id={c.id} className="card" style={{ padding: "10px 12px", marginTop: 8, fontSize: 12.5, ...focusCard(c.id === focusId) }}>
-          <div style={{ display: "flex", justifyContent: "space-between", color: "var(--ink)", fontWeight: 600 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", columnGap: 8, color: "var(--ink)", fontWeight: 600 }}>
             <span>{typeLabel(c)}</span>
             <span>{rangeLabel(c)}</span>
           </div>
@@ -168,7 +168,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
               {STATUS_TEXT[c.status]}{c.status === "REJECTED" && c.rejectReason ? `: ${c.rejectReason}` : ""}{c.status === "APPROVED" && c.payrollPeriod ? ` · paid with ${c.payrollPeriod} salary` : ""}
             </span>
             {c.status === "PENDING" && (
-              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ minHeight: 28, fontSize: 12, padding: "0 10px" }}>
+              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ width: "auto", flex: "none", height: 40, fontSize: 12.5, padding: "0 14px" }}>
                 Delete
               </button>
             )}

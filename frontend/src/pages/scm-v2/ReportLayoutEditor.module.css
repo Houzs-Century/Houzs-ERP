@@ -28,7 +28,7 @@
 .btn:disabled { opacity: 0.5; cursor: default; }
 .btnSolid, .btnSolid:hover:not(:disabled) { border-color: var(--fin-petrol); background: var(--fin-petrol); color: #ffffff; }
 .btnSolid:hover:not(:disabled) { background: var(--fin-petrol-ink); }
-.btnDanger, .btnDanger:hover:not(:disabled) { border-color: var(--fin-late-fg); background: var(--fin-late-fg); color: #ffffff; padding: 0 13px; }
+.btnDanger, .btnDanger:hover:not(:disabled) { border-color: var(--fin-late-fg); background: var(--fin-late-fg); color: var(--hz-dk-surface, #ffffff); padding: 0 13px; }
 
 /* ── The question on an unsaved Close. ── */
 .ask {

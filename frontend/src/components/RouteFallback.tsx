@@ -1,5 +1,6 @@
 import React from "react";
 import { useLocation } from "react-router-dom";
+import { RefreshCw } from "lucide-react";
 import { Skeleton } from "./Skeleton";
 import { reportClientError } from "../lib/errorReporter";
 import {
@@ -311,31 +312,27 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
     if (this.state.error) {
       const stale = this.state.staleChunk;
       return (
-        <div className="flex flex-col items-center justify-center gap-3 py-24 text-center">
-          <p className="text-sm font-medium text-ink">
+        <div className="mx-auto flex max-w-sm flex-col items-center px-6 py-16 text-center">
+          <div className="mb-4 rounded-2xl bg-warning-bg p-3.5 text-warning-text">
+            <RefreshCw size={28} />
+          </div>
+          <h2 className="text-[20px] font-bold text-ink">
             {stale
               ? "This page could not load part of the app."
               : "Something went wrong loading this page."}
+          </h2>
+          <p className="mt-2 text-[15px] text-ink-secondary">
+            Reload to {stale ? "get it. Unsaved changes here will be lost." : "try again."} If it keeps happening, tell IT.
           </p>
-          <p className="max-w-md text-xs text-ink-muted">
-            {stale
-              ? "A file it needs is missing — usually because the system was updated while this page stayed open. Reload to pick it up; any unsaved changes on this page will be lost. If it keeps happening, let IT know."
-              : "Please reload to try again. If it keeps happening, let IT know."}
-          </p>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => this.manualRecover()}
-              className="rounded-lg border border-border-subtle px-4 py-2 text-sm font-medium text-ink hover:bg-surface-dim"
-            >
-              {stale ? "Reload now" : "Reload"}
-            </button>
-            <a
-              href="/"
-              className="rounded-lg px-4 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-surface-dim"
-            >
-              Go to overview
-            </a>
-          </div>
+          <button
+            onClick={() => this.manualRecover()}
+            className="mt-6 min-h-[54px] w-full rounded-2xl bg-primary text-[17px] font-semibold text-white dark:text-bg"
+          >
+            {stale ? "Reload now" : "Reload"}
+          </button>
+          <a href="/" className="mt-1 w-full rounded-2xl py-3 text-[16px] font-semibold text-ink">
+            Go to overview
+          </a>
         </div>
       );
     }

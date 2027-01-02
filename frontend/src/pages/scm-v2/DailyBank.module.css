@@ -4,7 +4,7 @@
 .page {
   --fin-ink: var(--hz-c-ink);
   --fin-text: var(--hz-c-ink-secondary);
-  --fin-detail: #5f6459;
+  --fin-detail: var(--hz-dk-ink-muted, #5f6459);
   --fin-muted: var(--hz-c-ink-muted);
   --fin-line: var(--hz-c-border);
   --fin-rule: var(--hz-c-border-subtle);
