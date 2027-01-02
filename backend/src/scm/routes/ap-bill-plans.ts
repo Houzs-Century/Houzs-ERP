@@ -9,7 +9,7 @@ type Row = Record<string, any>;
 /** Every plan of the company, by `${kind}:${id}` — a small table, read whole. */
 export async function billPlans(sb: any, companyId: number): Promise<{ ok: true; byBill: Map<string, string> } | { ok: false; reason: string }> {
   const r = await paginateAll<Row>((lo, hi) => sb.from('acc_bill_plans').select('bill_kind, bill_id, planned_on')
-    .eq('company_id', companyId).order('bill_id').range(lo, hi));
+    .eq('company_id', companyId).order('bill_id').order('bill_kind').range(lo, hi));
   if (r.error) return { ok: false, reason: `bill plans: ${r.error.message}` };
   return { ok: true, byBill: new Map((r.data ?? []).map((p) => [`${String(p.bill_kind)}:${String(p.bill_id)}`, String(p.planned_on).slice(0, 10)])) };
 }

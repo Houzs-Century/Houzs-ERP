@@ -57,7 +57,7 @@
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { defaultSectionFor } from '../lib/account-sections';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll } from '../lib/paginate-all';
 import { todayMyt } from '../lib/my-time';
 import { wholeRead } from '../../acc/ledger-reads';
 import { countsInTheBooks } from '../../acc/reversal-pairs';
@@ -335,7 +335,7 @@ const failed = (e: unknown): string => String((e as { message?: string }).messag
 
 /** The active company's suppliers, any status (a keyed one must keep its name), with their payment terms. */
 export async function loadSupplierMaster(sb: Sb, companyId: number): Promise<{ ok: true; rows: SupplierMasterRow[] } | { ok: false; reason: string }> {
-  const { data, error } = await sb.from('suppliers').select('id, code, name, status, payment_terms').eq('company_id', companyId);
+  const { data, error } = await readAll((from, to) => sb.from('suppliers').select('id, code, name, status, payment_terms').eq('company_id', companyId).order('id').range(from, to));
   if (error) return { ok: false, reason: `suppliers: ${failed(error)}` };
   return { ok: true, rows: (data ?? []) as SupplierMasterRow[] };
 }

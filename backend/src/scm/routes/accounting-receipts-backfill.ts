@@ -4,7 +4,7 @@ import type { Env, Variables } from '../env';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId, docPrefixForCode } from '../lib/companyScope';
 import { companyCodeById, docMonthTag } from '../lib/doc-no';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll } from '../lib/paginate-all';
 import { createReceiptForPayment, formaliseReceiptsForSettlement } from '../../acc/receipts';
 import { resolveRoles } from '../../acc/rules';
 
@@ -47,9 +47,9 @@ async function loadMissing(sb: any, companyId: number): Promise<{ ok: true; rows
   const ids = missing.map((m) => m.id);
   const links: Row[] = [];
   for (let i = 0; i < ids.length; i += 150) {
-    const { data, error } = await sb.from('acc_settlement_matches')
+    const { data, error } = await readAll((from, to) => sb.from('acc_settlement_matches')
       .select('payment_id, settlement_row_id')
-      .eq('company_id', companyId).eq('payment_source', 'SOPAY').in('payment_id', ids.slice(i, i + 150));
+      .eq('company_id', companyId).eq('payment_source', 'SOPAY').in('payment_id', ids.slice(i, i + 150)).order('id').range(from, to));
     if (error) return { ok: false, reason: `settlement links: ${error.message}` };
     links.push(...((data ?? []) as Row[]));
   }
@@ -89,7 +89,7 @@ async function lettersByAcquirer(sb: any, companyId: number): Promise<{ ok: true
 }
 
 async function seriesFloor(sb: any, companyId: number, monthPrefix: string): Promise<{ ok: true; max: number } | { ok: false; reason: string }> {
-  const { data, error } = await sb.from('acc_official_receipts').select('or_number').eq('company_id', companyId).like('or_number', `${monthPrefix}-%`);
+  const { data, error } = await readAll((from, to) => sb.from('acc_official_receipts').select('or_number').eq('company_id', companyId).like('or_number', `${monthPrefix}-%`).order('id').range(from, to));
   if (error) return { ok: false, reason: `${monthPrefix}: ${error.message}` };
   let max = 0;
   for (const r of (data ?? []) as Row[]) {

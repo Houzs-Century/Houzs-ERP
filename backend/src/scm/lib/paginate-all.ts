@@ -147,3 +147,28 @@ export async function chunkIn<T = Record<string, unknown>, V extends InValue = s
   }
   return { data: merged, error: null, truncated };
 }
+
+const INCOMPLETE = { message: `more than ${PAGED_ROWS_MAX} rows, the list could not be read in full`, code: 'READ_INCOMPLETE' };
+
+/**
+ * paginateAll for a caller that needs EVERY row: a read that stopped at the page
+ * limit is an error, and an error carries no rows, so a short list can never be
+ * taken for a full one. `makeQuery` must end its order with a unique key.
+ */
+export async function readAll<T = Record<string, unknown>>(
+  makeQuery: (from: number, to: number) => PromiseLike<PageResult<T>>,
+): Promise<PageResult<T>> {
+  const r = await paginateAll<T>(makeQuery);
+  if (r.error) return { data: null, error: r.error };
+  return r.truncated ? { data: null, error: INCOMPLETE } : { data: r.data, error: null };
+}
+
+/** readAll for a read filtered by a list of values: chunkIn, with the same all-or-error answer. */
+export async function readAllIn<T = Record<string, unknown>, V extends InValue = string>(
+  values: readonly V[],
+  makeQuery: (batch: V[], from: number, to: number) => PromiseLike<PageResult<T>>,
+): Promise<PageResult<T>> {
+  const r = await chunkIn<T, V>([...new Set(values)], makeQuery);
+  if (r.error) return { data: null, error: r.error };
+  return r.truncated ? { data: null, error: INCOMPLETE } : { data: r.data, error: null };
+}

@@ -26,6 +26,7 @@ class FakeQuery {
   /* The registry hands back only the columns a read named, so a column left out of a select fails here as it would in prod. */
   select(cols?: string) { if (cols) this.cols = cols.split(',').map((s) => s.trim()); return this; }
   order() { return this; }
+  range() { return this; }
   limit() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
   in(col: string, vals: unknown[]) {

@@ -29,6 +29,7 @@
 // ----------------------------------------------------------------------------
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the untyped supabase-js client and Hono context this SCM tree passes around (see companyScope.ts header). */
+import { readAllIn } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
@@ -89,9 +90,9 @@ purchaseInvoicesListEnrichment.get('/list-po-price', async (c) => {
   const ids = ((heads ?? []) as Array<{ id: string }>).map((h) => h.id);
   if (ids.length === 0) return c.json({ summary: {} });
 
-  const { data: lines, error: lErr } = await sb.from('purchase_invoice_items')
+  const { data: lines, error: lErr } = await readAllIn(ids, (batch, from, to) => sb.from('purchase_invoice_items')
     .select('id, purchase_invoice_id, grn_item_id, qty, unit_price_sen, po_unit_price_sen')
-    .in('purchase_invoice_id', ids);
+    .in('purchase_invoice_id', batch).order('id').range(from, to));
   if (lErr) return c.json({ error: 'enrichment_failed', reason: lErr.message }, 500);
   const items = (lines ?? []) as Array<Record<string, unknown> & { id: string; purchase_invoice_id: string; grn_item_id?: string | null }>;
   await attachGrnLineFacts(sb, items);

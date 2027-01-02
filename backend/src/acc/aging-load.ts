@@ -57,7 +57,7 @@ const uniq = (xs: Array<string | null | undefined>): string[] => [...new Set(xs.
 async function byValues(sb: Db, companyId: number, table: string, cols: string, col: string, values: string[]): Promise<{ ok: true; rows: Row[] } | { ok: false; reason: string }> {
   if (values.length === 0) return { ok: true, rows: [] };
   const { data, error } = await chunkIn<Row>(values, (batch, from, to) =>
-    sb.from(table).select(cols).eq('company_id', companyId).in(col, batch).order(col).range(from, to));
+    sb.from(table).select(cols).eq('company_id', companyId).in(col, batch).order(col).order(table === 'mfg_sales_orders' ? 'doc_no' : 'id').range(from, to));
   if (error) return { ok: false, reason: `${table}: ${error.message}` };
   return { ok: true, rows: data };
 }

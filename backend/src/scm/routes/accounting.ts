@@ -4,7 +4,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { postSiRevenue } from '../lib/post-si-revenue';
 import { MIGRATED_NO_GL_MESSAGE } from '../lib/migrated-chain';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAllIn } from '../lib/paginate-all';
 import { toMyrSen } from '../lib/fx';
 import { todayMyt } from '../lib/my-time';
 import { hasHouzsPerm } from '../lib/houzs-perms';
@@ -482,10 +482,10 @@ export const journalEntriesList = async (c: any): Promise<Response> => {
   const codesByJe = new Map<unknown, string[]>();
   const linesByJe = new Map<unknown, LineOut[]>();
   if (jeIds.length > 0) {
-    const { data: lineRows, error: lnErr } = await sb
+    const { data: lineRows, error: lnErr } = await readAllIn(jeIds.map(String), (batch, from, to) => sb
       .from('journal_entry_lines')
       .select(withLines ? 'journal_entry_id, line_no, account_code, debit_sen, credit_sen, party_name, notes' : 'journal_entry_id, account_code')
-      .in('journal_entry_id', jeIds);
+      .in('journal_entry_id', batch).order('id').range(from, to));
     if (lnErr) return c.json({ error: 'load_failed', reason: lnErr.message }, 500);
     for (const l of (lineRows ?? []) as Array<{ journal_entry_id: unknown; account_code: string } & Partial<LineOut>>) {
       const list = codesByJe.get(l.journal_entry_id) ?? [];

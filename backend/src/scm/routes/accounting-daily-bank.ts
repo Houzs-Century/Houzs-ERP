@@ -2,7 +2,7 @@
 import type { Variables } from '../env';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { mytDayWindow, todayMyt } from '../lib/my-time';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll, readAll } from '../lib/paginate-all';
 import {
   computeDailyBank, payoutDay, type CashbookPayout, type CashbookReceipt, type CashbookSkip, type CashbookStart, type CashbookTransferIn,
   type DailyBankCashbook, type PendingVoucherRow,
@@ -86,7 +86,7 @@ export async function loadDailyBankBoard(
     bankAccountCode: bankByTransit.get(code) ?? null,
   }));
 
-  const { data: pendingRaw, error: pErr } = await sb.from('payment_vouchers')
+  const { data: pendingRaw, error: pErr } = await readAll((from, to) => sb.from('payment_vouchers')
     /* Each voucher's payee, number, note and Paid From ride along: the board
        lists them under the bank they will pay out of (owner 2026-09-29). */
     .select('id, pv_number, payee_name, notes, purpose, credit_account_code, voucher_date, total_sen, exchange_rate')
@@ -95,7 +95,7 @@ export async function loadDailyBankBoard(
        merely prepared one is still the preparer's business. */
     .eq('company_id', co.companyId).eq('status', 'DRAFT')
     .not('checked_at', 'is', null)
-    .lt('checked_at', new Date(Date.parse(`${date}T00:00:00+08:00`) + 86_400_000).toISOString());
+    .lt('checked_at', new Date(Date.parse(`${date}T00:00:00+08:00`) + 86_400_000).toISOString()).order('id').range(from, to));
   if (pErr) return { ok: false, reason: pErr.message };
   let pending = (pendingRaw ?? []) as PendingVoucherRow[];
 

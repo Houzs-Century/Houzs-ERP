@@ -98,7 +98,7 @@ export async function readCards(sb: Sb, companyId: number, refs: readonly CardPa
 
   const live = entries.data.filter((e) => e.reversed !== true);
   const legs = live.length === 0 ? none : await chunkIn<Row>(live.map((e) => String(e.id)), (b, f, t) => sb.from('journal_entry_lines')
-    .select('journal_entry_id, account_code, debit_sen').eq('company_id', companyId).in('journal_entry_id', b).order('journal_entry_id').range(f, t));
+    .select('journal_entry_id, account_code, debit_sen').eq('company_id', companyId).in('journal_entry_id', b).order('journal_entry_id').order('id').range(f, t));
   if (legs.error) return failedRead("The payments' entry lines", legs.error.message);
   const debitsOf = new Map<string, Array<{ account: string; sen: number }>>();
   for (const l of legs.data) {
