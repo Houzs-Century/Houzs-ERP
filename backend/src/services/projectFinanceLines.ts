@@ -29,7 +29,7 @@ export async function eventFinanceLines(
   const { lines, books } = applyEventBooks(projectId, ledger, withCheckedVouchers(posted, checked), costCategories);
 
   const salesEntryLines = await env.DB.prepare(
-    `SELECT s.id, s.amount, s.occurred_at, s.created_at,
+    `SELECT s.id, CAST(s.amount AS DOUBLE PRECISION) AS amount, s.occurred_at, s.created_at,
             s.customer_name, s.ref_no, s.notes,
             COALESCE(sp.name, u.name) as created_by_name
        FROM sales_entries s
