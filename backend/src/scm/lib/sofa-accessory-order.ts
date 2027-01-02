@@ -1,5 +1,6 @@
 import type { SofaPricedAccessory } from '../shared/sofa-combo-pricing';
 import type { ProductRowLite, RecomputedLine } from './mfg-pricing-recompute';
+import { pickedOptions } from './so-line-cost-edit';
 
 type Item = Record<string, unknown>;
 type Piece = { id: string; modelId: string; cellId: string };
@@ -127,16 +128,16 @@ export function isStoredIncludedSofaAccessory(item: { item_group?: unknown; vari
 }
 
 /** Whether an edit leaves the package itself alone. Text does: a typed special order (Custom / other)
- *  and the remark, which the phone writes here too. The charge typed with a special order does not,
- *  but Clear writes an absent one as 0. Nor can JSON object key order make it look edited. */
+ *  and the remark, which the phone writes here too. The charge typed with a special order does not.
+ *  Nor can an option left empty, or JSON object key order, make it look edited. */
 export function sameSofaComboVariants(before: unknown, after: unknown): boolean {
   const stable = (value: unknown): unknown => Array.isArray(value) ? value.map(stable)
     : value !== null && typeof value === 'object'
       ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, stable(v)]))
       : value;
   const sold = (variants: unknown): string => {
-    const { extraAddonNote: _note, remark: _remark, extraAddonAmountRM, ...rest } = record(variants);
-    return JSON.stringify([stable(rest), Number(extraAddonAmountRM) || 0]);
+    const { extraAddonNote: _note, remark: _remark, ...rest } = pickedOptions(record(variants));
+    return JSON.stringify(stable(rest));
   };
   return sold(before) === sold(after);
 }

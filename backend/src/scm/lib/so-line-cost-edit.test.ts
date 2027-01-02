@@ -50,6 +50,22 @@ describe('lineEditCostKind', () => {
   it('a line with no cost takes one', () => {
     expect(lineEditCostKind({ ...was, unitCostSen: 0 }, { itemCode: was.itemCode, variants: v })).toBe('product');
   });
+  it.each([
+    ['Clear on a special order typed with no charge', { extraAddonNote: 'softer' }, { extraAddonNote: '', extraAddonAmountRM: 0 }],
+    ['a tick taken off again', {}, { specials: [], specialLabels: [], specialChoices: {} }],
+    ['a pick put back to none', {}, { gap: '' }],
+  ])('%s leaves the product as it was', (_label, stored, sent) => {
+    expect(lineEditCostKind({ ...was, variants: { ...v, ...stored } }, { itemCode: was.itemCode, variants: { ...v, ...sent } })).toBe('keep');
+    expect(lineEditCostKind({ ...was, variants: { ...v, ...sent } }, { itemCode: was.itemCode, variants: { ...v, ...stored } })).toBe('keep');
+  });
+  it.each([
+    ['a typed charge', { extraAddonAmountRM: 150 }, { extraAddonAmountRM: 0 }],
+    ['a ticked add-on', { specials: ['LATEX'] }, { specials: [] }],
+    ['a leg', { legHeight: '6' }, { legHeight: '' }],
+  ])('%s put on or taken off is a product change', (_label, on, off) => {
+    expect(lineEditCostKind({ ...was, variants: { ...v, ...off } }, { itemCode: was.itemCode, variants: { ...v, ...on } })).toBe('product');
+    expect(lineEditCostKind({ ...was, variants: { ...v, ...on } }, { itemCode: was.itemCode, variants: { ...v, ...off } })).toBe('product');
+  });
   it('the level a sofa or bedframe was sold at is not one either (2990 owner 2026-12-27)', () => {
     expect(lineEditCostKind(was, { itemCode: was.itemCode, variants: { ...v, fabricCode: 'EZ-012', sofaPriceTier: 'PRICE_4', bedframePriceTier: 'PRICE_4' } })).toBe('keep');
   });
