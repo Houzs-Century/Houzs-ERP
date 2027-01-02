@@ -39,14 +39,14 @@ describe("the nightly copy of the database", () => {
   };
 
   it("was never set up: critical, for the nightly run that fails, a run by hand, and a run from before this release", async () => {
-    const alarm = { verdict: "critical", reason: "Not set up. No copy is stored", last_good_at: null };
+    const alarm = { verdict: "critical", reason: "Not set up. No copy of our own is kept outside Supabase", last_good_at: null };
     expect(await backupAfter({ conclusion: "failure", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP], stepsEnd: "failure" })).toMatchObject(alarm);
     expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_NOT_SET_UP_STEP] })).toMatchObject(alarm);
     expect(await backupAfter({ conclusion: "success", uploadStep: "skipped" })).toMatchObject(alarm);
   });
 
   it("is only partly set up: critical, whether that run failed or was started by hand", async () => {
-    const alarm = { verdict: "critical", reason: "Only partly set up: some settings are missing. No copy is stored" };
+    const alarm = { verdict: "critical", reason: "Only partly set up: some settings are missing. No copy of our own is kept outside Supabase" };
     expect(await backupAfter({ conclusion: "failure", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP], stepsEnd: "failure" })).toMatchObject(alarm);
     expect(await backupAfter({ conclusion: "success", uploadStep: null, steps: [BACKUP_PARTLY_SET_UP_STEP] })).toMatchObject(alarm);
   });

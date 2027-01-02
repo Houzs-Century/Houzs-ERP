@@ -18,6 +18,7 @@ export interface JobRow {
   last_status: "running" | "ok" | "error" | null;
   last_good_at: string | null;
   last_error: string | null;
+  failure_24h: string | null;
   duration_ms: number | null;
   runs_24h: number;
   failures_24h: number;
@@ -40,6 +41,7 @@ export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">
     samples_7d: number;
     failures_in_a_row: number;
     last_ok_at: string | null;
+    failure_24h: string | null;
   }>(sql`
     WITH last AS (
       SELECT DISTINCT ON (job) job, started_at, status, error, duration_ms
@@ -57,7 +59,8 @@ export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">
     SELECT l.job, l.started_at, l.status, left(l.error, 300) AS error, l.duration_ms,
            coalesce(d24.runs_24h, 0) AS runs_24h, coalesce(d24.failures_24h, 0) AS failures_24h,
            d7.median_ms, coalesce(d7.samples_7d, 0) AS samples_7d,
-           good.at AS last_ok_at, coalesce(streak.n, 0) AS failures_in_a_row
+           good.at AS last_ok_at, coalesce(streak.n, 0) AS failures_in_a_row,
+           left(bad.error, 300) AS failure_24h
       FROM last l LEFT JOIN d24 USING (job) LEFT JOIN d7 USING (job)
       LEFT JOIN LATERAL (
         SELECT o.started_at AS at FROM public.job_runs o
@@ -67,7 +70,12 @@ export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">
         SELECT count(*)::int AS n FROM public.job_runs f
          WHERE f.job = l.job AND f.started_at > coalesce(good.at, '-infinity')
            AND (f.status = 'error' OR (f.status = 'running' AND f.started_at < now() - make_interval(mins => ${RUN_LIMIT_MIN}::int)))
-      ) streak ON l.status <> 'ok'`);
+      ) streak ON l.status <> 'ok'
+      LEFT JOIN LATERAL (
+        SELECT b.error FROM public.job_runs b
+         WHERE b.job = l.job AND b.status = 'error' AND b.started_at > now() - interval '24 hours'
+         ORDER BY b.started_at DESC LIMIT 1
+      ) bad ON d24.failures_24h > 0`);
 
   const byJob = new Map(rows.map((r) => [r.job, r]));
   const syncOff = isAutoCountSyncDisabled(env);
@@ -96,6 +104,7 @@ export async function readJobs(db: DB, env: Pick<Env, "AUTOCOUNT_SYNC_DISABLED">
       last_status: r?.status ?? null,
       last_good_at: iso(r?.last_ok_at) ?? (r?.status === "ok" ? lastStart : null),
       last_error: r?.error ?? null,
+      failure_24h: r?.failure_24h ?? null,
       duration_ms: r?.duration_ms ?? null,
       runs_24h: r?.runs_24h ?? 0,
       failures_24h: r?.failures_24h ?? 0,
