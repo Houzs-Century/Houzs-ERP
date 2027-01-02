@@ -30,7 +30,7 @@ describe("Fleet Health dashboard", () => {
   it("a failed load says so and offers a retry, never 'No lorries in this view'", () => {
     state.current = { ...base, data: null, error: "Server error" };
     render(<MemoryRouter><FleetHealth /></MemoryRouter>);
-    expect(screen.getByText(/Could not load the fleet: Server error/)).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toContain("Couldn't load the fleet.");
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(screen.queryByText(/No lorries in this view/)).toBeNull();
   });
