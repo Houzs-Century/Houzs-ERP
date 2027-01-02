@@ -7,11 +7,13 @@ import { scrubError, serviceVerdict } from "../services/serviceHealth";
 import { FAILURES_FROM, setUpOf, setUpVerdict, type SetUp } from "../services/jobHealth";
 import { aiServiceQuery, connectServiceQuery } from "../services/healthMeasures";
 import { readHolidayToday, workingDay, type WorkingDay } from "../services/workingDay";
+import { GPS_QUIET_HOURS, failureVerdict, readGpsFailure, readSilentLorries, type GpsVendor } from "../services/gpsWatch";
 import { MAIL_SYNC_LATE_MINUTES, inboundStoppedSince } from "../lib/mail-sync-state";
 
 
 type Status = "ok" | "warning" | "critical" | "not_set_up" | "not_tracked_yet" | "unknown";
 
+/** `lorries`: the own lorries a GPS service gives no position for. For signed-in IT staff only, so never in `note`. */
 export type ServiceRow = {
   key: string;
   name: string;
@@ -24,6 +26,7 @@ export type ServiceRow = {
   last_error: string | null;
   attempts_24h: number | null;
   failures_24h: number | null;
+  lorries?: string[];
 };
 
 type Agg = {
@@ -98,9 +101,7 @@ async function measure(
   return row;
 }
 
-type GpsVendor = "velocity" | "itrack";
 const GPS_NAMES: Record<GpsVendor, string> = { velocity: "Lorry GPS (Velocity)", itrack: "Lorry GPS (iTrack)" };
-export const GPS_QUIET_HOURS = 4;
 const GPS_WORKED_BEFORE_DAYS = 90;
 
 /** Pure: no lorry of this vendor has sent a position for 4 working hours. Nights, weekends and public holidays are not judged. */
@@ -119,7 +120,7 @@ export function gpsNewestQuery(vendor: GpsVendor, days: number): SQL {
       ORDER BY recorded_at DESC LIMIT 1`;
 }
 
-async function gpsRow(db: DB, vendor: GpsVendor, setUp: SetUp, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
+async function gpsRow(db: DB, env: ServiceEnv, vendor: GpsVendor, setUp: SetUp, holiday: () => Promise<boolean>, nowMs: number): Promise<ServiceRow> {
   const row = empty(`gps_${vendor}`, GPS_NAMES[vendor]);
   try {
     const day = workingDay(nowMs, await holiday());
@@ -128,7 +129,20 @@ async function gpsRow(db: DB, vendor: GpsVendor, setUp: SetUp, holiday: () => Pr
     const quiet = gpsQuiet(row.last_success_at, day, nowMs);
     row.status = quiet ? "warning" : "ok";
     row.note = quiet ? `No lorry has sent a position for ${GPS_QUIET_HOURS} working hours` : null;
-    return withSetUp(row, setUp);
+    if (setUp !== "all") return withSetUp(row, setUp);
+
+    const kept = await readGpsFailure(env, vendor);
+    const failing = failureVerdict(vendor, kept, nowMs);
+    if (kept && failing) {
+      row.last_failure_at = kept.last;
+      row.last_error = kept.error;
+      if (failing.note) return { ...row, status: failing.status, note: failing.note };
+    }
+    if (quiet) return row;
+    const silent = await readSilentLorries(db, env, vendor, day, nowMs);
+    if (!silent.length) return row;
+    const why = [...new Set(silent.map((s) => s.why))].join("; ");
+    return { ...row, status: "warning", note: `${silent.length === 1 ? "1 lorry sends" : `${silent.length} lorries send`} no position: ${why}`, lorries: silent.map((s) => s.plate) };
   } catch (e) {
     row.ok = false;
     row.error = scrubError((e as Error).message) ?? "query failed";
@@ -158,8 +172,19 @@ async function mailRow(db: DB, nowMs: number): Promise<ServiceRow> {
 }
 
 type ServiceEnv = Pick<Env,
+  | "SESSION_CACHE"
   | "VELOCITY_REFRESH_TOKEN" | "VELOCITY_CUSTOMER_ID" | "ITRACK_ACCOUNT" | "ITRACK_PASSWORD" | "CONNECT_WEBHOOK_URL" | "CONNECT_WEBHOOK_KEY"
   | "APNS_TEAM_ID" | "APNS_KEY_ID" | "APNS_PRIVATE_KEY">;
+
+const gpsRows = (db: DB, env: ServiceEnv, holiday: () => Promise<boolean>, nowMs: number) => [
+  gpsRow(db, env, "velocity", setUpOf([env.VELOCITY_REFRESH_TOKEN]), holiday, nowMs),
+  gpsRow(db, env, "itrack", setUpOf([env.ITRACK_ACCOUNT, env.ITRACK_PASSWORD]), holiday, nowMs),
+];
+
+export async function readGpsRows(db: DB, env: ServiceEnv, nowMs: number): Promise<ServiceRow[]> {
+  const holiday = readHolidayToday(db, nowMs);
+  return Promise.all(gpsRows(db, env, () => holiday, nowMs));
+}
 
 /** One verdict row per outside service, as GET /services returns them. */
 export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Promise<ServiceRow[]> {
@@ -221,8 +246,7 @@ export async function readServices(db: DB, env: ServiceEnv, nowMs: number): Prom
       { missingTable: "AI calls are not recorded yet." }),
 
     mailRow(db, nowMs),
-    gpsRow(db, "velocity", setUpOf([env.VELOCITY_REFRESH_TOKEN]), holiday, nowMs),
-    gpsRow(db, "itrack", setUpOf([env.ITRACK_ACCOUNT, env.ITRACK_PASSWORD]), holiday, nowMs),
+    ...gpsRows(db, env, holiday, nowMs),
   ]);
 
   return services;

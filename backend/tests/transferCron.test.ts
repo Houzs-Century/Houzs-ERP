@@ -11,7 +11,7 @@ const { started, failed, fns } = vi.hoisted(() => {
 vi.mock('../src/services/jobRuns', () => ({
   jobTracker: () => async (job: string, work: () => Promise<unknown>) => {
     started.push(job);
-    if (!job.startsWith('vp-') || job === 'vp-feed') return { companies: [] };
+    if (job !== 'gps-velocity' && (!job.startsWith('vp-') || job === 'vp-feed')) return { companies: [] };
     try { return await work(); } catch (e) { failed.push(job); throw e; }
   },
   markStaleJobRuns: vi.fn(),
@@ -26,7 +26,7 @@ vi.mock('../src/scm/lib/venture-portal-product-photos', async (orig) => ({ ...(a
 
 const worker = (await import('../src/index')).default;
 
-async function slot(cron: string, vars: Record<string, string>, at = '2027-01-04T04:10:00Z') {
+async function slot(cron: string, vars: Record<string, unknown>, at = '2027-01-04T04:10:00Z') {
   started.length = 0;
   failed.length = 0;
   const pending: Promise<unknown>[] = [];
@@ -68,5 +68,19 @@ describe('the five-minute slot', () => {
     for (const m of ['11', '12', '13', '14']) expect(await asked('* * * * *', `2027-01-04T04:${m}:00Z`)).toEqual([1, false]);
     fns.productPhotos.mockRejectedValueOnce(new Error('down'));
     await expect(asked('* * * * *', '2027-01-04T04:16:00Z')).resolves.toEqual([1, false]);
+  });
+});
+
+describe('a GPS call that fails', () => {
+  it.each([
+    ['velocity', '*/5 * * * *', { VELOCITY_REFRESH_TOKEN: 'zztest', VELOCITY_CUSTOMER_ID: '1' }, new Response('', { status: 401 })],
+    ['itrack', '* * * * *', { ITRACK_ACCOUNT: 'zztest', ITRACK_PASSWORD: 'zztest' }, Response.json({ code: 20001 })],
+  ])('leaves a note for %s in its own timer', async (vendor, cron, settings, refusal) => {
+    const put = vi.fn(async (_key: string, _value: string) => {});
+    for (const k of ['log', 'error', 'warn'] as const) vi.spyOn(console, k).mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => refusal.clone()));
+    await slot(cron, { AUTOCOUNT_SYNC_DISABLED: 'true', ...settings, SESSION_CACHE: { get: async () => null, put, delete: async () => {} } });
+    vi.unstubAllGlobals();
+    expect(put.mock.calls.filter(([key]) => key === `gps:failing:${vendor}`)).toHaveLength(1);
   });
 });

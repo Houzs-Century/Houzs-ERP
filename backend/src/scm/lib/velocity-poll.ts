@@ -1,4 +1,5 @@
 
+import { keepTrackers, type SeenTracker } from '../../services/gpsWatch';
 import type { Env } from '../../types';
 import { normalizePlate } from './plate-normalize';
 
@@ -27,6 +28,14 @@ const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
 };
+
+/** PURE. Each lorry Velocity lists, with a position or not. */
+export function listedTrackers(body: { devices?: RawDevice[] } | null | undefined): SeenTracker[] {
+  return (body?.devices ?? [])
+    .map((d) => normalizePlate(typeof d.vehicle_registration === 'string' ? d.vehicle_registration : null))
+    .filter(Boolean)
+    .map((plate) => ({ plate, state: 'ok' }));
+}
 
 /** PURE. Velocity live-positions body -> fixes. Drops devices with no plate, no position or no time. */
 export function parseDevices(body: { devices?: RawDevice[] } | null | undefined): VelocityFix[] {
@@ -114,7 +123,10 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
       if (e instanceof Refused && (e.status === 401 || e.status === 403)) return null;
       throw e;
     });
-    if (Array.isArray(body?.devices)) return storeFixes(env, parseDevices(body));
+    if (Array.isArray(body?.devices)) {
+      await keepTrackers(env, 'velocity', listedTrackers(body), Date.now());
+      return storeFixes(env, parseDevices(body));
+    }
     await env.SESSION_CACHE?.delete(TOKEN_KEY).catch(cacheDown);
   }
 
@@ -124,6 +136,7 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
   const body = await positions(token);
   const keep = tokenKeepSeconds(token, Date.now());
   if (keep > 0) await env.SESSION_CACHE?.put(TOKEN_KEY, token, { expirationTtl: keep }).catch(cacheDown);
+  await keepTrackers(env, 'velocity', listedTrackers(body), Date.now());
   return storeFixes(env, parseDevices(body));
 }
 
