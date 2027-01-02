@@ -16,6 +16,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ExternalLink, X as XIcon } from 'lucide-react';
 import { fmtDate, fmtDateTime, fmtMoneySen, fmtQty } from '../../../../shared/src/vendor/shared/format';
+import { LoadFailed } from '../../components/LoadFailed';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { StatusPill } from '../../vendor/scm/components/StatusPill';
 import { warehouseLabel } from '../../vendor/scm/lib/warehouse-label';
@@ -62,6 +63,7 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
   const reject = useRejectStockTake();
   const askMovedCount = useAskMovedCount();
 
+  const countLoaded = detail.data !== undefined;
   const take = detail.data?.take ?? row;
   const lines = detail.data?.lines ?? [];
   const viewer = detail.data?.viewer;
@@ -125,8 +127,8 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
         </dl>
 
         <div className="mt-4 grid grid-cols-3 gap-3">
-          <Stat k="Variance lines" v={String(varianceLines.length)} />
-          <Stat k="Net qty" v={`${netQty > 0 ? '+' : ''}${fmtQty(netQty)}`} />
+          <Stat k="Variance lines" v={countLoaded ? String(varianceLines.length) : '—'} />
+          <Stat k="Net qty" v={countLoaded ? `${netQty > 0 ? '+' : ''}${fmtQty(netQty)}` : '—'} />
           <Stat k="Net value" v={netSen === 0 ? '—' : signedRM(netSen)} tone={netSen > 0 ? 'ok' : netSen < 0 ? 'err' : undefined} />
         </div>
         {uncosted > 0 && (
@@ -136,7 +138,11 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
         )}
 
         <SectionHeading>Variance lines</SectionHeading>
-        {varianceLines.length === 0 ? (
+        {detail.isLoading ? (
+          <div className="text-[12px] text-ink-muted">Loading the count…</div>
+        ) : !countLoaded ? (
+          <LoadFailed text="Couldn't load the count. See it before you approve." onRetry={() => { void detail.refetch(); }} />
+        ) : varianceLines.length === 0 ? (
           <div className="text-[12px] text-ink-muted">No variance — counted equals the system on every line.</div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-border">
@@ -173,7 +179,7 @@ function Body({ row, onClose }: { row: StockTakeRow; onClose: () => void }) {
         )}
       </div>
 
-      {open && (
+      {open && countLoaded && (
         <div className="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-surface px-5 py-3">
           {canDecide ? (
             <>
