@@ -26,7 +26,8 @@ import { ScanTimeCell } from './PackingScanTimeCell';
 import { partCountFor } from '../lib/packing-list-split';
 import { usePackingPrint } from './usePackingPrint';
 import { DoPackingRegionsTable } from './DoPackingRegionsTable';
-import { fmtDate, todayMY } from '../../../../../shared/src/vendor/shared/format';
+import { fmtDate } from '../../../../../shared/src/vendor/shared/format';
+import { useToday } from '../../../hooks/useToday';
 
 const TONE_FOR: Record<string, 'neutral' | 'warning' | 'success'> = {
   Draft: 'neutral', Confirmed: 'warning', Loaded: 'warning', 'In Transit': 'warning', Delivered: 'success',
@@ -37,7 +38,7 @@ const isIsoDate = (v: string | null): v is string => !!v && /^\d{4}-\d{2}-\d{2}$
 
 export function DoPackingListsView() {
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const rawDate = params.get('date');
   const date = isIsoDate(rawDate) ? rawDate : today;
   const view = parsePackingView(params.get('view'));

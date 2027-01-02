@@ -4,11 +4,12 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Printer, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/Button';
 import { PrintPreviewModal, usePrintPreview } from '../../components/scm-v2/PrintPreviewModal';
-import { fmtSen, fmtDate, todayMY } from '../../../../shared/src/vendor/shared/format';
+import { fmtSen, fmtDate } from '../../../../shared/src/vendor/shared/format';
 import { useFleetDay, type FleetDayTrip } from '../../vendor/scm/lib/fleet-day-queries';
 import { assignRouteColors, routeColorFor } from '../../vendor/scm/lib/fleet-colors';
 import { buildMapRoutes, etaLabel, windowLabel, kmLabel } from '../../vendor/scm/lib/fleet-day-model';
 import { FleetDayMap } from '../../vendor/scm/components/FleetDayMap';
+import { useToday } from '../../hooks/useToday';
 
 const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
@@ -20,7 +21,8 @@ function crewLine(t: FleetDayTrip): string {
 export function FleetRunSheet() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const date = params.get('date') || todayMY();
+  const today = useToday();
+  const date = params.get('date') || today;
   const warehouseId = params.get('warehouseId') || '';
   const onlyTrip = params.get('trip') || null;
 

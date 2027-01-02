@@ -516,4 +516,22 @@ describe("ShareCalendar re-reading", () => {
     expect(screen.getByText("Last read 2026/12/23 14:05")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("left open over New Year, moves on to January, and Today comes back to it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-31T15:59:00Z"));
+      window.history.pushState({}, "", `/c/${TOKEN}`);
+      fetchMock.mockImplementation((input: RequestInfo | URL) => serve(String(input)));
+      render(<ShareCalendar mode="contractor" />);
+      await screen.findByText(/December 2026/);
+      vi.setSystemTime(new Date("2026-12-31T16:01:00Z"));
+      act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+      await screen.findByText(/January 2027/);
+      fireEvent.click(screen.getByRole("button", { name: /Previous/ }));
+      await screen.findByText(/December 2026/);
+      fireEvent.click(screen.getByRole("button", { name: "Today" }));
+      await screen.findByText(/January 2027/);
+    } finally { vi.useRealTimers(); }
+  });
 });

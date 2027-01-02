@@ -12,7 +12,7 @@ import { CacheStamp } from "../../components/CacheStamp";
 import { useCacheRefresh, withFresh } from "../../lib/cacheStamp";
 import { api } from "../../api/client";
 import { formatCurrency, cn } from "../../lib/utils";
-import { fmtDate, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate } from "../../../../shared/src/vendor/shared/format";
 import { Panel, Td, Toggle, showPanel, useTableSort } from "../../components/scm-v2/OverviewKit";
 import { FigureTable, type Figure } from "../../components/scm-v2/FigureTable";
 import { PageFilters } from "../../components/scm-v2/PageFilters";
@@ -22,11 +22,12 @@ import { VenueRentPanel } from "./VenueRentPanel";
 import { Columns, TONE, PALETTE } from "../../components/scm-v2/Charts";
 import { useDashboardPeriod } from "../../components/scm-v2/DashboardPeriod";
 import { DateRangeButton } from "../../components/DateRangeButton";
-import { PROJECT_REPORT_RANGE_PRESETS, presetLabel, presetOf } from "../../lib/dateRangePresets";
+import { monthEnd, monthStart, PROJECT_REPORT_RANGE_PRESETS, presetLabel, presetOf } from "../../lib/dateRangePresets";
 import { ProjectOverviewTable } from "./ProjectOverviewTable";
 import { ProjectDataGapsPanel, ProjectStuckPanel, ProjectsToDo, type BooksTab } from "./ProjectOverviewParts";
 import { figuresOf, projectWindow, totalsOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, pctOf, projectCount, type OvProject, type Drill } from "./projectOverviewModel";
 import { VIEW_PARAMS, readView, rememberOpenedFrom, takeScroll, writeView, type Dim, type OverviewView } from "./projectOverviewView";
+import { useOnNewDay, useToday } from "../../hooks/useToday";
 
 type Part = "all" | "held" | "coming";
 const PART_PARAM = "af_part";
@@ -38,12 +39,13 @@ export function ProjectOverviewPage() {
   const navigate = useNavigate();
   const small = useSmallViewport();
   const [booksTab, setBooksTab] = useState<BooksTab>("daily");
-  const today = todayMY();
+  const today = useToday();
   const [period, setPeriod] = useDashboardPeriod(today, "af_from", "af_to", [VIEW_PARAMS.pick, PART_PARAM]);
   const win = projectWindow(period, today);
   const winPreset = presetOf(win, PROJECT_REPORT_RANGE_PRESETS, today);
   const winLabel = winPreset === "wholeMonth" ? `This month (${today.slice(0, 7)})` : winPreset ? presetLabel(winPreset) : period.label;
   const q = useQuery<{ projects: OvProject[]; cachedAt?: string }>("/api/projects/overview", () => api.get("/api/projects/overview"));
+  useOnNewDay(today, q.reload);
   const { refresh, refreshing } = useCacheRefresh();
   const onRefresh = () => void refresh([{ queryKey: buildQueryKey("/api/projects/overview"), load: () => api.get(withFresh("/api/projects/overview")) }]);
   /* Every other choice lives in the URL too (owner 2026-10-21): Back keeps
@@ -168,7 +170,7 @@ export function ProjectOverviewPage() {
     <div ref={rootRef} className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <DateRangeButton from={win.from} to={win.to} presets={PROJECT_REPORT_RANGE_PRESETS} today={today} label="Event dates"
-          onChange={(f, to) => { if (f && to) setPeriod(f, to); }} />
+          onChange={(f, to) => { if (f && to) setPeriod(f, f === monthStart(today) && to === monthEnd(today) ? today : to); }} />
         {/* Venue, state and stage too (owner 2026-11-01: every filter the page can take). */}
         <PageFilters onClear={() => setView({ brand: "", type: "", organizer: "", venue: "", state: "", stage: "" })} filters={[
           { label: "Brand", all: "All brands", value: brand, options: options("brand"), onChange: (v) => setView({ brand: v }) },

@@ -18,6 +18,7 @@ import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
 import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, originText, planningText, problemText, redNamesText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 const SOURCE: Record<TripRowOut["source"], string> = { SHEET: "Pasted", PLANNING: "Planning", MANUAL: "Added" };
@@ -233,8 +234,8 @@ export function TripPayTab() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
-  const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : tripMonthOf(today);
+  const opened = useOpenedOn(tripMonthOf(useToday()));
+  const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : opened;
   const setParam = (set: Record<string, string | null>) =>
     setParams(
       (x) => {
@@ -359,7 +360,7 @@ export function TripPayTab() {
       <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-6 py-4">
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Trip month" className="w-40">
-          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setParam({ month: e.target.value })} />
+          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setParam({ month: e.target.value === opened ? null : e.target.value })} />
         </Field>
         {d && (
           <span className="pb-2 text-[11px] text-ink-secondary">

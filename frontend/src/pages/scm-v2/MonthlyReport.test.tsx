@@ -60,9 +60,7 @@ const pctBeside = (c: HTMLElement): string => c.querySelector('span[data-pct]')?
 describe('the monthly view', () => {
   test('累计 leftmost, then the newest month on the left and older to the right; a month-only line still prints', () => {
     vi.useFakeTimers({ now: new Date('2026-09-15T04:00:00Z'), toFake: ['Date'] });
-    try {
-      draw();
-    } finally { vi.useRealTimers(); }
+    draw();
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads.slice(0, 4)).toEqual(['P&L', 'Cumulative 04/2026 – 09/2026', '09/2026', '08/2026']);
     expect(seen).toContain('2026-04-01..2026-09-30');
@@ -86,10 +84,8 @@ describe('the monthly view', () => {
 
   test('3 months makes the range 累计 of three; the % toggle prints each cell\'s %; L1 folds; Excel and PDF carry the table as shown', () => {
     vi.useFakeTimers({ now: new Date('2026-09-15T04:00:00Z'), toFake: ['Date'] });
-    try {
-      draw();
-      fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
-    } finally { vi.useRealTimers(); }
+    draw();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
     const heads = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads).toEqual(['P&L', 'Cumulative 07/2026 – 09/2026', '09/2026', '08/2026', '07/2026']);
     expect(screen.queryByText(/did not load/)).toBeNull();
@@ -133,11 +129,9 @@ describe('the monthly view', () => {
       { lineId: 'l2', date: '2026-09-02', jeNo: 'JE-2', journal: 'BANK', counter: { code: '310-0010', name: 'MAYBANK', more: 0 }, doc: 'PV-2', doc2: null, description: 'Rent September', who: null, debitSen: 100_000, creditSen: 0, balanceSen: 200_000, reversal: '' },
     ] }], totals: { debitSen: 300_000, creditSen: 0 } }, isLoading: false, isError: false });
     vi.useFakeTimers({ now: new Date('2026-09-15T04:00:00Z'), toFake: ['Date'] });
-    try {
-      draw();
-      fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
-      fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
-    } finally { vi.useRealTimers(); }
+    draw();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Months' })).getByRole('button', { name: '3' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Levels' })).getByRole('button', { name: 'L1' }));
     expect(screen.queryByText('900-A001 — RENT')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand OPERATING EXPENSE' }));
     expect(screen.getByText('900-A001 — RENT')).toBeTruthy();

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { minutesFromWorkDate } from "../../vendor/shared/hr-attendance";
 import { useAuth } from "../../auth/AuthContext";
 import { api } from "../../api/client";
@@ -11,6 +11,7 @@ import { dayByEmployee, punchOf, type PunchState } from "./attendanceToday";
 import { HR, useAttendance, useEmployees, useHolidays, usePayroll, useWorkingHours, type Employee } from "./hrApi";
 import { monthAttendanceStats, monthBounds, monthDayDetail, pad2 } from "./attendanceMonth";
 import { buildUpcoming, permitAlert, probationAlert } from "./overviewReminders";
+import { useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const monthLabel = (monthIndex: number, style: "long" | "short"): string =>
@@ -103,8 +104,8 @@ export function OverviewPage({ onNavigate, onPickEmployee }: { onNavigate: (key:
   const { can } = useAuth();
   const canOt = can("hr.ot.confirm");
   const canPenalty = can("hr.payroll.approve");
-  const period = todayMY().slice(0, 7);
-  const today = todayMY().slice(0, 10);
+  const today = useToday();
+  const period = today.slice(0, 7);
   const [showPay, setShowPay] = useState(false);
   const [hover, setHover] = useState<Hover | null>(null);
 

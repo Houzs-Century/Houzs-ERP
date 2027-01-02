@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { DateRangeButton } from '../../components/DateRangeButton';
 import type { RangePresetKey } from '../../lib/dateRangePresets';
 import { useReturnState } from '../../lib/returnState';
-import { todayMyt } from '../../vendor/scm/lib/dates';
+import { useToday } from '../../hooks/useToday';
 import type { GridFold } from './reports/FinanceGrid';
 import { ReportSwitch, ReportToolbar, Segmented, TickBoxes } from './reports/reportParts';
 import { CodesSwitch, LevelTool, useShowCodes } from './reports/statementTools';
@@ -113,10 +113,11 @@ export function ForecastToolbar({ tools, depth, department, display, about, chil
   tools: ForecastTools; depth: number; department: Pick<ForecastDepartment, 'choice' | 'choose' | 'showrooms'> & { choices: readonly Choice[] };
   display: ReactNode; about: readonly string[]; children: ReactNode;
 }) {
+  const today = useToday();
   const { choice, choices, choose, showrooms } = department;
   return (
     <ReportToolbar>
-      <DateRangeButton from={tools.from} to={tools.to} onChange={tools.setRange} presets={PRESETS} today={todayMyt()} label="Months" />
+      <DateRangeButton from={tools.from} to={tools.to} onChange={tools.setRange} presets={PRESETS} today={today} label="Months" />
       <Segmented label="Department" value={choice} onChange={choose} options={choices} />
       {showrooms && <TickBoxes options={showrooms.units} ticked={showrooms.ticked.map((u) => u.key)} onChange={showrooms.tick} label="Showrooms" />}
       <Segmented options={MODES} value={tools.mode} onChange={tools.setMode} label="Whole range or by month" />

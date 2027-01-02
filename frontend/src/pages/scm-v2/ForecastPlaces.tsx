@@ -24,7 +24,6 @@ import { useMemo } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { useReturnState } from '../../lib/returnState';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useForecastDepartments, useForecastTyped, useTypeForecast } from '../../vendor/scm/lib/forecast-queries';
 import { placeSalesCodes, typedForOpen, typedPlaces } from '../../vendor/shared/forecast-places';
 import { LINE_ID, isSalesAccount, ownOf, typedOn, type ForecastAccount } from '../../vendor/shared/forecast-pnl';
@@ -43,6 +42,7 @@ import { forecastColumns, forecastTableRows, monthsWithin, type MonthViews } fro
 import type { GridRow } from './reports/FinanceGrid';
 import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import f from './reports/Forecast.module.css';
+import { useToday } from '../../hooks/useToday';
 
 const WORDS = "the sales of each place and Finance's other lines";
 const noteOf = (over: string, opex: boolean): string =>
@@ -60,7 +60,7 @@ const NONE: ReadonlySet<string> = new Set();
 const reason = (e: unknown, otherwise: string): string => (e instanceof Error && e.message ? e.message : otherwise);
 
 export function ForecastPlaces({ actual, accounts, purchases, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
-  const today = todayMyt().slice(0, 7);
+  const today = useToday().slice(0, 7);
   const dq = useForecastDepartments(true);
   const tq = useForecastTyped(true);
   const { typed, type } = useTypeForecast(tq.data?.months);

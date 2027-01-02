@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
-import { todayMY } from "../../../../shared/src/vendor/shared/format";
+import { useMemo } from "react";
 import { DAY_NAMES } from "../../lib/meetings";
 import { LEAVE_TYPES } from "../../vendor/shared/hr-attendance";
+import { useFollowing, useToday } from "../../hooks/useToday";
 
 export type CalEntry = { id: number; name: string; type: string; startDate: string; endDate: string; status: string };
 type LeaveType = { value: string; label: string };
@@ -15,8 +15,8 @@ const toneOf = (t: string) => TONE.get(t) ?? "bg-accent";
 const shortOf = (t: string) => SHORT.get(t) ?? t;
 
 export function LeaveCalendar({ entries, types }: { entries: CalEntry[]; types: ReadonlyArray<LeaveType> }) {
-  const today = todayMY().slice(0, 10);
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const today = useToday();
+  const [month, setMonth] = useFollowing(today.slice(0, 7));
   const [y, m] = month.split("-").map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const firstDow = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();

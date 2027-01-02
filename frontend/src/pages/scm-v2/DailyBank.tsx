@@ -38,7 +38,7 @@ import { DailyBankClose } from './DailyBankClose';
 import { DailyBankCashbook } from './DailyBankCashbook';
 import { DailyBankImageModal, DailyBankPrintModal } from './DailyBankPrint';
 import css from './DailyBank.module.css';
-import { todayMyt } from '../../vendor/scm/lib/dates';
+import { useOpenedOn, useToday } from "../../hooks/useToday";
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -63,7 +63,9 @@ function useDailyBankAddress(book: Book) {
   const rawView = params.get('view');
   const view: DailyBankView = known(rawView) ? rawView : 'board';
   const dayParam = params.get('date');
-  const date = isDay(dayParam) ? dayParam : todayMyt();
+  const today = useToday();
+  const opened = useOpenedOn(today);
+  const date = isDay(dayParam) ? dayParam : opened;
   const setParam = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(params);
     for (const [k, v] of Object.entries(patch)) { if (v == null) next.delete(k); else next.set(k, v); }
@@ -76,18 +78,19 @@ function useDailyBankAddress(book: Book) {
   return {
     view,
     date,
+    today,
     setView: (v: DailyBankView) => setParam({ view: v }),
-    setDate: (d: string) => setParam({ date: d === todayMyt() ? null : d }),
+    setDate: (d: string) => setParam({ date: d === opened ? null : d }),
   };
 }
 
 function DailyBankFrame({ book, nav, q }: { book: Book; nav: ReturnType<typeof useDailyBankAddress>; q: UseQueryResult<DailyBankBoard> }) {
-  const { view, date, setView, setDate } = nav;
+  const { view, date, today, setView, setDate } = nav;
   const [focus, setFocus] = useState<string | null>(null);
   const board = q.data ?? null;
   const [printing, setPrinting] = useState(false);
   const [imaging, setImaging] = useState(false);
-  const future = date > todayMyt();
+  const future = date > today;
   const boardView = view === 'board' || view === 'accounts';
 
   return (
@@ -104,7 +107,7 @@ function DailyBankFrame({ book, nav, q }: { book: Book; nav: ReturnType<typeof u
           <button type="button" className={css.navButton} onClick={() => setDate(shiftDate(date, -1))} aria-label="Previous day"><ChevronLeft {...ICON} /></button>
           <DateField value={date} onChange={(iso) => { if (iso) setDate(iso); }} aria-label="Day" />
           <button type="button" className={css.navButton} onClick={() => setDate(shiftDate(date, 1))} aria-label="Next day"><ChevronRight {...ICON} /></button>
-          <button type="button" className={css.navButton} onClick={() => setDate(todayMyt())}><Calendar {...ICON} /> Today</button>
+          <button type="button" className={css.navButton} onClick={() => setDate(today)}><Calendar {...ICON} /> Today</button>
         </span>
         <span className={css.grow} />
         <button type="button" className={css.navButton} onClick={() => setPrinting(true)} disabled={view !== 'close' && !board}
@@ -115,8 +118,8 @@ function DailyBankFrame({ book, nav, q }: { book: Book; nav: ReturnType<typeof u
         )}
       </div>
 
-      {view === 'close' && <DailyBankClose date={date} today={todayMyt()} />}
-      {view === 'entries' && <DailyBankCashbook date={date} today={todayMyt()} />}
+      {view === 'close' && <DailyBankClose date={date} today={today} />}
+      {view === 'entries' && <DailyBankCashbook date={date} today={today} />}
 
       {boardView && q.isLoading && <div className={css.muted}>Loading the board…</div>}
       {boardView && q.isError && <div role="alert" className={css.problem}>The board could not be loaded — {q.error instanceof Error ? q.error.message : 'something went wrong.'}</div>}
@@ -128,7 +131,7 @@ function DailyBankFrame({ book, nav, q }: { book: Book; nav: ReturnType<typeof u
 
       {view === 'accounts' && board && <DailyBankAccounts board={board} focus={focus} future={future} />}
 
-      {printing && <DailyBankPrintModal kind={view === 'close' ? 'close' : 'bank'} board={board} date={date} today={todayMyt()} onClose={() => setPrinting(false)} />}
+      {printing && <DailyBankPrintModal kind={view === 'close' ? 'close' : 'bank'} board={board} date={date} today={today} onClose={() => setPrinting(false)} />}
       {imaging && board && <DailyBankImageModal board={board} onClose={() => setImaging(false)} />}
     </div>
   );

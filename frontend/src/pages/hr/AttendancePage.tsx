@@ -15,8 +15,8 @@ import { AttendanceDayPunches } from "./AttendanceDayPunches";
 import { ClockRecordsHrRefused } from "./ClockRecordsHrRefused";
 import { AttendanceTransactions } from "./AttendanceTransactions";
 import { lateLabel, minutesLabel, parseShow } from "./attendanceTransactionRules";
-import { todayMY } from "../../../../shared/src/vendor/shared/format";
 import { ATTENDANCE_STATUSES } from "../../vendor/shared/hr-attendance";
+import { useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const WD = ["S", "M", "T", "W", "T", "F", "S"];
@@ -55,7 +55,7 @@ function Avatar({ name, size = 24 }: { name: string; size?: number }) {
 type EditInit = { employeeId: number | null; date: string; status: string; clockIn: string; clockOut: string; attendanceId: number | null; reload?: () => void };
 
 export function AttendancePage() {
-  const today = todayMY().slice(0, 10);
+  const today = useToday();
   const [params, setParams] = useSearchParams();
   const view = params.get("view");
   const dayView = view === "day";
@@ -66,7 +66,9 @@ export function AttendancePage() {
   const monthParam = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : today.slice(0, 7);
   const month = dayView ? date.slice(0, 7) : monthParam;
   const setParam = (set: Record<string, string>) => setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(set)) n.set(k, v); return n; }, { replace: true });
-  const setMonth = (next: string) => setParam({ month: next });
+  const keptDate = (iso: string) => (iso === today ? "" : iso);
+  const setDate = (iso: string) => setParam({ date: keptDate(iso) });
+  const setMonth = (next: string) => setParam({ month: next === today.slice(0, 7) ? "" : next });
 
   const { y, m, days } = monthBounds(month);
   const first = `${month}-01`;
@@ -175,13 +177,13 @@ export function AttendancePage() {
 
         <div className="flex gap-1 self-start rounded-lg border border-border bg-surface p-0.5 text-[12px] font-semibold">
           <button type="button" aria-pressed={monthView} onClick={() => setParam({ view: "month" })} className={cx("rounded-md px-3 py-1", monthView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Month</button>
-          <button type="button" aria-pressed={dayView} onClick={() => setParam({ view: "day", date })} className={cx("rounded-md px-3 py-1", dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Day punches</button>
+          <button type="button" aria-pressed={dayView} onClick={() => setParam({ view: "day", date: keptDate(date) })} className={cx("rounded-md px-3 py-1", dayView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Day punches</button>
           <button type="button" aria-pressed={txView} onClick={() => openTransactions("all", null)} className={cx("rounded-md px-3 py-1", txView ? "bg-primary-soft text-primary-ink" : "text-ink-muted hover:bg-surface-2")}>Transactions</button>
         </div>
 
         {dayView && (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-surface">
-            <AttendanceDayPunches date={date} today={today} onDate={(iso) => setParam({ date: iso })} onFix={canManage && grid.data ? (empId) => openCell(empId, Number(date.slice(8, 10))) : null} />
+            <AttendanceDayPunches date={date} today={today} onDate={setDate} onFix={canManage && grid.data ? (empId) => openCell(empId, Number(date.slice(8, 10))) : null} />
           </div>
         )}
 

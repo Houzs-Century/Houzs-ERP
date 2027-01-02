@@ -4,7 +4,6 @@
 import { useMemo, useState } from "react";
 import { cn } from "../../../lib/utils";
 import { formatPhone } from "@2990s/shared/phone";
-import { todayMY } from "../../../../../shared/src/vendor/shared/format";
 import { useDrivers, type DriverRow } from "../../../vendor/scm/lib/drivers-queries";
 import { useHelpers, type HelperRow } from "../../../vendor/scm/lib/helpers-queries";
 import { useLorries } from "../../../vendor/scm/lib/lorries-queries";
@@ -17,6 +16,7 @@ import {
 } from "./crewModel";
 import { CrewDrawer } from "./CrewDrawer";
 import { Chip, ListToolbar, NoMatch, Segmented, exportCsv } from "./ui";
+import { useToday } from "../../../hooks/useToday";
 
 export const DriversSection = () => {
   const [includeInactive, setIncludeInactive] = useState(false);
@@ -48,7 +48,7 @@ function CrewBoard({ kind, people, loading, failed, includeInactive, onIncludeIn
   const [who, setWho] = useState<"all" | "in" | "out">("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const today = todayMY();
+  const today = useToday();
   const noun = kind === "driver" ? "driver" : "helper";
   const title = kind === "driver" ? "Drivers" : "Helpers";
 

@@ -1,7 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
 import { monthLabel } from '../../vendor/scm/lib/report-monthly';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { ReportShell } from './reports/ReportShell';
 import { ReportHeaderActions, ReportTool, ReportToolbar, useReportSubtitle } from './reports/reportParts';
 import { boardMonth, finishedMonths } from './board-report/boardReportModel';
@@ -9,6 +8,7 @@ import { boardProgress, useBoardSources, useReadAgain } from './board-report/boa
 import { BalancePage, CashPage, CoverPage, OwedPage, ProfitPage, TrendPage } from './board-report/BoardMoneyPages';
 import { OperationsPage, SalesPage } from './board-report/BoardWorkPages';
 import css from './board-report/BoardReport.module.css';
+import { useToday } from '../../hooks/useToday';
 
 const PAGES = [CoverPage, ProfitPage, TrendPage, BalancePage, CashPage, SalesPage, OwedPage, OperationsPage];
 const SHEETS = 'board-report-sheets';
@@ -31,7 +31,7 @@ export function BoardReport() {
 
 function BoardBody() {
   const [params, setParams] = useSearchParams();
-  const today = todayMyt();
+  const today = useToday();
   const month = boardMonth(params.get('month'), today);
   const s = useBoardSources(month);
   const readAgain = useReadAgain();

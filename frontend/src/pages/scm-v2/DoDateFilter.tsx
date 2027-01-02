@@ -9,6 +9,7 @@ import { DateField } from "../../vendor/scm/components/DateField";
 import { soTodayYmd } from "../../vendor/shared/so-list-filter-model";
 import type { DoDateBy } from "../../vendor/scm/lib/delivery-order-queries";
 import { cn } from "../../lib/utils";
+import { useToday } from "../../hooks/useToday";
 
 const PANEL_W = 280;
 
@@ -68,7 +69,7 @@ export function DoDateFilter({
   }, [open, from, to, dateBy]);
 
   const active = !!(from || to);
-  const thisMonth = soTodayYmd(new Date()).slice(0, 7);
+  const thisMonth = useToday().slice(0, 7);
   const monthValue = from && to && monthBounds(from.slice(0, 7)).to === to && from.endsWith("-01") ? from.slice(0, 7) : "";
   const fmt = (d: string) => (d ? fmtDate(d) : "…");
   const setMonth = (ym: string) => { if (ym) onChange({ ...monthBounds(ym), dateBy }); };

@@ -32,7 +32,6 @@ import { useMemo } from 'react';
 import { useAuth } from '../../auth/AuthContext';
 import { useReturnState } from '../../lib/returnState';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import {
   FAIR_LINES, LINE_ID, costRebates, fairColumn, standInCodes, typedOn,
   type FairForecast, type FairLineDef, type FairStandIns, type ForecastAccount, type ForecastBlockKey, type SupplierPurchases,
@@ -57,6 +56,7 @@ import { ReportMessage, ReportSwitch } from './reports/reportParts';
 import { monthName } from './reports/statementColumns';
 import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
+import { useToday } from '../../hooks/useToday';
 
 /** The hover text of a fairs' line: the accounts it stands in for. */
 export const standInTitle = (line: FairLineDef, standIns: FairStandIns): string => {
@@ -111,7 +111,7 @@ export type PerformanceProps = {
 };
 
 export function ForecastPerformance({ actual, accounts, purchases, profile, blocksWith, arrange, tools, unread, say }: PerformanceProps) {
-  const today = todayMyt().slice(0, 7);
+  const today = useToday().slice(0, 7);
   const gridMonths = useMemo(() => [...new Set([...Object.keys(actual.grid), ...Object.keys(actual.departments)])].sort(), [actual]);
   const range = useMemo(() => performanceRange(gridMonths, today), [gridMonths, today]);
   const q = useForecastFairs(range.from, range.to, true);

@@ -21,10 +21,11 @@ import { useActiveTripLocations } from "../../vendor/scm/lib/trip-locations-quer
 import { useLorries, useLorryPositions, useLorryTrack, useLorryKmCost } from "../../vendor/scm/lib/lorries-queries";
 import { ScheduleRouteMap, type RoutePoint } from "../../vendor/scm/components/ScheduleRouteMap";
 import { DateField } from "../../vendor/scm/components/DateField";
-import { fmtSen, fmtTime, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen, fmtTime } from "../../../../shared/src/vendor/shared/format";
 import { BTN_SEC, Tile } from "./FleetUi";
 import { fmtDrive, fmtKm, useRoadFigures } from "../../vendor/scm/lib/lorry-routes-queries";
 import { drivenPath, useLorryRoadTrack } from "../../vendor/scm/lib/lorry-road-track";
+import { useToday } from "../../hooks/useToday";
 
 const MAPS_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) ?? "";
 
@@ -44,7 +45,7 @@ export function mapLegend(m: { dayWord: string; byRoad: boolean; planned: number
 }
 
 export function LorryTodayRoute({ lorryId }: { lorryId: string }) {
-  const today = todayMY();
+  const today = useToday();
   const [params, setParams] = useSearchParams();
   const asked = params.get("day");
   const date = asked && DAY_RE.test(asked) && asked <= today ? asked : today;

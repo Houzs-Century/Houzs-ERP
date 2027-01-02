@@ -24,8 +24,8 @@ import type { ThreePLCompanyRow } from "../../../vendor/scm/lib/threepl-companie
 import { alsoServes, boxOf, groupWarehouses, lorryHome, type WarehouseLite } from "./lorryModel";
 import { Lorry3D } from "./Lorry3D";
 import { ServiceRecords } from "./LorryService";
-import { todayMyt } from "../../../vendor/scm/lib/dates";
 import { OffRoadPanel } from "../../fleet/OffRoadPanel";
+import { useToday } from "../../../hooks/useToday";
 
 const TONE_CLASS: Record<ComplianceTone, string> = {
   expired: "bg-[color:var(--hz-dk-err-bg,#f6dcdc)] text-[color:var(--hz-dk-err,#8a2c2c)]", critical: "bg-[color:var(--hz-dk-err-bg,#f6dcdc)] text-[color:var(--hz-dk-err,#8a2c2c)]",
@@ -116,7 +116,7 @@ export function LorryDrawer({ lorry, warehouses, drivers, helpers, carriers, gps
 }
 
 function RoadThisMonth({ lorryId }: { lorryId: string }) {
-  const today = todayMyt();
+  const today = useToday();
   const road = useRoadFigures(`${today.slice(0, 7)}-01`, today, lorryId);
   const rows = road.data ?? [];
   const m = rows.reduce((a, r) => a + r.distanceM, 0), s = rows.reduce((a, r) => a + r.durationS, 0);

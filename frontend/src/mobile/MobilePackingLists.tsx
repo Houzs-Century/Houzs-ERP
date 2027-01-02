@@ -8,7 +8,8 @@ import { lorryScanTimesWithRegion, packingScanTimesFor, scanPartsLine, usePackin
 import { partCountFor } from "../vendor/scm/lib/packing-list-split";
 import { usePackingPrint } from "../vendor/scm/components/usePackingPrint";
 import { fmtScanTime, regionLorrySummary, shiftIsoDate, type PackingView } from "../vendor/scm/lib/packing-list-model";
-import { fmtDate, todayMY } from "../../../shared/src/vendor/shared/format";
+import { fmtDate } from "../../../shared/src/vendor/shared/format";
+import { useFollowing, useToday } from "../hooks/useToday";
 
 const card = {
   border: "1px solid var(--hz-c-border, #d4d6d2)", borderRadius: 12, background: "var(--hz-c-surface)",
@@ -31,8 +32,8 @@ export function scanTimesLine(t: PackingScanStatus | null, date: string, expecte
 }
 
 export function MobilePackingLists() {
-  const today = todayMY();
-  const [date, setDate] = useState(today);
+  const today = useToday();
+  const [date, setDate] = useFollowing(today);
   const [view, setView] = useState<PackingView>("lorry");
   const byRegion = view !== "lorry";
   const query = usePackingLists({ date, warehouseId: null, scope: 'company' });

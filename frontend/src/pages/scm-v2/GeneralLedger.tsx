@@ -41,6 +41,7 @@ import { balanceSide, ledgerSheet } from './books/ledger-sheet';
 import { useBooksToast } from './books/BooksToast';
 import tokens from './finance/finance-ui.module.css';
 import s from './books/Books.module.css';
+import { useToday } from '../../hooks/useToday';
 
 const myt = (): string => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 const monthStart = (): string => `${myt().slice(0, 7)}-01`;
@@ -259,7 +260,9 @@ export const GeneralLedger = () => {
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const p = useMemo(() => ledgerParamsFromSearch(params), [params]);
+  const today = useToday();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- with no dates in the address the range is counted from today
+  const p = useMemo(() => ledgerParamsFromSearch(params), [params, today]);
   const accounts = useAccounts();
   const back = (location.state as { back?: { to: string; label: string } } | null)?.back ?? null;
 
@@ -328,7 +331,7 @@ export const GeneralLedger = () => {
       <AccountingHeader tab="gl" description={description} actions={actions} />
 
       <div className={s.tools}>
-        <DateRangeButton from={p.from} to={p.to} presets={REPORT_RANGE_PRESETS} today={myt()} label="Ledger dates"
+        <DateRangeButton from={p.from} to={p.to} presets={REPORT_RANGE_PRESETS} today={today} label="Ledger dates"
           onChange={(from, to) => update({ from, to })} />
         <AccountsPicker p={p} chart={chart} onPick={update} />
         {picked.length > 0 && (

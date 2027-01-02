@@ -12,7 +12,7 @@ import { DrillDrawer, col, type Drill } from "../../components/scm-v2/DrillDrawe
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "../../components/Layout";
 import { authedFetch } from "../../vendor/scm/lib/authed-fetch";
-import { fmtDate, fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { cn } from "../../lib/utils";
 import { showPanel, Panel, Toggle, SELECT_CLS } from "../../components/scm-v2/OverviewKit";
 import { FigureTable, type Figure } from "../../components/scm-v2/FigureTable";
@@ -27,6 +27,7 @@ import { addDays } from "../../hooks/pendingDigest";
 import { StockHealthList } from "./StockHealthList";
 import { CacheStamp } from "../../components/CacheStamp";
 import { useCacheRefresh, withFresh, oldestCachedAt, cacheStampLabel } from "../../lib/cacheStamp";
+import { useToday } from "../../hooks/useToday";
 
 type PeriodLine = {
   poId: string; poNumber: string; poDate: string; supplier: string; category: string; itemCode: string | null;
@@ -87,7 +88,7 @@ const MRP_CATEGORY: Partial<Record<string, LeadCategory>> = { MATTRESS: "mattres
 
 /** `embedded`: inside the phone shell, which draws its own header. */
 export function ProcurementOverview({ embedded }: { embedded: boolean }) {
-  const today = todayMY();
+  const today = useToday();
   const small = useSmallViewport();
   const [period, setPeriod] = useDashboardPeriod(today, "from", "to", []);
   /* Decision A (owner 2026-10-17): late and on time are counted against the

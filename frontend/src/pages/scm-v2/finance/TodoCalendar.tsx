@@ -8,6 +8,7 @@ import { useMarkTask, useTodoCalendar, type CalEvent, type CalKind } from './fin
 import { usePlanBill } from '../../../vendor/scm/lib/ap-invoice-queries';
 import { useToastOptional } from '../../../hooks/useToast';
 import { planMovedText } from '../BillPlanDialog';
+import { useFollowing, useOnNewDay } from '../../../hooks/useToday';
 
 const KIND_CLASS: Record<CalKind, string> = {
   pay: styles.kindPay, in: styles.kindIn, routine: styles.kindRoutine, task: styles.kindTask, late: styles.kindLate,
@@ -59,11 +60,12 @@ export function TodoCalendar({ today, onOpenTask }: {
   today: string;
   onOpenTask: (t: { id: string; occursOn: string; due: string }) => void;
 }) {
-  const [month, setMonth] = useState(today.slice(0, 7));
+  const [month, setMonth] = useFollowing(today.slice(0, 7));
   const [selected, setSelected] = useState<string | null>(null);
   const [dragging, setDragging] = useState<CalEvent | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const q = useTodoCalendar(month);
+  useOnNewDay(today, () => void q.refetch());
   const mark = useMarkTask();
   const actionOf = useItemAction();
   const plan = usePlanBill();

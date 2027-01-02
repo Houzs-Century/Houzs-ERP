@@ -46,10 +46,12 @@ import { runSheetDrivers } from "./runSheetDrivers";
 import { useDrivers } from "../vendor/scm/lib/drivers-queries";
 import { isSetupDismantleJob } from "./setupDismantleJob";
 import { runSheetTieBreak, timeSlotEndMin } from "./runSheetOrder";
-import { instantToMytLocal, mytDayOfValue, todayMyt } from "../vendor/scm/lib/dates";
+import { instantToMytLocal, mytDayOfValue } from "../vendor/scm/lib/dates";
 import { navLinks } from "../vendor/scm/lib/nav-links";
 import { PhoneRetry, readStateOf } from "./PhoneRetry";
 import { FullPageButton } from "./FullPageButton";
+import { addDays } from "../lib/dateRangePresets";
+import { useToday } from "../hooks/useToday";
 
 /* ------------------------------------------------------------------ *
  * Mobile Delivery Planning — driver run-sheet screen (v2 job card).
@@ -298,7 +300,8 @@ export function MobileDeliveryPlanning({
     [allOrders, driversOf, pickedDriver],
   );
 
-  const { todayKey, tomorrowKey } = useMemo(() => ({ todayKey: todayMyt(), tomorrowKey: todayMyt(1) }), []);
+  const todayKey = useToday();
+  const tomorrowKey = addDays(todayKey, 1);
 
   const buckets = useMemo(() => {
     const today: BoardRow[] = [];

@@ -8,7 +8,7 @@
    backend/tests/receipts.test.ts and backend/tests/receiptsCheck.test.ts. */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
@@ -207,7 +207,8 @@ describe('one list: the official receipts beside the money-in list', () => {
     expect(within(chips).getByRole('button', { name: /^Draft · money not confirmed/ }).getAttribute('aria-pressed')).toBe('true');
     expect(within(chips).getByRole('button', { name: /^Cancelled/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'This month' }));
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toContain(`month=${NOW}`));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).not.toContain('month='));
+    expect(receiptsAsked.at(-1)).toBe(NOW);
   });
 
   test("each kind shows only to whoever saw its old entry: the voucher's create key alone sees no official receipts", async () => {
@@ -253,6 +254,18 @@ describe('the steps', () => {
     await waitFor(() => expect(calls.filter((c) => c.endsWith('/formalise'))).toEqual(['POST /accounting/receipts/6/formalise', 'POST /accounting/receipts/5/formalise']));
     await waitFor(() => expect(screen.getByText(/has no series letter yet/)).toBeTruthy());
     expect(screen.getByText('HCDraftOR-2611-001 is formal · HCTOR-2611-006')).toBeTruthy();
+  });
+
+  test('ticked receipts stay on the screen when the month turns', async () => {
+    draw();
+    await waitFor(() => expect(screen.getByText('HCDraftOR-2611-002', { selector: 'a' })).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Tick HCDraftOR-2611-002'));
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now() + 40 * 86_400_000);
+    act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    vi.useRealTimers();
+    expect(receiptsAsked.at(-1)).toBe(NOW);
+    expect(screen.getByRole('region', { name: 'Ticked' }).textContent).toContain('1 ticked');
   });
 
   test('Void a sundry receipt is asked inline with its journal, then reverses through its route', async () => {

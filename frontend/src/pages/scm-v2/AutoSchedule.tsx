@@ -65,6 +65,7 @@ import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { DateField } from "../../vendor/scm/components/DateField";
 import { fmtSen } from "../../../../shared/src/vendor/shared/format";
+import { useFollowing, useToday } from "../../hooks/useToday";
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -190,7 +191,7 @@ export const AutoSchedule = () => {
      user's own column prefs are untouched). */
   const [mapOpen, setMapOpen] = useMapPanelOpen('date-arrangement');
   const [mapCompact, setMapCompact] = useMapCompactColumns('date-arrangement');
-  const [mapDate, setMapDate] = useState<string>(todayMY());
+  const [mapDate, setMapDate] = useFollowing(useToday());
   const [mapRegion, setMapRegion] = useState<string>('ALL');
   const geo = useDeliveryGeo({ date: mapDate, region: mapRegion, enabled: mapOpen });
   const mapPins = useMemo(() => pinsFromGeoPoints(geo.data?.points ?? []), [geo.data?.points]);

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkingHoursResponse, AttendanceResponse, AttendanceTransaction, WorkDay } from "./hrApi";
@@ -141,5 +141,39 @@ describe("Attendance month grid redesign", () => {
     expect(screen.getByRole("button", { name: /^Late\s*1$/ }).getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByLabelText("Employee") as HTMLSelectElement).value).toBe("1");
     expect(screen.getAllByText("20m").length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("Attendance left open over New Year", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-31T15:59:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
+  const newYear = () => {
+    vi.setSystemTime(new Date("2026-12-31T16:01:00Z"));
+    act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  };
+  const open = (at: string) => render(<MemoryRouter initialEntries={[at]}><AttendancePage /></MemoryRouter>);
+  const next = () => screen.getByRole<HTMLButtonElement>("button", { name: "›" });
+
+  it("moves on to January by itself when it stood on this month", () => {
+    open("/");
+    expect(screen.getByText("2026-12")).toBeTruthy();
+    expect(next().disabled).toBe(true);
+    newYear();
+    expect(screen.getByText("2027-01")).toBeTruthy();
+  });
+
+  it("lets December, held in the address, go on to January", () => {
+    open("/?month=2026-12");
+    expect(next().disabled).toBe(true);
+    newYear();
+    expect(next().disabled).toBe(false);
+    fireEvent.click(next());
+    expect(screen.getByText("2027-01")).toBeTruthy();
+  });
+
+  it("stays on a month somebody picked", () => {
+    open("/?month=2026-10");
+    newYear();
+    expect(screen.getByText("2026-10")).toBeTruthy();
   });
 });

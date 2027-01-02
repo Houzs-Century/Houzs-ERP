@@ -8,7 +8,6 @@ import { useBranding } from "../hooks/useBranding";
 import { useIdleSessionFilter } from "../hooks/useIdleSessionFilter";
 import { HOUZS_COMPANY_CODE, shortCompanyName } from "../lib/branding";
 import { compareCalendarEvents } from "../lib/calendarSort";
-import { todayMyt } from "../vendor/scm/lib/dates";
 import { openToRole } from "./reviewAccount";
 import { projectMatchesCalendarFilters } from "../pages/projects/calendarModel";
 import { CalendarSearchStrip, useCalendarSearch } from "../pages/projects/CalendarSearchStrip";
@@ -18,6 +17,7 @@ import { SearchProgress } from "../components/SearchProgress";
 import { isSavedCopy } from "../lib/query-persist";
 import { calendarMonthQuery, type CalProject } from "./calendarMonth";
 import "./mobile.css";
+import { useToday } from "../hooks/useToday";
 
 
 type CalEvent = {
@@ -141,7 +141,7 @@ export function MobileCalendar({
   initialMonth?: number;
   focusProjectId?: number;
 } = {}) {
-  const todayIso = todayMyt();
+  const todayIso = useToday();
   const today = { year: Number(todayIso.slice(0, 4)), month: Number(todayIso.slice(5, 7)) - 1, day: Number(todayIso.slice(8, 10)) };
 
   const { pageAccess, user } = useAuth();
@@ -155,8 +155,9 @@ export function MobileCalendar({
     ? "CENTURY · ERP"
     : (brandWords.length > 1 ? `${brandWords.slice(1).join(" ")} · ERP` : "ERP").toUpperCase();
 
-  const [year, setYear] = useState(initialYear ?? today.year);
-  const [month, setMonth] = useState(initialMonth ?? today.month);
+  const opensOn = (y?: number, m?: number) => (y == null && m == null ? null : { year: y ?? today.year, month: m ?? today.month });
+  const [picked, setPicked] = useState(() => opensOn(initialYear, initialMonth));
+  const { year, month } = picked ?? today;
   const [mode, setMode] = useState<"month" | "week">("month");
   // Owner 2026-09-30: the calendar filter must survive going into a project and
   // back, clearing only on logout or after an hour untouched — same rule as the
@@ -184,9 +185,11 @@ export function MobileCalendar({
   const [daySheet, setDaySheet] = useState<number | null>(null);
 
   useEffect(() => {
-    if (initialYear != null) setYear(initialYear);
-    if (initialMonth != null) setMonth(initialMonth);
-    if (initialYear != null || initialMonth != null) setMode("month");
+    const asked = opensOn(initialYear, initialMonth);
+    if (!asked) return;
+    setPicked(asked);
+    setMode("month");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly asked month moves the calendar
   }, [initialYear, initialMonth]);
 
   const eventsQ = useQuery({ ...calendarMonthQuery(year, month), enabled: canViewCalendar });
@@ -364,8 +367,7 @@ export function MobileCalendar({
   const nextMatch = adjacent("next");
   const jumpTo = (m: CalendarMatch) => {
     const start = matchStart(m);
-    setYear(Number(start.slice(0, 4)));
-    setMonth(Number(start.slice(5, 7)) - 1);
+    setPicked({ year: Number(start.slice(0, 4)), month: Number(start.slice(5, 7)) - 1 });
     setMode("month");
     setSearchFocusId(m.id);
     setFlash((f) => ({ id: m.id, n: (f?.n ?? 0) + 1 }));
@@ -392,12 +394,11 @@ export function MobileCalendar({
 
   const nav = (delta: number) => {
     const d = new Date(year, month + delta, 1);
-    setYear(d.getFullYear());
-    setMonth(d.getMonth());
+    const next = { year: d.getFullYear(), month: d.getMonth() };
+    setPicked(next.year === today.year && next.month === today.month ? null : next);
   };
   const goToday = () => {
-    setYear(today.year);
-    setMonth(today.month);
+    setPicked(null);
     setMode("month");
   };
 

@@ -25,7 +25,7 @@ import { DELIVERY_STATES, DELIVERY_STATE_LABEL, rowRefOf, sumPerOrder, type Plan
 import { useBandedBoard } from "../../vendor/scm/lib/delivery-board-bands";
 import { useBoardRefresh } from "../../vendor/scm/lib/board-change-poll";
 import { BoardLoadStatus } from "../../vendor/scm/components/BoardLoadStatus";
-import { fmtDate, fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { cn } from "../../lib/utils";
 import { Panel, Toggle } from "../../components/scm-v2/OverviewKit";
 import { PageFilters } from "../../components/scm-v2/PageFilters";
@@ -44,6 +44,7 @@ import { DELIVER_BEFORE_LABEL, isAfterDeliverBefore } from "../../vendor/scm/lib
 import { DeliverBeforeText } from "../../vendor/scm/components/DeliverBeforeText";
 import { Columns, SplitBar, Tile, TONE, PALETTE } from "../../components/scm-v2/Charts";
 import { deliveryProgressBreakdown, messageStatusBreakdown, ordersOfSlice, progressKeyOf, topWithOther, NO_MESSAGE_STATUS, OUT_NOT_CLOSED } from "./logisticStatus";
+import { useToday } from "../../hooks/useToday";
 
 const PROGRESS_TONES = ["main", "warn", "bad", "good"] as const;
 const PROGRESS_TONE: Record<string, keyof typeof TONE> = Object.fromEntries(
@@ -88,7 +89,7 @@ const stockWords = (o: PlanningOrder): string => {
 
 /** `embedded`: inside the phone shell, which draws its own header. */
 export function LogisticOverview({ embedded }: { embedded: boolean }) {
-  const today = todayMY();
+  const today = useToday();
   const small = useSmallViewport();
   const navigate = useNavigate();
   const [period, setPeriod] = useDashboardPeriod(today, "from", "to", []);
