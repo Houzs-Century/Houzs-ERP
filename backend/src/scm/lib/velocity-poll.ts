@@ -54,8 +54,17 @@ export function parseDevices(body: { devices?: RawDevice[] } | null | undefined)
   return out;
 }
 
+const RETRY_AFTER_MS = 2_000;
+// eslint-disable-next-line houzs/no-imperative-timers -- a short wait before the one repeat: the provider's server needs a moment after a 520
+const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
 async function call<T>(path: string, init: RequestInit): Promise<T> {
-  const res = await fetch(BASE + path, { ...init, signal: AbortSignal.timeout(10_000) });
+  const ask = () => fetch(BASE + path, { ...init, signal: AbortSignal.timeout(10_000) });
+  let res = await ask().catch(() => null);
+  if (!res || res.status >= 500) {
+    await pause(RETRY_AFTER_MS);
+    res = await ask();
+  }
   if (!res.ok) throw new Error(`velocity ${init.method ?? 'GET'} ${path.split('?')[0]} -> ${res.status}`);
   return res.json() as Promise<T>;
 }

@@ -155,7 +155,7 @@ function judge(of: (typeof GITHUB_CHECKS)[number], c: CheckReading, nowMs: numbe
   const missing = setUpVerdict(c.set_up, c.last_good_at !== null);
   if (missing) {
     if (!backup) return missing;
-    return { verdict: "critical", reason: `${missing.reason}. No copy is stored` };
+    return { verdict: "critical", reason: `${missing.reason}. No copy of our own is kept outside Supabase` };
   }
   if (c.last_result === "nothing_stored") return { verdict: bad, reason: "The last run stored no copy" };
   if (c.last_result !== "success") {
