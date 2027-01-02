@@ -1,10 +1,10 @@
--- 20270101T1604_pin_function_search_path.sql
+-- 20270102T1900_pin_function_search_path.sql
 -- REVERSAL: give any of them back the caller's search_path; no body, grant, trigger or row is changed:
 --   ALTER FUNCTION scm.canonicalize_venue(text) RESET search_path;
 --   and the same for each signature in the list below.
 --
 -- WHAT THIS CHANGES: the 27 functions in scm and public that still ran under whatever search_path the caller had
---   now run with an empty one. Each body was read on production on 2027-01-01: every table, type, sequence and
+--   now run with an empty one. Each body was read on production on 2027-01-02: every table, type, sequence and
 --   function it names is written with its schema, and everything else is built in (pg_catalog is always searched),
 --   so an empty path is all any of them needs. Bodies are not touched. A function that is not there is skipped.
 -- The four in schema connect belong to the Connect repository and are left alone.
