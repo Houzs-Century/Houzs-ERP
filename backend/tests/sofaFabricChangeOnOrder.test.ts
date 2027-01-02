@@ -316,3 +316,92 @@ describe('a new leg height on a sofa already ordered', () => {
     for (const l of lines) expect(l.description2).not.toContain('LEG');
   });
 });
+
+describe('a typed special order (Custom / other) on a line already ordered', () => {
+  const typed = (note: string | null, chargeRM: number | null): Row => ({ extraAddonNote: note, extraAddonAmountRM: chargeRM });
+  const charged = (chargeRM: number): Row => ({ extraAddonNote: 'Softer seat', extraAddonAmountRM: chargeRM });
+  const mattress = (unit: number, variants: Row = {}, over: Row = {}): Row =>
+    ({ ...line('a', '', 0, 0, unit), item_code: 'DREAM-K', item_group: 'mattress', variants, ...over });
+  const mfg_products = [{ code: 'DREAM-K', company_id: 2, category: 'MATTRESS', status: 'ACTIVE', base_model: 'dream', model_id: null, sell_price_sen: 200000, seat_height_prices: null }];
+
+  it('is on every piece of the sofa, on the printed order too, and text alone costs nothing', async () => {
+    const lines = ordinary();
+    expect(await order(lines)(typed('Softer seat', 0))).toMatchObject({ status: 200, body: { deltaSen: 0 } });
+    for (const l of lines) {
+      expect(l.variants.extraAddonNote).toBe('Softer seat');
+      expect(l.variants).not.toHaveProperty('extraAddonAmountRM');
+      expect(l.description2).toContain('SPECIAL: Softer seat');
+      expect(l.custom_specials).toEqual([{ description: 'Softer seat', surchargeSen: 0 }]);
+    }
+    expect(units(lines)).toEqual([240000, 190000]);
+  });
+
+  it('a charge is billed once on the whole sofa, and changing it bills the difference', async () => {
+    const lines = ordinary();
+    expect(await order(lines)(typed('Softer seat', 150))).toMatchObject({ status: 200, body: { deltaSen: 15000 } });
+    expect(total(lines)).toBe(445000);
+    for (const l of lines) expect(l).toMatchObject({ total_sen: l.unit_price_sen, variants: { extraAddonAmountRM: 150 }, custom_specials: [{ description: 'Softer seat', surchargeSen: 15000 }] });
+    expect(await order(lines)(typed('Softer seat', 200))).toMatchObject({ status: 200, body: { deltaSen: 5000 } });
+    expect(total(lines)).toBe(450000);
+    expect(await order(lines)({ extraAddonNote: 'Much softer seat' })).toMatchObject({ status: 200, body: { deltaSen: 0 } });
+    expect(total(lines)).toBe(450000);
+  });
+
+  it('cleared, it takes its whole charge off, even past one piece\'s own price', async () => {
+    const lines = [line('a', '2A(LHF)', 0, 0, 60000, charged(1000)), line('b', 'L(RHF)', 1, 158, 440000, charged(1000))];
+    expect(await order(lines)(typed(null, null))).toMatchObject({ status: 200, body: { deltaSen: -100000 } });
+    expect(total(lines)).toBe(400000);
+    for (const l of lines) {
+      expect(l.variants).not.toHaveProperty('extraAddonNote');
+      expect(l.variants).not.toHaveProperty('extraAddonAmountRM');
+      expect(l).toMatchObject({ custom_specials: null });
+      expect(l.description2).not.toContain('SPECIAL');
+    }
+  });
+
+  it('leaves alone a piece that carries its own, typed line by line in the ERP', async () => {
+    const own = { extraAddonNote: 'This piece 2 inches longer' };
+    const lines = [line('a', '2A(LHF)', 0, 0, 240000), line('b', 'L(RHF)', 1, 158, 190000, own)];
+    expect((await order(lines)(typed('Softer seat', 150))).status).toBe(200);
+    expect(lines.map((l) => l.variants.extraAddonNote)).toEqual(['Softer seat', own.extraAddonNote]);
+    expect(lines[1]).toMatchObject({ variants: own });
+    expect(lines[1]!.variants).not.toHaveProperty('extraAddonAmountRM');
+    expect(total(lines)).toBe(445000);
+    const onlyOne = [line('a', '2A(LHF)', 0, 0, 240000, own), line('b', 'L(RHF)', 1, 158, 190000)];
+    expect((await order(onlyOne)(typed('This piece 3 inches longer', 0))).status).toBe(200);
+    expect(onlyOne.map((l) => l.variants.extraAddonNote)).toEqual(['This piece 3 inches longer', undefined]);
+  });
+
+  it('is charged on each unit of any other item', async () => {
+    const lines = [mattress(200000, {}, { qty: 2, total_sen: 400000 })];
+    expect(await order(lines, { mfg_products })(typed('Extra firm edge', 80))).toMatchObject({ status: 200, body: { unitPriceSen: 208000, totalSen: 416000 } });
+  });
+
+  it('is charged on top of a set sold with its accessories, and not on the accessory itself', async () => {
+    const sofa = line('a', '2A(LHF)', 0, 0, 352000, { sofaAccessoryGroupKey: 'build-1', sofaAccessories: [{ id: 'p', modelId: 'cushion', cellId: 'gone' }] });
+    const cushion = { ...line('c', '', 0, 0, 0), item_code: 'BC07', item_group: 'fabric_accessory', variants: { fabricCode: 'EM-01', sofaComboIncluded: { buildKey: 'build-1', pieceIds: ['p'] } } };
+    const lines = [sofa, cushion];
+    expect(await order(lines)(typed('Softer seat', 100))).toMatchObject({ status: 200, body: { deltaSen: 10000 } });
+    expect(sofa).toMatchObject({ unit_price_sen: 362000, variants: { sofaAccessoryGroupKey: 'build-1' } });
+    expect(await order(lines)(typed('Softer filling', 50), 'c')).toMatchObject({ status: 422, body: { error: 'extra_addon_on_free_line' } });
+    expect((await order(lines)(typed('Softer filling', 0), 'c')).status).toBe(200);
+    expect(cushion).toMatchObject({ unit_price_sen: 0, variants: { extraAddonNote: 'Softer filling' } });
+  });
+
+  it('a free item takes the text and refuses a charge', async () => {
+    const lines = [mattress(0, { freeItem: { campaignId: 'c', campaignName: 'Free mattress' } })];
+    expect(await order(lines, { mfg_products })(typed('Extra firm edge', 80))).toMatchObject({ status: 422, body: { error: 'extra_addon_on_free_line' } });
+    expect(await order(lines, { mfg_products })(typed('Extra firm edge', 0))).toMatchObject({ status: 200, body: { unitPriceSen: 0 } });
+  });
+
+  it.each([
+    ['a charge with no description', typed(null, 150), 'extra_addon_needs_description'],
+    ['a charge that is not whole RM', typed('Softer seat', 12.5), 'extra_addon_amount_invalid'],
+    ['a charge below zero', typed('Softer seat', -50), 'extra_addon_amount_invalid'],
+  ])('refuses %s, and changes nothing', async (_label, change, error) => {
+    const lines = ordinary();
+    const before = structuredClone(lines);
+    expect(await order(lines)(change)).toMatchObject({ status: 422, body: { error, reason: expect.any(String) } });
+    expect(lines).toEqual(before);
+  });
+});
