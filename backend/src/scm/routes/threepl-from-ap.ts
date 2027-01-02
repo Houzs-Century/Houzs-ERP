@@ -72,10 +72,10 @@ export const listApBillsHandler = async (c: any) => {
   const ids = invs.map((r) => String(r.id));
   const supplierIds = [...new Set(invs.map((r) => String(r.supplier_id)))];
   const [files, done, sups, open, carriers] = await Promise.all([
-    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('acc_ap_invoice_files').select('ap_invoice_id'), co.companyId).in('ap_invoice_id', b).range(from, to)),
-    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id, billed_sen'), co.companyId).in('ap_invoice_id', b).range(from, to)),
+    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('acc_ap_invoice_files').select('ap_invoice_id'), co.companyId).in('ap_invoice_id', b).order('id').range(from, to)),
+    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id, billed_sen'), co.companyId).in('ap_invoice_id', b).order('id').range(from, to)),
     chunkIn<Row>(supplierIds, (b, from, to) => scopeToCompanyId(sb.from('suppliers').select('id, name'), co.companyId).in('id', b).range(from, to)),
-    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_bill_lines').select('ap_invoice_id, assign, do_ids, project_id'), co.companyId).in('ap_invoice_id', b).range(from, to)),
+    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_bill_lines').select('ap_invoice_id, assign, do_ids, project_id'), co.companyId).in('ap_invoice_id', b).order('created_at').order('id').range(from, to)),
     loadCarriers(sb, co.companyId),
   ]);
   const failed = files.error ?? done.error ?? sups.error ?? open.error;

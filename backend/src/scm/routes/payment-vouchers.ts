@@ -44,6 +44,7 @@
 // source_type='PV' + the pv_number; a cancel reverses that JE (contra) keyed on
 // the original JE's reversed flag — re-cancels / retries no-op.
 
+import { readAll } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -1285,10 +1286,10 @@ export const supplierAdvancesHandler = async (c: any) => {
   const sb = c.get('supabase');
   let q = sb.from('acc_supplier_advances')
     .select('id, supplier_id, pv_id, pv_number, amount_sen, applied_sen, created_at')
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false }).order('id');
   const supplierId = c.req.query('supplierId');
   if (supplierId) q = q.eq('supplier_id', supplierId);
-  const { data, error } = await scopeToCompanyId(q, co.companyId);
+  const { data, error } = await readAll((from, to) => scopeToCompanyId(q, co.companyId).range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const rows = ((data ?? []) as Array<{ id: number; supplier_id: string; pv_id: string; pv_number: string; amount_sen: number; applied_sen: number; created_at: string }>)
     .map((r) => ({ ...r, remaining_sen: Number(r.amount_sen) - Number(r.applied_sen) }))

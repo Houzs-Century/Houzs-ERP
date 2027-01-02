@@ -26,6 +26,7 @@
 // deposit invoice at the final invoice, a refund's, a move's) knocks off nothing.
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../scm/lib/paginate-all';
 import { settlePiPaidSen } from '../scm/lib/pi-settlement';
 import { settleApInvoicePaidSen } from '../scm/lib/ap-invoice-settlement';
 import { settleDebtorBillReceivedSen } from '../scm/lib/debtor-bill-settlement';
@@ -175,8 +176,8 @@ export async function partyOpenDocs(sb: Db, companyId: number, party: CreditPart
   const out: OpenInvoice[] = [];
   for (const kind of party.kinds) {
     const t = TABLE[kind];
-    const { data, error } = await sb.from(t.table).select(docSelect(kind))
-      .eq('company_id', companyId).eq(t.owner, party.id).in('status', [...t.owing]);
+    const { data, error } = await readAll((from, to) => sb.from(t.table).select(docSelect(kind))
+      .eq('company_id', companyId).eq(t.owner, party.id).in('status', [...t.owing]).order('id').range(from, to));
     if (error) return { ok: false, reason: error.message };
     for (const r of (data ?? []) as Row[]) {
       const v = openView(kind, r);

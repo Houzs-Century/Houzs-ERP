@@ -47,7 +47,7 @@ export async function loadPaymentOptions(
       .order('sort_order', { ascending: true })
       .order('label', { ascending: true });
     if (companyId != null) q = q.eq('company_id', companyId);
-    return q.range(from, to);
+    return q.order('id').range(from, to);
   });
   if (error) return { options, error };
   for (const row of (data as Array<{ category: string; value: string; label: string }> | null) ?? []) {

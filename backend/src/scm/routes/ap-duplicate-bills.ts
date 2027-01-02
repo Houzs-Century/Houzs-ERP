@@ -58,7 +58,7 @@ export const listDuplicateSupplierBillsHandler = async (c: any): Promise<Respons
   const supplierIds = [...new Set(groups.map((g) => g.supplierId))];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the SCM PostgREST client and Hono context are untyped everywhere they are passed
   const pick = <T,>(ids: string[], q: (batch: string[]) => any) =>
-    chunkIn<Row>(ids, (batch, from, to) => q(batch).range(from, to)) as Promise<{ data: T[]; error: { message: string } | null }>;
+    chunkIn<Row>(ids, (batch, from, to) => q(batch).order('id').range(from, to)) as Promise<{ data: T[]; error: { message: string } | null }>;
   const [pvPi, pvApi, cnPi, cnApi, sups] = await Promise.all([
     pick<Row>(piIds, (b) => scopeToCompany(sb.from('pv_allocations').select('id, pv_id, pi_id, amount_sen'), c).in('pi_id', b)),
     pick<Row>(apiIds, (b) => scopeToCompany(sb.from('pv_allocations').select('id, pv_id, ap_invoice_id, amount_sen'), c).in('ap_invoice_id', b)),

@@ -289,7 +289,7 @@ async function preload(sb: Sb, companyId: number, layoutIds: number[], today: st
     if (!moves.ok) return { ok: false as const, reason: `stock: ${moves.reason}` };
     const itemCodes = [...new Set(moves.rows.map((r) => String(r.item_code ?? '')).filter(Boolean))];
     const prods = await chunkIn<{ code: string; category: string | null }>(itemCodes, (batch, f, t) =>
-      sb.from('mfg_products').select('code, category').eq('company_id', companyId).in('code', batch).range(f, t));
+      sb.from('mfg_products').select('code, category').eq('company_id', companyId).in('code', batch).order('id').range(f, t));
     if (prods.error) return { ok: false as const, reason: `products: ${prods.error.message}` };
     return { ok: true as const, moves: moves.rows, categoryOfItem: new Map(prods.data.map((p) => [String(p.code), p.category == null ? null : String(p.category)])) };
   })();

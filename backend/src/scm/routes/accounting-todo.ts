@@ -1,7 +1,7 @@
 
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { todayMyt, mytDateOf } from '../lib/my-time';
-import { paginateAll } from '../lib/paginate-all';
+import { paginateAll, readAll } from '../lib/paginate-all';
 import { hasHouzsPerm, holdsHouzsPermLiterally } from '../lib/houzs-perms';
 import { stampOrderDeposit } from '../lib/si-order-deposit';
 import { creditNotesOf } from '../lib/si-credit-notes';
@@ -224,9 +224,9 @@ const myrSen = (totalSen: unknown, rate: unknown): number => {
 };
 
 async function readVouchers(sb: any, companyId: number): Promise<Read<TodoFacts['vouchers']>> {
-  const { data, error } = await sb.from('payment_vouchers')
+  const { data, error } = await readAll((from, to) => sb.from('payment_vouchers')
     .select('payee_name, total_sen, exchange_rate, submitted_at, submitted_by, checked_at, checked_by')
-    .eq('company_id', companyId).eq('status', 'DRAFT').not('submitted_at', 'is', null).is('approved_at', null);
+    .eq('company_id', companyId).eq('status', 'DRAFT').not('submitted_at', 'is', null).is('approved_at', null).order('id').range(from, to));
   if (error) return fail('payment vouchers', error.message);
   return {
     ok: true,
@@ -273,8 +273,8 @@ async function readOverdue(sb: any, companyId: number, today: string): Promise<R
 
 async function readDone(sb: any, companyId: number, today: string, cards: CardFacts | null, bank: BankFacts | null): Promise<Read<TodoDone[]>> {
   const from = dayStart(today);
-  const pvStep = (col: string) => sb.from('payment_vouchers').select('id, pv_number, payee_name, checked_at, approved_at, posted_at')
-    .eq('company_id', companyId).gte(col, from);
+  const pvStep = (col: string) => readAll((lo, hi) => sb.from('payment_vouchers').select('id, pv_number, payee_name, checked_at, approved_at, posted_at')
+    .eq('company_id', companyId).gte(col, from).order('id').range(lo, hi));
   const [confirmed, decided, checkedPv, approvedPv, postedPv, requests, receipts] = await Promise.all([
     paginateAll<Record<string, any>>((lo, hi) => sb.from('acc_settlement_rows')
       .select('id, acquirer_code, posted_je_no, confirmed_at').eq('company_id', companyId).gte('confirmed_at', from).order('id').range(lo, hi)),
@@ -282,11 +282,11 @@ async function readDone(sb: any, companyId: number, today: string, cards: CardFa
       .select('id, statement_id, state, posted_je_no, updated_at').eq('company_id', companyId).in('state', ['POSTED', 'IGNORED'])
       .gte('updated_at', from).order('id').range(lo, hi)),
     pvStep('checked_at'), pvStep('approved_at'), pvStep('posted_at'),
-    sb.from('acc_payment_requests').select('id, decided_at').eq('company_id', companyId).eq('status', 'VOUCHERED').gte('decided_at', from),
-    sb.from('acc_official_receipts').select('id, issued_at').eq('company_id', companyId).eq('status', 'FORMAL').gte('issued_at', from),
+    readAll((lo, hi) => sb.from('acc_payment_requests').select('id, decided_at').eq('company_id', companyId).eq('status', 'VOUCHERED').gte('decided_at', from).order('id').range(lo, hi)),
+    readAll((lo, hi) => sb.from('acc_official_receipts').select('id, issued_at').eq('company_id', companyId).eq('status', 'FORMAL').gte('issued_at', from).order('id').range(lo, hi)),
   ]);
   const bad = [confirmed, decided, checkedPv, approvedPv, postedPv, requests, receipts].find((r) => r.error);
-  if (bad) return fail('what was done today', bad.error.message);
+  if (bad?.error) return fail('what was done today', bad.error.message);
   const vouchers = { data: [...new Map([checkedPv, approvedPv, postedPv].flatMap((r) => (r.data ?? []) as Rows).map((v) => [String(v.id), v])).values()] };
   const done: TodoDone[] = [];
 

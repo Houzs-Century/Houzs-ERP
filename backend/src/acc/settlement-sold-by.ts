@@ -40,6 +40,7 @@
 // this one only keeps an account for, beside theirs under the same header.
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../scm/lib/paginate-all';
 import type { RuleLine } from './rules';
 import { postJournal, reverseJournal, storedDay } from './engine';
 import { QR_CHANNEL, bankHeldPayments, loadAcquirer, postStatementCharge } from './settlement';
@@ -230,7 +231,7 @@ type Booking = { ok: true; entryDate: string; owedSen: number; chargeShareSen: n
 async function cardBooking(sb: Sb, companyId: number, row: LineRow, owner: Owner): Promise<Booking | Fail> {
   const [batchRes, siblings, acq] = await Promise.all([
     sb.from('acc_settlement_batches').select('id, adjustment_sen').eq('id', row.batch_id).eq('company_id', companyId).maybeSingle(),
-    sb.from('acc_settlement_rows').select('id, gross_sen').eq('batch_id', row.batch_id).eq('company_id', companyId),
+    readAll((from, to) => sb.from('acc_settlement_rows').select('id, gross_sen').eq('batch_id', row.batch_id).eq('company_id', companyId).order('id').range(from, to)),
     loadAcquirer(sb, companyId, row.acquirer_code),
   ]);
   if (batchRes.error) return fail('load_failed', batchRes.error.message);

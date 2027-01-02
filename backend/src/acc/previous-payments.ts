@@ -127,7 +127,7 @@ export async function markPrevious(sb: Sb, companyId: number, refs: readonly Pay
   const ids = [...new Set(refs.map((r) => r.id))];
 
   const links = await chunkIn<Record<string, any>>(ids, (batch, lo, hi) => sb.from('acc_settlement_matches')
-    .select('payment_source, payment_id').eq('company_id', companyId).in('payment_id', batch).order('payment_id').range(lo, hi));
+    .select('payment_source, payment_id').eq('company_id', companyId).in('payment_id', batch).order('payment_id').order('id').range(lo, hi));
   if (links.error) return { ok: false, reason: `merchant links: ${links.error.message}` };
   const linked = new Set(links.data.map((l) => previousKey(String(l.payment_source), String(l.payment_id))));
 
@@ -174,7 +174,7 @@ async function marksAmong(sb: Sb, companyId: number, refs: readonly PaymentRef[]
   const ids = [...new Set(refs.map((r) => r.id))];
   if (ids.length === 0) return { ok: true, keys: new Set() };
   const read = await chunkIn<Record<string, any>>(ids, (batch, lo, hi) => sb.from(TABLE)
-    .select('payment_source, payment_id').eq('company_id', companyId).in('payment_id', batch).order('payment_id').range(lo, hi));
+    .select('payment_source, payment_id').eq('company_id', companyId).in('payment_id', batch).order('payment_id').order('payment_source').range(lo, hi));
   if (read.error) return { ok: false, reason: `previous records: ${read.error.message}` };
   return { ok: true, keys: new Set(read.data.map((r) => previousKey(String(r.payment_source), String(r.payment_id)))) };
 }

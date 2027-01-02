@@ -49,7 +49,7 @@ export const receiptsList = async (c: any): Promise<Response> => {
   if (range) {
     const all = await paginateAll<Record<string, unknown>>((from, to) => scoped(sb.from('acc_official_receipts').select(COLS)
       .eq('company_id', co.companyId).gte('paid_at', range.from).lte('paid_at', range.to))
-      .order('paid_at', { ascending: true }).order('or_number', { ascending: true }).range(from, to));
+      .order('paid_at', { ascending: true }).order('or_number', { ascending: true }).order('id').range(from, to));
     if (all.error) return c.json({ error: 'load_failed', reason: all.error.message }, 500);
     return c.json({ receipts: await withParties(all.data ?? []) });
   }

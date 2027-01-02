@@ -308,7 +308,7 @@ async function readMerchantFacts(sb: any, companyId: number, paymentIds: string[
 
   const links = await chunkIn<Record<string, any>>(paymentIds, (batch, lo, hi) => sb.from('acc_settlement_matches')
     .select('payment_source, payment_id, settlement_row_id')
-    .eq('company_id', companyId).in('payment_id', batch).order('payment_id').range(lo, hi));
+    .eq('company_id', companyId).in('payment_id', batch).order('payment_id').order('id').range(lo, hi));
   if (links.error) return { ok: false, reason: `settlement links: ${links.error.message}` };
   const rowIds = [...new Set(links.data.map((l) => Number(l.settlement_row_id)).filter((n) => Number.isInteger(n)))];
   const lines = await chunkIn<Record<string, any>, number>(rowIds, (batch, lo, hi) => sb.from('acc_settlement_rows')
@@ -372,7 +372,7 @@ async function readTransferFacts(sb: any, companyId: number, transferKeys: Array
 
   const lineRows = await chunkIn<Record<string, any>>(live.map((r) => String(r.id)), (batch, lo, hi) => sb.from('journal_entry_lines')
     .select('journal_entry_id, account_code, debit_sen')
-    .in('journal_entry_id', batch).order('journal_entry_id').range(lo, hi));
+    .in('journal_entry_id', batch).order('journal_entry_id').order('id').range(lo, hi));
   if (lineRows.error) return { ok: false, reason: `entry lines: ${lineRows.error.message}` };
   const moneyOf = new Map<string, string>();
   for (const l of lineRows.data) {
@@ -386,7 +386,7 @@ async function readTransferFacts(sb: any, companyId: number, transferKeys: Array
 
   const jeNos = [...new Set(live.map((r) => String(r.je_no)))];
   const matchRows = await chunkIn<Record<string, any>>(jeNos, (batch, lo, hi) => sb.from('acc_bank_statement_matches')
-    .select('je_no, bank_line_id').eq('company_id', companyId).in('je_no', batch).order('bank_line_id').range(lo, hi));
+    .select('je_no, bank_line_id').eq('company_id', companyId).in('je_no', batch).order('bank_line_id').order('id').range(lo, hi));
   if (matchRows.error) return { ok: false, reason: `bank matches: ${matchRows.error.message}` };
   const matchedLineIds = [...new Set(matchRows.data.map((m) => Number(m.bank_line_id)).filter((n) => Number.isInteger(n)))];
   const matchedLines = await chunkIn<Record<string, any>, number>(matchedLineIds, (batch, lo, hi) => sb.from('acc_bank_statement_lines')

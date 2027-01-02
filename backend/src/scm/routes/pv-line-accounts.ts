@@ -94,10 +94,10 @@ export const lineAccountsHandler = async (c: Ctx) => {
   const [apLines, pvLines] = await Promise.all([
     apIds.length === 0 ? { data: [], error: null } : paginateAll<LineRow & { invoice_id: string }>((from, to) => scopeToCompany(
       sb.from('ap_invoice_lines').select('invoice_id, line_no, description, debit_account_code')
-        .in('invoice_id', apIds).order('invoice_id').order('line_no').range(from, to), c)),
+        .in('invoice_id', apIds).order('invoice_id').order('line_no').order('id').range(from, to), c)),
     pvIds.length === 0 ? { data: [], error: null } : paginateAll<LineRow & { pv_id: string }>((from, to) => scopeToCompany(
       sb.from('payment_voucher_lines').select('pv_id, line_no, description, debit_account_code')
-        .in('pv_id', pvIds).order('pv_id').order('line_no').range(from, to), c)),
+        .in('pv_id', pvIds).order('pv_id').order('line_no').order('id').range(from, to), c)),
   ]);
   const lineErr = apLines.error ?? pvLines.error;
   if (lineErr) return loadFailed(lineErr);

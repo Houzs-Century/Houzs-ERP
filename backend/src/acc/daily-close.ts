@@ -12,6 +12,7 @@
 // and refuses to invent an entry for them.
 // ----------------------------------------------------------------------------
 
+import { readAll } from '../scm/lib/paginate-all';
 import { postJournal } from './engine';
 import { resolveRoles } from './rules';
 import { fmtSen } from '../scm/shared/format';
@@ -51,19 +52,19 @@ export async function systemTakings(
 ): Promise<{ ok: true; buckets: Map<string, number> } | { ok: false; reason: string }> {
   const dayStart = date;
   const dayEnd = `${date}T23:59:59.999`;
-  const { data: soPays, error: soErr } = await sb
+  const { data: soPays, error: soErr } = await readAll((from, to) => sb
     .from('mfg_sales_order_payments')
     .select('method, merchant_provider, amount_sen')
     .eq('company_id', companyId)
     .gte('paid_at', dayStart)
-    .lte('paid_at', dayEnd);
+    .lte('paid_at', dayEnd).order('id').range(from, to));
   if (soErr) return { ok: false, reason: `so payments: ${soErr.message}` };
-  const { data: siPays, error: siErr } = await sb
+  const { data: siPays, error: siErr } = await readAll((from, to) => sb
     .from('sales_invoice_payments')
     .select('method, merchant_provider, amount_sen')
     .eq('company_id', companyId)
     .gte('paid_at', dayStart)
-    .lte('paid_at', dayEnd);
+    .lte('paid_at', dayEnd).order('id').range(from, to));
   if (siErr) return { ok: false, reason: `si payments: ${siErr.message}` };
   const all = [
     ...((soPays ?? []) as Array<{ method: string; merchant_provider: string | null; amount_sen: number }>),
