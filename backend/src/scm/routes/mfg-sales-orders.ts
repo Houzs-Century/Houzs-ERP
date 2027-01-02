@@ -6415,14 +6415,15 @@ mfgSalesOrders.delete('/:docNo/items/:itemId', async (c) => {
 });
 
 
+const TBC_TYPED_ORDER_KEYS = ['extraAddonNote', 'extraAddonAmountRM'] as const;
 const TBC_VARIANT_KEYS = [
   'fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex',
   'sofaLegHeight',
   'gap', 'gapLabel', 'legHeight', 'legHeightLabel', 'divanHeight', 'divanHeightLabel',
   'specials', 'specialIds', 'specialLabels', 'specialChoices',
-  'extraAddonNote', 'extraAddonAmountRM',
+  ...TBC_TYPED_ORDER_KEYS,
 ] as const;
-const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight', 'extraAddonNote', 'extraAddonAmountRM'] as const;
+const TBC_BUILD_SHARED_KEYS = ['fabricId', 'fabricCode', 'fabricLabel', 'colourId', 'colourLabel', 'colourHex', 'legHeight'] as const;
 
 function typedSpecialOrderRefusal(
   line: { item_code: string; item_group?: unknown; variants?: unknown },
@@ -6482,7 +6483,8 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
   const asStored = (v: Record<string, unknown>) => (String(prev.item_group) === 'sofa' ? sofaLegAsStored(v) : v);
   const prevVariants = asStored(prev.variants ?? {});
   const patch: Record<string, unknown> = { ...asStored(sent), ...('extraAddonAmountRM' in sent ? { extraAddonAmountRM: Number(sent.extraAddonAmountRM) || null } : {}) };
-  const typedOrderChanged = 'extraAddonNote' in patch || 'extraAddonAmountRM' in patch;
+  const typedOrderChanged = TBC_TYPED_ORDER_KEYS.some((k) => k in patch);
+  const typedOrderOf = (v: Record<string, unknown> | null) => JSON.stringify([String(v?.extraAddonNote ?? '').trim(), typedChargeSen(v)]);
 
   const nextVariants: Record<string, unknown> = { ...prevVariants };
   for (const [k, v] of Object.entries(patch)) {
@@ -6640,7 +6642,8 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
     for (const row of ((rows ?? []) as Array<{ id: string; variants: Record<string, unknown> | null }>)) {
       if (row.id === itemId) continue;
       const merged: Record<string, unknown> = { ...sofaLegAsStored(row.variants ?? {}) };
-      for (const k of TBC_BUILD_SHARED_KEYS) {
+      const followsTypedOrder = typedOrderChanged && typedOrderOf(row.variants) === typedOrderOf(prev.variants);
+      for (const k of [...TBC_BUILD_SHARED_KEYS, ...(followsTypedOrder ? TBC_TYPED_ORDER_KEYS : [])]) {
         if (!(k in patch)) continue;
         const v = patch[k];
         if (v === null || v === '') delete merged[k]; else merged[k] = v;
@@ -6650,7 +6653,7 @@ export async function tbcUpdateCommandHandler(c: any, sb: any): Promise<Response
       const { error: rowErr } = await sb.from('mfg_sales_order_items').update({
         variants: asSold(merged),
         description2: buildVariantSummary('sofa', merged) || null,
-        ...(typedOrderChanged ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
+        ...(followsTypedOrder ? { custom_specials: snap(merged, fabNext).custom_specials } : {}),
         ...(moved ? {
           unit_price_sen: buildUnitById.get(moved.id)!,
           total_sen: movedTotal,

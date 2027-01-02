@@ -359,6 +359,19 @@ describe('a typed special order (Custom / other) on a line already ordered', () 
     }
   });
 
+  it('leaves alone a piece that carries its own, typed line by line in the ERP', async () => {
+    const own = { extraAddonNote: 'This piece 2 inches longer' };
+    const lines = [line('a', '2A(LHF)', 0, 0, 240000), line('b', 'L(RHF)', 1, 158, 190000, own)];
+    expect((await order(lines)(typed('Softer seat', 150))).status).toBe(200);
+    expect(lines.map((l) => l.variants.extraAddonNote)).toEqual(['Softer seat', own.extraAddonNote]);
+    expect(lines[1]).toMatchObject({ variants: own });
+    expect(lines[1]!.variants).not.toHaveProperty('extraAddonAmountRM');
+    expect(total(lines)).toBe(445000);
+    const onlyOne = [line('a', '2A(LHF)', 0, 0, 240000, own), line('b', 'L(RHF)', 1, 158, 190000)];
+    expect((await order(onlyOne)(typed('This piece 3 inches longer', 0))).status).toBe(200);
+    expect(onlyOne.map((l) => l.variants.extraAddonNote)).toEqual(['This piece 3 inches longer', undefined]);
+  });
+
   it('is charged on each unit of any other item', async () => {
     const lines = [mattress(200000, {}, { qty: 2, total_sen: 400000 })];
     expect(await order(lines, { mfg_products })(typed('Extra firm edge', 80))).toMatchObject({ status: 200, body: { unitPriceSen: 208000, totalSen: 416000 } });
