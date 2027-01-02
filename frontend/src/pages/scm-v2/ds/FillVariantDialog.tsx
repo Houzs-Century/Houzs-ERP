@@ -8,6 +8,7 @@ import { VariantAxisFields, variantComplete } from '../../../vendor/scm/componen
 import fieldStyles from '../SalesOrderDetail.module.css';
 import { useVariantAxisData } from '../../../vendor/scm/lib/variant-axis-data';
 import { useStockAdjustment, type StockAdjustmentLineInput } from '../../../vendor/scm/lib/stock-queries';
+import { useUnansweredKey } from '../../../lib/idempotency';
 import { authedFetch } from '../../../vendor/scm/lib/authed-fetch';
 import { useDsPrint } from '../../../vendor/scm/lib/ds-print';
 import { fmtSen, pieceNumberLabel, type DeadPiece, type DsTag } from '../../../vendor/scm/lib/dead-stock-queries';
@@ -28,6 +29,7 @@ export function fillVariantLines(p: DeadPiece, v: { qty: number; variants: Recor
 export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClose: () => void }) {
   const axis = useVariantAxisData();
   const post = useStockAdjustment();
+  const retryKey = useUnansweredKey();
   const dsPrint = useDsPrint();
   const [variants, setVariants] = useState<Record<string, unknown>>({});
   const [qty, setQty] = useState(1);
@@ -41,13 +43,16 @@ export function FillVariantDialog({ piece, onClose }: { piece: DeadPiece; onClos
   const save = async () => {
     setError(null);
     try {
-      const r = await post.mutateAsync({ warehouseId: piece.warehouseId, notes: `Fill variant of ${piece.itemCode} (${pieceNumberLabel(piece)})`, lines: fillVariantLines(piece, { qty, variants, rackId, giveDs }) });
+      const body = { warehouseId: piece.warehouseId, notes: `Fill variant of ${piece.itemCode} (${pieceNumberLabel(piece)})`, lines: fillVariantLines(piece, { qty, variants, rackId, giveDs }) };
+      const r = await post.mutateAsync({ ...body, idempotencyKey: retryKey.keyFor(body) });
+      retryKey.saved();
       setDone({ id: r.id, no: r.adjustmentNo, ds: r.dsNumbers ?? [] });
       if (r.dsNumbers?.length) {
         const tags = await authedFetch<{ tags: DsTag[] }>(`/dead-stock/tags?doc=${encodeURIComponent(r.id)}`).then((x) => x.tags);
         void dsPrint.print(tags);
       }
     } catch (e) {
+      retryKey.failed(e);
       setError(e instanceof Error ? e.message : 'The variant was not saved.');
     }
   };
