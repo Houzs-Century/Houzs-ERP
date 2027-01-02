@@ -14,7 +14,7 @@ import { ResizableDrawer } from "../../components/ResizableDrawer";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { statutoryAgeNote } from "../../vendor/shared/hr-payroll";
 import { pcbHasFigure } from "../../vendor/shared/hr-pcb";
 import { errText, ghostBtn, primaryBtn } from "../pos-admin/posAdminUi";
@@ -25,6 +25,7 @@ import { absenceLateReasons, absenceLateSen } from "./absenceLate";
 import { LateDaysSection } from "./LateDaysSection";
 import { otDayHours, otDayKind, otMultiplierRows } from "./otDetail";
 import { generatePayslipPdf } from "./payslipPdf";
+import { useToday } from "../../hooks/useToday";
 
 const h2 = (n: number) => String(Math.round(n * 100) / 100);
 type PRow = Payslip & { id: number };
@@ -38,7 +39,7 @@ export function PayrollTab() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
   const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); n.set("period", p); return n; }, { replace: true });
   const q = usePayroll(period);

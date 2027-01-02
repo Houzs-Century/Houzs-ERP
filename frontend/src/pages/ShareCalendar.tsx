@@ -38,9 +38,10 @@ import { combineAbortSignals } from "../lib/abort";
 import { correlatedFetch } from "../lib/requestCorrelation";
 import { fmtDate, fmtDateTime } from "../../../shared/src/vendor/shared/format";
 import { formatCurrency } from "../lib/utils";
-import { todayMyt } from "../vendor/scm/lib/dates";
 import { PDF_COMPRESS } from "../../../shared/src/vendor/scm/lib/pdf-options";
 import { deliverPdfBlob } from "../vendor/scm/lib/pdf-common";
+import { monthStart } from "../lib/dateRangePresets";
+import { useFollowing, useToday } from "../hooks/useToday";
 
 export type ShareMode = "contractor" | "brand" | "region";
 
@@ -282,8 +283,10 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
   });
   const [refreshing, setRefreshing] = useState(false);
   const [failedRefresh, setFailedRefresh] = useState<{ listReadAt: number; text: string } | null>(null);
-  const today = useMemo(() => parseDay(todayMyt()) ?? new Date(), []);
-  const [cursor, setCursor] = useState<{ y: number; m: number }>({ y: today.getFullYear(), m: today.getMonth() });
+  const todayIso = useToday();
+  const today = useMemo(() => parseDay(todayIso) ?? new Date(), [todayIso]);
+  const [month, setMonth] = useFollowing(todayIso.slice(0, 7));
+  const cursor = useMemo(() => ({ y: Number(month.slice(0, 4)), m: Number(month.slice(5, 7)) - 1 }), [month]);
   const [open, setOpen] = useState<ShareEvent | null>(null);
   const [sections, setSections] = useState<LoadedSection[] | null>(null);
   const [figures, setFigures] = useState<ShareFigures | null>(null);
@@ -373,13 +376,13 @@ export function ShareCalendar({ mode }: { mode: ShareMode }) {
   const weekdayNames = weeks[0].map((d) => d.toLocaleDateString("en-US", { weekday: "short" }));
 
   function prev() {
-    setCursor((c) => (c.m === 0 ? { y: c.y - 1, m: 11 } : { y: c.y, m: c.m - 1 }));
+    setMonth(monthStart(`${month}-01`, -1).slice(0, 7));
   }
   function next() {
-    setCursor((c) => (c.m === 11 ? { y: c.y + 1, m: 0 } : { y: c.y, m: c.m + 1 }));
+    setMonth(monthStart(`${month}-01`, 1).slice(0, 7));
   }
   function goToday() {
-    setCursor({ y: today.getFullYear(), m: today.getMonth() });
+    setMonth(todayIso.slice(0, 7));
   }
 
   // Excel: the rows come from the server already scoped to this link AND to the

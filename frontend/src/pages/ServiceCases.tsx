@@ -100,6 +100,7 @@ import {
   useIdentityPreference,
 } from "../hooks/useIdentityPreference";
 import { readAssrListFilter, writeAssrListFilter } from "../lib/assrListFilter";
+import { useToday } from "../hooks/useToday";
 
 const LOOKUP_CACHE = { staleTime: 300_000 } as const;
 
@@ -153,7 +154,6 @@ import {
   splitCategories,
   toggleCategory,
 } from "../lib/assrProductCategories";
-import { todayMyt } from "../vendor/scm/lib/dates";
 import { FormTouchScope, useFormGuard } from "../hooks/useLeaveGuard";
 import { CaseAddressFields, CASE_ADDRESS_DESKTOP } from "../components/assr/CaseAddressFields";
 import { formatCaseAddress } from "../vendor/scm/lib/assr-case-address";
@@ -1468,17 +1468,19 @@ export function CasesCalendarView({
     setParams(p, { replace: true });
   }
 
+  const today = useToday();
   const monthStr = params.get("cmonth") || "";
   const anchor = useMemo(() => {
     if (/^\d{4}-\d{2}$/.test(monthStr)) {
       return new Date(Number(monthStr.slice(0, 4)), Number(monthStr.slice(5, 7)) - 1, 1);
     }
-    const [y, m] = todayMyt().split("-").map(Number);
-    return new Date(y, m - 1, 1);
-  }, [monthStr]);
+    return new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 1);
+  }, [monthStr, today]);
 
-  const setAnchor = (d: Date) =>
-    patch({ cmonth: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` });
+  const setAnchor = (d: Date) => {
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    patch({ cmonth: ym === today.slice(0, 7) ? "" : ym });
+  };
 
   const effective: CaseFilters = {
     ...filters,
@@ -1554,7 +1556,6 @@ export function CasesCalendarView({
     d.setDate(gridStart.getDate() + i);
     cells.push({ date: d, iso: isoLocal(d), inMonth: d.getMonth() === anchor.getMonth() });
   }
-  const today = todayMyt();
   const monthLabel = anchor.toLocaleDateString("en-GB", { month: "2-digit", year: "numeric" });
 
   const gridRef = useRef<HTMLDivElement>(null);
@@ -1618,11 +1619,7 @@ export function CasesCalendarView({
         <h2 className="font-display text-lg font-semibold text-ink">{monthLabel}</h2>
         <button
           type="button"
-          onClick={() => {
-            const d = new Date();
-            d.setDate(1);
-            setAnchor(d);
-          }}
+          onClick={() => patch({ cmonth: "" })}
           className="rounded-md border border-border bg-surface px-2.5 py-1 text-[11px] font-semibold text-ink-secondary transition hover:border-accent/40 hover:text-accent"
         >
           Today

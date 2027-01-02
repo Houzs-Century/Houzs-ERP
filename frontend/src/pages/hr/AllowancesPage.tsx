@@ -3,11 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { errText } from "../pos-admin/posAdminUi";
 import { hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { HrTablePage, Tag, mask, type HrCol } from "./HrTablePage";
 import { ALLOWANCE_KINDS, HR, rmFromSen, senFromRm, useAllowances, useEmployees, type Allowance, type AllowanceKind } from "./hrApi";
+import { useToday } from "../../hooks/useToday";
 
 const monthInput = "h-8 rounded-md border border-border bg-surface-2 px-2 text-[12px] text-ink focus:border-primary focus:outline-none";
 const monthsLabel = (a: Allowance) => (a.untilPeriod === a.fromPeriod ? a.fromPeriod : `${a.fromPeriod} → ${a.untilPeriod ?? "ongoing"}`);
@@ -16,7 +17,7 @@ export function AllowancesPage() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
   const q = useAllowances(period);
   const [editing, setEditing] = useState<Allowance | "new" | null>(null);

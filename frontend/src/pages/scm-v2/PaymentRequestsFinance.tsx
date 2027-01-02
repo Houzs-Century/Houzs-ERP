@@ -20,7 +20,7 @@ import { useOpenDocInTab } from '../../lib/openDocInTab';
 import { ResizableDetailDrawer } from '../../components/ResizableDetailDrawer';
 import { DataTable, type Column } from '../../components/DataTable';
 import { PageHeader } from '../../components/Layout';
-import { fmtDateOrDash, fmtSen, todayMY } from '../../../../shared/src/vendor/shared/format';
+import { fmtDateOrDash, fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { BatchBar } from './money-in/MoneyInParts';
 import { EVENTS_PATH, RequestForm } from './PaymentRequestForm';
 import {
@@ -28,6 +28,7 @@ import {
   type RequestListQuery,
 } from './PaymentRequestParts';
 import look from './PaymentRequestsFinance.module.css';
+import { useToday } from '../../hooks/useToday';
 
 
 type View = 'todo' | 'vouchers' | 'back' | 'paid' | 'official' | 'all';
@@ -202,7 +203,7 @@ export function PaymentRequestsFinance({ listQ, mineOnly, onMineOnly }: { listQ:
   const tickedRows = visible.filter((r) => ticked.has(r.id) && combinable(r));
   const tickedPayees = new Set(tickedRows.map((r) => r.payee_name.trim().toUpperCase()));
   const labelsQ = useEventLabels(rows.map((r) => r.project_id), EVENTS_PATH);
-  const today = todayMY();
+  const today = useToday();
   const mayRaise = listQ.data?.mayRaise ?? true;
 
   const onWithdraw = async (r: PaymentRequest) => {

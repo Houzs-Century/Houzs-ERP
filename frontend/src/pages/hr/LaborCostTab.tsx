@@ -6,11 +6,12 @@ import { api } from "../../api/client";
 import { useDialog } from "../../hooks/useDialog";
 import { useToast } from "../../hooks/useToast";
 import { formatDate } from "../../lib/utils";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { errText } from "../pos-admin/posAdminUi";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { Tag } from "./HrTablePage";
 import { HR, useHourDeductions, useLaborCost, type HourDeduction, type LaborCostResponse } from "./hrApi";
+import { useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const h2 = (n: number) => (Math.round(n * 100) / 100).toLocaleString("en-MY");
@@ -29,7 +30,7 @@ export function LaborCostTab() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
   const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); n.set("period", p); return n; }, { replace: true });
   const to = lastDay(period) < today ? lastDay(period) : today;

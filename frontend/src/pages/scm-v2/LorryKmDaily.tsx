@@ -1,9 +1,10 @@
 import { Link, useSearchParams } from 'react-router-dom';
-import { fmtSen, todayMY } from '../../../../shared/src/vendor/shared/format';
+import { fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { useLorries, useLorryKmDaily } from '../../vendor/scm/lib/lorries-queries';
 import { fmtKm, useRoadFigures } from '../../vendor/scm/lib/lorry-routes-queries';
 import { DateField } from '../../vendor/scm/components/DateField';
 import { fmtVsPlan, kmVsPlan } from '../../vendor/scm/lib/fleet-map-view';
+import { useToday } from '../../hooks/useToday';
 
 function Sub({ odoKm, googleM, costSen, vsPlan }: { odoKm: number | null; googleM: number | null; costSen: number | null; vsPlan: ReturnType<typeof kmVsPlan> }) {
   const parts = [
@@ -22,7 +23,7 @@ function Sub({ odoKm, googleM, costSen, vsPlan }: { odoKm: number | null; google
 
 export function LorryKmDaily() {
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const to = params.get('kmTo') ?? today;
   const from = params.get('kmFrom') ?? new Date(Date.parse(`${today}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
   const set = (key: string, v: string) => setParams((p) => { const n = new URLSearchParams(p); if (v) n.set(key, v); else n.delete(key); return n; }, { replace: true });

@@ -11,9 +11,10 @@ import type { DetailListingFilters, DetailListingRow } from '../../vendor/scm/li
 import styles from './DetailListingShell.module.css';
 import { PrintPreviewModal, usePrintPreview } from './PrintPreviewModal';
 import { fmtDate, fmtDateTime } from '../../../../shared/src/vendor/shared/format';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { DateField } from "../../vendor/scm/components/DateField";
 import { printPageAs } from '../../lib/printFrame';
+import { addDays } from '../../lib/dateRangePresets';
+import { useFollowing, useToday } from "../../hooks/useToday";
 
 const SM_ICON = { size: 14, strokeWidth: 1.75 } as const;
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -88,11 +89,11 @@ export function DetailListingShell<R extends DetailListingRow>({
   const [searchParams, setSearchParams] = useSearchParams();
   const outstandingOnly = searchParams.get('outstanding') === '1';
 
-  const today = todayMyt();
-  const yearAgo = todayMyt(-365);
+  const today = useToday();
+  const yearAgo = addDays(today, -365);
   const [docDateMode, setDocDateMode] = useState<DateMode>('range');
-  const [dateFrom, setDateFrom] = useState(yearAgo);
-  const [dateTo,   setDateTo]   = useState(today);
+  const [dateFrom, setDateFrom] = useFollowing(yearAgo);
+  const [dateTo,   setDateTo]   = useFollowing(today);
   const [docNo,       setDocNo]       = useState('');
   const [debtorCode,  setDebtorCode]  = useState('');
   const [itemCode,    setItemCode]    = useState('');

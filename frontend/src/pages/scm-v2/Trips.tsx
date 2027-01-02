@@ -51,7 +51,6 @@ import {
   type MapFocus,
   type MapLatLng,
 } from '../../vendor/scm/lib/delivery-map-model';
-import { todayMY } from '../../../../shared/src/vendor/shared/format';
 import { Button } from '../../components/Button';
 import { Badge } from '../../components/Badge';
 import { cn } from '../../lib/utils';
@@ -104,6 +103,7 @@ import { useTripLatestLocations } from '../../vendor/scm/lib/trip-locations-quer
 import { useNotify } from '../../vendor/scm/components/NotifyDialog';
 import { useConfirm } from '../../vendor/scm/components/ConfirmDialog';
 import { DateField } from "../../vendor/scm/components/DateField";
+import { useFollowing, useToday } from "../../hooks/useToday";
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -195,7 +195,7 @@ export function Trips() {
      server-stamped board rows (trip_id / trip_stop_no / trip_eta_offset_s). */
   const [mapOpen, setMapOpen] = useMapPanelOpen('time-arrangement');
   const [mapCompact, setMapCompact] = useMapCompactColumns('time-arrangement');
-  const [mapDate, setMapDate] = useState<string>(todayMY());
+  const [mapDate, setMapDate] = useFollowing(useToday());
   const [mapRegion, setMapRegion] = useState<string>('ALL');
   const [mapFocus, setMapFocus] = useState<MapFocus | null>(null);
   const geo = useDeliveryGeo({ date: mapDate, region: mapRegion, enabled: mapOpen });

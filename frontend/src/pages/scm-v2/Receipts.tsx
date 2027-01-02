@@ -66,6 +66,7 @@ import {
 import { useDebtorReceiptSteps, type DebtorStepRow } from './money-in/useDebtorReceiptSteps';
 import { useMoneyInGates } from './money-in/moneyInGates';
 import ui from './MoneyIn.module.css';
+import { useToday } from '../../hooks/useToday';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'Something went wrong.');
 const DIVIDER: MenuItem = { label: '', onClick: () => undefined, divider: true };
@@ -83,7 +84,7 @@ export const Receipts = () => {
   const canEdit = can('scm.payment_voucher.write') || canCreate;
   const canCancel = can('scm.payment_voucher.cancel');
 
-  const now = thisMonth();
+  const now = useToday().slice(0, 7);
   const kind = readKind(params.get('kind'));
   const chip = readChip(kind, params.get('status'));
   const rawMonth = params.get('month');
@@ -389,7 +390,7 @@ export const Receipts = () => {
           )}
           <span className={ui.grow} />
           <MonthNav month={month} thisMonth={now} shift={shiftMonth}
-            onChange={(m) => { setUrl({ month: m || 'all' }); setTicked(new Set()); }} />
+            onChange={(m) => { setUrl({ month: m === now ? null : m || 'all' }); setTicked(new Set()); }} />
           <SearchBox value={q} onChange={(v) => { setQ(v); setTicked(new Set()); }} placeholder="Find a receipt · no., payer, order, amount" />
         </div>
         {chips.length > 0 && (

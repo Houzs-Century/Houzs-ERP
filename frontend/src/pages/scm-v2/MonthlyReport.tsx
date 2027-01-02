@@ -34,6 +34,7 @@ import { monthlyTable, type ReportSheet } from '../../vendor/scm/lib/report-shee
 import { downloadReportXlsx } from '../../vendor/scm/lib/report-sheet-xlsx';
 import { generateReportPdf } from '../../vendor/scm/lib/report-sheet-pdf';
 import styles from './MonthlyReport.module.css';
+import { useFollowing, useToday } from '../../hooks/useToday';
 
 const soft: React.CSSProperties = { fontSize: 'var(--fs-13)', color: 'var(--text-soft, #8a8578)' };
 const card: React.CSSProperties = {
@@ -55,8 +56,6 @@ const btn = (active: boolean): React.CSSProperties => ({
   color: active ? 'var(--c-cream, #fff)' : 'inherit', cursor: 'pointer',
 });
 
-const myt = (): string => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7);
-
 export type MonthlyProps<T> = {
   report: string;
   title: string;
@@ -76,7 +75,7 @@ export const ByMonthButton = ({ on, onToggle }: { on: boolean; onToggle: () => v
 );
 
 export function MonthlyReport<T>({ report, title, withCumulative, fetchColumn, linesOf, fmt, pctTitle, keyParts = [] }: MonthlyProps<T>) {
-  const [latest, setLatest] = useState(myt());
+  const [latest, setLatest] = useFollowing(useToday().slice(0, 7));
   const [count, setCount] = useState<number>(6);
   const [showPct, setShowPct] = useState(false);
   const [level, setLevel] = useState<Level>('all');

@@ -13,10 +13,11 @@ import { buildQueryKey, useQuery } from "../hooks/useQuery";
 import { useSmallViewport } from "../hooks/useSmallViewport";
 import { oldestCachedAt, useCacheRefresh, withFresh } from "../lib/cacheStamp";
 import { cn, formatCurrency } from "../lib/utils";
-import { fmtDate, fmtSen, todayMY } from "../../../shared/src/vendor/shared/format";
+import { fmtDate, fmtSen } from "../../../shared/src/vendor/shared/format";
 import { projectWindow, totalsOf, type OvProject } from "./projects/projectOverviewModel";
 import { ManagementWatch, type WatchInputs } from "./overview/ManagementWatch";
 import { needsYou, type HomeList, type Why } from "./overview/needsYou";
+import { useOnNewDay, useToday } from "../hooks/useToday";
 
 function greeting(h: number): string {
   if (h < 12) return "Good morning";
@@ -59,7 +60,7 @@ export function Overview() {
   const events = useQuery<{ live_count: number; upcoming_30d: number }>("/api/projects/summary",
     () => api.get("/api/projects/summary"), [], { enabled: seesEvents });
 
-  const today = todayMY();
+  const today = useToday();
   const [period, setPeriod] = useDashboardPeriod(today, "from", "to", []);
   const pFrom = period.from; const pTo = period.to;
   const proc = useQuery<NonNullable<WatchInputs["procurement"]> & { total: { open: { sen: number } }; cachedAt?: string }>("/api/scm/procurement-overview#home",
@@ -70,6 +71,8 @@ export function Overview() {
     () => api.get("/api/projects/overview"), [], { enabled: seesProfit });
   const gaps = useQuery<NonNullable<WatchInputs["projectGaps"]>>("/api/projects/data-gaps",
     () => api.get("/api/projects/data-gaps"), [], { enabled: seesProfit });
+
+  useOnNewDay(today, () => { for (const q of [home, cases, events, logi, pnl, gaps]) if (q.data) q.reload(); });
 
   const { refresh, refreshing } = useCacheRefresh();
   const onRefresh = () => void refresh([

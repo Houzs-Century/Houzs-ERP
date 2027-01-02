@@ -8,7 +8,7 @@ import { EmptyState } from "../components/EmptyState";
 import { useQuery } from "../hooks/useQuery";
 import { QualitySummary } from "./QualitySummary";
 import { DashboardPeriodPicker, useDashboardPeriod } from "../components/scm-v2/DashboardPeriod";
-import { fmtDate, todayMY } from "../../../shared/src/vendor/shared/format";
+import { fmtDate } from "../../../shared/src/vendor/shared/format";
 import { Panel as OverviewPanel } from "../components/scm-v2/OverviewKit";
 import { FigureTable, type Figure } from "../components/scm-v2/FigureTable";
 import { PageFilters } from "../components/scm-v2/PageFilters";
@@ -18,6 +18,7 @@ import { useAuth } from "../auth/AuthContext";
 import { cn, formatDate } from "../lib/utils";
 import { resolutionLabel, stageLabel } from "../components/StatusDot";
 import type { AssrMetrics } from "../types";
+import { useToday } from "../hooks/useToday";
 
 type AssrSummaryV31 = {
   total: number;
@@ -131,7 +132,7 @@ type QualityFilterKey = (typeof QUALITY_FILTERS)[number];
 
 export function ServiceMetrics() {
   const { can } = useAuth();
-  const today = todayMY();
+  const today = useToday();
   /* This month / quarter / year or a date range, as on every dashboard (owner 2026-10-17). */
   const [period, setPeriod] = useDashboardPeriod(today, "from", "to", []);
   const [drill, setDrill] = useState<DrillState | null>(null);

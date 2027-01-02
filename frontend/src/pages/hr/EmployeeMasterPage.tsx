@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { fmtSen, todayMY } from "../../../../shared/src/vendor/shared/format";
+import { fmtSen } from "../../../../shared/src/vendor/shared/format";
 import { HrPageHeader, hrPrimaryBtn, hrSecondaryBtn } from "./HrPageHeader";
 import { avatarColor, initials } from "./hrAvatar";
 import { dayByEmployee, punchOf, type PunchState } from "./attendanceToday";
 import { useAttendance, useEmployees, type Employee } from "./hrApi";
+import { useToday } from "../../hooks/useToday";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type Layout = "A" | "B" | "D";
@@ -88,7 +89,7 @@ export function EmployeeMasterPage({
   canManage: boolean;
 }) {
   const emp = useEmployees();
-  const att = useAttendance(todayMY().slice(0, 10));
+  const att = useAttendance(useToday());
   const [layout, setLayout] = useState<Layout>("A");
   const [grouped, setGrouped] = useState(true);
   const [query, setQuery] = useState("");

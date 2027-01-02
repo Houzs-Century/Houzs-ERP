@@ -44,6 +44,7 @@ import { journalSheet } from './books/journal-sheet';
 import { useBooksToast } from './books/BooksToast';
 import tokens from './finance/finance-ui.module.css';
 import s from './books/Books.module.css';
+import { useToday } from '../../hooks/useToday';
 
 export const JOURNALS: readonly LedgerJournal[] = ['SALES', 'PURCHASE', 'BANK', 'CASH', 'GENERAL'];
 const isJournal = (j: string): j is LedgerJournal => (JOURNALS as readonly string[]).includes(j);
@@ -179,7 +180,9 @@ function MoreMenu({ items }: { items: Array<{ label: string; onClick: () => void
 
 export const JournalTab = () => {
   const [params, setParams] = useSearchParams();
-  const p = useMemo(() => journalParamsFromSearch(params), [params]);
+  const today = useToday();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- with no dates in the address the range is counted from today
+  const p = useMemo(() => journalParamsFromSearch(params), [params, today]);
   const accounts = useAccounts();
   const nameOf = useMemo(() => {
     const m = new Map((accounts.data?.accounts ?? []).map((a) => [a.account_code, a.account_name]));
@@ -248,7 +251,7 @@ export const JournalTab = () => {
       <AccountingHeader tab="je" description={description} actions={actions} />
 
       <div className={s.tools}>
-        <DateRangeButton from={p.from} to={p.to} presets={REPORT_RANGE_PRESETS} today={myt()} label="Entry dates"
+        <DateRangeButton from={p.from} to={p.to} presets={REPORT_RANGE_PRESETS} today={today} label="Entry dates"
           onChange={(from, to) => update({ from, to })} />
         <span className={s.tool}>
           <span className={s.toolLabel}>Journal</span>

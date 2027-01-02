@@ -207,7 +207,8 @@ describe('one list: the official receipts beside the money-in list', () => {
     expect(within(chips).getByRole('button', { name: /^Draft · money not confirmed/ }).getAttribute('aria-pressed')).toBe('true');
     expect(within(chips).getByRole('button', { name: /^Cancelled/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'This month' }));
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toContain(`month=${NOW}`));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).not.toContain('month='));
+    expect(receiptsAsked.at(-1)).toBe(NOW);
   });
 
   test("each kind shows only to whoever saw its old entry: the voucher's create key alone sees no official receipts", async () => {

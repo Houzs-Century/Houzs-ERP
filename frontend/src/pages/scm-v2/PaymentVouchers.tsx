@@ -18,7 +18,7 @@ import { useAuth as useHouzsAuth } from '../../auth/AuthContext';
 import { useToastOptional } from '../../hooks/useToast';
 import { useOpenDocInTab } from '../../lib/openDocInTab';
 import { useDebouncedValue } from '../../vendor/scm/lib/hooks';
-import { fmtDateOrDash, fmtMoneySen, fmtTime, todayMY } from '@2990s/shared';
+import { fmtDateOrDash, fmtMoneySen, fmtTime } from '@2990s/shared';
 import { PageHeader } from '../../components/Layout';
 import { BackToPile } from '../../vendor/scm/components/BackToPile';
 import { FilterPills } from '../../components/FilterPills';
@@ -28,6 +28,7 @@ import styles from './Suppliers.module.css';
 import mo from './MoneyOut.module.css';
 import pvx from './PaymentVouchers.module.css';
 import { PDF_COMPRESS } from '../../../../shared/src/vendor/scm/lib/pdf-options';
+import { useToday } from '../../hooks/useToday';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
 
@@ -168,7 +169,8 @@ export const PaymentVouchers = () => {
   const whole = data != null && allRows.length < LIST_CAP;
   const found = useMemo<PaymentVoucherRow[]>(() => (search.data?.paymentVouchers ?? []) as PaymentVoucherRow[], [search.data]);
   const stageCounts = data?.counts;
-  const months = useMemo(() => lastMonths(todayMY(), 3), []);
+  const today = useToday();
+  const months = useMemo(() => lastMonths(today, 3), [today]);
   const inMonth = (r: PaymentVoucherRow) => monthChip === 'all' || String(r.voucher_date ?? '').slice(0, 7) === monthChip;
   const rows = useMemo<PaymentVoucherRow[]>(
     () => (searching ? found : allRows.filter((r) => statusChip === 'all' || chipMatches(statusChip, r)).filter(inMonth)),

@@ -8,13 +8,13 @@ import { DEFAULT_DEPART_MIN, FUEL, canReorder, drivenRun, fuelOf, straightLineKm
 import { useApproveStopOrder, useRecordRouteDecision, type RouteEstimate } from '../../../vendor/scm/lib/trips-queries';
 import { writeFailedAs } from '../../../vendor/scm/lib/mutation-error';
 import { formatCurrency } from '../../../lib/utils';
-import { todayMY } from '../../../../../shared/src/vendor/shared/format';
 import { fmtKm, legPlaces, useRoadLegs } from '../../../vendor/scm/lib/lorry-routes-queries';
 import { useEscapeLayer } from '../../../lib/escapeStack';
 import { useTabTrap } from '../../../lib/tabTrap';
 import { useRouteChangeSendOn } from '../../../vendor/scm/lib/delivery-planning-queries';
 import { SendNewTime } from './SendNewTime';
 import { fmtMinutes, platekey, type FleetDocRow, type LorryRun } from './board-data';
+import { useToday } from '../../../hooks/useToday';
 
 /** A suggestion plus what the lorry has really done so far (null: no stop reached yet). `byRoad`: km are road km,
  *  not the straight-line estimate; `estimateWhy`: why there is no road km, null when there is. */
@@ -65,7 +65,7 @@ export function useRouteSuggestions(
   homeOf: (plateKey: string) => MapLatLng | null,
 ): Map<string, PlateSuggestion> {
   const candidates = useMemo(() => reorderableRuns(runs, pointByRef, homeOf), [runs, pointByRef, homeOf]);
-  const today = todayMY();
+  const today = useToday();
   const past = useMemo(() => candidates.filter((r) => r.day != null && r.day < today), [candidates, today]);
   const sets = useMemo(() => candidates.filter((r) => !past.includes(r)).map((r) => ({ key: r.plateKey, places: legPlaces([r.home, ...r.stops]) })), [candidates, past]);
   const road = useRoadLegs(sets);

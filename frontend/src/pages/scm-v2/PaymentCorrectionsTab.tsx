@@ -33,6 +33,7 @@ import {
 } from './reports/reportParts';
 import css from './reports/Corrections.module.css';
 import { todayMyt } from '../../vendor/scm/lib/dates';
+import { useFollowing, useToday } from '../../hooks/useToday';
 
 /** The last twelve months, this one first, as YYYY-MM. `today` is a
  *  YYYY-MM-DD Malaysian day. */
@@ -83,8 +84,9 @@ export function correctionsSheet(month: string, rows: readonly PaymentCorrection
 }
 
 export const PaymentCorrectionsTab = () => {
-  const months = useMemo(() => recentMonths(), []);
-  const [month, setMonth] = useState(months[0]!);
+  const today = useToday();
+  const months = useMemo(() => recentMonths(today), [today]);
+  const [month, setMonth] = useFollowing(today.slice(0, 7));
   const [who, setWho] = useState<string>('');
   const q = usePaymentCorrections(month);
   const notify = useNotify();

@@ -67,7 +67,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ChevronDown, ChevronRight, Plus, X } from 'lucide-react';
 import { useAuth } from '../../auth/AuthContext';
 import { fmtSenPlain } from '../../../../shared/src/vendor/shared/format';
-import { todayMyt } from '../../vendor/scm/lib/dates';
 import { useSaveForecast, type ForecastResponse, type ForecastSupplier, type useForecastActualDepartments } from '../../vendor/scm/lib/forecast-queries';
 import {
   LINE_ID, NO_PURCHASES, OTHER_SUPPLIER, isAmountCell, isPurchaseAccount, isSalesAccount, nextMonth, ownOf,
@@ -106,6 +105,7 @@ import { useForecastCompare } from './useForecastCompare';
 import type { ForecastGridState } from './useForecastGrid';
 import type { LayoutMoves } from './reports/useLayoutMoves';
 import f from './reports/Forecast.module.css';
+import { useToday } from '../../hooks/useToday';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
 const monthFull = (m: string): string =>
@@ -255,7 +255,7 @@ export function ForecastActual({ read, typed, grid, blocks, arrange, split: spli
 
   const inputs = read.auto?.ok === true ? read.auto.inputs : null;
   const horizon = useMemo(() => new Set(inputs?.horizon ?? []), [inputs]);
-  const today = todayMyt();
+  const today = useToday();
   const current = today.slice(0, 7);
   const base = useMemo(() => effectiveForecast(typed.grid, typed.autoFill, typed.drivers, inputs, accounts, typed.sup, purchases), [typed, inputs, accounts, purchases]);
   const held = useMemo(() => [...new Set([typed.grid, typed.sup, typed.departments].flatMap((g) => Object.keys(g)).concat([...horizon]))].sort(), [typed, horizon]);

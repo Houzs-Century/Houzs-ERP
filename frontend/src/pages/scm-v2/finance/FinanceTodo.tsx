@@ -26,6 +26,7 @@ import {
   useFinanceTodo, useMarkConnectPayment, useMarkTask,
   type FinanceTodo, type TodoCheck, type TodoGroup, type TodoIcon, type TodoJob, type TodoTone,
 } from './finance-todo-queries';
+import { useOnNewDay, useToday } from '../../../hooks/useToday';
 
 const ICON: Record<TodoIcon, LucideIcon> = {
   upload: Upload, 'credit-card': CreditCard, landmark: Landmark, send: Send, wallet: Wallet, receipt: Receipt,
@@ -197,6 +198,7 @@ const monthName = (ym: string): string =>
 
 export function FinanceTodoPage() {
   const q = useFinanceTodo();
+  useOnNewDay(useToday(), () => void q.refetch());
   const mark = useMarkTask();
   const markPayment = useMarkConnectPayment();
   const navigate = useNavigate();

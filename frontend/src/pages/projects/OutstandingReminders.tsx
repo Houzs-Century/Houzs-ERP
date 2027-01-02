@@ -4,6 +4,7 @@ import { api, buildQuery } from "../../api/client";
 import { useQuery } from "../../hooks/useQuery";
 import { useToast } from "../../hooks/useToast";
 import { cn } from "../../lib/utils";
+import { useFollowing, useToday } from "../../hooks/useToday";
 
 /**
  * Projects › Reminder — owner/admin-only chase list (owner 2026-09-30).
@@ -192,7 +193,8 @@ export function monthOptions(now: number = Date.now()): { value: string; label: 
 
 export default function OutstandingReminders() {
   const toast = useToast();
-  const [month, setMonth] = useState<string>(() => currentMonthMyt());
+  const today = useToday();
+  const [month, setMonth] = useFollowing(today.slice(0, 7));
   const [task, setTask] = useState<string>(ALL_TASKS);
   const [status, setStatus] = useState<StatusFilter>("incomplete");
   const [groupBy, setGroupBy] = useState<GroupBy>("organizer");
@@ -210,7 +212,7 @@ export default function OutstandingReminders() {
   const filtered = useMemo(() => filterRows(allRows, task, status), [allRows, task, status]);
   const groups = useMemo(() => groupRows(filtered, groupBy), [filtered, groupBy]);
 
-  const months = useMemo(() => monthOptions(), []);
+  const months = useMemo(() => monthOptions(Date.parse(`${today}T00:00:00+08:00`)), [today]);
   const monthLabel = month
     ? months.find((m) => m.value === month)?.label ?? month
     : "All months";

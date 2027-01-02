@@ -37,6 +37,7 @@ import {
 import { DashboardChart, type ChartLine, type ChartSeries, type DashboardChartProps } from './DashboardChart';
 import { useCashFlowForecast } from '../../vendor/scm/lib/cash-flow-forecast-queries';
 import { categoryAmounts, categoryRows, forecastSpan, gapOf, periodCashForecasts, periodCategoryForecast, pickCash } from './reports/dashboardForecast';
+import { useOnNewDay, useToday } from '../../hooks/useToday';
 
 const errText = (e: unknown): string => (e instanceof Error && e.message ? e.message : 'That was not accepted.');
 const soft: React.CSSProperties = { fontSize: 12, color: 'var(--fin-muted)' };
@@ -703,6 +704,7 @@ function DashboardBody() {
   const [picked, setPicked] = useState<string | null>(null);
   const ranged = MONTH_RE.test(from) && MONTH_RE.test(to) && from <= to;
   const q = useFinanceDashboard({ granularity, from: ranged ? from : null, to: ranged ? to : null });
+  useOnNewDay(useToday(), () => void q.refetch());
   const periods = useMemo(() => q.data?.periods ?? [], [q.data]);
   const currentMonth = (q.data?.today ?? '').slice(0, 7);
   const pastMonths = useMemo(() => (granularity === 'month' ? periods.filter((p) => p.actual != null && p.key < currentMonth).map((p) => p.key) : []), [granularity, periods, currentMonth]);

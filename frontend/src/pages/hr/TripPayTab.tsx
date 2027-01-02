@@ -18,6 +18,7 @@ import { HrPageHeader } from "./HrPageHeader";
 import { HR, rmFromSen, senFromRm, useTripPay, type TripPersonPay, type TripRowOut } from "./hrApi";
 import { CheckCell, PlanningCell, PlanningSection, TRIP_FILTERS, notInHr, originText, planningText, problemText, redNamesText, type TripFilter } from "./tripPlanning";
 import { TripRatesDrawer } from "./TripRatesDrawer";
+import { useToday } from "../../hooks/useToday";
 
 const pct = (bps: number) => `${(bps / 100).toFixed(2)}%`;
 const SOURCE: Record<TripRowOut["source"], string> = { SHEET: "Pasted", PLANNING: "Planning", MANUAL: "Added" };
@@ -233,7 +234,7 @@ export function TripPayTab() {
   const toast = useToast();
   const dialog = useDialog();
   const [params, setParams] = useSearchParams();
-  const today = todayMY();
+  const today = useToday();
   const month = /^\d{4}-\d{2}$/.test(params.get("month") ?? "") ? (params.get("month") as string) : tripMonthOf(today);
   const setParam = (set: Record<string, string | null>) =>
     setParams(

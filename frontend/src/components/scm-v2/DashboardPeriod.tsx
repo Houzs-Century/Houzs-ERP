@@ -10,6 +10,8 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { DateField } from "../../vendor/scm/components/DateField";
 import { SELECT_CLS } from "./OverviewKit";
+import { followRange } from "../../lib/dateRangePresets";
+import { useOnNewDay } from "../../hooks/useToday";
 
 export interface Period { key: string; label: string; from: string; to: string }
 
@@ -73,16 +75,23 @@ export function resolvePeriod(from: string | null, to: string | null, today: str
 
 /** The period held in the URL under `fromKey` / `toKey`, and its setter. A
  *  change of period also clears `alsoClear` (e.g. an open drill-down that may
- *  not exist in the new window). */
+ *  not exist in the new window). This month is the page with no period in its
+ *  address, so a kept address opens on the month it is read in; a period that
+ *  runs to today moves on with the day. */
 export function useDashboardPeriod(today: string, fromKey: string, toKey: string, alsoClear: string[]) {
   const [params, setParams] = useSearchParams();
   const period = resolvePeriod(params.get(fromKey), params.get(toKey), today);
+  const thisMonth = dashboardPeriods(today)[0]!;
   const setPeriod = (from: string, to: string) => setParams((prev) => {
     const next = new URLSearchParams(prev);
-    next.set(fromKey, from); next.set(toKey, to);
+    if (from === thisMonth.from && to === thisMonth.to) { next.delete(fromKey); next.delete(toKey); } else { next.set(fromKey, from); next.set(toKey, to); }
     for (const k of alsoClear) next.delete(k);
     return next;
   }, { replace: true });
+  useOnNewDay(today, (was) => {
+    const moved = params.has(fromKey) && params.has(toKey) ? followRange(period, was, today) : null;
+    if (moved) setPeriod(moved.from, moved.to);
+  });
   return [period, setPeriod] as const;
 }
 

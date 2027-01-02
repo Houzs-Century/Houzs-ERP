@@ -11,6 +11,7 @@ import { useQuery } from "../hooks/useQuery";
 import { api } from "../api/client";
 import { cn } from "../lib/utils";
 import { monthLabel } from "./AiUsage";
+import { useToday } from "../hooks/useToday";
 
 type DocTypeStats = {
   documentType: string;
@@ -56,10 +57,6 @@ const MIN_SAMPLE = 5;
 export const pct = (n: number, d: number) => `${((n / d) * 100).toFixed(1)}%`;
 const secs = (s: number | null) => (s === null ? "—" : `${s.toFixed(1)}s`);
 const share = (n: number, d: number) => (d ? <>{pct(n, d)} <span className="text-ink-muted">{n}</span></> : "—");
-
-function thisMonthMyt(): string {
-  return new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 7);
-}
 
 const DOC_COLUMNS: Column<DocTypeStats>[] = [
   { key: "doc", label: "Document", getValue: (r) => r.documentType, render: (r) => <span className="font-semibold text-ink">{r.label}</span> },
@@ -261,7 +258,8 @@ function ProblemScansByDocument({ report, selectedType, onSelectType, onPreview 
 
 export function OcrDashboard() {
   const [params, setParams] = useSearchParams();
-  const month = params.get("month") ?? thisMonthMyt();
+  const thisMonth = useToday().slice(0, 7);
+  const month = params.get("month") ?? thisMonth;
   const url = `/api/admin/ocr?month=${month}`;
   const q = useQuery<OcrReport>(url, () => api.get(url));
   const r = q.data;
@@ -281,8 +279,8 @@ export function OcrDashboard() {
               type="month"
               aria-label="Month"
               value={month}
-              max={thisMonthMyt()}
-              onChange={(e) => e.target.value && setParams((p) => { p.set("month", e.target.value); return p; }, { replace: true })}
+              max={thisMonth}
+              onChange={(e) => e.target.value && setParams((p) => { if (e.target.value === thisMonth) p.delete("month"); else p.set("month", e.target.value); return p; }, { replace: true })}
               className="h-9 rounded-md border border-border bg-surface px-2 text-[12px] text-ink"
             />
             <Button variant="secondary" icon={<RefreshCw size={14} className={q.loading ? "animate-spin" : undefined} />} onClick={() => q.reload()}>

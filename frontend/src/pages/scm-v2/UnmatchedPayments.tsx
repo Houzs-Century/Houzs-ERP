@@ -46,6 +46,7 @@ import {
   BANK_COLUMNS, BANK_KINDS, LISTS, PAYMENT_COLUMNS, PAYMENT_STAGES, REPORT_COLUMNS, REPORT_STATUSES, reportLinesOf, withSameMoney,
   type ListKey, type PaymentRow, type ReportLineRow,
 } from './unmatchedLists';
+import { useFollowing, useToday } from '../../hooks/useToday';
 
 const ICON = { size: 14, strokeWidth: 1.75 } as const;
 
@@ -96,9 +97,9 @@ type Shown = { reports: Column<ReportLineRow>[] | null; payments: Column<Payment
 type Seen = { reports: ReportLineRow[] | null; payments: PaymentRow[] | null; bank: UnmatchedBankLine[] | null };
 
 export const UnmatchedPayments = () => {
-  const today = myt();
-  const [from, setFrom] = useState(daysBefore(today, 180));
-  const [to, setTo] = useState(today);
+  const today = useToday();
+  const [from, setFrom] = useFollowing(daysBefore(today, 180));
+  const [to, setTo] = useFollowing(today);
   const backwards = from > to;
   const [params, setParams] = useSearchParams();
   const list = asList(params.get('list'));

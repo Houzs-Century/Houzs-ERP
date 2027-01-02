@@ -7,7 +7,7 @@ import { DataTable, type Column } from '../../components/DataTable';
 import { SearchCombo } from '../../vendor/scm/components/SearchCombo';
 import { useCreditNotes } from '../../vendor/scm/lib/credit-note-queries';
 import type { ApListRow } from '../../vendor/scm/lib/ap-invoice-queries';
-import { fmtDateOrDash, fmtSen, todayMY } from '../../../../shared/src/vendor/shared/format';
+import { fmtDateOrDash, fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { cancelledDocNoClass, cancelledRowClass } from '../../lib/scm';
 import {
   billKindWord, billTag, chipLabel, chipsOf, controlWord, daysLate, fromApRow, fromNote, inChip, inKind, isOpen, kindTabLabel, lifeOf,
@@ -16,6 +16,7 @@ import {
 import { billPrintDocOf, useSupplierBillsPrint } from './useSupplierBillsPrint';
 import type { PdfAction } from '../../vendor/scm/lib/pdf-common';
 import mo from './MoneyOut.module.css';
+import { useToday } from '../../hooks/useToday';
 
 /** What a row asks the page to do. */
 export type BillAction = 'open' | 'post' | 'edit' | 'copy' | 'cancel' | 'makeVoucher' | 'plan';
@@ -36,7 +37,7 @@ const OPEN_BG = 'var(--hz-dk-warning-bg, #fcf7ec)';
 type MenuItem = { label: string; onClick: () => void; danger?: boolean; divider?: boolean };
 
 export function SupplierBillsList({ apRows, apLoading, apError, can, onAct, onPrintListing }: Props) {
-  const today = todayMY();
+  const today = useToday();
   const [tab, setTab] = useState<BillKindTab>('ALL');
   const [chip, setChip] = useState<BillChip>('all');
   const [pick, setPick] = useState('all');

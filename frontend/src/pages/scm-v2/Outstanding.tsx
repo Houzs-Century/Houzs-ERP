@@ -44,6 +44,7 @@ import { Chips, DocLink, FigureCard, Segments, StatusTag, type ChipOption } from
 import { dueDateTag, outstandingStatusTag } from './money-in/moneyInStatus';
 import s from './MoneyIn.module.css';
 import { DELIVER_BEFORE_LABEL, DELIVER_BEFORE_LATE_TITLE, isAfterDeliverBefore } from '../../vendor/scm/lib/deliver-before';
+import { useToday } from '../../hooks/useToday';
 
 type OutRow = Record<string, unknown>;
 type SummaryEntry = OutstandingSummary[OutstandingModule];
@@ -89,7 +90,7 @@ const lineWord = (n: number, mode: OutstandingFilterMode): string => {
 };
 
 export const Outstanding = () => {
-  const today = todayMyt();
+  const today = useToday();
   const [params, setParams] = useSearchParams();
 
   const rawTab = params.get('mod');

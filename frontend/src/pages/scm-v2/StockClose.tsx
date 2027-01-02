@@ -14,7 +14,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, RefreshCw } from 'lucide-react';
 import { DataTable, type Column } from '../../components/DataTable';
 import { monthEnd, monthStart } from '../../lib/dateRangePresets';
-import { fmtDate, fmtDateTime, fmtSen, todayMY } from '../../../../shared/src/vendor/shared/format';
+import { fmtDate, fmtDateTime, fmtSen } from '../../../../shared/src/vendor/shared/format';
 import { fmtLedger } from '../../vendor/scm/lib/ledger-queries';
 import {
   useRunStockClose, useStockClose, type ClosedStockMonth, type StockBucketValues, type StockCloseRun,
@@ -24,6 +24,7 @@ import { useBooksToast } from './books/BooksToast';
 import tokens from './finance/finance-ui.module.css';
 import b from './books/Books.module.css';
 import s from './books/StockClose.module.css';
+import { useOnNewDay, useToday } from '../../hooks/useToday';
 
 const BUCKETS: ReadonlyArray<{ bucket: keyof StockBucketValues; name: string; short: string; swatch: string }> = [
   { bucket: 'customer', name: 'Customer stock', short: 'Customer', swatch: s.customer },
@@ -86,7 +87,8 @@ export const StockCloseTab = () => {
   const [picked, setPicked] = useState('');
   const [other, setOther] = useState('');
   const [filter, setFilter] = useState<RunFilter>('all');
-  const today = todayMY();
+  const today = useToday();
+  useOnNewDay(today, () => void q.refetch());
 
   const data = q.data;
   const runs = useMemo(() => data?.runs ?? [], [data]);

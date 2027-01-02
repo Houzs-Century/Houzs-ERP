@@ -10,7 +10,6 @@ import { useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { fmtDate, fmtSen } from '@2990s/shared';
 import { useOwnFleetCosts, type OwnFleetCosts, type OwnFleetMonth, type OwnFleetRun } from '../../../vendor/scm/lib/delivery-rate-card-queries';
-import { todayMyt } from '../../../vendor/scm/lib/dates';
 import { DateField } from '../../../vendor/scm/components/DateField';
 import { DataTable, type Column } from '../../../components/DataTable';
 import { ResizableDrawer } from '../../../components/ResizableDrawer';
@@ -18,6 +17,7 @@ import { cn } from '../../../lib/utils';
 import { BTN_PRI, CARD, Field, FilterBar, HINT, INPUT, Kpi, KpiStrip, TableCard } from './ui';
 import { companySplit, defaultOwnFleetRange, jobsText, ownFleetTotals, perDo } from './ownFleet';
 import { monthLabel } from '../../../vendor/scm/lib/report-monthly';
+import { useToday } from '../../../hooks/useToday';
 
 const money = (v: number) => <span className="tabular-nums">{fmtSen(v)}</span>;
 const exportMoney = (v: number | null) => (v == null ? null : v / 100);
@@ -114,7 +114,9 @@ const RunDrawer = ({ run, onClose }: { run: OwnFleetRun; onClose: () => void }) 
 );
 
 export const OwnFleetView = ({ onCreateCard }: { onCreateCard: () => void }) => {
-  const [range, setRange] = useState(() => defaultOwnFleetRange(todayMyt()));
+  const standard = defaultOwnFleetRange(useToday());
+  const [picked, setRange] = useState<typeof standard | null>(null);
+  const range = picked ?? standard;
   const [open, setOpen] = useState<OwnFleetRun | null>(null);
   const q = useOwnFleetCosts(range);
   const data = q.data ?? null;
@@ -129,7 +131,7 @@ export const OwnFleetView = ({ onCreateCard }: { onCreateCard: () => void }) => 
       <FilterBar>
         {(['from', 'to'] as const).map((k) => (
           <Field key={k} label={k === 'from' ? 'From' : 'To'} className="min-w-[140px] flex-1 sm:w-[170px] sm:flex-none">
-            <DateField className={INPUT} value={range[k]} onChange={(v) => setRange((s) => ({ ...s, [k]: v }))} fullWidth />
+            <DateField className={INPUT} value={range[k]} onChange={(v) => setRange({ ...range, [k]: v })} fullWidth />
           </Field>
         ))}
         <span className={cn(HINT, 'pb-2.5')}>The day the lorry ran. At most 186 days at a time.</span>

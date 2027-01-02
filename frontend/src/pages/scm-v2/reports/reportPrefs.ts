@@ -1,5 +1,5 @@
 
-import { isIsoDay } from '../../../lib/dateRangePresets';
+import { followRange, isIsoDay } from '../../../lib/dateRangePresets';
 import type { ReportRange } from '../reports-catalog';
 
 const PINNED_KEY = 'fin-reports-rail-pinned';
@@ -37,21 +37,24 @@ export function writeShowCodes(on: boolean): void {
   } catch { }
 }
 
-/** The last range picked on a report in this browser tab, or null. */
-export function readSavedRange(): ReportRange | null {
+/** The last range picked on a report in this browser tab, or null. One that was
+ *  "This month" on the day it was picked is this month today. */
+export function readSavedRange(today: string): ReportRange | null {
   try {
     const v: unknown = JSON.parse(window.sessionStorage.getItem(RANGE_KEY) ?? 'null');
     if (v && typeof v === 'object') {
-      const { from, to } = v as Record<string, unknown>;
-      if (typeof from === 'string' && typeof to === 'string' && isIsoDay(from) && isIsoDay(to) && from <= to) return { from, to };
+      const { from, to, day } = v as Record<string, unknown>;
+      if (typeof from === 'string' && typeof to === 'string' && isIsoDay(from) && isIsoDay(to) && from <= to) {
+        return (typeof day === 'string' && isIsoDay(day) ? followRange({ from, to }, day, today) : null) ?? { from, to };
+      }
     }
   } catch { }
   return null;
 }
 
-export function saveRange(range: ReportRange): void {
+export function saveRange(range: ReportRange, today: string): void {
   try {
-    window.sessionStorage.setItem(RANGE_KEY, JSON.stringify(range));
+    window.sessionStorage.setItem(RANGE_KEY, JSON.stringify({ ...range, day: today }));
   } catch { }
 }
 
