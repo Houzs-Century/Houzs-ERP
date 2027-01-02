@@ -184,7 +184,7 @@ export function MobileLogin({ cover }: { cover?: EndedSession }) {
             If this keeps happening, let IT know.
           </div>
         ) : (
-        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 12, color: "rgba(231,234,228,.65)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5 }}>
+        <div className="hz-lg-item" style={{ ...delay(6), textAlign: "center", fontSize: 12, color: "rgba(231,234,228,.65)", marginTop: 12, marginBottom: "auto", lineHeight: 1.5, textWrap: "balance" }}>
           Your home screen is tailored to your position once you sign in.
           <br />
           <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" style={{ display: "inline-block", padding: "13px 16px", color: "inherit", textDecoration: "underline" }}>Privacy policy</a>

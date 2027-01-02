@@ -113,7 +113,7 @@ export function CrewPinForm({
       <button
         type="submit"
         disabled={!ready}
-        className="min-h-[54px] w-full rounded-2xl bg-primary px-4 text-[17px] font-semibold text-white disabled:opacity-50"
+        className="min-h-[54px] w-full rounded-2xl bg-primary px-4 text-[17px] font-semibold text-white dark:text-bg dark:disabled:text-white disabled:opacity-50"
       >
         {busy ? "Signing in…" : accepted ? "Try again" : "Sign in"}
       </button>

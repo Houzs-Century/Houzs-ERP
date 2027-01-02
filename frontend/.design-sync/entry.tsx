@@ -27,7 +27,6 @@ export { DialogProvider } from '../src/hooks/useDialog';
 // store (sidebar-intent + visit = spawn a tab); same single-instance rule
 // as the providers above (a second bundled copy would be a separate store).
 export { markWorkspaceOpenIntent, recordWorkspaceVisit } from '../src/lib/workspaceTabs';
-export * from '../src/components/AndroidInstallGuide';
 export * from '../src/components/Avatar';
 export * from '../src/components/Badge';
 export * from '../src/components/Breadcrumbs';
@@ -46,7 +45,6 @@ export * from '../src/components/Gate';
 export * from '../src/components/GlobalSearch';
 export * from '../src/components/HubGrid';
 export * from '../src/components/InlineEdit';
-export * from '../src/components/IosInstallGuide';
 export * from '../src/components/Layout';
 export * from '../src/components/ListPager';
 export * from '../src/components/LookupManager';

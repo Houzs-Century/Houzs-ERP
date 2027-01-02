@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, Eye, EyeOff, UserRound } from "lucide-react";
+import { Check, Eye, EyeOff, Mail, UserRound } from "lucide-react";
 import { IconTile, PRIMARY_BUTTON } from "../components/PlainSheet";
 import { CrewPinForm } from "./CrewPinForm";
 import { useAuth } from "./AuthContext";
@@ -455,7 +455,7 @@ export function ForgotPasswordScreen({ onBack }: { onBack?: () => void }) {
   if (sent) {
     return (
       <PlainPage
-        icon={<Check size={28} strokeWidth={1.9} />}
+        icon={mailOut ? <Mail size={28} strokeWidth={1.7} /> : <Check size={28} strokeWidth={1.9} />}
         title={mailOut ? "No email sent" : "Check your email"}
         subtitle={mailOut ?? `If an account exists for ${email || "that address"}, we've sent a reset link. It expires in 1 hour.`}
       >

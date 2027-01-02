@@ -16,8 +16,6 @@
     "TableSkeleton": { "cardMode": "column" },
     "AnnouncementBanner": { "cardMode": "single", "primaryStory": "Warning" },
     "GlobalSearchProvider": { "cardMode": "single", "primaryStory": "PaletteWithResults" },
-    "IosInstallGuide": { "cardMode": "single", "primaryStory": "Guide" },
-    "AndroidInstallGuide": { "cardMode": "single", "primaryStory": "Guide" },
     "StatCard": { "cardMode": "column" },
     "Pagination": { "cardMode": "column" },
     "Panel": { "cardMode": "single", "primaryStory": "SalesOrderDocument" },
@@ -63,7 +61,6 @@
     "PresenceButton": { "cardMode": "single", "primaryStory": "OpenPopover", "viewport": "460x640" }
   },
   "componentSrcMap": {
-    "AndroidInstallGuide": "src/components/AndroidInstallGuide.tsx",
     "AnnouncementBanner": "src/components/AnnouncementBanner.tsx",
     "AuthProvider": "src/auth/AuthContext.tsx",
     "Avatar": "src/components/Avatar.tsx",
@@ -98,7 +95,6 @@
     "HubGrid": "src/components/HubGrid.tsx",
     "IconButton": "src/components/Button.tsx",
     "InlineEdit": "src/components/InlineEdit.tsx",
-    "IosInstallGuide": "src/components/IosInstallGuide.tsx",
     "Layout": "src/components/Layout.tsx",
     "ListErrorPanel": "src/components/SearchProgress.tsx",
     "ListPager": "src/components/ListPager.tsx",
