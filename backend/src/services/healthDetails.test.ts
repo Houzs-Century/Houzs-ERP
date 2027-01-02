@@ -31,7 +31,7 @@ vi.mock("./healthMeasures", async (original) => ({
   readQueues: () => readQueuesAgain(),
 }));
 
-const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, fitMessage, jobsSection, largestTablesDue, readAsked, sendHealthDetails, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
+const { HUB_CLOSABLE, backupsSection, buildHealthDetails, databaseSection, fitMessage, jobsSection, largestTablesDue, readAsked, sendHealthDetails, providerCopyRow, servicesSection, shortAddress, signInsSection, transfersSection } = await import("./healthDetails");
 const { errorKind, hidePersonal } = await import("./healthErrors");
 const { QUEUES } = await import("./healthMeasures");
 
@@ -44,7 +44,7 @@ const queue = (over: Partial<Extract<QueueRow, { ok: true }>>): QueueRow => ({
   last_success_at: AT, closable: true, listed: true, verdict: "warning", reason: "3 failed", ...over,
 });
 const job = (over: Partial<JobRow>): JobRow => ({
-  job: "so-pull", cadence_min: 5, last_start: AT, last_status: "ok", last_good_at: AT, last_error: null, duration_ms: 1, runs_24h: 1, failures_24h: 0, verdict: "ok", reason: "", ...over,
+  job: "so-pull", cadence_min: 5, last_start: AT, last_status: "ok", last_good_at: AT, last_error: null, failure_24h: null, duration_ms: 1, runs_24h: 1, failures_24h: 0, verdict: "ok", reason: "", ...over,
 });
 const load = (answerMs = 20) => ({ server: { ok: true, verdict: "ok", value: answerMs, startedAt: AT, restartedRecently: false }, databaseSize: { ok: true, verdict: "ok", value: 3 * 1024 ** 3, largestTables: [] }, connections: { ok: false, error: "x" }, lockWaits: { ok: true, verdict: "ok", value: 0 }, longTransactions: { ok: true, verdict: "warning", value: 1, sessions: [{ seconds: 40, state: null, waitEventType: null, query: "select * from people where name = 'ZZTEST Person'" }] } }) as unknown as HealthReadings["load"];
 const readings = (over: Partial<HealthReadings> = {}): HealthReadings => ({ jobs: [job({})], queues: [queue({})], github: null, logins: null, load: load(), memory: null, services: null, inside: null, kept: null, ...over });
@@ -112,17 +112,35 @@ describe("sections", () => {
     const section = jobsSection([job({ job: "a" }), job({ job: "b", verdict: "critical", reason: "Last run failed", last_status: "error", last_error: "RM 5.00 lost" })], AT);
     expect(section).toMatchObject({ status: "critical", total: 2, summary: "1 of 2 jobs need a look" });
     expect(section.rows[0]).toMatchObject({ name: "b", note: "Last run failed. RM [hidden] lost. Took 1 ms. Failed in 24 hours: 0 of 1" });
-    for (const empty of [jobsSection(null, AT), transfersSection(null, AT, null), backupsSection(null, AT, []), servicesSection(null, null, AT), signInsSection(null, new Map(), AT), databaseSection(null, null, null, AT)]) expect(empty.status).toBe("not_measured");
+    for (const empty of [jobsSection(null, AT), transfersSection(null, AT, null), backupsSection(null, AT, [], null), servicesSection(null, null, AT), signInsSection(null, new Map(), AT), databaseSection(null, null, null, AT)]) expect(empty.status).toBe("not_measured");
   });
 
   it("a check or a service never set up is off, one not read is not measured", () => {
     const check = { key: "x", label: "Copy", last_run_at: null, last_good_at: null, measured: false, verdict: "off" as const, reason: "Not set up" };
-    expect(backupsSection([check], AT, []).status).toBe("off");
-    expect(backupsSection([{ ...check, verdict: "warning", reason: "Not measured" }], AT, [])).toMatchObject({ status: "not_measured", summary: "Copy: Not measured" });
+    const copy = { last_kept_at: AT, last_failed_at: null };
+    expect(backupsSection([check], AT, [], copy)).toMatchObject({ summary: check.reason, rows: [{ status: "off" }, { status: "ok" }] });
+    expect(backupsSection([{ ...check, verdict: "warning", reason: "Not measured" }], AT, [], copy)).toMatchObject({ status: "not_measured", summary: "Copy: Not measured" });
     const service = { key: "s", name: "Push", status: "not_set_up" as const, ok: true, note: null, last_success_at: null, last_failure_at: null, last_error: null, attempts_24h: null, failures_24h: null };
     expect(servicesSection([service, { ...service, status: "ok" }], INSIDE, AT).status).toBe("ok");
     expect(servicesSection([{ ...service, status: "ok", last_failure_at: AT, last_error: "no box a@b.example" }], INSIDE, AT).rows[0]!.note).toMatch(/^Last failure .+\. no box \[email address\]$/);
     expect(servicesSection([{ ...service, ok: false }], INSIDE, AT).rows[0]).toMatchObject({ status: "not_measured", note: "Could not be read" });
+  });
+
+  it("says why a job failed earlier today although its last run was good", () => {
+    const [row] = jobsSection([job({ verdict: "warning", reason: "15 failed run(s) in 24h; last run ok", failures_24h: 15, runs_24h: 288, failure_24h: "provider -> 520 for a@b.example" })], AT).rows;
+    expect(row!.note).toContain("Last failure: provider -> 520 for [email address]");
+    expect(jobsSection([job({})], AT).rows[0]!.note).not.toContain("Last failure");
+  });
+
+  it("measures Supabase's own copy, and never lets it stand in for ours", async () => {
+    const minutesAgo = (n: number) => new Date(NOW - n * 60_000).toISOString();
+    const status = (last_kept_at: string | null, last_failed_at: string | null) => providerCopyRow({ last_kept_at, last_failed_at }, AT).status;
+    expect([status(minutesAgo(2), minutesAgo(90)), status(minutesAgo(2), minutesAgo(1)), status(minutesAgo(61), null), status(null, null), providerCopyRow(null, AT).status]).toEqual(["ok", "warning", "warning", "not_measured", "not_measured"]);
+    const ours = { key: "k", label: "Nightly copy", last_run_at: AT, last_good_at: null, measured: true, verdict: "critical" as const, reason: "Not set up" };
+    expect(backupsSection([ours], AT, [], { last_kept_at: minutesAgo(2), last_failed_at: null })).toMatchObject({ status: "critical", summary: expect.stringContaining("Nightly copy: Not set up") });
+    answers.push((text) => (text.includes("pg_stat_archiver") ? [{ kept: minutesAgo(2), failed: null }] : undefined));
+    const details = await buildHealthDetails({} as Env, db as unknown as DB, report, readings(), NOW);
+    expect(details.sections.backups.rows.find((r) => r.name === "Supabase's own running copy")).toMatchObject({ status: "ok", last_at: minutesAgo(2) });
   });
 
   it("names the kind of error", () => {
@@ -158,7 +176,7 @@ describe("buildHealthDetails", () => {
     const details = await buildHealthDetails({} as Env, db as unknown as DB, report, readings({ queues: [queue({}), queue({ name: "sync_command", failed: 0, older: 0 })] }), NOW);
     expect(details.sections.transfer_items.rows).toEqual([{ transfer: "email_outbox", what: "Email: notice", status: "Failed", reason: "no such box [email address]", at: AT }]);
     expect(details.sections.errors).toMatchObject({ status: "warning", total: 250, rows: [{ kind: "Page stopped", place: "/orders/:id (version abcdef1)", message: "broke" }] });
-    expect(asked.filter((text) => text.includes("statement_timeout"))).toHaveLength(4);
+    expect(asked.filter((text) => text.includes("statement_timeout"))).toHaveLength(5);
   });
 });
 

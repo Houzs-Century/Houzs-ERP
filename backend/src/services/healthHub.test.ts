@@ -40,6 +40,7 @@ const job = (over: Partial<JobRow>): JobRow => ({
   last_status: "ok",
   last_good_at: null,
   last_error: null,
+  failure_24h: null,
   duration_ms: 100,
   runs_24h: 288,
   failures_24h: 0,
@@ -318,7 +319,7 @@ describe("githubCheckCards", () => {
   it("is green only when a copy was really stored", () => {
     expect(cards({}).backup).toMatchObject({ status: "ok", value: "Stored" });
     expect(cards({ last_result: "nothing_stored", last_good_at: null }).backup).toMatchObject({
-      status: "critical", value: "No copy", summary: "The last run stored no copy", detail: "No good copy on record",
+      status: "critical", value: "No copy", summary: "The last run stored no copy", detail: "No good copy of our own on record",
     });
   });
 
@@ -331,7 +332,7 @@ describe("githubCheckCards", () => {
   it("a copy that was never set up is an alarm; a comparison that was never set up is off and the other checks are not touched", () => {
     const never = { set_up: "none", last_good_at: null };
     const unset = githubCheckCards(githubCheckRows(reading(never, "nightly-db-backup.yml"), true, NOW));
-    expect(unset[0]).toMatchObject({ status: "critical", value: "No copy", summary: "Not set up. No copy is stored", detail: "No good copy on record" });
+    expect(unset[0]).toMatchObject({ status: "critical", value: "No copy", summary: "Not set up. No copy of our own is kept outside Supabase", detail: "No good copy of our own on record" });
     expect(buildHealthReport({ nowMs: NOW, db: { ok: true, latency_ms: 1 }, checks: unset, problems: [], counts: {} }).ok).toBe(false);
     expect(cards(never, "2990-amendments").github_checks).toMatchObject({ status: "ok", summary: `${GITHUB_CHECKS.length - 2} checks passed on time` });
     const both = githubCheckCards(githubCheckRows(null, false, NOW));
