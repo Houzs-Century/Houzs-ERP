@@ -91,11 +91,11 @@ export async function loadSupplierBillAccounts(sb: Sb, companyId: number, suppli
   if (supplierIds.length === 0) return { ok: true, bySupplier };
   const bills = await chunkIn<{ id: string; supplier_id: string }>([...new Set(supplierIds)], (batch, f, t) => sb.from('ap_invoices')
     .select('id, supplier_id').eq('company_id', companyId).in('supplier_id', batch).eq('opening', false)
-    .not('status', 'in', LIVE_BILL_NOT).range(f, t));
+    .not('status', 'in', LIVE_BILL_NOT).order('id').range(f, t));
   if (bills.error) return { ok: false, reason: bills.error.message };
   const supplierOf = new Map(bills.data.map((b) => [String(b.id), String(b.supplier_id)]));
   const lines = await chunkIn<{ invoice_id: string; debit_account_code: string }>([...supplierOf.keys()], (batch, f, t) => sb.from('ap_invoice_lines')
-    .select('invoice_id, debit_account_code').eq('company_id', companyId).in('invoice_id', batch).range(f, t));
+    .select('invoice_id, debit_account_code').eq('company_id', companyId).in('invoice_id', batch).order('line_no').order('id').range(f, t));
   if (lines.error) return { ok: false, reason: lines.error.message };
   const codes = new Map<string, Set<string>>();
   for (const l of lines.data) {
@@ -115,7 +115,7 @@ export async function loadOpeningBillGoods(sb: Sb, companyId: number, billIds: r
       .order('ap_invoice_id').order('group_code').range(f, t))
     : billIds.length === 0 ? { data: [] as Row[], error: null }
       : await chunkIn<Row>([...new Set(billIds)], (batch, f, t) => sb.from('acc_opening_bill_goods').select('ap_invoice_id, group_code, myr_sen')
-        .eq('company_id', companyId).in('ap_invoice_id', batch).range(f, t));
+        .eq('company_id', companyId).in('ap_invoice_id', batch).order('ap_invoice_id').order('group_code').range(f, t));
   if (r.error) return { ok: false, reason: `opening bill goods: ${failed(r.error)}` };
   const byBill = new Map<string, Map<string, number>>();
   for (const row of r.data ?? []) {

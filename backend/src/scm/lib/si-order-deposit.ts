@@ -36,6 +36,7 @@
 // full, owes nothing on either invoice. The knock-off is Finance's own act; the
 // spill is worked out again every time it is read.
 // ----------------------------------------------------------------------------
+import { readAllIn } from './paginate-all';
 import { soPaidInputsOf, soPaidSen } from '../shared/so-outstanding';
 import { creditNotesBySi } from './si-credit-notes';
 
@@ -394,14 +395,14 @@ export async function stampOrderDeposit(
     list.map((r) => r.so_doc_no as string | null).filter((d): d is string => !!d),
   )];
   const reads = soDocNos.length === 0 ? null : await Promise.all([
-    sb.from('mfg_sales_orders')
+    readAllIn(soDocNos, (batch, from, to) => sb.from('mfg_sales_orders')
       .select('doc_no, total_revenue_sen, deposit_sen')
-      .in('doc_no', soDocNos).eq('company_id', companyId),
-    sb.from('mfg_sales_order_payments')
-      .select('so_doc_no, amount_sen').in('so_doc_no', soDocNos),
-    sb.from('sales_invoices')
+      .in('doc_no', batch).eq('company_id', companyId).order('doc_no').range(from, to)),
+    readAllIn(soDocNos, (batch, from, to) => sb.from('mfg_sales_order_payments')
+      .select('so_doc_no, amount_sen').in('so_doc_no', batch).order('created_at').order('id').range(from, to)),
+    readAllIn(soDocNos, (batch, from, to) => sb.from('sales_invoices')
       .select(`so_doc_no, ${SIBLING_COLS}`)
-      .in('so_doc_no', soDocNos).eq('company_id', companyId),
+      .in('so_doc_no', batch).eq('company_id', companyId).order('id').range(from, to)),
   ]);
   const failed = reads ? (reads[0].error ?? reads[1].error ?? reads[2].error ?? null) : null;
   if (failed) {

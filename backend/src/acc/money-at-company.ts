@@ -272,7 +272,7 @@ async function liveReceipts(sb: Sb, companyId: number, refs: readonly MoneyAtRef
   if (keyOfJe.size === 0) return { ok: true, byKey };
   const legs = await chunkIn<Rec>([...keyOfJe.keys()], (b, f, t) => sb.from('journal_entry_lines')
     .select('journal_entry_id, account_code, debit_sen').eq('company_id', companyId).in('journal_entry_id', b)
-    .order('journal_entry_id').range(f, t));
+    .order('journal_entry_id').order('id').range(f, t));
   if (legs.error) return { ok: false, reason: `receipt entry lines: ${legs.error.message}` };
   for (const l of legs.data) {
     const sen = Number(l.debit_sen ?? 0);
@@ -288,9 +288,9 @@ async function heldElsewhere(sb: Sb, companyId: number, refs: readonly MoneyAtRe
   const none = { data: [] as Rec[], error: null };
   const [m, b] = await Promise.all([
     ids.length === 0 ? none : chunkIn<Rec>(ids, (x, f, t) => sb.from('acc_settlement_matches').select('payment_source, payment_id')
-      .eq('company_id', companyId).in('payment_id', x).order('payment_id').range(f, t)),
+      .eq('company_id', companyId).in('payment_id', x).order('payment_id').order('id').range(f, t)),
     ids.length === 0 ? none : chunkIn<Rec>(ids, (x, f, t) => sb.from('acc_bank_card_settlements').select('payment_source, payment_id')
-      .eq('company_id', companyId).in('payment_id', x).order('payment_id').range(f, t)),
+      .eq('company_id', companyId).in('payment_id', x).order('payment_id').order('id').range(f, t)),
   ]);
   if (m.error) return { ok: false, reason: `merchant report links: ${m.error.message}` };
   if (b.error) return { ok: false, reason: `card payments taken in by the bank: ${b.error.message}` };
@@ -304,7 +304,7 @@ async function heldElsewhere(sb: Sb, companyId: number, refs: readonly MoneyAtRe
 async function onTheBank(sb: Sb, companyId: number, jeNos: readonly string[]): Promise<{ ok: true; jeNos: Set<string> } | Fail> {
   if (jeNos.length === 0) return { ok: true, jeNos: new Set() };
   const r = await chunkIn<Rec>([...new Set(jeNos)], (b, f, t) => sb.from('acc_bank_statement_matches').select('je_no')
-    .eq('company_id', companyId).in('je_no', b).order('je_no').range(f, t));
+    .eq('company_id', companyId).in('je_no', b).order('je_no').order('id').range(f, t));
   if (r.error) return { ok: false, reason: `bank matches: ${r.error.message}` };
   return { ok: true, jeNos: new Set(r.data.map((m) => String(m.je_no))) };
 }
@@ -323,7 +323,7 @@ async function findSwipe(
   const ids = open.map((r) => Number(r.id));
   const theirs = ids.length === 0 ? { data: [] as Rec[], error: null } : await chunkIn<Rec, number>(ids, (b, f, t) => sb
     .from('acc_settlement_matches').select('settlement_row_id').eq('company_id', holder.companyId).in('settlement_row_id', b)
-    .order('settlement_row_id').range(f, t));
+    .order('settlement_row_id').order('id').range(f, t));
   if (theirs.error) return { ok: false, reason: `${holder.name}'s merchant matches: ${theirs.error.message}` };
   const ownSale = new Set(theirs.data.map((m) => Number(m.settlement_row_id)));
   const codes = [...new Set(open.map((r) => (r.ref == null ? '' : String(r.ref))).filter((r) => r.trim() !== ''))];
@@ -694,7 +694,7 @@ async function ownDocumentsAmong(sb: Sb, companyId: number, words: readonly stri
     chunkIn<Rec>([...words], (b, f, t) => sb.from('mfg_sales_orders').select('doc_no')
       .eq('company_id', companyId).in('doc_no', b).order('doc_no').range(f, t)),
     chunkIn<Rec>([...words], (b, f, t) => sb.from('sales_invoices').select('invoice_number')
-      .eq('company_id', companyId).in('invoice_number', b).order('invoice_number').range(f, t)),
+      .eq('company_id', companyId).in('invoice_number', b).order('invoice_number').order('id').range(f, t)),
   ]);
   if (orders.error) return { ok: false, reason: `orders a voucher names: ${orders.error.message}` };
   if (invoices.error) return { ok: false, reason: `invoices a voucher names: ${invoices.error.message}` };
@@ -751,7 +751,7 @@ async function loadReturns(sb: Sb, companyId: number, links: readonly CompanyLin
   const holderOfAccount = new Map(links.map((l) => [l.accountCode, l]));
   const credits = await paginateAll<Rec>((f, t) => sb.from('journal_entry_lines').select('journal_entry_id, account_code')
     .eq('company_id', companyId).in('account_code', [...holderOfAccount.keys()]).gt('credit_sen', 0)
-    .order('journal_entry_id').order('line_no').range(f, t));
+    .order('journal_entry_id').order('line_no').order('id').range(f, t));
   if (credits.error) return { ok: false, reason: `transfers back: ${credits.error.message}` };
   const accountOfJe = new Map<string, string>();
   for (const l of credits.data ?? []) if (!accountOfJe.has(String(l.journal_entry_id))) accountOfJe.set(String(l.journal_entry_id), String(l.account_code));
@@ -775,7 +775,7 @@ async function loadReturns(sb: Sb, companyId: number, links: readonly CompanyLin
     if (pvs.error) return { ok: false, reason: `vouchers paying this company back: ${pvs.error.message}` };
     if (pvs.data.length === 0) continue;
     const pvLines = await chunkIn<Rec>(pvs.data.map((p) => String(p.id)), (b, f, t) => sb.from('payment_voucher_lines')
-      .select('pv_id, line_no, description, amount_sen').eq('company_id', holderId).in('pv_id', b).order('pv_id').range(f, t));
+      .select('pv_id, line_no, description, amount_sen').eq('company_id', holderId).in('pv_id', b).order('pv_id').order('id').range(f, t));
     if (pvLines.error) return { ok: false, reason: `voucher lines paying this company back: ${pvLines.error.message}` };
     const voucherOf = new Map(pvs.data.map((p) => [String(p.id), { pvNumber: String(p.pv_number).toUpperCase(), remark: p.notes == null ? null : String(p.notes) }]));
     const lines: ReturnLine[] = pvLines.data.map((l) => {
@@ -909,7 +909,7 @@ export async function bookCompanyTransfers(
     if (pvs.error) return { ok: false, reason: `${link.name}'s vouchers: ${pvs.error.message}` };
     if (pvs.data.length === 0) continue;
     const pvLines = await chunkIn<Rec>(pvs.data.map((p) => String(p.id)), (b, f, t) => sb.from('payment_voucher_lines')
-      .select('pv_id, debit_account_code, description').eq('company_id', link.companyId).in('pv_id', b).order('pv_id').range(f, t));
+      .select('pv_id, debit_account_code, description').eq('company_id', link.companyId).in('pv_id', b).order('pv_id').order('id').range(f, t));
     if (pvLines.error) return { ok: false, reason: `${link.name}'s voucher lines: ${pvLines.error.message}` };
     for (const p of pvs.data) {
       const mine = pvLines.data.filter((x) => String(x.pv_id) === String(p.id));

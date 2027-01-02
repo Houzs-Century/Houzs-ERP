@@ -1,4 +1,5 @@
 
+import { readAll } from '../scm/lib/paginate-all';
 import { postJournal, reverseJournal, validateJournal, type ReverseJournalResult } from './engine';
 import { resolveRoles, customerPaymentLines, orderMoneyTransferLines, type RuleLine } from './rules';
 import { accMastersCompanyId } from './masters-company';
@@ -501,7 +502,7 @@ export async function unbookedPayments(
         .select('source_doc_no, entry_date, reversed, source_type')
         .eq('company_id', companyId)
         /* A converted row's entry is the transfer (docs/bugs/0927) — booked, by its own name. */
-        .in('source_type', ['SOPAY', 'SIPAY', CONVERT_SOURCE])
+        .in('source_type', ['SOPAY', 'SIPAY', CONVERT_SOURCE]).order('id')
         .range(from, from + page - 1);
       if (error) return { ok: false, reason: `journal scan: ${error.message}` };
       const rows = (data ?? []) as Array<{ source_doc_no: string | null; entry_date: string | null; reversed: boolean | null }>;
@@ -546,15 +547,15 @@ export async function unbookedPayments(
     }
   };
 
-  const { data: soRaw, error: soErr } = await sb.from('mfg_sales_order_payments')
+  const { data: soRaw, error: soErr } = await readAll((from, to) => sb.from('mfg_sales_order_payments')
     .select('id, so_doc_no, paid_at, amount_sen, method')
-    .eq('company_id', companyId).gte('paid_at', since);
+    .eq('company_id', companyId).gte('paid_at', since).order('id').range(from, to));
   if (soErr) return { ok: false, reason: `SO payments: ${soErr.message}` };
   take('SOPAY', (soRaw ?? []) as Array<Record<string, any>>, (r) => String(r.so_doc_no ?? ''));
 
-  const { data: siRaw, error: siErr } = await sb.from('sales_invoice_payments')
+  const { data: siRaw, error: siErr } = await readAll((from, to) => sb.from('sales_invoice_payments')
     .select('id, sales_invoice_id, paid_at, amount_sen, method')
-    .eq('company_id', companyId).gte('paid_at', since);
+    .eq('company_id', companyId).gte('paid_at', since).order('id').range(from, to));
   if (siErr) return { ok: false, reason: `SI payments: ${siErr.message}` };
   take('SIPAY', (siRaw ?? []) as Array<Record<string, any>>, (r) => String(r.sales_invoice_id ?? ''));
 

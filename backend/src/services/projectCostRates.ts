@@ -61,7 +61,7 @@ export async function recomputeAutoCostLines(
     .bind(projectId)
     .first<{ sales: number; cogs: number }>();
   const entries = await env.DB.prepare(
-    `SELECT COALESCE(SUM(amount), 0) AS sales FROM sales_entries
+    `SELECT CAST(COALESCE(SUM(amount), 0) AS DOUBLE PRECISION) AS sales FROM sales_entries
       WHERE project_id = ? AND archived_at IS NULL AND status != 'void'`,
   )
     .bind(projectId)

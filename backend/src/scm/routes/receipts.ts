@@ -65,13 +65,13 @@ export const listReceiptsHandler = async (c: any): Promise<Response> => {
   const [general, debtor, customer] = await Promise.all([
     kind && kind !== 'GENERAL' ? none : paginateAll<Row>((from, to) => scopeToCompany(windowed(sb.from('acc_receipts')
       .select('id, receipt_number, payer_name, receipt_date, bank_account_code, total_sen, status, notes'), 'receipt_date'), c)
-      .order('receipt_number').range(from, to)),
+      .order('receipt_number').order('id').range(from, to)),
     kind && kind !== 'DEBTOR' ? none : paginateAll<Row>((from, to) => scopeToCompany(windowed(sb.from('acc_debtor_receipts')
       .select('id, receipt_number, receipt_date, bank_account_code, total_sen, status, debtor_id, submitted_at, checked_at, approved_at, debtor:acc_debtors(name, code)'), 'receipt_date'), c)
-      .order('receipt_number').range(from, to)),
+      .order('receipt_number').order('id').range(from, to)),
     kind && kind !== 'CUSTOMER' ? none : paginateAll<Row>((from, to) => scopeToCompany(windowed(sb.from('mfg_sales_order_payments')
       .select('id, so_doc_no, paid_at, method, amount_sen, is_deposit'), 'paid_at'), c)
-      .order('paid_at').range(from, to)),
+      .order('paid_at').order('id').range(from, to)),
   ]);
   if (general.error) return c.json({ error: 'load_failed', reason: general.error.message }, 500);
   if (debtor.error) return c.json({ error: 'load_failed', reason: debtor.error.message }, 500);
@@ -81,9 +81,9 @@ export const listReceiptsHandler = async (c: any): Promise<Response> => {
   const debtorRows = (debtor.data ?? []) as Row[];
   const [firstLines, allocs] = await Promise.all([
     chunkIn<Row>(generalRows.map((r) => String(r.id)), (batch, from, to) => scopeToCompany(sb.from('acc_receipt_lines')
-      .select('receipt_id, line_no, description').in('receipt_id', batch), c).order('line_no').range(from, to)),
+      .select('receipt_id, line_no, description').in('receipt_id', batch), c).order('line_no').order('id').range(from, to)),
     chunkIn<Row>(debtorRows.map((r) => String(r.id)), (batch, from, to) => scopeToCompany(sb.from('acc_debtor_receipt_allocations')
-      .select('receipt_id, bill_id, amount_sen').in('receipt_id', batch), c).order('receipt_id').range(from, to)),
+      .select('receipt_id, bill_id, amount_sen').in('receipt_id', batch), c).order('receipt_id').order('id').range(from, to)),
   ]);
   if (firstLines.error) return c.json({ error: 'load_failed', reason: firstLines.error.message }, 500);
   if (allocs.error) return c.json({ error: 'load_failed', reason: allocs.error.message }, 500);

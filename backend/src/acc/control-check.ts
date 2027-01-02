@@ -1,5 +1,5 @@
 
-import { chunkIn, paginateAll } from '../scm/lib/paginate-all';
+import { chunkIn, paginateAll, readAll } from '../scm/lib/paginate-all';
 import { safeRate, toMyrSen } from '../scm/lib/fx';
 import { wholeRead } from './ledger-reads';
 import { resolveRoles } from './rules';
@@ -50,10 +50,10 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
 
   const jeByDoc = new Map<string, { jeTotal: number; jeNo: string | null }>();
   if (docDrift) {
-    const { data: jes, error: jesErr } = await sb.from('journal_entries')
+    const { data: jes, error: jesErr } = await readAll((from, to) => sb.from('journal_entries')
       .select('id, je_no, source_doc_no, total_debit_sen')
       .eq('company_id', companyId).eq('source_type', expectedSource)
-      .eq('posted', true).eq('reversed', false);
+      .eq('posted', true).eq('reversed', false).order('id').range(from, to));
     if (jesErr) return { role, accountCode, error: jesErr.message };
     for (const j of (jes ?? []) as Array<{ je_no: string | null; source_doc_no: string | null; total_debit_sen: number }>) {
       if (j.source_doc_no) jeByDoc.set(j.source_doc_no, { jeTotal: Number(j.total_debit_sen ?? 0), jeNo: str(j.je_no) });
@@ -67,9 +67,9 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
     drift.push({ docNo, docTotalSen, jeTotalSen, diffSen: jeTotalSen - docTotalSen, note, jeNo, ...facts });
 
   if (role === 'AR') {
-    const { data: docs, error } = await sb.from('sales_invoices')
+    const { data: docs, error } = await readAll((from, to) => sb.from('sales_invoices')
       .select('id, invoice_number, total_sen, status, migrated_no_stock, debtor_name, invoice_date')
-      .eq('company_id', companyId);
+      .eq('company_id', companyId).order('id').range(from, to));
     if (error) return { role, accountCode, error: error.message };
     for (const d of (docs ?? []) as Row[]) {
       const docNo = String(d.invoice_number);
@@ -90,9 +90,9 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
       }
     }
   } else if (docDrift) {
-    const { data: docs, error } = await sb.from('purchase_invoices')
+    const { data: docs, error } = await readAll((from, to) => sb.from('purchase_invoices')
       .select('id, invoice_number, total_sen, exchange_rate, status, migrated_no_stock, supplier_id, invoice_date')
-      .eq('company_id', companyId);
+      .eq('company_id', companyId).order('id').range(from, to));
     if (error) return { role, accountCode, error: error.message };
     const pis = (docs ?? []) as Row[];
     const sup = await supplierNames(sb, companyId, pis.map((d) => String(d.supplier_id ?? '')));
@@ -122,18 +122,18 @@ async function runOne(sb: Db, companyId: number, role: 'AR' | 'AP' | 'AP_OTHER' 
      either creditor control by the supplier's code. The AP arm walks them
      once, the same shape as the PIs above (docs/bugs/0654). */
   if (role === 'AP') {
-    const { data: apiJes, error: apiJesErr } = await sb.from('journal_entries')
+    const { data: apiJes, error: apiJesErr } = await readAll((from, to) => sb.from('journal_entries')
       .select('id, je_no, source_doc_no, total_debit_sen')
       .eq('company_id', companyId).eq('source_type', 'API')
-      .eq('posted', true).eq('reversed', false);
+      .eq('posted', true).eq('reversed', false).order('id').range(from, to));
     if (apiJesErr) return { role, accountCode, error: apiJesErr.message };
     const apiByDoc = new Map<string, { jeTotal: number; jeNo: string | null }>();
     for (const j of (apiJes ?? []) as Array<{ je_no: string | null; source_doc_no: string | null; total_debit_sen: number }>) {
       if (j.source_doc_no) apiByDoc.set(j.source_doc_no, { jeTotal: Number(j.total_debit_sen ?? 0), jeNo: str(j.je_no) });
     }
-    const { data: bills, error: billsErr } = await sb.from('ap_invoices')
+    const { data: bills, error: billsErr } = await readAll((from, to) => sb.from('ap_invoices')
       .select('id, invoice_number, total_sen, status, supplier_id, invoice_date')
-      .eq('company_id', companyId);
+      .eq('company_id', companyId).order('id').range(from, to));
     if (billsErr) return { role, accountCode, error: billsErr.message };
     const list = (bills ?? []) as Row[];
     const sup = await supplierNames(sb, companyId, list.map((b) => String(b.supplier_id ?? '')));

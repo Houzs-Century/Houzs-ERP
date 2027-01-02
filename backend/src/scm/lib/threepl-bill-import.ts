@@ -161,8 +161,8 @@ async function resolveNumbers(deps: BillDeps, keys: readonly OrderKeys[]): Promi
   }
   const allSos = [...new Set([...soKnown, ...[...soBySlip.values()].flat()])];
   const [byNo, bySo] = await Promise.all([
-    chunkIn<Row>(doNos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('do_number', b).range(from, to)),
-    chunkIn<Row>(allSos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('so_doc_no', b).range(from, to)),
+    chunkIn<Row>(doNos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('do_number', b).order('id').range(from, to)),
+    chunkIn<Row>(allSos, (b, from, to) => scope(sb.from('delivery_orders').select(DO_COLS)).in('so_doc_no', b).order('id').range(from, to)),
   ]);
   const err = byNo.error ?? bySo.error;
   if (err) return { ok: false, reason: err.message };
@@ -242,7 +242,7 @@ export async function readBill(deps: BillDeps, bill: ApBill, askedCarrierId: str
   const elsewhere = new Map<string, { invoiceNo: string | null; billedSen: number }>();
   if (carrierId && dos.size) {
     const prior = await chunkIn<Row>([...dos.keys()], (b, from, to) => scopeToCompanyId(deps.sb.from('threepl_do_charges')
-      .select('do_id, ap_invoice_id, invoice_no, billed_sen'), deps.companyId).eq('threepl_company_id', carrierId).in('do_id', b).range(from, to));
+      .select('do_id, ap_invoice_id, invoice_no, billed_sen'), deps.companyId).eq('threepl_company_id', carrierId).in('do_id', b).order('id').range(from, to));
     if (prior.error) return fail(500, 'load_failed', prior.error.message);
     for (const p of prior.data) {
       if (str(p.ap_invoice_id) === String(inv.id)) continue;
@@ -343,7 +343,7 @@ export async function rederiveCharges(deps: BillDeps, bill: ApBill, carrierId: s
   const [mine, prior] = await Promise.all([
     scopeToCompanyId(sb.from('threepl_do_charges').select('id, do_id, threepl_company_id, billed_sen, billed_by_hand'), companyId).eq('ap_invoice_id', String(inv.id)),
     chunkIn<Row>(charges.map((ch) => ch.doId), (b, from, to) => scopeToCompanyId(sb.from('threepl_do_charges')
-      .select('do_id, ap_invoice_id, invoice_no'), companyId).eq('threepl_company_id', carrierId).in('do_id', b).range(from, to)),
+      .select('do_id, ap_invoice_id, invoice_no'), companyId).eq('threepl_company_id', carrierId).in('do_id', b).order('id').range(from, to)),
   ]);
   if (mine.error) return fail(500, 'load_failed', mine.error.message);
   if (prior.error) return fail(500, 'load_failed', prior.error.message);
@@ -399,18 +399,18 @@ export async function billsToRead(deps: BillDeps): Promise<{ ok: true; ids: stri
   const carriers = await loadCarriers(sb, companyId);
   if (!carriers.ok) return carriers;
   if (carriers.rows.length === 0) return { ok: true, ids: [] };
-  const sups = await paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('suppliers').select('id, name'), companyId).range(from, to));
+  const sups = await paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('suppliers').select('id, name'), companyId).order('id').range(from, to));
   if (sups.error) return { ok: false, reason: sups.error.message };
   const transport = (sups.data ?? []).filter((s) => carrierFor(String(s.id), String(s.name ?? ''), carriers.rows) != null).map((s) => String(s.id));
   if (transport.length === 0) return { ok: true, ids: [] };
   const invs = await chunkIn<Row>(transport, (b, from, to) => scopeToCompanyId(sb.from('ap_invoices').select('id, status, invoice_date'), companyId)
-    .in('supplier_id', b).neq('status', 'CANCELLED').range(from, to));
+    .in('supplier_id', b).neq('status', 'CANCELLED').order('id').range(from, to));
   if (invs.error) return { ok: false, reason: invs.error.message };
   const ids = invs.data.map((i) => String(i.id));
   const [files, reads, saved] = await Promise.all([
-    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('acc_ap_invoice_files').select('ap_invoice_id, created_at'), companyId).in('ap_invoice_id', b).range(from, to)),
+    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('acc_ap_invoice_files').select('ap_invoice_id, created_at'), companyId).in('ap_invoice_id', b).order('id').range(from, to)),
     chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_bill_reads').select('ap_invoice_id, files_count, files_latest, attempts, error'), companyId).in('ap_invoice_id', b).range(from, to)),
-    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id'), companyId).in('ap_invoice_id', b).range(from, to)),
+    chunkIn<Row>(ids, (b, from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id'), companyId).in('ap_invoice_id', b).order('id').range(from, to)),
   ]);
   if (files.error) return { ok: false, reason: files.error.message };
   if (reads.error) return { ok: false, reason: reads.error.message };
@@ -506,8 +506,8 @@ export async function autoReadBill(deps: BillDeps, apInvoiceId: string): Promise
 export async function releaseCancelled(deps: BillDeps): Promise<{ ok: true; released: number } | { ok: false; reason: string }> {
   const { sb, companyId } = deps;
   const [charged, read] = await Promise.all([
-    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id'), companyId).not('ap_invoice_id', 'is', null).range(from, to)),
-    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_reads').select('ap_invoice_id'), companyId).range(from, to)),
+    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_do_charges').select('ap_invoice_id'), companyId).not('ap_invoice_id', 'is', null).order('id').range(from, to)),
+    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_reads').select('ap_invoice_id'), companyId).order('ap_invoice_id').range(from, to)),
   ]);
   if (charged.error) return { ok: false, reason: charged.error.message };
   if (read.error) return { ok: false, reason: read.error.message };
@@ -569,8 +569,8 @@ export type BillSummary = {
 export async function billSummaries(deps: BillDeps): Promise<{ ok: true; bills: BillSummary[] } | { ok: false; reason: string }> {
   const { sb, companyId } = deps;
   const [reads, lines, carriers] = await Promise.all([
-    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_reads').select('ap_invoice_id, threepl_company_id, read_by, read_at, error'), companyId).order('read_at', { ascending: false }).range(from, to)),
-    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_lines').select('ap_invoice_id, amount_sen, assign, do_ids, project_id'), companyId).range(from, to)),
+    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_reads').select('ap_invoice_id, threepl_company_id, read_by, read_at, error'), companyId).order('read_at', { ascending: false }).order('ap_invoice_id').range(from, to)),
+    paginateAll<Row>((from, to) => scopeToCompanyId(sb.from('threepl_bill_lines').select('ap_invoice_id, amount_sen, assign, do_ids, project_id'), companyId).order('id').range(from, to)),
     loadCarriers(sb, companyId),
   ]);
   if (reads.error) return { ok: false, reason: reads.error.message };

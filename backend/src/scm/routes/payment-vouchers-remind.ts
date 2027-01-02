@@ -137,7 +137,7 @@ export const remindApproverHandler = async (c: Ctx): Promise<Response> => {
   const trail = await chunkIn<TrailRow>(ids, (batch, f, t) =>
     scopeToCompanyId(sb.from('entity_audit_log').select('entity_id, created_at, actor_name_snapshot'), co.companyId)
       .eq('entity_type', 'PAYMENT_VOUCHER').eq('action', 'REMIND_APPROVER').in('entity_id', batch)
-      .gte('created_at', new Date(now - REMIND_EVERY_MS).toISOString()).order('created_at').range(f, t));
+      .gte('created_at', new Date(now - REMIND_EVERY_MS).toISOString()).order('created_at').order('id').range(f, t));
   if (trail.error) return c.json({ error: 'load_failed', reason: trail.error.message }, 500);
 
   const byId = new Map(read.data.map((pv) => [String(pv.id), pv]));

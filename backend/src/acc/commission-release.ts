@@ -138,7 +138,7 @@ export async function loadReleaseData(sb: Db, companyId: number, booksStart: Ym 
 
   const endedDocs = [...soRows.values()].filter((s) => ENDED.has(String(s.status))).map((s) => String(s.doc_no));
   const audit = await chunkIn<AuditRow>(endedDocs, (batch, f, t) => sb.from('mfg_so_audit_log').select('so_doc_no, action, status_snapshot, created_at')
-    .eq('company_id', companyId).in('so_doc_no', batch).order('created_at').range(f, t));
+    .eq('company_id', companyId).in('so_doc_no', batch).order('created_at').order('id').range(f, t));
   if (audit.error) return { ok: false, reason: `order history: ${failed(audit.error)}` };
   const auditOf = new Map<string, AuditRow[]>();
   for (const a of audit.data) auditOf.set(String(a.so_doc_no), [...(auditOf.get(String(a.so_doc_no)) ?? []), a]);
@@ -171,7 +171,7 @@ export async function loadReleaseData(sb: Db, companyId: number, booksStart: Ym 
   ];
 
   const ch = await paginateAll<ChangeRow>((f, t) => sb.from('so_total_changes').select('so_doc_no, changed_at, before_goods_sen')
-    .eq('company_id', companyId).order('changed_at').range(f, t));
+    .eq('company_id', companyId).order('changed_at').order('id').range(f, t));
   if (ch.error) return { ok: false, reason: `order changes: ${failed(ch.error)}` };
   const changesOf = new Map<string, Array<{ day: string; before: number }>>();
   for (const c of ch.data ?? []) {
@@ -337,7 +337,7 @@ export async function postedReleaseMonths(sb: Db, companyId: number, expenseCode
   const live = [...byMonth.entries()].filter(([, m]) => m.active != null);
   const lines = await chunkIn<LineRow>(live.map(([, m]) => String(m.active!.id)), (batch, f, t) => sb.from('journal_entry_lines')
     .select('journal_entry_id, account_code, debit_sen, credit_sen')
-    .eq('company_id', companyId).in('journal_entry_id', batch).order('journal_entry_id').range(f, t));
+    .eq('company_id', companyId).in('journal_entry_id', batch).order('journal_entry_id').order('id').range(f, t));
   if (lines.error) return { ok: false, reason: `release lines: ${failed(lines.error)}` };
   const costOf = new Map<string, number>();
   for (const l of lines.data) {

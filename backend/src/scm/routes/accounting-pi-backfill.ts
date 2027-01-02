@@ -23,6 +23,7 @@
 // unbound group surfaces as itself, not as a silent skip.
 // ----------------------------------------------------------------------------
 
+import { readAll, readAllIn } from '../lib/paginate-all';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { requireActiveCompanyId } from '../lib/companyScope';
 import { postPiAccounting, reversePiAccounting } from './accounting';
@@ -49,20 +50,20 @@ export async function classifyPiBackfill(
   sb: any,
   companyId: number,
 ): Promise<{ ok: true; items: BackfillItem[] } | { ok: false; reason: string }> {
-  const { data: pisRaw, error: piErr } = await sb
+  const { data: pisRaw, error: piErr } = await readAll((from, to) => sb
     .from('purchase_invoices')
     .select('id, invoice_number, status, total_sen, migrated_no_stock')
     .eq('company_id', companyId)
     .neq('status', 'DRAFT')
-    .neq('status', 'CANCELLED');
+    .neq('status', 'CANCELLED').order('id').range(from, to));
   if (piErr) return { ok: false, reason: `PIs: ${piErr.message}` };
   const pis = ((pisRaw ?? []) as PiRow[]).filter((p) => p.migrated_no_stock !== true);
 
-  const { data: jesRaw, error: jeErr } = await sb
+  const { data: jesRaw, error: jeErr } = await readAll((from, to) => sb
     .from('journal_entries')
     .select('id, source_doc_no, reversed, entry_date')
     .eq('company_id', companyId)
-    .eq('source_type', 'PI');
+    .eq('source_type', 'PI').order('id').range(from, to));
   if (jeErr) return { ok: false, reason: `JEs: ${jeErr.message}` };
   const activeJeByDoc = new Map<string, JeRow>();
   for (const je of (jesRaw ?? []) as JeRow[]) {
@@ -72,10 +73,10 @@ export async function classifyPiBackfill(
   const jeIds = [...activeJeByDoc.values()].map((j) => j.id);
   const dr330 = new Set<string>();
   if (jeIds.length > 0) {
-    const { data: linesRaw, error: lnErr } = await sb
+    const { data: linesRaw, error: lnErr } = await readAllIn(jeIds, (batch, from, to) => sb
       .from('journal_entry_lines')
       .select('journal_entry_id, account_code, debit_sen')
-      .in('journal_entry_id', jeIds);
+      .in('journal_entry_id', batch).order('id').range(from, to));
     if (lnErr) return { ok: false, reason: `JE lines: ${lnErr.message}` };
     for (const l of (linesRaw ?? []) as JeLineRow[]) {
       if (l.account_code === '330-0000' && Number(l.debit_sen ?? 0) > 0) dr330.add(String(l.journal_entry_id));

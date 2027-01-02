@@ -61,6 +61,7 @@
 // level-2 key (lib/payment-request.ts REFUND_APPROVE_KEY), who may also reject
 // it while it waits; whoever raised it never approves it.
 
+import { readAllIn } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -139,8 +140,8 @@ async function withStages(c: any, companyId: number, rows: Row[]): Promise<{ row
       .eq('company_id', companyId).in('id', invoiceIds);
     if (error) return { resp: c.json({ error: 'load_failed', reason: error.message }, 500) };
     invoices = new Map(((data ?? []) as InvoiceFacts[]).map((v) => [v.id, v]));
-    const { data: allocs, error: aErr } = await sb.from('pv_allocations').select('pv_id, ap_invoice_id')
-      .eq('company_id', companyId).in('ap_invoice_id', invoiceIds);
+    const { data: allocs, error: aErr } = await readAllIn(invoiceIds, (batch, from, to) => sb.from('pv_allocations').select('pv_id, ap_invoice_id')
+      .eq('company_id', companyId).in('ap_invoice_id', batch).order('id').range(from, to));
     if (aErr) return { resp: c.json({ error: 'load_failed', reason: aErr.message }, 500) };
     const payerIds = [...new Set(((allocs ?? []) as Row[]).map((a) => String(a.pv_id)))];
     if (payerIds.length > 0) {

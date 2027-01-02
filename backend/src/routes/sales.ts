@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { Env } from "../types";
 import { requirePageAccess, requirePageAccessOrSalesView } from "../middleware/auth";
 import { getDb } from "../db/client";
+import { exactMoneyRow } from "../db/exact-money";
 import { sales_entries, users, projects } from "../db/schema";
 import { and, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -29,6 +30,8 @@ import { todayMyt } from "../scm/lib/my-time";
 
 type HandlerCtx<P extends string> = Context<{ Bindings: Env }, P>;
 const app = new Hono<{ Bindings: Env }>();
+
+const ENTRY_MONEY = ["amount", "deposit_amount"] as const;
 
 const PAYMENT_TYPES = new Set(["cash", "card_cc", "card_db", "epp", "cheque", "online"]);
 
@@ -279,7 +282,7 @@ app.get("/entries", requirePageAccessOrSalesView("sales"), async (c) => {
     .all();
 
   const totals = await c.env.DB.prepare(
-    `SELECT COALESCE(SUM(s.amount), 0) as total_amount,
+    `SELECT CAST(COALESCE(SUM(s.amount), 0) AS DOUBLE PRECISION) as total_amount,
             COUNT(*) as total_count,
             COUNT(CASE WHEN s.status = 'draft' THEN 1 END) as draft_count,
             COUNT(CASE WHEN s.status = 'submitted' THEN 1 END) as submitted_count,
@@ -307,7 +310,7 @@ app.get("/entries", requirePageAccessOrSalesView("sales"), async (c) => {
     .first<{ count: number }>();
 
   return c.json({
-    data: rows.results ?? [],
+    data: (rows.results ?? []).map((r) => exactMoneyRow(r as Record<string, unknown>, ENTRY_MONEY)),
     page,
     per_page: perPage,
     total: total?.count ?? 0,
@@ -598,7 +601,8 @@ app.get("/entries/:id", requirePageAccess("sales"), async (c) => {
       WHERE s.id = ?${companyId != null ? " AND s.company_id = ?" : ""}`
   )
     .bind(id, ...(companyId != null ? [companyId] : []))
-    .first<any>();
+    .first<any>()
+    .then((r) => exactMoneyRow(r, ENTRY_MONEY));
   if (!row) return c.json({ error: "Not found" }, 404);
 
   const owned = await ownershipOf(c.env, user, canManage);
@@ -852,7 +856,7 @@ async function validateEntryPatch(
     const amt =
       "amount" in body && body.amount != null
         ? Number(body.amount)
-        : await env.DB.prepare(`SELECT amount FROM sales_entries WHERE id = ?`)
+        : await env.DB.prepare(`SELECT CAST(amount AS DOUBLE PRECISION) AS amount FROM sales_entries WHERE id = ?`)
             .bind(id)
             .first<{ amount: number }>()
             .then((r) => r?.amount ?? 0);
