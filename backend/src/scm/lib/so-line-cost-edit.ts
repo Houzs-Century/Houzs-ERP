@@ -6,8 +6,9 @@
 
    Not a product change, so the line keeps its cost: a new colour or fabric,
    the other side (LHF / RHF), a new selling price or discount, a remark, a
-   label. A quantity change whose selling amount stays the same is a typo fix:
-   the units keep their order-date cost (unit cost x the new quantity).
+   label, an option left empty. A quantity change whose selling amount stays
+   the same is a typo fix: the units keep their order-date cost (unit cost x
+   the new quantity).
 
    A product change: another piece or model, a leg, a paid option, and a seat
    height when the two heights cost differently (`height`: the caller compares
@@ -48,10 +49,23 @@ const canon = (v: unknown): string => {
     .map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}`;
 };
 
+/** The options a line really carries. One left empty is one never picked: Clear
+ *  on a typed special order writes '' and a charge of 0, and a tick taken off
+ *  again writes []. */
+export function pickedOptions(variants: Record<string, unknown>): Record<string, unknown> {
+  const { extraAddonAmountRM, ...rest } = variants;
+  const charge = Number(extraAddonAmountRM) || 0;
+  const picked = Object.entries(rest).filter(([, v]) =>
+    v != null && v !== '' && !(typeof v === 'object' && Object.keys(v).length === 0));
+  return Object.fromEntries(charge ? [...picked, ['extraAddonAmountRM', charge]] : picked);
+}
+
 /** The cost-relevant variant keys whose values differ between two lines. */
 export function changedSpecKeys(before: Record<string, unknown>, after: Record<string, unknown>): string[] {
-  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
-  return [...keys].filter((key) => !isCostNeutralVariantKey(key) && canon(before[key]) !== canon(after[key])).sort();
+  const was = pickedOptions(before);
+  const now = pickedOptions(after);
+  const keys = new Set([...Object.keys(was), ...Object.keys(now)]);
+  return [...keys].filter((key) => !isCostNeutralVariantKey(key) && canon(was[key]) !== canon(now[key])).sort();
 }
 
 export interface CostedLineShape {
