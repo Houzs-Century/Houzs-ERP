@@ -65,7 +65,7 @@ deliveryResidenceRules.get('/', async (c) => {
     scopeToCompany(
       sb.from('delivery_residence_rules').select(RULE_COLS),
       c,
-    ).order('building_type', { ascending: true }).range(from, to),
+    ).order('building_type', { ascending: true }).order('id').range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
   return c.json({ rules: (data ?? []).map(ruleOut) });

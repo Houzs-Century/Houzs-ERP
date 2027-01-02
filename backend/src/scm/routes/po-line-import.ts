@@ -23,6 +23,7 @@
  *     EDate/EDate2/EDate3, sent since #3907). Owner 2026-09-15: an imported Item
  *     Description 2 is NOT pushed to AutoCount, so it alone queues nothing; line
  *     notes are not in PO_ITEM_COLS either. */
+import { readAll } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
@@ -109,7 +110,7 @@ async function loadWorld(sb: any, companyId: number, lineIds: string[], extraPoI
   const poLocks = new Map<string, string | null>();
   for (const id of pos.keys()) poLocks.set(id, null);
   for (const ids of chunks([...pos.keys()])) {
-    const { data, error } = await sb.from('grns').select('purchase_order_id').in('purchase_order_id', ids).neq('status', 'CANCELLED');
+    const { data, error } = await readAll((from, to) => sb.from('grns').select('purchase_order_id').in('purchase_order_id', ids).neq('status', 'CANCELLED').order('id').range(from, to));
     if (error) {
       for (const id of ids) poLocks.set(id, `Could not check whether this PO has a Goods Receipt, so it is locked for safety — try again (${error.message}).`);
       continue;
@@ -121,9 +122,9 @@ async function loadWorld(sb: any, companyId: number, lineIds: string[], extraPoI
 
   const poLines = new Map<string, ImportLineRow[]>();
   for (const ids of chunks([...pos.keys()])) {
-    const { data, error } = await scopeToCompanyId(
+    const { data, error } = await readAll((from, to) => scopeToCompanyId(
       sb.from('purchase_order_items').select(LINE_COLS).in('purchase_order_id', ids), companyId,
-    );
+    ).order('created_at').order('id').range(from, to));
     if (error) throw new ReadFailed(`purchase_order_items (by PO): ${error.message}`);
     for (const r of (data ?? []) as ImportLineRow[]) {
       const k = String(r.purchase_order_id).toLowerCase();

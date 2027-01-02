@@ -84,7 +84,7 @@ export async function buildOnTime(c: Context<{ Bindings: Env; Variables: Variabl
   if (warehouseId) {
     const noDo = docNos.filter((d) => !latest.has(d));
     const items = await chunkIn<Row>(noDo, (b, f, t) => scopeToCompany(sb.from('mfg_sales_order_items')
-      .select('doc_no, warehouse_id').in('doc_no', b), c).order('doc_no').range(f, t));
+      .select('doc_no, warehouse_id').in('doc_no', b), c).order('doc_no').order('id').range(f, t));
     if (items.error) return fail('order lines', items.error);
     for (const it of items.data) if (it.warehouse_id && !lineWh.has(String(it.doc_no))) lineWh.set(String(it.doc_no), String(it.warehouse_id));
   }

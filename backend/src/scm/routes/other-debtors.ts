@@ -40,6 +40,7 @@
 // Handlers exported bare for the vitest harness (accounting-chart precedent).
 // ----------------------------------------------------------------------------
 
+import { readAll, readAllIn } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import { hasHouzsPerm } from '../lib/houzs-perms';
 import { supabaseAuth } from '../middleware/auth';
@@ -119,13 +120,13 @@ const loadDebtor = async (c: any, id: string): Promise<{ debtor: Row } | { resp:
 
 export const listDebtorsHandler = async (c: any): Promise<Response> => {
   const sb = c.get('supabase');
-  const { data: debtors, error } = await scopeToCompany(
+  const { data: debtors, error } = await readAll((from, to) => scopeToCompany(
     sb.from('acc_debtors').select(`id, name, phone, notes, is_active, created_at, ${DEBTOR_PARTY_COLS}`), c,
-  ).order('name');
+  ).order('name').order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const { data: bills, error: bErr } = await scopeToCompany(
+  const { data: bills, error: bErr } = await readAll((from, to) => scopeToCompany(
     sb.from('acc_debtor_bills').select('debtor_id, total_sen, received_sen, status'), c,
-  );
+  ).order('id').range(from, to));
   if (bErr) return c.json({ error: 'load_failed', reason: bErr.message }, 500);
   const outstanding = new Map<string, number>();
   for (const b of (bills ?? []) as Row[]) {
@@ -210,9 +211,9 @@ export const debtorDetailHandler = async (c: any): Promise<Response> => {
   const billRows = (bills.data ?? []) as Row[];
   const byBill = new Map<string, Row[]>();
   if (billRows.length > 0) {
-    const { data: lineRows, error: lErr } = await scopeToCompany(
-      sb.from('acc_debtor_bill_lines').select('id, bill_id, line_no, description, credit_account_code, amount_sen, project_id').in('bill_id', billRows.map((b) => b.id)), c,
-    ).order('line_no');
+    const { data: lineRows, error: lErr } = await readAllIn(billRows.map((b) => b.id), (batch, from, to) => scopeToCompany(
+      sb.from('acc_debtor_bill_lines').select('id, bill_id, line_no, description, credit_account_code, amount_sen, project_id').in('bill_id', batch), c,
+    ).order('line_no').order('id').range(from, to));
     if (lErr) return c.json({ error: 'load_failed', reason: lErr.message }, 500);
     for (const l of (lineRows ?? []) as Row[]) {
       const k = String(l.bill_id);
@@ -222,9 +223,9 @@ export const debtorDetailHandler = async (c: any): Promise<Response> => {
   const receiptRows = (receipts.data ?? []) as Row[];
   const billsOfReceipt = new Map<string, Array<{ billId: string; no: string | null; amountSen: number }>>();
   if (receiptRows.length > 0) {
-    const { data: allocRows, error: aErr } = await scopeToCompany(
-      sb.from('acc_debtor_receipt_allocations').select('receipt_id, bill_id, amount_sen').in('receipt_id', receiptRows.map((r) => r.id)), c,
-    );
+    const { data: allocRows, error: aErr } = await readAllIn(receiptRows.map((r) => r.id), (batch, from, to) => scopeToCompany(
+      sb.from('acc_debtor_receipt_allocations').select('receipt_id, bill_id, amount_sen').in('receipt_id', batch), c,
+    ).order('id').range(from, to));
     if (aErr) return c.json({ error: 'load_failed', reason: aErr.message }, 500);
     const numberOf = new Map(billRows.map((b) => [String(b.id), String(b.bill_number ?? '')]));
     for (const a of (allocRows ?? []) as Row[]) {

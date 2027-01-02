@@ -188,7 +188,7 @@ const statusById = async (sb: Sb, table: string, ids: string[]): Promise<{ ok: t
   const map = new Map<string, string | null>();
   if (ids.length === 0) return { ok: true, map };
   const { data, error } = await chunkIn<{ id: string; status: string | null }>(ids, (batch, from, to) =>
-    sb.from(table).select('id, status').in('id', batch).range(from, to));
+    sb.from(table).select('id, status').in('id', batch).order('id').range(from, to));
   if (error) return { ok: false, reason: `${table}: ${error.message}` };
   for (const r of data) map.set(r.id, r.status ?? null);
   return { ok: true, map };
@@ -231,13 +231,13 @@ export async function readSoLineFreeze(sb: Sb, soDocNo: string): Promise<SoLineF
   type SiLine = { so_item_id: string | null; do_item_id: string | null; sales_invoice_id: string; to_follow: boolean | null };
   const [doByLine, doByDoc, siByLine, siByDoc] = await Promise.all([
     chunkIn<DoLine>(lineIds, (batch, from, to) =>
-      sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('so_item_id', batch).range(from, to)),
+      sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('so_item_id', batch).order('created_at').order('id').range(from, to)),
     chunkIn<DoLine>(ownDos.map((d) => d.id), (batch, from, to) =>
-      sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('delivery_order_id', batch).range(from, to)),
+      sb.from('delivery_order_items').select('so_item_id, delivery_order_id').in('delivery_order_id', batch).order('created_at').order('id').range(from, to)),
     chunkIn<SiLine>(lineIds, (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('so_item_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('so_item_id', batch).order('created_at').order('id').range(from, to)),
     chunkIn<SiLine>(ownSis.map((s) => s.id), (batch, from, to) =>
-      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('sales_invoice_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('so_item_id, do_item_id, sales_invoice_id, to_follow').in('sales_invoice_id', batch).order('created_at').order('id').range(from, to)),
   ]);
   for (const [label, r] of [['delivery_order_items', doByLine], ['delivery_order_items', doByDoc], ['sales_invoice_items', siByLine], ['sales_invoice_items', siByDoc]] as const) {
     if (r.error) return fail(`${label}: ${r.error.message}`);
@@ -323,7 +323,7 @@ const liveCountByDoLines = async (
   if (error) return { ok: false, reason: `delivery_order_items: ${error.message}` };
   const lineIds = ((lines ?? []) as Array<{ id: string }>).map((l) => l.id);
   const childLines = await chunkIn<Record<string, string | null>>(lineIds, (batch, from, to) =>
-    sb.from(itemTable).select(parentCol).in('do_item_id', batch).range(from, to));
+    sb.from(itemTable).select(parentCol).in('do_item_id', batch).order('id').range(from, to));
   if (childLines.error) return { ok: false, reason: `${itemTable}: ${childLines.error.message}` };
   const parentIds = [...new Set(childLines.data.map((l) => l[parentCol]).filter((x): x is string => !!x))];
   const st = await statusById(sb, parentTable, parentIds);

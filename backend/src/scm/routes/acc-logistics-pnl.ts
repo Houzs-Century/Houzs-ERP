@@ -133,7 +133,7 @@ export async function loadLogisticsPnl(c: any, companyId: number, from: string, 
   const billsRes = await paginateAll<Row>((lo, hi) => sb.from('acc_debtor_bills')
     .select('id, bill_number, bill_date, status, debtor_id')
     .eq('company_id', companyId).neq('status', 'CANCELLED').gte('bill_date', billFrom).lte('bill_date', billTo)
-    .order('bill_date').range(lo, hi));
+    .order('bill_date').order('id').range(lo, hi));
   if (billsRes.error) return no(fail(c, 'other debtor bills', billsRes.error.message));
   const bills = billsRes.data ?? [];
   const [billLinesRes, debtorsRes] = await Promise.all([

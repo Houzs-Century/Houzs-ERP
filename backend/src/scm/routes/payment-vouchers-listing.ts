@@ -48,7 +48,7 @@ export const paymentListingHandler = async (c: any): Promise<Response> => {
       .select(`${HEADER}, supplier:suppliers(id, code, name, bank_name, bank_account_no, bank_account_name)`)
       .in('status', statuses).lte('voucher_date', to);
     if (from) q = q.gte('voucher_date', from);
-    return scopeToCompany(q, c).order('voucher_date').order('pv_number').range(f, t);
+    return scopeToCompany(q, c).order('voucher_date').order('pv_number').order('id').range(f, t);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const rows = (data ?? [])

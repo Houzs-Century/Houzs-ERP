@@ -13,6 +13,7 @@ function fakeSb(tables: Record<string, Row[]>) {
     const answer = (r: Row): Row => withArrowAliases(r, cols);
     const builder: Record<string, unknown> = {
       select(c?: string) { cols = c ?? ''; return builder; },
+      order() { return builder; },
       range() { return builder; },
       eq(col: string, val: unknown) { filters.push((r) => String(r[col]) === String(val)); return builder; },
       in(col: string, vals: unknown[]) { const s = new Set(vals.map(String)); filters.push((r) => s.has(String(r[col]))); return builder; },

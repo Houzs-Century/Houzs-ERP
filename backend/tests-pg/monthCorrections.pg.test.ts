@@ -60,7 +60,7 @@ const TABLES = `
   CREATE TABLE scm.delivery_orders (${ID}, do_number text NOT NULL, so_doc_no text, debtor_code text, debtor_name text NOT NULL, do_date date NOT NULL, driver_id uuid, delivered_at timestamptz, customer_delivered_date date,
     status scm.do_status NOT NULL, currency scm.currency_code NOT NULL DEFAULT 'MYR', local_total_sen ${SEN}, migrated_no_stock boolean NOT NULL DEFAULT false, ${CUSTOMER});
   CREATE TABLE scm.delivery_order_items (${ID}, delivery_order_id uuid NOT NULL REFERENCES scm.delivery_orders(id), so_item_id uuid, ${LINE});
-  CREATE TABLE scm.delivery_return_items (${ID}, delivery_return_id uuid NOT NULL, do_item_id uuid, qty_returned integer NOT NULL);
+  CREATE TABLE scm.delivery_return_items (${ID}, delivery_return_id uuid NOT NULL, do_item_id uuid, qty_returned integer NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
   CREATE TABLE scm.sales_invoices (${ID}, invoice_number text NOT NULL UNIQUE, so_doc_no text, delivery_order_id uuid, debtor_code text, debtor_name text NOT NULL, invoice_date date NOT NULL DEFAULT now(),
     due_date date, currency scm.currency_code NOT NULL DEFAULT 'MYR', subtotal_sen ${SEN}, discount_sen ${SEN}, tax_sen ${SEN}, total_sen ${SEN}, paid_sen ${SEN},
     status scm.sales_invoice_status NOT NULL DEFAULT 'SENT', sent_at timestamptz, confirmed_at timestamptz, created_at ${NOW}, created_by uuid NOT NULL, updated_at ${NOW},

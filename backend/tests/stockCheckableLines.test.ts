@@ -176,7 +176,8 @@ describe('dedicatedlyCoveredSoItemIds — receipt AND on-hand, never one of them
       const rows = table === 'purchase_order_items'
         ? [{ so_item_id: 'so-1', received_qty: received, po: { status: 'RECEIVED' } }]
         : onHand === null ? [] : [{ item_code: 'JAGER-(Q)', warehouse_id: 'wh-pg', qty: onHand }];
-      return { select: () => ({ in: async () => ({ data: rows, error: null }) }) };
+      const answer = { order: () => answer, range: () => answer, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok) };
+      return { select: () => ({ in: () => answer }) };
     },
   });
 
@@ -215,7 +216,8 @@ describe('uncoveredStockCheckLines — the warehouse map is what decides', () =>
       const rows = table === 'purchase_order_items'
         ? [{ so_item_id: 'so-1', received_qty: 1, po: { status: 'RECEIVED' } }]
         : [{ item_code: 'JAGER-(Q)', warehouse_id: 'wh-pg', qty: 3 }];
-      return { select: () => ({ in: async () => ({ data: rows, error: null }) }) };
+      const answer = { order: () => answer, range: () => answer, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok) };
+      return { select: () => ({ in: () => answer }) };
     },
   };
 

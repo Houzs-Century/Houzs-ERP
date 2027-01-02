@@ -12,6 +12,7 @@
    other job — and it moves the plan's last-done date / km, from which the next
    due date and km are derived. Kept out of fleet-maintenance.ts, which is at its
    file-size ceiling; mounted on the same prefix in index.ts. */
+import { readAll } from "../lib/paginate-all";
 import { Hono } from "hono";
 import { supabaseAuth } from "../middleware/auth";
 import { requireHouzsPerm } from "../lib/houzs-perms";
@@ -47,7 +48,7 @@ fleetPlanService.post("/plans/:planId/service", supabaseAuth, requireHouzsPerm("
   const p = plan as { id: string; lorry_id: string; component: PlanComponent; last_done_date: string | null; last_done_km: number | null };
 
   const companyId = activeCompanyId(c) ?? null;
-  const { data: codes, error: cErr } = await scopeToCompanyIdOrOpen(sb.from("lorry_work_orders").select("wo_no"), companyId);
+  const { data: codes, error: cErr } = await readAll((from, to) => scopeToCompanyIdOrOpen(sb.from("lorry_work_orders").select("wo_no"), companyId).order("id").range(from, to));
   if (cErr) return c.json({ error: "load_failed", reason: cErr.message }, 500);
   const label = PLAN_COMPONENT_LABELS[p.component] ?? p.component;
   const { data: wo, error: wErr } = await sb.from("lorry_work_orders").insert({

@@ -263,7 +263,7 @@ export async function loadSoBoardMapsRest(
       const chunk = codeList.slice(i, i + 300);
       if (chunk.length === 0) continue;
       const { data: prodRows, error: prodErr } = await paginateAll<BoardProductRow>((from, to) =>
-        scopeToCompany(pgrestIn(sb.from('mfg_products').select('code, category, branding'), 'code', chunk), c).range(from, to),
+        scopeToCompany(pgrestIn(sb.from('mfg_products').select('code, category, branding'), 'code', chunk), c).order('id').range(from, to),
       ); lap('dp-products');
       noteDegradedRead('products', prodErr);
       prodAll.push(...(prodRows ?? []));
@@ -295,7 +295,7 @@ export async function loadSoBoardMapsRest(
     if (display && dos.doIds.length) {
       const { data: stopRows, error: stopErr } = await chunkIn<BoardStopRow>(dos.doIds, (batch, from, to) => sb.from('trip_stops')
         .select('dp_no, do_id, trip_id, stop_no, eta_offset_s').in('do_id', batch)
-        .order('do_id').range(from, to)); lap('dp-trip-stops');
+        .order('do_id').order('id').range(from, to)); lap('dp-trip-stops');
       noteDegradedRead('trip_stops', stopErr);
       const tripIds = stopTripIds(stopRows);
       let tripRows: BoardTripRow[] = [];
@@ -314,7 +314,7 @@ export async function loadSoBoardMapsRest(
     const { data: crewRows, error: crewErr } = await chunkIn<BoardCrewRow>(dos.doIds, (batch, from, to) =>
       sb.from('delivery_order_crew')
         .select('do_id, driver_1_id, driver_2_id, helper_1_id, helper_2_id, driver_1_name, driver_1_ic, driver_1_contact, driver_2_name, helper_1_name, helper_2_name, lorry_plate')
-        .in('do_id', batch).order('do_id').range(from, to),
+        .in('do_id', batch).order('do_id').order('id').range(from, to),
     ); lap('dp-crew');
     noteDegradedRead('do_crew', crewErr);
     crew = foldCrew(crewRows);

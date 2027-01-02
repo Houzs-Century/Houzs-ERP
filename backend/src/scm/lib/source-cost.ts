@@ -25,7 +25,7 @@ export async function sourceUnitCostByItemId(
     (batch, from, to) => {
       let q = sb.from(table).select('id, unit_cost_sen').in('id', batch);
       if (companyId != null) q = q.eq('company_id', companyId);
-      return q.range(from, to);
+      return q.order('id').range(from, to);
     },
   );
   for (const r of (data ?? []) as Array<{ id: string; unit_cost_sen: number | null }>) {

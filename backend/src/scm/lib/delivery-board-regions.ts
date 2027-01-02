@@ -79,7 +79,7 @@ export async function loadRegionConfig(sb: any): Promise<RegionConfig> {
       sb.from('delivery_planning_regions')
         .select('id, code, name, sort_order, active')
         .order('sort_order', { ascending: true })
-        .order('code', { ascending: true })
+        .order('code', { ascending: true }).order('id')
         .range(from, to),
     );
     noteDegradedRead('delivery_planning_regions', error);
@@ -89,7 +89,7 @@ export async function loadRegionConfig(sb: any): Promise<RegionConfig> {
   if (regRows.some((r) => (r.code ?? '') !== '')) {
     try {
       const { data, error } = await paginateAll<StateRegionRow>((from, to) =>
-        sb.from('state_delivery_regions').select('state_key, country, region_id').range(from, to),
+        sb.from('state_delivery_regions').select('state_key, country, region_id').order('id').range(from, to),
       );
       noteDegradedRead('state_delivery_regions', error);
       mapRows = data ?? [];

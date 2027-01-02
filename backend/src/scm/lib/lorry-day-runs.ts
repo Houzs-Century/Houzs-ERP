@@ -167,7 +167,7 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
   fail('trips', tErr);
   const tripById = new Map(((tripRows ?? []) as Array<Record<string, unknown>>).map((t) => [String(t.id), t]));
   const stopRows = await need('stopRows', chunkIn<{ trip_id: string; do_id: string | null; stop_no: number | null }>([...tripById.keys()], (b, from, to) =>
-      sb.from('trip_stops').select('trip_id, do_id, stop_no').in('trip_id', b).order('trip_id').range(from, to)));
+      sb.from('trip_stops').select('trip_id, do_id, stop_no').in('trip_id', b).order('trip_id').order('id').range(from, to)));
 
   const tripDoIds = [...new Set(stopRows.map((s) => s.do_id).filter((x): x is string => !!x))];
   const tripDos = await need('tripDos', chunkIn<{ id: string; so_doc_no: string | null }>(tripDoIds, (b, from, to) => sb.from('delivery_orders').select('id, so_doc_no').in('id', b).order('id').range(from, to)));
@@ -192,10 +192,10 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
   for (const d of allDos) latestDo.set(d.so_doc_no, d);
   const dueDos = dosDueOn(allDos, candidates, dueDocs, date);
   const latestIds = [...new Set([...latestDo.values(), ...dueDos].map((d) => d.id))];
-  const crewRows = await need('crewRows', chunkIn<{ do_id: string; lorry_plate: string | null }>(latestIds, (b, from, to) => sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', b).order('do_id').range(from, to)));
+  const crewRows = await need('crewRows', chunkIn<{ do_id: string; lorry_plate: string | null }>(latestIds, (b, from, to) => sb.from('delivery_order_crew').select('do_id, lorry_plate').in('do_id', b).order('do_id').order('id').range(from, to)));
   const crewPlate = new Map(crewRows.map((c) => [c.do_id, c.lorry_plate]));
   const allDoIds = allDos.map((d) => d.id);
-  const anyStops = await need('anyStops', chunkIn<{ do_id: string; trip_id: string }>(allDoIds, (b, from, to) => sb.from('trip_stops').select('do_id, trip_id').in('do_id', b).order('do_id').range(from, to)));
+  const anyStops = await need('anyStops', chunkIn<{ do_id: string; trip_id: string }>(allDoIds, (b, from, to) => sb.from('trip_stops').select('do_id, trip_id').in('do_id', b).order('do_id').order('id').range(from, to)));
   const anyTripIds = [...new Set(anyStops.map((s) => s.trip_id))];
   const anyTrips = await need('anyTrips', chunkIn<{ id: string; status: string | null }>(anyTripIds, (b, from, to) => sb.from('trips').select('id, status').in('id', b).order('id').range(from, to)));
   const liveTrip = new Set(anyTrips.filter((t) => String(t.status ?? '').toUpperCase() !== 'CANCELLED').map((t) => t.id));
@@ -203,7 +203,7 @@ export async function loadDayRuns(sb: SupabaseClient, env: Env, date: string): P
   const doById = new Map(allDos.map((d) => [d.id, d]));
 
   const itemRows = await need('itemRows', chunkIn<{ doc_no: string; warehouse_id: string | null }>(docNos, (b, from, to) =>
-    sb.from('mfg_sales_order_items').select('doc_no, warehouse_id').in('doc_no', b).order('doc_no').range(from, to)));
+    sb.from('mfg_sales_order_items').select('doc_no, warehouse_id').in('doc_no', b).order('doc_no').order('id').range(from, to)));
   const whByDoc = new Map<string, string>();
   for (const it of itemRows) if (it.warehouse_id && !whByDoc.has(it.doc_no)) whByDoc.set(it.doc_no, it.warehouse_id);
   const addrByDoc = new Map<string, string>();

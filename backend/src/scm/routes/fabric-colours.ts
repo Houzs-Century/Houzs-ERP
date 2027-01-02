@@ -18,6 +18,7 @@
 //   the existing full-list callers (mobile SO, scan matching) keep working.
 // ----------------------------------------------------------------------------
 
+import { readAll } from "../lib/paginate-all";
 import { Hono } from "hono";
 import { supabaseAuth } from "../middleware/auth";
 import { activeCompanyId, scopeToCompany } from "../lib/companyScope";
@@ -211,11 +212,12 @@ fabricColours.get("/", async (c) => {
   {
     let trk = supabase.from("fabric_trackings").select("fabric_code, fabric_description, is_active, sofa_price_tier, pos_sofa_price_tier, pos_bedframe_price_tier");
     trk = scopeToCompany(trk, c);
-    const { data: trkRows, error: trkErr } = await trk;
+    trk = trk.order("id");
+    const { data: trkRows, error: trkErr } = await readAll((from, to) => trk.range(from, to));
     if (!trkErr) {
       retiredCodes = retiredByCode(trkRows ?? [], "fabric_code", "is_active");
       cardNames = cardNameByCode(trkRows ?? []);
-      if (await posOwnsSellingCombos(supabase, c)) levels = fabricPriceLevelsOf(trkRows, []);
+      if (await posOwnsSellingCombos(supabase, c)) levels = fabricPriceLevelsOf(trkRows ?? [], []);
     }
   }
 

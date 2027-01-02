@@ -90,7 +90,7 @@ describePg('a customer return is one transaction: create IN, cancel flip + drain
         created_at timestamptz NOT NULL DEFAULT clock_timestamp()
       )`;
     await sql`CREATE TABLE scm.test_fifo_lots (item_code text)`;
-    await sql`CREATE TABLE scm.mfg_products (code text, category text, company_id bigint)`;
+    await sql`CREATE TABLE scm.mfg_products (id bigserial PRIMARY KEY, code text, category text, company_id bigint)`;
     await sql`CREATE TABLE scm.inventory_balances (warehouse_id text, item_code text, variant_key text, qty numeric, company_id bigint)`;
     await sql`CREATE TABLE scm.inventory_lot_consumptions (source_doc_type text, source_doc_id text, lot_id text, item_code text, variant_key text, qty_consumed numeric)`;
     await sql.unsafe(`

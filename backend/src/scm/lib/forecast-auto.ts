@@ -36,7 +36,7 @@ type TypedIncome = Record<string, Partial<Record<'sales' | 'service', number>>>;
 async function typedPerformanceIncome(sb: Sb, companyId: number): Promise<Read<{ byMonth: TypedIncome }>> {
   const { data, error } = await paginateAll<{ month: string; line: string; amount_sen: number | string | null }>((f, t) =>
     sb.from('acc_forecast_performance').select('month, line, amount_sen').eq('company_id', companyId).eq('department', SELLING_AT_FAIRS)
-      .in('line', [...TYPED_INCOME.keys()]).order('month').order('line').range(f, t));
+      .in('line', [...TYPED_INCOME.keys()]).order('month').order('line').order('department').range(f, t));
   if (error) return { ok: false, reason: `the Performance view's typed figures: ${error.message}` };
   const byMonth: TypedIncome = {};
   for (const r of data ?? []) {

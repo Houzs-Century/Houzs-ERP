@@ -105,9 +105,9 @@ describePg('moving a receipt to another bank is one transaction', () => {
         line_no integer, account_code text NOT NULL, debit_sen bigint NOT NULL DEFAULT 0, credit_sen bigint NOT NULL DEFAULT 0,
         party_type text, party_code text, party_name text, notes text, project_id bigint
       );
-      CREATE TABLE scm.acc_official_receipts (company_id integer, status text, payment_source text, payment_id text, channel_account_code text);
-      CREATE TABLE scm.acc_bank_statement_matches (company_id integer, je_no text);
-      CREATE TABLE scm.acc_bank_month_locks (company_id integer, account_code text, period_month date, released_at timestamptz);
+      CREATE TABLE scm.acc_official_receipts (id bigserial PRIMARY KEY, company_id integer, status text, payment_source text, payment_id text, channel_account_code text);
+      CREATE TABLE scm.acc_bank_statement_matches (id bigserial PRIMARY KEY, company_id integer, je_no text);
+      CREATE TABLE scm.acc_bank_month_locks (id bigserial PRIMARY KEY, company_id integer, account_code text, period_month date, released_at timestamptz);
       CREATE TABLE scm.acc_money_at_company (
         id bigint, company_id integer, other_company_id integer, payment_source text, payment_id text, doc_no text, kind text,
         gross_sen bigint, charge_sen bigint, from_account_code text, link_account_code text, other_line_id bigint, je_no text,

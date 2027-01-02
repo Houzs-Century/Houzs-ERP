@@ -48,7 +48,7 @@ const placeOut = (r: Row) => ({ id: String(r.id), name: String(r.name ?? ''), zo
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadPlaces(c: any): Promise<{ ok: true; places: PlaceSpec[] } | { ok: false; reason: string }> {
   const { data, error } = await paginateAll<Row>((lo, hi) =>
-    scopeToCompany(pg(c.get('supabase')).from('delivery_places').select(PLACE_COLS), c).order('name', { ascending: true }).range(lo, hi),
+    scopeToCompany(pg(c.get('supabase')).from('delivery_places').select(PLACE_COLS), c).order('name', { ascending: true }).order('id').range(lo, hi),
   );
   if (error) return { ok: false, reason: error.message };
   return { ok: true, places: (data ?? []).map(placeOut).map(({ name, zone }) => ({ name, zone })) };
@@ -57,7 +57,7 @@ export async function loadPlaces(c: any): Promise<{ ok: true; places: PlaceSpec[
 /** A company's places, for a read with no request scope (the 3PL invoice pricing). */
 export async function loadPlacesFor(sb: unknown, companyId: number): Promise<{ ok: true; places: PlaceSpec[] } | { ok: false; reason: string }> {
   const { data, error } = await paginateAll<Row>((lo, hi) =>
-    scopeToCompanyId(pg(sb).from('delivery_places').select(PLACE_COLS), companyId).order('name', { ascending: true }).range(lo, hi),
+    scopeToCompanyId(pg(sb).from('delivery_places').select(PLACE_COLS), companyId).order('name', { ascending: true }).order('id').range(lo, hi),
   );
   if (error) return { ok: false, reason: error.message };
   return { ok: true, places: (data ?? []).map(placeOut).map(({ name, zone }) => ({ name, zone })) };
@@ -84,12 +84,12 @@ export async function placeRefusal(c: any, names: readonly string[]) {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function townsOnCards(c: any): Promise<{ ok: true; byTown: Map<string, string[]> } | { ok: false; reason: string }> {
   const sb = pg(c.get('supabase'));
-  const cards = await paginateAll<Row>((lo, hi) => scopeToCompany(sb.from('delivery_rate_cards').select('id, name'), c).range(lo, hi));
+  const cards = await paginateAll<Row>((lo, hi) => scopeToCompany(sb.from('delivery_rate_cards').select('id, name'), c).order('created_at').order('id').range(lo, hi));
   if (cards.error) return { ok: false, reason: cards.error.message };
-  const areas = await paginateAll<Row>((lo, hi) => scopeToCompany(sb.from('delivery_rate_areas').select('card_id, towns'), c).range(lo, hi));
+  const areas = await paginateAll<Row>((lo, hi) => scopeToCompany(sb.from('delivery_rate_areas').select('card_id, towns'), c).order('created_at').order('id').range(lo, hi));
   if (areas.error) return { ok: false, reason: areas.error.message };
   const rules = await paginateAll<Row>((lo, hi) =>
-    scopeToCompany(sb.from('delivery_rate_rules').select('card_id, zone, rule_type'), c).in('rule_type', ['OUTSTATION', 'OUTSTATION_TRIP']).range(lo, hi),
+    scopeToCompany(sb.from('delivery_rate_rules').select('card_id, zone, rule_type'), c).in('rule_type', ['OUTSTATION', 'OUTSTATION_TRIP']).order('created_at').order('id').range(lo, hi),
   );
   if (rules.error) return { ok: false, reason: rules.error.message };
   const cardName = new Map((cards.data ?? []).map((r) => [String(r.id), String(r.name ?? '')]));
@@ -107,7 +107,7 @@ async function townsOnCards(c: any): Promise<{ ok: true; byTown: Map<string, str
 
 deliveryPlaces.get('/', async (c) => {
   const { data, error } = await paginateAll<Row>((lo, hi) =>
-    scopeToCompany(pg(c.get('supabase')).from('delivery_places').select(PLACE_COLS), c).order('name', { ascending: true }).range(lo, hi),
+    scopeToCompany(pg(c.get('supabase')).from('delivery_places').select(PLACE_COLS), c).order('name', { ascending: true }).order('id').range(lo, hi),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
   const towns = await townsOnCards(c);

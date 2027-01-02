@@ -186,12 +186,14 @@ type PlainInReader<Row> = {
   from(table: string): {
     select(cols: string): {
       in(col: string, vals: string[]): {
-        order(col: string, opts: { ascending: boolean }): {
-          range(from: number, to: number): PromiseLike<{ data: Row[] | null; error: { message: string; code?: string } | null }>;
-        };
+        order(col: string, opts: { ascending: boolean }): OrderedReader<Row>;
       };
     };
   };
+};
+type OrderedReader<Row> = {
+  order(col: string, opts: { ascending: boolean }): OrderedReader<Row>;
+  range(from: number, to: number): PromiseLike<{ data: Row[] | null; error: { message: string; code?: string } | null }>;
 };
 
 export type PoGrnRef = { id: string; grnNumber: string; receivedAt: string | null };
@@ -281,7 +283,7 @@ export async function stampPoListGrns<R extends { id: string }>(
             .from('grn_items')
             .select('purchase_order_item_id, grn_id')
             .in('purchase_order_item_id', batch)
-            .order('grn_id', { ascending: true })
+            .order('grn_id', { ascending: true }).order('id', { ascending: true })
             .range(from, to))
       : { data: [] as GrnItemRow[], error: null };
     if (giErr) return { error: giErr.message, rows: [] };

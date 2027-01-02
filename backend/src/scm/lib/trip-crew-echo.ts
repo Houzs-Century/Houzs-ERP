@@ -68,7 +68,7 @@ export async function echoAssrCrew(sb: Sb, rows: AssrCrewRow[], legIdByKey?: Map
   const caseIds = [...new Set(rows.map((o) => o.assr_id).filter((x): x is number => x != null))];
   if (!caseIds.length) return;
   const { data: stops, error: stopsErr } = await chunkIn<{ assr_case_id: number; stop_type: string; trip_id: string; assr_leg_id: number | null }, number>(caseIds,
-    (batch, from, to) => sb.from('trip_stops').select('assr_case_id, stop_type, trip_id, assr_leg_id').in('assr_case_id', batch).order('assr_case_id').range(from, to));
+    (batch, from, to) => sb.from('trip_stops').select('assr_case_id, stop_type, trip_id, assr_leg_id').in('assr_case_id', batch).order('assr_case_id').order('id').range(from, to));
   if (stopsErr) throw new Error(stopsErr.message);
   if (!stops.length) return;
   const tripIds = [...new Set(stops.map((s) => s.trip_id).filter(Boolean))];

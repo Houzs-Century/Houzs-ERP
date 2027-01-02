@@ -30,12 +30,12 @@ function stubSb(tables: { trip_stops?: Row[]; dp_orders?: Row[]; lorries?: { pla
             return { data: tables.lorries ?? null };
           },
         }),
-        like: async () => {
+        like: () => ({ order: () => ({ range: async () => {
           if (opts.throwOn === t) throw new Error(`cannot read ${t}`);
           // The REAL PostgREST shape on failure: a RESOLVED { data:null, error }, not a throw.
           if (opts.errorOn === t) return { data: null, error: { message: `cannot read ${t}` } };
           return { data: (tables as Record<string, Row[] | undefined>)[t] ?? [] };
-        },
+        } }) }),
       }),
     }),
   } as unknown as Parameters<typeof mintNextDpNo>[0];

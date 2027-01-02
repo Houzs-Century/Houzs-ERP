@@ -1481,9 +1481,9 @@ export async function doLineDownstream(
 
   const [siLinesRes, drLinesRes] = await Promise.all([
     chunkIn<{ do_item_id: string | null; qty: number; sales_invoice_id: string }>(ids, (batch, from, to) =>
-      sb.from('sales_invoice_items').select('do_item_id, qty, sales_invoice_id').in('do_item_id', batch).range(from, to)),
+      sb.from('sales_invoice_items').select('do_item_id, qty, sales_invoice_id').in('do_item_id', batch).order('created_at').order('id').range(from, to)),
     chunkIn<{ do_item_id: string | null; qty_returned: number; delivery_return_id: string }>(ids, (batch, from, to) =>
-      sb.from('delivery_return_items').select('do_item_id, qty_returned, delivery_return_id').in('do_item_id', batch).range(from, to)),
+      sb.from('delivery_return_items').select('do_item_id, qty_returned, delivery_return_id').in('do_item_id', batch).order('created_at').order('id').range(from, to)),
   ]);
   const siLines = siLinesRes.data;
   const drLines = drLinesRes.data;

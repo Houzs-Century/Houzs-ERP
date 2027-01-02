@@ -182,7 +182,7 @@ export async function doLineConsumed(
       doItemIds, (batch, from, to) => sb
         .from('sales_invoice_items')
         .select('do_item_id, qty, sales_invoice_id')
-        .in('do_item_id', batch)
+        .in('do_item_id', batch).order('created_at').order('id')
         .range(from, to));
     if (siErr) return { ok: false, reason: `sales_invoice_items: ${siErr.message}` };
     const siRows = siLines;
@@ -213,7 +213,7 @@ export async function doLineConsumed(
       doItemIds, (batch, from, to) => sb
         .from('delivery_return_items')
         .select('do_item_id, qty_returned, delivery_return_id')
-        .in('do_item_id', batch)
+        .in('do_item_id', batch).order('created_at').order('id')
         .range(from, to));
     if (drErr) return { ok: false, reason: `delivery_return_items: ${drErr.message}` };
     const drRows = drLines;
@@ -345,7 +345,7 @@ export async function doLineRemaining(
     )
     .in('delivery_order_id', batch)
     .order('line_no', { ascending: true, nullsFirst: false })
-    .order('created_at')
+    .order('created_at').order('id')
     .range(from, to));
   if (lineErr) return { ok: false, reason: `delivery_order_items: ${lineErr.message}` };
   const lines = (doLines ?? []) as Array<Record<string, unknown> & {
@@ -508,7 +508,7 @@ export async function resolveCandidateDoIds(
          would have accepted, which is the direction that was wrong. */
       .not('status', 'in', basis === 'invoiceable' ? DO_NOT_INVOICEABLE_IN_LIST : DO_NOT_DELIVERED_IN_LIST);
     if (companyId != null) q = q.eq('company_id', companyId);
-    return q.order('do_date', { ascending: false }).range(from, to);
+    return q.order('do_date', { ascending: false }).order('id').range(from, to);
   });
   if (error) return { ok: false, reason: `delivery_orders: ${error.message}` };
   return { ok: true, doIds: ((dos ?? []) as Array<{ id: string }>).map((d) => d.id).filter(Boolean) };

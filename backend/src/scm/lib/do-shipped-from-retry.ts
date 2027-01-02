@@ -41,7 +41,7 @@ export async function listDosWithOpenLines(sb: any, companyId: number, since: st
       .eq('d.company_id', companyId)
       .gte('d.created_at', since)
       .order('delivery_order_id')
-      .range(page * PAGE, page * PAGE + PAGE - 1);
+      .order('id').range(page * PAGE, page * PAGE + PAGE - 1);
     if (error) throw new Error(`delivery_order_items: ${error.message}`);
     const rows = (data ?? []) as Array<{ delivery_order_id: string; item_code: string | null; item_group: string | null }>;
     for (const r of rows) {

@@ -40,7 +40,7 @@ import {
   postBatchReceipt, loadBatchReceipts, undoBatchReceipt, unconfirmSettlementRow, clearOrphanBatch, findPaymentsForRow,
 } from '../../acc/settlement';
 import { rematchOpenLines } from '../../acc/settlement-rematch';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll, readAll } from '../lib/paginate-all';
 import { resolveRoles } from '../../acc/rules';
 import { loadLineMonth, loadLiveMonthLock } from '../../acc/bank';
 import { lockedRefusal } from '../../acc/bank-lock';
@@ -838,9 +838,9 @@ export const settlementBatchDetail = guard(async (c) => {
       .select(BATCH_COLUMNS)
       .eq('id', batchId).eq('company_id', co.companyId).maybeSingle(),
     loadBatchReceipts(sb, co.companyId, batchId),
-    sb.from('acc_settlement_rows')
+    readAll((from, to) => sb.from('acc_settlement_rows')
       .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, confirmed_at, posted_je_no, notes, matched_with_row_id, not_this, channel, sold_by_company_id, sold_by_account_code, terminal_id, closed_by_bank_line_id')
-      .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no'),
+      .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no').order('id').range(from, to)),
   ]);
   const { data: batch, error: bErr } = batchRes;
   if (bErr) return c.json({ error: 'load_failed', reason: bErr.message }, 500);
@@ -1157,9 +1157,9 @@ export const settlementConfirmMatched = guard(async (c) => {
   if (!batchRaw) return c.json({ error: 'not_found' }, 404);
   const b = batchRaw as { acquirer_code: string; period_from: string; period_to: string };
 
-  const { data: rowsRaw, error } = await sb.from('acc_settlement_rows')
+  const { data: rowsRaw, error } = await readAll((from, to) => sb.from('acc_settlement_rows')
     .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, confirmed_at, not_this')
-    .eq('batch_id', batchId).eq('company_id', co.companyId);
+    .eq('batch_id', batchId).eq('company_id', co.companyId).order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const stored = (rowsRaw ?? []) as StoredRow[];
   const pending = stored.filter((r) => r.bucket === 'MATCHED' && !r.confirmed_at);
@@ -1728,9 +1728,9 @@ export const settlementExport = guard(async (c) => {
   if (!Number.isInteger(batchId)) return c.json({ error: 'bad_id' }, 400);
   const sb = c.get('supabase');
   const [rowsRes, batchRes] = await Promise.all([
-    sb.from('acc_settlement_rows')
+    readAll((from, to) => sb.from('acc_settlement_rows')
       .select('id, line_no, txn_date, ref, gross_sen, fee_sen, net_sen, bucket, match_reason, posted_je_no, notes')
-      .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no'),
+      .eq('batch_id', batchId).eq('company_id', co.companyId).order('line_no').order('id').range(from, to)),
     sb.from('acc_settlement_batches').select('adjustment_sen').eq('id', batchId).eq('company_id', co.companyId).maybeSingle(),
   ]);
   const { data, error } = rowsRes;

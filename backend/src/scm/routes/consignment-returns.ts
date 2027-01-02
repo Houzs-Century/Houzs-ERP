@@ -421,7 +421,7 @@ consignmentReturns.get('/', async (c) => {
     if (qText) { const s = escapeForOr(qText); if (s) mq = mq.or(`return_number.ilike.%${s}%,debtor_name.ilike.%${s}%`); }
     mq = scopeToCompany(mq, c);
     mq = applyListConditions(mq, conds);
-    return mq.range(mfrom, mto);
+    return mq.order('id').range(mfrom, mto);
   });
   if (moneyRes.error) return c.json({ error: 'load_failed', reason: moneyRes.error.message }, 500);
   let revenueSen = 0, costSen = 0, marginSen = 0;
@@ -465,7 +465,7 @@ consignmentReturns.get('/returnable-note-lines', async (c) => {
     .from('consignment_delivery_order_items')
     .select('id, consignment_delivery_order_id, item_code, item_group, description, description2, uom, qty, unit_price_sen, discount_sen, unit_cost_sen, variants')
     .in('consignment_delivery_order_id', batch)
-    .range(from, to));
+    .order('id').range(from, to));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const itemList = (items ?? []) as Array<Record<string, unknown>>;
   if (itemList.length === 0) return c.json({ lines: [] });
@@ -479,11 +479,12 @@ consignmentReturns.get('/returnable-note-lines', async (c) => {
     .range(from, to));
   if (relErr) return c.json({ error: 'load_failed', reason: relErr.message }, 500);
   const liveReturnIds = new Set(((relRows ?? []) as Array<{ id: string }>).map((r) => r.id));
-  const { data: retItems } = await chunkIn<{ consignment_delivery_return_id: string; consignment_do_item_id: string | null; qty_returned: number }>(itemIds, (batch, from, to) => sb
+  const { data: retItems, error: retItemsErr } = await chunkIn<{ consignment_delivery_return_id: string; consignment_do_item_id: string | null; qty_returned: number }>(itemIds, (batch, from, to) => sb
     .from('consignment_delivery_return_items')
     .select('consignment_delivery_return_id, consignment_do_item_id, qty_returned')
     .in('consignment_do_item_id', batch)
-    .range(from, to));
+    .order('id').range(from, to));
+  if (retItemsErr) return c.json({ error: 'load_failed', reason: retItemsErr.message }, 500);
   const returnedByItem = new Map<string, number>();
   for (const r of ((retItems ?? []) as Array<{ consignment_delivery_return_id: string; consignment_do_item_id: string | null; qty_returned: number }>)) {
     if (!r.consignment_do_item_id || !liveReturnIds.has(r.consignment_delivery_return_id)) continue;
@@ -661,7 +662,7 @@ async function checkCrOverRemaining(
     .from('consignment_delivery_return_items')
     .select('id, consignment_delivery_return_id, consignment_do_item_id, qty_returned')
     .in('consignment_do_item_id', batch)
-    .range(from, to));
+    .order('id').range(from, to));
   if (retErr) return OVER_REMAINING_UNPROVEN;
   const returnedById = new Map<string, number>();
   for (const r of ((retRows ?? []) as Array<{

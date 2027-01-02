@@ -15,6 +15,7 @@
 // ----------------------------------------------------------------------------
 
 import { md5 as md5Bytes } from '../../acc/settlement-pdf';
+import { keepTrackers, type SeenTracker } from '../../services/gpsWatch';
 import type { Env } from '../../types';
 import { normalizePlate } from './plate-normalize';
 import { storeFixes, type VelocityFix } from './velocity-poll';
@@ -74,6 +75,20 @@ export function parseTrack(
   return { fixes, noPlate };
 }
 
+const ITRACK_NEVER_ONLINE = 1;
+const ITRACK_STATE: Record<number, SeenTracker['state']> = { 3: 'ended', 4: 'offline', 5: 'ended' };
+
+/** PURE. Each tracker iTrack lists, with iTrack's own state for it (datastatus 1 never online, 2 OK, 3 expired, 4 offline, 5 blocked). */
+export function trackerStates(plateByImei: Map<string, string>, records: RawTrack[]): SeenTracker[] {
+  const statusByImei = new Map(records.map((r) => [String(r.imei ?? ''), num(r.datastatus)]));
+  return [...plateByImei].flatMap(([imei, name]) => {
+    const plate = normalizePlate(name);
+    const status = statusByImei.get(imei) ?? null;
+    if (!plate || status === ITRACK_NEVER_ONLINE) return [];
+    return [{ plate, state: (status === null ? undefined : ITRACK_STATE[status]) ?? 'ok' }];
+  });
+}
+
 async function call<T>(path: string, query: Record<string, string>): Promise<T> {
   const res = await fetch(`${BASE}${path}?${new URLSearchParams(query)}`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`itrack ${path} -> HTTP ${res.status}`);
@@ -104,19 +119,23 @@ export async function pollItrack(env: Env): Promise<{ skipped?: true; devices?: 
 
   const fixes: VelocityFix[] = [];
   const noPlate: string[] = [];
+  const records: RawTrack[] = [];
+  let plateByImei = new Map<string, string>();
   try {
     const list = await call<{ record?: RawDevice[] }>('/api/device/list', { access_token });
-    const plateByImei = new Map((list.record ?? []).map((d) => [String(d.imei ?? ''), devicePlate(d)]));
+    plateByImei = new Map((list.record ?? []).map((d) => [String(d.imei ?? ''), devicePlate(d)]));
     const imeis = [...plateByImei.keys()].filter(Boolean);
     for (let i = 0; i < imeis.length; i += 100) {
       const track = await call<{ record?: RawTrack[] }>('/api/track', { access_token, imeis: imeis.slice(i, i + 100).join(',') });
       const r = parseTrack(track, plateByImei);
       fixes.push(...r.fixes);
       noPlate.push(...r.noPlate);
+      records.push(...(track.record ?? []));
     }
   } catch (e) {
     await env.SESSION_CACHE?.delete(TOKEN_KEY);
     throw e;
   }
+  await keepTrackers(env, 'itrack', trackerStates(plateByImei, records), Date.now());
   return { ...(await storeFixes(env, fixes)), noPlate };
 }

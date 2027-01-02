@@ -104,7 +104,7 @@ mfgSalesOrdersListEnrichment.get('/list-mrp-enrichment', async (c) => {
         .in('doc_no', batch)
         .eq('cancelled', false);
       if (companyId != null) q = q.eq('company_id', companyId);
-      return q.order('doc_no').range(from, to);
+      return q.order('doc_no').order('id').range(from, to);
     });
     if (error) return c.json({ error: 'enrichment_failed', reason: error.message }, 500);
     for (const r of data) {

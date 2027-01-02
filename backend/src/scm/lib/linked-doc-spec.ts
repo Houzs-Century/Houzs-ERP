@@ -312,7 +312,7 @@ export async function linkedPoLinesOfSoLines(
 
   const slices = await chunkIn<{ purchase_order_item_id: string; so_item_id: string | null }>(soItemIds, (batch, from, to) =>
     scopeToCompanyId(sb.from('purchase_order_item_allocations').select('purchase_order_item_id, so_item_id').in('so_item_id', batch), companyId)
-      .order('purchase_order_item_id', { ascending: true }).range(from, to));
+      .order('purchase_order_item_id', { ascending: true }).order('id').range(from, to));
   if (slices.error) return { ok: false, reason: `purchase_order_item_allocations: ${slices.error.message}` };
 
   const pairs = new Map<string, { soItemId: string; poItemId: string; link: 'direct' | 'allocation' }>();
@@ -349,7 +349,7 @@ export async function linkedPoLinesOfSoLines(
   if (receivedItemIds.length > 0) {
     const gl = await chunkIn<{ grn_id: string | null; purchase_order_item_id: string | null }>(receivedItemIds, (batch, from, to) =>
       scopeToCompanyId(sb.from('grn_items').select('grn_id, purchase_order_item_id').in('purchase_order_item_id', batch), companyId)
-        .order('grn_id', { ascending: true }).range(from, to));
+        .order('grn_id', { ascending: true }).order('id').range(from, to));
     if (gl.error) return { ok: false, reason: `grn_items: ${gl.error.message}` };
     const grnIds = [...new Set(gl.data.map((g) => g.grn_id).filter((x): x is string => Boolean(x)))];
     const grns = await chunkIn<{ id: string; grn_number: string | null; status: string | null }>(grnIds, (batch, from, to) =>

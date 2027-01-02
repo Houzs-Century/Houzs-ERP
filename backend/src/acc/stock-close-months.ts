@@ -45,7 +45,7 @@ export async function closedStockMonths(sb: any, companyId: number): Promise<{ o
   const ids = active.map(([, m]) => String(m.close.active!.id));
   const lines = await chunkIn<Row>(ids, (batch, lo, hi) => sb.from('journal_entry_lines')
     .select('journal_entry_id, account_code, debit_sen')
-    .eq('company_id', companyId).in('journal_entry_id', batch).order('journal_entry_id').range(lo, hi));
+    .eq('company_id', companyId).in('journal_entry_id', batch).order('journal_entry_id').order('id').range(lo, hi));
   if (lines.error) return { ok: false, reason: `stock lines: ${lines.error.message}` };
 
   const roles = await resolveRoles(sb, companyId);

@@ -475,7 +475,7 @@ consignmentNotes.get('/', async (c) => {
   if (rows.length > 0) {
     const ids = rows.map((r) => r.id);
     const { data: crRes } = await chunkIn<{ consignment_do_id: string | null }>(ids, (batch, from, to) => sb.from('consignment_delivery_returns')
-      .select('consignment_do_id').in('consignment_do_id', batch).neq('status', 'CANCELLED').range(from, to));
+      .select('consignment_do_id').in('consignment_do_id', batch).neq('status', 'CANCELLED').order('id').range(from, to));
     for (const r of ((crRes ?? []) as Array<{ consignment_do_id: string | null }>)) {
       if (r.consignment_do_id) childIds.add(r.consignment_do_id);
     }
@@ -500,7 +500,7 @@ consignmentNotes.get('/deliverable-order-lines', async (c) => {
     .from('consignment_sales_orders')
     .select('doc_no, debtor_code, debtor_name'), c)
     .order('so_date', { ascending: false })
-    .range(from, to));
+    .order('doc_no').range(from, to));
   if (oErr) return c.json({ error: 'load_failed', reason: oErr.message }, 500);
   const orderList = (orders ?? []) as Array<{ doc_no: string; debtor_code: string | null; debtor_name: string | null }>;
   if (orderList.length === 0) return c.json({ lines: [] });
@@ -511,7 +511,7 @@ consignmentNotes.get('/deliverable-order-lines', async (c) => {
     .from('consignment_sales_order_items')
     .select('id, doc_no, item_code, item_group, description, description2, uom, qty, unit_price_sen, discount_sen, unit_cost_sen, variants, cancelled')
     .in('doc_no', batch)
-    .range(from, to));
+    .order('id').range(from, to));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const itemList = (items ?? []).filter((it: Record<string, unknown>) => !it.cancelled) as Array<Record<string, unknown>>;
   if (itemList.length === 0) return c.json({ lines: [] });
@@ -525,11 +525,12 @@ consignmentNotes.get('/deliverable-order-lines', async (c) => {
     .range(from, to));
   if (noteErr) return c.json({ error: 'load_failed', reason: noteErr.message }, 500);
   const liveNoteIds = new Set(((noteRows ?? []) as Array<{ id: string }>).map((r) => r.id));
-  const { data: noteItems } = await chunkIn<{ consignment_delivery_order_id: string; consignment_so_item_id: string | null; qty: number }>(itemIds, (batch, from, to) => sb
+  const { data: noteItems, error: noteItemsErr } = await chunkIn<{ consignment_delivery_order_id: string; consignment_so_item_id: string | null; qty: number }>(itemIds, (batch, from, to) => sb
     .from('consignment_delivery_order_items')
     .select('consignment_delivery_order_id, consignment_so_item_id, qty')
     .in('consignment_so_item_id', batch)
-    .range(from, to));
+    .order('id').range(from, to));
+  if (noteItemsErr) return c.json({ error: 'load_failed', reason: noteItemsErr.message }, 500);
   const deliveredByItem = new Map<string, number>();
   for (const r of ((noteItems ?? []) as Array<{ consignment_delivery_order_id: string; consignment_so_item_id: string | null; qty: number }>)) {
     if (!r.consignment_so_item_id || !liveNoteIds.has(r.consignment_delivery_order_id)) continue;

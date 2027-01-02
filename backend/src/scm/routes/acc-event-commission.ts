@@ -143,11 +143,11 @@ async function liveReport(c: any, companyId: number, from: string, to: string, b
 
   const [payIn, chIn, cancelIn] = await Promise.all([
     paginateAll<{ so_doc_no: string }>((lo, hi) =>
-      scopeToCompanyId(sb.from('mfg_sales_order_payments').select('so_doc_no').gte('paid_at', from).lte('paid_at', to), companyId).order('so_doc_no').range(lo, hi)),
+      scopeToCompanyId(sb.from('mfg_sales_order_payments').select('so_doc_no').gte('paid_at', from).lte('paid_at', to), companyId).order('so_doc_no').order('id').range(lo, hi)),
     paginateAll<{ so_doc_no: string }>((lo, hi) =>
-      scopeToCompanyId(sb.from('so_total_changes').select('so_doc_no').gte('changed_at', fromTs).lte('changed_at', toTs), companyId).order('so_doc_no').range(lo, hi)),
+      scopeToCompanyId(sb.from('so_total_changes').select('so_doc_no').gte('changed_at', fromTs).lte('changed_at', toTs), companyId).order('so_doc_no').order('id').range(lo, hi)),
     paginateAll<{ doc_no: string }>((lo, hi) =>
-      sb.from('mfg_so_status_changes').select('doc_no').eq('to_status', 'CANCELLED').gte('created_at', fromTs).lte('created_at', toTs).order('doc_no').range(lo, hi)),
+      sb.from('mfg_so_status_changes').select('doc_no').eq('to_status', 'CANCELLED').gte('created_at', fromTs).lte('created_at', toTs).order('doc_no').order('id').range(lo, hi)),
   ]);
   if (payIn.error || chIn.error || cancelIn.error) {
     return fail(c, 'payments and changes', (payIn.error ?? chIn.error ?? cancelIn.error)!.message);
@@ -198,13 +198,13 @@ async function liveReport(c: any, companyId: number, from: string, to: string, b
   const staffIds = [...new Set(sos.map((s) => s.salesperson_id).filter((v): v is string => !!v))];
   const [pays, chs, cancels, staff] = await Promise.all([
     chunkIn<{ so_doc_no: string; paid_at: string; amount_sen: number }, string>(docs, (batch, lo, hi) =>
-      scopeToCompanyId(sb.from('mfg_sales_order_payments').select('so_doc_no, paid_at, amount_sen').in('so_doc_no', batch), companyId).order('so_doc_no').range(lo, hi)),
+      scopeToCompanyId(sb.from('mfg_sales_order_payments').select('so_doc_no, paid_at, amount_sen').in('so_doc_no', batch), companyId).order('so_doc_no').order('id').range(lo, hi)),
     chunkIn<Record<string, unknown>, string>(docs, (batch, lo, hi) =>
       scopeToCompanyId(sb.from('so_total_changes')
         .select('so_doc_no, changed_at, before_goods_sen, after_goods_sen, before_total_sen, after_total_sen, source, changed_by')
-        .in('so_doc_no', batch), companyId).order('changed_at').range(lo, hi)),
+        .in('so_doc_no', batch), companyId).order('changed_at').order('id').range(lo, hi)),
     chunkIn<{ doc_no: string; created_at: string }, string>(docs, (batch, lo, hi) =>
-      sb.from('mfg_so_status_changes').select('doc_no, created_at').eq('to_status', 'CANCELLED').in('doc_no', batch).order('created_at').range(lo, hi)),
+      sb.from('mfg_so_status_changes').select('doc_no, created_at').eq('to_status', 'CANCELLED').in('doc_no', batch).order('created_at').order('id').range(lo, hi)),
     chunkIn<{ id: string; name: string | null }, string>(staffIds, (batch, lo, hi) =>
       sb.from('staff').select('id, name').in('id', batch).order('id').range(lo, hi)),
   ]);
@@ -290,7 +290,7 @@ const markOf = (r: MarkRead): CommissionMark => ({
 });
 async function readMarks(sb: any, companyId: number): Promise<{ marks: CommissionMark[] } | { error: string }> {
   const res = await paginateAll<MarkRead>((lo, hi) =>
-    scopeToCompanyId(sb.from('event_commission_marks').select(MARK_COLS), companyId).order('marked_at').range(lo, hi));
+    scopeToCompanyId(sb.from('event_commission_marks').select(MARK_COLS), companyId).order('marked_at').order('id').range(lo, hi));
   if (res.error) return { error: res.error.message };
   return { marks: (res.data ?? []).map(markOf) };
 }
@@ -304,7 +304,7 @@ const lineOf = (r: LineRead): CommissionManualLine => ({
 });
 async function readLines(sb: any, companyId: number): Promise<{ lines: CommissionManualLine[] } | { error: string }> {
   const res = await paginateAll<LineRead>((lo, hi) =>
-    scopeToCompanyId(sb.from('event_commission_lines').select(LINE_COLS), companyId).order('added_at').range(lo, hi));
+    scopeToCompanyId(sb.from('event_commission_lines').select(LINE_COLS), companyId).order('added_at').order('id').range(lo, hi));
   if (res.error) return { error: res.error.message };
   return { lines: (res.data ?? []).map(lineOf) };
 }

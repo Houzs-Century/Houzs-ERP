@@ -73,7 +73,7 @@ savedLocations.get('/', async (c) => {
   const sb = c.get('supabase');
   const { data, error } = await paginateAll<Row>((from, to) =>
     scopeToCompany(sb.from('saved_locations').select(COLS), c)
-      .order('name', { ascending: true }).range(from, to),
+      .order('name', { ascending: true }).order('id').range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
   return c.json({ locations: (data ?? []).map(rowOut) });

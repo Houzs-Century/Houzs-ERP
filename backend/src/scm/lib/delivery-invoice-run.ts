@@ -11,7 +11,7 @@ import { absorbsOrderDeposit } from './si-order-deposit';
 import { companyCodeById } from './doc-no';
 import { docPrefixForCode } from './companyScope';
 import { mytDateOf } from './my-time';
-import { chunkIn } from './paginate-all';
+import { chunkIn, readAllIn } from './paginate-all';
 import { SCM_SYSTEM_STAFF_ID } from './staffCompanyScope';
 import { DO_ARRIVED_STATES, doCountsAsInvoiceable } from '../shared/do-shipped-states';
 
@@ -111,8 +111,8 @@ export async function runDeliveryInvoiceForOrder(
   if (dos.length === 0) return { ok: true, status: 'nothing_new' };
   const doIds = dos.map((d) => d.id);
 
-  const { data: doItems, error: doItemsErr } = await sb.from('delivery_order_items')
-    .select('id, delivery_order_id, so_item_id, qty').eq('company_id', p.companyId).in('delivery_order_id', doIds);
+  const { data: doItems, error: doItemsErr } = await readAllIn(doIds, (batch, from, to) => sb.from('delivery_order_items')
+    .select('id, delivery_order_id, so_item_id, qty').eq('company_id', p.companyId).in('delivery_order_id', batch).order('created_at').order('id').range(from, to));
   if (doItemsErr) return { ok: false, status: 'read_failed', reason: `delivery lines: ${doItemsErr.message}` };
   const doItemRows = (doItems ?? []) as Array<{ id: string; delivery_order_id: string; so_item_id: string | null; qty: number | null }>;
   const doLines: DoLineForInvoice[] = doItemRows.map((l) => ({ doId: l.delivery_order_id, soItemId: l.so_item_id, qty: Number(l.qty) || 0 }));
@@ -120,10 +120,10 @@ export async function runDeliveryInvoiceForOrder(
 
   const returnLines: ReturnLineForInvoice[] = [];
   if (doItemRows.length > 0) {
-    const { data: drItems, error: drErr } = await sb.from('delivery_return_items')
+    const { data: drItems, error: drErr } = await readAllIn(doItemRows.map((l) => l.id), (batch, from, to) => sb.from('delivery_return_items')
       .select('do_item_id, qty_returned, delivery_returns!inner(status)')
-      .eq('company_id', p.companyId).in('do_item_id', doItemRows.map((l) => l.id))
-      .neq('delivery_returns.status', 'CANCELLED');
+      .eq('company_id', p.companyId).in('do_item_id', batch)
+      .neq('delivery_returns.status', 'CANCELLED').order('created_at').order('id').range(from, to));
     if (drErr) return { ok: false, status: 'read_failed', reason: `returns: ${drErr.message}` };
     for (const r of (drItems ?? []) as Array<{ do_item_id: string | null; qty_returned: number | null }>) {
       if (!r.do_item_id) continue;
@@ -131,9 +131,9 @@ export async function runDeliveryInvoiceForOrder(
     }
   }
 
-  const { data: issueRows, error: issueErr } = await sb.from('delivery_issues')
+  const { data: issueRows, error: issueErr } = await readAllIn(doIds, (batch, from, to) => sb.from('delivery_issues')
     .select('delivery_order_id, holds_invoice, resolution, resolved_at')
-    .eq('company_id', p.companyId).in('delivery_order_id', doIds);
+    .eq('company_id', p.companyId).in('delivery_order_id', batch).order('id').range(from, to));
   if (issueErr) return { ok: false, status: 'read_failed', reason: `problem reports: ${issueErr.message}` };
   const issuesByDo = new Map<string, IssueRow[]>();
   for (const i of (issueRows ?? []) as IssueRow[]) {

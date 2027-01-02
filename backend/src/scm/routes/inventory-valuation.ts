@@ -32,7 +32,7 @@ export const inventoryValuationHandler = async (c: any): Promise<Response> => {
     const slice = codes.slice(i, i + 200);
     const { data, error } = await paginateAll((from, to) => pgrestIn(sb
       .from('mfg_products')
-      .select('code, name, category'), 'code', slice)
+      .select('code, name, category'), 'code', slice).order('id')
       .range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: (error as { message?: string }).message ?? String(error) }, 500);
     for (const p of (data ?? []) as Array<{ code: string; name: string | null; category: string | null }>) {

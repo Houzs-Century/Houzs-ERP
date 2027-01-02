@@ -91,7 +91,7 @@ export async function readMonthDos(sb: any, companyId: number, wholeFrom: string
 
   const [crew, items, charges, orders] = await Promise.all([
     chunkIn<Row>(doIds, (b, lo, hi) => sb.from('delivery_order_crew').select('do_id, lorry_id, lorry_plate')
-      .eq('company_id', companyId).in('do_id', b).order('do_id').range(lo, hi)),
+      .eq('company_id', companyId).in('do_id', b).order('do_id').order('id').range(lo, hi)),
     chunkIn<Row>(doIds, (b, lo, hi) => sb.from('delivery_order_items').select('id, delivery_order_id, line_total_sen')
       .eq('company_id', companyId).in('delivery_order_id', b).order('id').range(lo, hi)),
     chunkIn<Row>(doIds, (b, lo, hi) => sb.from('threepl_do_charges').select('id, do_id, billed_sen')

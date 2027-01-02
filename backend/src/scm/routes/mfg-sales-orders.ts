@@ -132,7 +132,7 @@ import { attachSoLines } from '../lib/so-list-lines';
 import { eager } from '../lib/concurrency';
 import { isLiveDo, settleSoFlow, startSoFlowReads } from '../lib/so-flow-docs';
 import { SO_TAB_STATUSES, soStatusesForTab } from '../lib/so-tab-statuses';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll, readAll } from '../lib/paginate-all';
 import { tallyStatusRows, type StatusTally } from '../lib/status-counts';
 import { readAggregate } from '../lib/postgrest-aggregate';
 import { soListKpisSql } from '../lib/so-list-kpis-sql';
@@ -963,7 +963,7 @@ mfgSalesOrders.get('/customers', async (c) => {
       .order('so_date', { ascending: false });
     q = applySoScope(q, scopeIds);
     q = scopeToCompany(q, c);
-    return q.range(from, to);
+    return q.order('doc_no').range(from, to);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -1524,14 +1524,15 @@ mfgSalesOrders.post('/backfill-warehouses', async (c) => {
   const sb = c.get('supabase');
   if (!(await isPriceOverrideCaller(c))) return c.json({ error: 'forbidden' }, 403);
 
-  const { data: nullLines } = await scopeToCompany(
+  const { data: nullLines, error: nullErr } = await readAll((from, to) => scopeToCompany(
     sb
       .from('mfg_sales_order_items')
       .select('doc_no')
       .is('warehouse_id', null)
       .eq('cancelled', false),
     c,
-  );
+  ).order('id').range(from, to));
+  if (nullErr) return c.json({ error: 'load_failed', reason: nullErr.message }, 500);
   const docNos = [...new Set(
     ((nullLines ?? []) as Array<{ doc_no: string | null }>).map((r) => r.doc_no).filter((x): x is string => !!x),
   )];

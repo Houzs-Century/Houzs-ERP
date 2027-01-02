@@ -18,6 +18,7 @@
 // the moment they were applied and are NOT pending.
 // ----------------------------------------------------------------------------
 
+import { readAllIn, readAll } from './paginate-all';
 import { activeCompanyId, requireActiveCompanyId } from './companyScope';
 import type { AllocationRow } from '../routes/payment-vouchers';
 
@@ -35,16 +36,17 @@ export async function pendingReservations(
   let q = sb.from('payment_vouchers').select('id, pv_number, supplier_id').eq('company_id', companyId).eq('status', 'DRAFT');
   if (opts.supplierId) q = q.eq('supplier_id', opts.supplierId);
   if (opts.excludePvId) q = q.neq('id', opts.excludePvId);
-  const { data: pvs, error: pvErr } = await q;
+  q = q.order('id');
+  const { data: pvs, error: pvErr } = await readAll((from, to) => q.range(from, to));
   if (pvErr) return { ok: false, reason: pvErr.message };
   const value: PendingReservations = { byPi: {}, byApInvoice: {}, holders: {} };
   const numberOf = new Map<string, string>();
   for (const p of (pvs ?? []) as Array<{ id: string; pv_number: string }>) numberOf.set(String(p.id), String(p.pv_number));
   if (numberOf.size === 0) return { ok: true, value };
-  const { data: allocs, error: aErr } = await sb.from('pv_allocations')
+  const { data: allocs, error: aErr } = await readAllIn([...numberOf.keys()], (batch, from, to) => sb.from('pv_allocations')
     .select('pv_id, pi_id, ap_invoice_id, amount_sen, from_advance')
     .eq('company_id', companyId)
-    .in('pv_id', [...numberOf.keys()]);
+    .in('pv_id', batch).order('id').range(from, to));
   if (aErr) return { ok: false, reason: aErr.message };
   type Alloc = { pv_id: string; pi_id: string | null; ap_invoice_id: string | null; amount_sen: number; from_advance: boolean | null };
   for (const a of (allocs ?? []) as Alloc[]) {

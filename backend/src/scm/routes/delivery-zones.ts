@@ -83,7 +83,7 @@ deliveryZones.get('/', async (c) => {
   const sb = c.get('supabase');
   const { data, error } = await paginateAll<MapRow>((from, to) =>
     scopeToCompany(sb.from('delivery_zone_postcodes').select(MAP_COLS), c)
-      .order('prefix_start', { ascending: true })
+      .order('prefix_start', { ascending: true }).order('id')
       .range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
@@ -314,7 +314,7 @@ async function loadAndPack(
         .select('doc_no, item_group, item_code, qty, cancelled, warehouse_id')
         .in('doc_no', soDocNos),
       c,
-    ).range(from, to),
+    ).order('created_at').order('id').range(from, to),
   );
   const codes = new Set<string>();
   for (const it of (itemRows ?? [])) if (it.item_code) codes.add(it.item_code);
@@ -326,7 +326,7 @@ async function loadAndPack(
       const chunk = codeList.slice(i, i + 300);
       if (chunk.length === 0) continue;
       const { data: prodRows, error: prodErr } = await paginateAll<{ company_id: number | null; code: string; category: string | null }>((from, to) =>
-        scopeToAllowedCompanies(pgrestIn(sb.from('mfg_products').select('company_id, code, category'), 'code', chunk), c).range(from, to),
+        scopeToAllowedCompanies(pgrestIn(sb.from('mfg_products').select('company_id, code, category'), 'code', chunk), c).order('id').range(from, to),
       );
       if (prodErr) {
         // eslint-disable-next-line no-console

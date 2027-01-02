@@ -308,6 +308,7 @@ export function servicesCheck(rows: ServiceRow[]): HealthCheck {
   const shaky = watched.filter(
     (r) => !down.includes(r) && (!r.ok || ((r.failures_24h === null || r.failures_24h > 0) && (r.status === "warning" || r.status === "critical"))),
   );
+  const lostGps = shaky.some((r) => r.key.startsWith("gps_") && r.status === "critical");
   const all = [
     ...down.map((r) => `${r.name}: all ${r.attempts_24h} attempts failed in 24h`),
     ...shaky.map((r) => {
@@ -316,7 +317,7 @@ export function servicesCheck(rows: ServiceRow[]): HealthCheck {
     }),
   ];
   if (!all.length) return { ...base, value: "OK", status: "ok", summary: "No outside service is failing" };
-  return { ...base, value: String(all.length), status: down.length ? "critical" : "warning", summary: all[0]!, ...lines(all) };
+  return { ...base, value: String(all.length), status: down.length || lostGps ? "critical" : "warning", summary: all[0]!, ...lines(all) };
 }
 
 /** Nothing written in the first hours of a working day is normal. */

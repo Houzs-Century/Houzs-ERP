@@ -2,6 +2,7 @@
    document's own movements, carrying the caller's company predicate
    (scopeToCompanyIdOrOpen); it only stamps reverses_movement_id on rows the
    caller then inserts through writeMovements / its own insert. */
+import { readAll } from './paginate-all';
 import { scopeToCompanyIdOrOpen } from './companyScope';
 
 /* eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client, untyped rows (same as the sibling stock libs). */
@@ -127,9 +128,9 @@ export function capAdditions(docMoves: ReadonlyArray<DocMove>, lotLeft: Readonly
 export async function loadDocMoves(
   sb: Db, args: { sourceDocTypes: ReadonlyArray<string>; docId: string; companyId: number | null },
 ): Promise<{ ok: true; moves: DocMove[] } | { ok: false; reason: string }> {
-  const { data, error } = await scopeToCompanyIdOrOpen(sb.from('inventory_movements')
+  const { data, error } = await readAll((from, to) => scopeToCompanyIdOrOpen(sb.from('inventory_movements')
     .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, qty, created_at, reverses_movement_id')
-    .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId);
+    .eq('source_doc_id', args.docId).in('source_doc_type', [...args.sourceDocTypes]), args.companyId).order('id').range(from, to));
   if (error) return { ok: false, reason: `the movements to reverse could not be read: ${error.message ?? String(error)}` };
   return { ok: true, moves: (data ?? []) as DocMove[] };
 }

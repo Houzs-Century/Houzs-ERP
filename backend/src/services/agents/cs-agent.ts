@@ -168,7 +168,7 @@ async function loadSoHeaders(sb: any, companyId: number | undefined): Promise<Ma
       .neq('status', 'DRAFT')
       .neq('status', 'CANCELLED');
     if (companyId != null) q = q.eq('company_id', companyId);
-    return q.range(from, to);
+    return q.order('doc_no').range(from, to);
   });
   if (error) throw new Error(`cs-agent SO header load failed: ${error.message}`);
   const map = new Map<string, SoHeader>();

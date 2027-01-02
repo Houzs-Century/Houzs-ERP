@@ -200,7 +200,7 @@ async function loadSoFacts(sb: any, windowDays: number): Promise<SoFact[]> {
       .neq('status', 'DRAFT')
       .neq('status', 'CANCELLED')
       .gte('so_date', windowStart)
-      .order('so_date', { ascending: false })
+      .order('so_date', { ascending: false }).order('doc_no')
       .range(from, to),
   );
   if (error) throw new Error(`pms-agent SO header load failed: ${error.message}`);

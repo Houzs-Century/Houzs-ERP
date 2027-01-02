@@ -62,7 +62,7 @@ async function settledOf(sb: any, companyId: number, kind: OpeningPaperKind, row
   const table = kind === 'SCN' ? 'acc_credit_note_allocations' : 'acc_debtor_receipt_allocations';
   const fk = kind === 'SCN' ? 'note_id' : 'receipt_id';
   const col = kind === 'SCN' ? 'applied_sen' : 'amount_sen';
-  const { data, error } = await chunkIn<Row>(ids, (batch, from, to) => sb.from(table).select(`${fk}, ${col}`).eq('company_id', companyId).in(fk, batch).order(fk).range(from, to));
+  const { data, error } = await chunkIn<Row>(ids, (batch, from, to) => sb.from(table).select(`${fk}, ${col}`).eq('company_id', companyId).in(fk, batch).order(fk).order('id').range(from, to));
   if (error) return { ok: false, reason: `${table}: ${error.message}` };
   for (const a of data) of.set(String(a[fk]), (of.get(String(a[fk])) ?? 0) + Number(a[col] ?? 0));
   return { ok: true, of };

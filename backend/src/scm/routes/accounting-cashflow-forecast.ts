@@ -418,9 +418,9 @@ async function billFacts(
   const apiId = new Map(apis.data.map((a) => [String(a.invoice_number), String(a.id)]));
   const [plans, apiLines] = await Promise.all([
     chunkIn<{ bill_kind: string; bill_id: string; planned_on: string | null }>([...piId.values(), ...apiId.values()], (batch, f, t) => sb.from('acc_bill_plans')
-      .select('bill_kind, bill_id, planned_on').eq('company_id', companyId).in('bill_id', batch).order('bill_id').range(f, t)),
+      .select('bill_kind, bill_id, planned_on').eq('company_id', companyId).in('bill_id', batch).order('bill_id').order('bill_kind').range(f, t)),
     chunkIn<{ invoice_id: string; debit_account_code: string; amount_sen: number | string | null }>([...apiId.values()], (batch, f, t) => sb.from('ap_invoice_lines')
-      .select('invoice_id, debit_account_code, amount_sen').eq('company_id', companyId).in('invoice_id', batch).order('invoice_id').range(f, t)),
+      .select('invoice_id, debit_account_code, amount_sen').eq('company_id', companyId).in('invoice_id', batch).order('invoice_id').order('id').range(f, t)),
   ]);
   if (plans.error) return { ok: false, reason: `bill plans: ${failed(plans.error)}` };
   if (apiLines.error) return { ok: false, reason: `AP invoice lines: ${failed(apiLines.error)}` };

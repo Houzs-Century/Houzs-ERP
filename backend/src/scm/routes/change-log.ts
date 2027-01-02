@@ -47,6 +47,7 @@ import type { Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { scopeToCompany } from '../lib/companyScope';
+import { PAGE } from '../lib/paginate-all';
 import { canViewScmFinance, hasHouzsPerm } from '../lib/houzs-perms';
 import { stripAuditFinance } from '../lib/finance-keys';
 import { classifyAuditAuthor, type AuditAuthor } from '../shared/audit-author';
@@ -71,6 +72,20 @@ const DEFAULT_HOURS = 24 * 7;
 const MAX_HOURS = 24 * 120;
 
 const ROW_CAP = 4000;
+
+type AuditPage = { data: unknown[] | null; error: { message: string } | null; count: number | null };
+async function readNewest(page: (from: number, to: number) => PromiseLike<AuditPage>): Promise<AuditPage> {
+  const rows: unknown[] = [];
+  let count: number | null = null;
+  for (let from = 0; from < ROW_CAP; from += PAGE) {
+    const res = await page(from, Math.min(from + PAGE, ROW_CAP) - 1);
+    if (res.error) return { data: null, error: res.error, count: null };
+    count ??= res.count;
+    rows.push(...(res.data ?? []));
+    if ((res.data ?? []).length < PAGE) break;
+  }
+  return { data: rows, error: null, count };
+}
 const DOC_CAP = 400;
 
 type RawRow = {
@@ -186,11 +201,10 @@ export const changeLogHandler = async (
         { count: 'exact' },
       )
       .gte('created_at', sinceIso)
-      .order('created_at', { ascending: false })
-      .limit(ROW_CAP);
+      .order('created_at', { ascending: false }).order('id');
     q = scopeToCompany(q, c);
     if (ownOr) q = q.or(ownOr);
-    const { data, error, count } = await q;
+    const { data, error, count } = await readNewest((from, to) => q.range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     const soRows = (data ?? []) as unknown as Array<Record<string, unknown>>;
     readStoppedEarly ||= stoppedEarly(count, soRows.length);
@@ -222,11 +236,10 @@ export const changeLogHandler = async (
       )
       .in('entity_type', entityTypes)
       .gte('created_at', sinceIso)
-      .order('created_at', { ascending: false })
-      .limit(ROW_CAP);
+      .order('created_at', { ascending: false }).order('id');
     q = scopeToCompany(q, c);
     if (ownOr) q = q.or(ownOr);
-    const { data, error, count } = await q;
+    const { data, error, count } = await readNewest((from, to) => q.range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     const entityRows = (data ?? []) as unknown as Array<Record<string, unknown>>;
     readStoppedEarly ||= stoppedEarly(count, entityRows.length);

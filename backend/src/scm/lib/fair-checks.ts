@@ -152,7 +152,7 @@ export function decidedAfterReports(decidedOn: string | undefined, sightings: re
 
 async function decidedOnFairLinks(sb: any, scope: FairPendingScope, docNos: readonly string[]): Promise<Map<string, string> | null> {
   const res = await chunkIn<FairChange>(docNos, (batch, from, to) =>
-    scope(sb.from('mfg_so_audit_log').select('so_doc_no, source, field_changes, created_at').eq('action', 'UPDATE_FAIR').in('so_doc_no', batch))
+    scope(sb.from('mfg_so_audit_log').select('so_doc_no, source, field_changes, created_at').eq('action', 'UPDATE_FAIR').in('so_doc_no', batch)).order('id')
       .range(from, to),
   );
   if (res.error) return null;
@@ -190,7 +190,7 @@ export async function loadFairChecks(args: {
           .is('fair_put_aside_at', null)
           .gte('so_date', FAIR_CHECKS_FROM)
           .order('so_date', { ascending: false }),
-      ).range(from, to) as PromiseLike<PageResult<CheckedOrder>>;
+      ).order('doc_no').range(from, to) as PromiseLike<PageResult<CheckedOrder>>;
     });
     const [linked, unlinked] = await Promise.all([read(true), read(false)]);
     if (linked.error || unlinked.error) return { ok: false };
@@ -222,7 +222,7 @@ export async function loadFairChecks(args: {
 
     const docNos = [...new Set([...differs, ...attendCandidates].map((o) => o.doc_no))];
     const jobs = await chunkIn<ScanJob>(docNos, (batch, from, to) =>
-      scope(sb.from('scan_jobs').select('so_doc_no, houzs_user_id, created_at').in('so_doc_no', batch)).range(from, to),
+      scope(sb.from('scan_jobs').select('so_doc_no, houzs_user_id, created_at').in('so_doc_no', batch)).order('id').range(from, to),
     );
     if (jobs.error) return { ok: false };
     const scannerOf = new Map<string, number>();

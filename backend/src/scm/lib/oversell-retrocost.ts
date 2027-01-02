@@ -49,6 +49,7 @@
 // cast has no behavioural effect to mirror.
 // ----------------------------------------------------------------------------
 
+import { readAllIn } from './paginate-all';
 import { pgrestIn } from './pgrest-in-list';
 import { lotFreeQty, type HoldGuard } from './hard-bound-lot-hold';
 
@@ -261,12 +262,12 @@ export async function reconcileUncostedOuts(
     try {
       const codes = [...new Set(distinct.map((b) => b.item_code))];
       const whs = [...new Set(distinct.map((b) => b.warehouse_id))];
-      const { data: outs, error: outsErr } = await pgrestIn(sb
+      const { data: outs, error: outsErr } = await readAllIn(codes, (batch, from, to) => pgrestIn(sb
         .from('inventory_movements')
         .select('source_doc_type, source_doc_id, item_code, warehouse_id, variant_key, created_at')
-        .eq('movement_type', 'OUT'), 'item_code', codes)
+        .eq('movement_type', 'OUT'), 'item_code', batch)
         .in('warehouse_id', whs)
-        .lt('created_at', cutoffTs);
+        .lt('created_at', cutoffTs).order('id').range(from, to));
       if (outsErr) {
         // eslint-disable-next-line no-console
         console.error('[oversell-retrocost] reconcile OUT lookup failed:', (outsErr as { message?: unknown }).message ?? outsErr);

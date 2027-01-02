@@ -60,7 +60,7 @@ import { assertPoLinesFromSupplier } from '../lib/grn-po-supplier';
 import { parseLineNumbers, invalidLineNumberBody } from '../shared/line-numbers';
 import { mintMonthlyDocNo, insertWithDocNoRetry } from '../lib/doc-no';
 import { todayMyt } from '../lib/my-time';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAllIn } from '../lib/paginate-all';
 import { supplierDoKey, supplierDoReceivedTwice } from '../lib/supplier-do-twice';
 import { readStatusCounts } from '../lib/status-counts';
 import { recordEntityAudit, assertAuditWritable, auditUnavailableBody, diffFields, compactChanges, fieldChange, statusChange } from '../lib/entity-audit';
@@ -1200,12 +1200,12 @@ export const createGrnFromPosHandler = async (c: Context<{ Bindings: Env; Variab
     if (twice) return refuseWithoutWriting(c, twice.body, twice.status);
   }
 
-  const { data: items, error: itemsErr } = await scopeToCompany(sb.from('purchase_order_items')
+  const { data: items, error: itemsErr } = await readAllIn(poIds, (batch, from, to) => scopeToCompany(sb.from('purchase_order_items')
     .select('id, purchase_order_id, material_kind, item_code, material_name, qty, received_qty, unit_price_sen, ' +
       'item_group, description, description2, uom, variants, gap_inches, divan_height_inches, divan_price_sen, ' +
       'leg_height_inches, leg_price_sen, custom_specials, line_suffix, special_order_price_sen, discount_sen, unit_cost_sen, delivery_date, ' +
       'supplier_delivery_date_2, supplier_delivery_date_3, supplier_delivery_date_4')
-    .in('purchase_order_id', poIds), c);
+    .in('purchase_order_id', batch), c).order('created_at').order('id').range(from, to));
   if (itemsErr) return refuseWithoutWriting(c, { error: 'lookup_failed', reason: itemsErr.message }, 500);
   const itemList = ((items ?? []) as unknown as Array<{
     id: string; purchase_order_id: string; material_kind: string; item_code: string;

@@ -87,7 +87,7 @@ export async function deliveriesWithDriver(
     .select('do_id, driver_1_id, driver_2_id, driver_1_name, driver_2_name')
     .eq('company_id', companyId)
     .in('do_id', part)
-    .order('do_id')
+    .order('do_id').order('id')
     .range(from, to));
   if (crew.error) return { ok: false, reason: `crew of company ${companyId}: ${crew.error.message}` };
   return { ok: true, ids: new Set([...dos.filter((d) => d.driver_id).map((d) => d.id), ...crew.data.filter(crewHasDriver).map((c) => c.do_id)]) };

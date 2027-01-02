@@ -1,3 +1,4 @@
+import { readAllIn } from './paginate-all';
 import { planOutConsume, type OutLot } from './fifo-out-consume';
 import { heldElsewhereQty, type BatchHolder } from './hard-bound-lot-hold';
 import { isBoundLineForCompany } from './so-stock-allocation';
@@ -175,8 +176,8 @@ export async function cnBoundStockCheck(
   const whs = [...new Set(outs.map((o) => o.warehouseId))];
   const items = [...new Set(outs.map((o) => o.itemCode))];
   const lotRows = await read<{ id: string; warehouse_id: string; item_code: string; variant_key: string | null; batch_no: string | null; qty_remaining: number | null; received_at: string | null; unit_cost_sen: number | null }>(
-    sb.from('v_inventory_lots_open').select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at, unit_cost_sen')
-      .in('warehouse_id', whs).in('item_code', items).gt('qty_remaining', 0));
+    readAllIn(items, (batch, from, to) => sb.from('v_inventory_lots_open').select('id, warehouse_id, item_code, variant_key, batch_no, qty_remaining, received_at, unit_cost_sen')
+      .in('warehouse_id', whs).in('item_code', batch).gt('qty_remaining', 0).order('id').range(from, to)));
   const failed = (reason: string): CnBoundCheck => ({
     ok: false, error: 'cn_bound_check_failed', taken: [],
     message: `Could not check whether this stock is reserved for another sales order, so the Consignment Note did not take it. Try again. (${reason})`,

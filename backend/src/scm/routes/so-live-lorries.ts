@@ -107,7 +107,7 @@ type Fleet = { dosByLorry: Map<string, TrackDo[]>; rowById: Map<string, DoRow>; 
 
 async function loadCrew(sb: Sb, doIds: readonly string[]): Promise<Map<string, CrewRow>> {
   const r = await chunkIn<CrewRow>([...doIds], (b, lo, hi) =>
-    sb.from('delivery_order_crew').select('do_id, lorry_id, lorry_plate, driver_1_name').in('do_id', b).order('do_id').range(lo, hi));
+    sb.from('delivery_order_crew').select('do_id, lorry_id, lorry_plate, driver_1_name').in('do_id', b).order('do_id').order('id').range(lo, hi));
   if (r.error) throw new Error(`crew: ${r.error.message}`);
   return new Map(r.data.map((x) => [x.do_id, x]));
 }

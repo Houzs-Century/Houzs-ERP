@@ -29,6 +29,7 @@
    Reads only. The shaping is `paymentCorrectionsReport` (acc/payment-corrections)
    so the report can be tested without a database. */
 
+import { readAll } from '../lib/paginate-all';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { requireActiveCompanyId } from '../lib/companyScope';
@@ -94,14 +95,14 @@ export const paymentCorrections = async (c: Ctx) => {
   const sb = c.get('supabase');
   const fail = (what: string, reason: string) => c.json({ error: 'load_failed', reason: `${what}: ${reason}` }, 500);
 
-  const { data: auditRaw, error: auditErr } = await sb.from('mfg_so_audit_log')
+  const { data: auditRaw, error: auditErr } = await readAll((from, to) => sb.from('mfg_so_audit_log')
     .select(AUDIT_COLS)
     .eq('company_id', co.companyId)
     .eq('source', AMEND_SOURCE)
     .in('action', CORRECTION_ACTIONS)
     .gte('created_at', bounds.from)
     .lt('created_at', bounds.to)
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false }).order('id').range(from, to));
   if (auditErr) return fail('audit', auditErr.message);
   const audits = ((auditRaw ?? []) as Row[]).map(toAudit);
 
@@ -112,14 +113,14 @@ export const paymentCorrections = async (c: Ctx) => {
     return fail('holders', e instanceof Error ? e.message : String(e));
   }
   if (holders.length > 0) {
-    const { data: earlyRaw, error: earlyErr } = await sb.from('mfg_so_audit_log')
+    const { data: earlyRaw, error: earlyErr } = await readAll((from, to) => sb.from('mfg_so_audit_log')
       .select(AUDIT_COLS)
       .eq('company_id', co.companyId)
       .eq('source', DEFAULT_SOURCE)
       .in('action', CORRECTION_ACTIONS)
       .in('actor_name_snapshot', holders)
       .gte('created_at', bounds.from)
-      .lt('created_at', bounds.to);
+      .lt('created_at', bounds.to).order('created_at').order('id').range(from, to));
     if (earlyErr) return fail('audit before the rule', earlyErr.message);
     audits.push(...((earlyRaw ?? []) as Row[]).map(toAudit));
   }
@@ -139,11 +140,11 @@ export const paymentCorrections = async (c: Ctx) => {
   const paymentsById = new Map<string, PaymentRecorder>();
   const paymentIds = [...new Set(audits.map((a) => a.payment_id).filter((v): v is string => !!v))];
   for (const part of chunks(paymentIds)) {
-    const { data: addRaw, error: addErr } = await sb.from('mfg_so_audit_log')
+    const { data: addRaw, error: addErr } = await readAll((from, to) => sb.from('mfg_so_audit_log')
       .select('payment_id, actor_name_snapshot, created_at')
       .eq('company_id', co.companyId)
       .eq('action', 'ADD_PAYMENT')
-      .in('payment_id', part);
+      .in('payment_id', part).order('created_at', { ascending: false }).order('id').range(from, to));
     if (addErr) return fail('first recorders', addErr.message);
     for (const r of (addRaw ?? []) as Row[]) {
       const id = str(r.payment_id);
@@ -174,12 +175,12 @@ export const paymentCorrections = async (c: Ctx) => {
   const addsByDoc = new Map<string, Array<PaymentRecorder & { amountSen: number | null }>>();
   const untaggedDocs = [...new Set(audits.filter((a) => !a.payment_id && a.action !== 'ADD_PAYMENT').map((a) => a.so_doc_no))];
   for (const part of chunks(untaggedDocs)) {
-    const { data: docAddRaw, error: docAddErr } = await sb.from('mfg_so_audit_log')
+    const { data: docAddRaw, error: docAddErr } = await readAll((from, to) => sb.from('mfg_so_audit_log')
       .select('so_doc_no, actor_name_snapshot, field_changes, created_at')
       .eq('company_id', co.companyId)
       .eq('action', 'ADD_PAYMENT')
       .in('so_doc_no', part)
-      .order('created_at', { ascending: true });
+      .order('created_at', { ascending: true }).order('id').range(from, to));
     if (docAddErr) return fail('earlier adds', docAddErr.message);
     for (const r of (docAddRaw ?? []) as Row[]) {
       const doc = String(r.so_doc_no ?? '');

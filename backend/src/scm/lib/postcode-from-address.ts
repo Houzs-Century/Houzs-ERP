@@ -66,7 +66,7 @@ export async function localitiesForPostcodes(sb: Sb, postcodes: readonly string[
   if (want.length === 0) return out;
   try {
     const { data, error } = await chunkIn<Record<string, unknown>>(want, (batch, from, to) =>
-      sb.from('my_localities').select('postcode, city, state').in('postcode', batch).order('postcode').range(from, to));
+      sb.from('my_localities').select('postcode, city, state').in('postcode', batch).order('postcode').order('id').range(from, to));
     if (error) return out;
     const seen = new Map<string, { cities: Set<string>; states: Set<string> }>();
     for (const r of data) {

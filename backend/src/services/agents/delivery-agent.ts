@@ -151,7 +151,7 @@ async function loadDeliverySnapshot(sb: any): Promise<DeliverySnapshot> {
       .select('doc_no, debtor_code, debtor_name, status, delivery_state, customer_state, customer_country, customer_delivery_date, amended_delivery_date, processing_date, sales_exemption_expiry, linked_ac_docno, local_total_sen')
       .neq('status', 'DRAFT')
       .neq('status', 'CANCELLED')
-      .order('customer_delivery_date', { ascending: true, nullsFirst: false })
+      .order('customer_delivery_date', { ascending: true, nullsFirst: false }).order('doc_no')
       .range(from, to),
   );
   if (soErr) throw new Error(`delivery-agent pool load failed: ${soErr.message}`);
@@ -169,7 +169,7 @@ async function loadDeliverySnapshot(sb: any): Promise<DeliverySnapshot> {
       .select('doc_no, item_group, item_code, stock_status, cancelled')
       .in('doc_no', batch)
       .eq('cancelled', false)
-      .order('doc_no')
+      .order('doc_no').order('id')
       .range(from, to),
   );
   const linesByDoc = new Map<string, ReadinessLine[]>();
@@ -260,7 +260,7 @@ async function loadPodGaps(sb: any, today: string): Promise<PodGapRow[]> {
       .not('delivered_at', 'is', null)
       .gte('delivered_at', isoAgo(POD_CHASE_WINDOW_DAYS))
       .lt('delivered_at', isoAgo(1))
-      .order('delivered_at', { ascending: true })
+      .order('delivered_at', { ascending: true }).order('id')
       .range(from, to),
   );
   return (rows ?? [])
@@ -472,7 +472,7 @@ export async function collectDoStatusCounts(sb: any): Promise<StatusTally> {
   try {
     return tallyStatusRows(
       await paginateAll<{ status: string | null }>((from, to) =>
-        sb.from('delivery_orders').select('status').range(from, to)),
+        sb.from('delivery_orders').select('status').order('id').range(from, to)),
       () => 1,
     );
   } catch (e) {
@@ -494,7 +494,7 @@ async function loadTripsFor(sb: any, dates: string[]): Promise<Map<string, TripB
       .select('id, trip_no, trip_date, trip_type, status, is_outsourced, driver_id, helper_1_id, helper_2_id, lorry_id')
       .in('trip_date', dates)
       .neq('status', 'CANCELLED')
-      .order('trip_date', { ascending: true })
+      .order('trip_date', { ascending: true }).order('id')
       .range(from, to),
   );
   const rows = trips ?? [];
@@ -527,7 +527,7 @@ async function loadTripsFor(sb: any, dates: string[]): Promise<Map<string, TripB
     })(),
     (async () => {
       const { data } = await paginateAll<{ trip_id: string }>((from, to) =>
-        sb.from('trip_stops').select('trip_id').in('trip_id', tripIds).range(from, to),
+        sb.from('trip_stops').select('trip_id').in('trip_id', tripIds).order('id').range(from, to),
       );
       for (const r of (data ?? [])) stopCount.set(r.trip_id, (stopCount.get(r.trip_id) ?? 0) + 1);
     })(),
@@ -728,7 +728,7 @@ export async function deliveryLearning(env: Env): Promise<TransitLearningFinding
       .in('status', ['DELIVERED', 'INVOICED'])
       .not('dispatched_at', 'is', null)
       .not('delivered_at', 'is', null)
-      .gte('delivered_at', isoAgo(LEARNING_WINDOW_DAYS))
+      .gte('delivered_at', isoAgo(LEARNING_WINDOW_DAYS)).order('id')
       .range(from, to),
   );
 

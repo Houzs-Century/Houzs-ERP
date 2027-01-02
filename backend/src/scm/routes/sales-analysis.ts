@@ -56,7 +56,7 @@ import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
 import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { canWriteScmConfig, canViewAllSales, canViewScmFinance, isPosMarketingCaller } from '../lib/houzs-perms';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAll } from '../lib/paginate-all';
 import { foldSalesLines, type SalesLinesItem, type SalesLinesOrder, type SalesLinesProduct } from '../lib/sales-lines';
 import {
   summarizeOverview, monthlyTrend, collapseToPurchases,
@@ -104,7 +104,8 @@ export async function loadCompanyActiveSofaCombos(
     .is('customer_id', null)
     .is('supplier_id', null);
   q = scopeToCompany(q, c);
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   const combos = ((data ?? []) as Array<{
     id: string; base_model: string; modules: string[][]; tier: SofaPriceTier | null;
     customer_id: string | null; prices_by_height: Record<string, number | null>;

@@ -1,5 +1,6 @@
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- the untyped supabase-js client and Hono context this tree passes around */
+import { readAllIn } from './paginate-all';
 import { scopeToCompany } from '../lib/companyScope';
 import {
   resolvePoSoCoveragePerSkuForPos, resolveDeliveredByCodeForPos, summarizeOrigins,
@@ -44,9 +45,9 @@ export async function attachPiAssignedSos(
     for (let k = 0; k < piIds.length; k += 300) {
       const chunk = piIds.slice(k, k + 300);
       if (chunk.length === 0) continue;
-      const { data: piLines, error: lineErr } = await sb.from('purchase_invoice_items')
+      const { data: piLines, error: lineErr } = await readAllIn(chunk, (batch, from, to) => sb.from('purchase_invoice_items')
         .select('purchase_invoice_id, item_code')
-        .in('purchase_invoice_id', chunk);
+        .in('purchase_invoice_id', batch).order('id').range(from, to));
       if (lineErr) {
         /* eslint-disable-next-line no-console */
         console.error('[pi-assigned-sos] PI line-code read failed — Assigned SO column will be short:', lineErr.message);
