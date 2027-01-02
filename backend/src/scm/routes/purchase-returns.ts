@@ -156,13 +156,13 @@ purchaseReturns.get('/returnable-grn-lines', async (c) => {
   const rows: GrnLineRow[] = [];
   if (poItemIds.size > 0) {
     const { data, error } = await chunkIn([...poItemIds], (batch, from, to) =>
-      sb.from('grn_items').select('id, grn_id, purchase_order_item_id, material_kind, item_code, material_name, item_group, variants, qty_accepted, returned_qty, unit_price_sen, rejection_reason').in('purchase_order_item_id', batch).range(from, to));
+      sb.from('grn_items').select('id, grn_id, purchase_order_item_id, material_kind, item_code, material_name, item_group, variants, qty_accepted, returned_qty, unit_price_sen, rejection_reason').in('purchase_order_item_id', batch).order('created_at').order('id').range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     rows.push(...((data ?? []) as GrnLineRow[]));
   }
   if (headerGrnIds.size > 0) {
     const { data, error } = await chunkIn([...headerGrnIds], (batch, from, to) =>
-      sb.from('grn_items').select('id, grn_id, purchase_order_item_id, material_kind, item_code, material_name, item_group, variants, qty_accepted, returned_qty, unit_price_sen, rejection_reason').in('grn_id', batch).is('purchase_order_item_id', null).range(from, to));
+      sb.from('grn_items').select('id, grn_id, purchase_order_item_id, material_kind, item_code, material_name, item_group, variants, qty_accepted, returned_qty, unit_price_sen, rejection_reason').in('grn_id', batch).is('purchase_order_item_id', null).order('created_at').order('id').range(from, to));
     if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
     rows.push(...((data ?? []) as GrnLineRow[]));
   }

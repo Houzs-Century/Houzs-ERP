@@ -26,7 +26,7 @@ export async function readPoLineLinkedGrnIds(sb: Sb, poId: string): Promise<PoGr
   const itemIds = (items as Array<{ id: string }>).map((r) => r.id);
   if (itemIds.length === 0) return { ok: true, ids: [] };
   const { data: lines, error: gErr } = await chunkIn<{ grn_id: string | null }>(itemIds, (batch, from, to) =>
-    sb.from('grn_items').select('grn_id').in('purchase_order_item_id', batch).order('grn_id', { ascending: true }).range(from, to));
+    sb.from('grn_items').select('grn_id').in('purchase_order_item_id', batch).order('grn_id', { ascending: true }).order('id').range(from, to));
   if (gErr) return { ok: false, reason: `grn_items: ${gErr.message}` };
   return { ok: true, ids: [...new Set(lines.map((l) => l.grn_id).filter((x): x is string => !!x))] };
 }

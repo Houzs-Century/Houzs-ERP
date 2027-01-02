@@ -89,7 +89,7 @@ export async function deriveDisplayBrandingRowByDoc(
     )
       .order('doc_no')
       .order('line_no', { ascending: true, nullsFirst: false })
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: true }).order('id')
       .range(from, to));
   if (error) return out;
   const lines = (lineData ?? []) as LineRow[];

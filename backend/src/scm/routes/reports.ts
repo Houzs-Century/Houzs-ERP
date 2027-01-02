@@ -254,7 +254,7 @@ reports.get('/costing-gap-listing', async (c) => {
   const { data: prodData, error: prodErr } = await paginateAll((pFrom, pTo) => {
     let q = sb.from('mfg_products').select('code, category, base_price_sen, cost_price_sen, seat_height_prices');
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('id').range(pFrom, pTo);
   });
   if (prodErr) return c.json({ error: 'load_failed', reason: prodErr.message }, 500);
   const noCostCodes = new Set<string>();
@@ -270,7 +270,7 @@ reports.get('/costing-gap-listing', async (c) => {
       .or('unit_cost_sen.is.null,unit_cost_sen.eq.0');
     if (scopeIds) q = q.in('mfg_sales_orders.salesperson_id', scopeIds);
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('created_at').order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -333,7 +333,7 @@ reports.get('/delivery-order-detail-listing', async (c) => {
     if (debtorCode) q = q.eq('delivery_orders.debtor_code', debtorCode);
     if (scopeIds)   q = q.in('delivery_orders.salesperson_id', scopeIds);
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -385,7 +385,7 @@ reports.get('/sales-invoice-detail-listing', async (c) => {
     if (debtorCode) q = q.eq('sales_invoices.debtor_code', debtorCode);
     if (scopeIds)   q = q.in('sales_invoices.salesperson_id', scopeIds);
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('created_at').order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -484,7 +484,7 @@ reports.get('/delivery-return-detail-listing', async (c) => {
     if (itemCode)   q = q.ilike('item_code', `%${itemCode}%`);
     if (debtorCode) q = q.eq('delivery_returns.debtor_code', debtorCode);
     q = scopeToCompany(q, c);
-    return q.range(pFrom, pTo);
+    return q.order('created_at').order('id').range(pFrom, pTo);
   });
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
@@ -615,7 +615,7 @@ async function fetchFairSos(
     if (to)   q = q.lte('so_date', to);
     q = scopeToCompany(q, c);
     q = q.order('so_date', { ascending: false });
-    return q.range(pFrom, pTo);
+    return q.order('doc_no').range(pFrom, pTo);
   };
   const { data, error } = docNos
     ? await chunkIn([...docNos], (batch: string[], pFrom: number, pTo: number) => read(pFrom, pTo, batch))
@@ -637,7 +637,7 @@ async function stageDocNosInWindow(
       let q = sb.from('sales_invoices').select('so_doc_no, invoice_date');
       if (from) q = q.gte('invoice_date', from);
       if (to) q = q.lte('invoice_date', to);
-      return scopeToCompany(q, c).range(pFrom, pTo);
+      return scopeToCompany(q, c).order('id').range(pFrom, pTo);
     });
     if (error) return { docNos: [], error: error.message };
     for (const s of (data ?? []) as Array<{ so_doc_no: string | null }>) if (s.so_doc_no) out.add(s.so_doc_no);
@@ -648,14 +648,14 @@ async function stageDocNosInWindow(
     let q = sb.from('delivery_orders').select('so_doc_no, do_date, delivered_at');
     if (from) q = q.gte('do_date', from);
     if (to) q = q.lte('do_date', to);
-    return scopeToCompany(q, c).range(pFrom, pTo);
+    return scopeToCompany(q, c).order('id').range(pFrom, pTo);
   });
   if (byDoDate.error) return { docNos: [], error: byDoDate.error.message };
   const byDelivered = await paginateAll((pFrom: number, pTo: number) => {
     let q = sb.from('delivery_orders').select('so_doc_no, do_date, delivered_at');
     if (startUtc) q = q.gte('delivered_at', startUtc);
     if (endUtc) q = q.lt('delivered_at', endUtc);
-    return scopeToCompany(q, c).range(pFrom, pTo);
+    return scopeToCompany(q, c).order('id').range(pFrom, pTo);
   });
   if (byDelivered.error) return { docNos: [], error: byDelivered.error.message };
   for (const d of [...(byDoDate.data ?? []), ...(byDelivered.data ?? [])] as Array<{ so_doc_no: string | null; do_date: string | null; delivered_at: string | null }>) {
@@ -709,7 +709,7 @@ async function fetchPaymentsByDoc(c: any, docNos: string[]): Promise<Map<string,
   const { data } = await chunkIn(uniq, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
     .from('mfg_sales_order_payments')
     .select('so_doc_no, method, amount_sen, merchant_provider, installment_months, is_deposit')
-    .in('so_doc_no', batch), c)
+    .in('so_doc_no', batch), c).order('created_at').order('id')
     .range(pFrom, pTo));
   for (const p of (data ?? []) as Array<{ so_doc_no: string; method: string | null; amount_sen: number | null; is_deposit: boolean | null }>) {
     const arr = byDoc.get(p.so_doc_no) ?? [];
@@ -895,7 +895,7 @@ export const fairReportHandler = async (c: FairCtx) => {
       const { data: doData, error: doErr } = await chunkIn(pnlDocNos, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
         .from('delivery_orders')
         .select('id, so_doc_no')
-        .in('so_doc_no', batch), c)
+        .in('so_doc_no', batch), c).order('id')
         .range(pFrom, pTo));
       if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
       const dos = (doData ?? []) as Array<{ id: string; so_doc_no: string | null }>;
@@ -905,7 +905,7 @@ export const fairReportHandler = async (c: FairCtx) => {
         const { data: liData, error: liErr } = await chunkIn(doIds, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
           .from('delivery_order_items')
           .select('delivery_order_id, qty, unit_cost_sen, ship_cost_sen, item_group')
-          .in('delivery_order_id', batch), c)
+          .in('delivery_order_id', batch), c).order('created_at').order('id')
           .range(pFrom, pTo));
         if (liErr) return c.json({ error: 'load_failed', reason: liErr.message }, 500);
         const linesByDo = new Map<string, Array<{ qty: number | null; unit_cost_sen: number | null; ship_cost_sen: number | null; item_group: string | null }>>();
@@ -927,7 +927,7 @@ export const fairReportHandler = async (c: FairCtx) => {
       const { data: siData, error: siErr } = await chunkIn(pnlDocNos, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
         .from('sales_invoices')
         .select('id, so_doc_no')
-        .in('so_doc_no', batch), c)
+        .in('so_doc_no', batch), c).order('id')
         .range(pFrom, pTo));
       if (siErr) return c.json({ error: 'load_failed', reason: siErr.message }, 500);
       const sis = (siData ?? []) as Array<{ id: string; so_doc_no: string | null }>;
@@ -937,7 +937,7 @@ export const fairReportHandler = async (c: FairCtx) => {
         const { data: liData, error: liErr } = await chunkIn(siIds, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
           .from('sales_invoice_items')
           .select('sales_invoice_id, qty, unit_cost_sen, line_cost_sen')
-          .in('sales_invoice_id', batch), c)
+          .in('sales_invoice_id', batch), c).order('created_at').order('id')
           .range(pFrom, pTo));
         if (liErr) return c.json({ error: 'load_failed', reason: liErr.message }, 500);
         const linesBySi = new Map<string, Array<{ qty: number | null; unit_cost_sen: number | null; line_cost_sen: number | null }>>();
@@ -1058,7 +1058,7 @@ export const fairReportHandler = async (c: FairCtx) => {
     const { data: doData, error: doErr } = await chunkIn(docNos, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
       .from('delivery_orders')
       .select('id, do_number, so_doc_no, do_date, delivered_at, status, address1, address2, city, postcode, state, warehouse_id, sales_location')
-      .in('so_doc_no', batch), c)
+      .in('so_doc_no', batch), c).order('id')
       .range(pFrom, pTo));
     if (doErr) return c.json({ error: 'load_failed', reason: doErr.message }, 500);
     const doDocs = (doData ?? []) as Array<{
@@ -1086,7 +1086,7 @@ export const fairReportHandler = async (c: FairCtx) => {
       const { data: liData, error: liErr } = await chunkIn(doIds, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
         .from('delivery_order_items')
         .select('delivery_order_id, qty, unit_cost_sen, ship_cost_sen, item_group, item_code')
-        .in('delivery_order_id', batch), c)
+        .in('delivery_order_id', batch), c).order('created_at').order('id')
         .range(pFrom, pTo));
       if (liErr) return c.json({ error: 'load_failed', reason: liErr.message }, 500);
       for (const l of (liData ?? []) as Array<DoCostLine & { delivery_order_id: string }>) {
@@ -1130,7 +1130,7 @@ export const fairReportHandler = async (c: FairCtx) => {
   const { data: siData, error: siErr } = await chunkIn(docNos, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
     .from('sales_invoices')
     .select('id, invoice_number, so_doc_no, delivery_order_id, invoice_date, total_sen, status')
-    .in('so_doc_no', batch), c)
+    .in('so_doc_no', batch), c).order('id')
     .range(pFrom, pTo));
   if (siErr) return c.json({ error: 'load_failed', reason: siErr.message }, 500);
   const siDocs = (siData ?? []) as Array<{ id: string; invoice_number: string; so_doc_no: string | null; delivery_order_id: string | null; invoice_date: string | null; total_sen: number | null; status: string | null }>;
@@ -1142,7 +1142,7 @@ export const fairReportHandler = async (c: FairCtx) => {
     const { data: liData, error: liErr } = await chunkIn(siIds, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
       .from('sales_invoice_items')
       .select('sales_invoice_id, qty, unit_cost_sen, line_cost_sen, line_total_sen, item_group, item_code')
-      .in('sales_invoice_id', batch), c)
+      .in('sales_invoice_id', batch), c).order('created_at').order('id')
       .range(pFrom, pTo));
     if (liErr) return c.json({ error: 'load_failed', reason: liErr.message }, 500);
     for (const l of (liData ?? []) as Array<SiGoodsLine & { sales_invoice_id: string }>) {
@@ -1161,7 +1161,7 @@ export const fairReportHandler = async (c: FairCtx) => {
     const { data: liData } = await chunkIn(linkedDoIds, (batch: string[], pFrom: number, pTo: number) => scopeToCompany(sb
       .from('delivery_order_items')
       .select('delivery_order_id, qty, unit_cost_sen, ship_cost_sen')
-      .in('delivery_order_id', batch), c)
+      .in('delivery_order_id', batch), c).order('created_at').order('id')
       .range(pFrom, pTo));
     const byDo = new Map<string, Array<{ qty: number | null; unit_cost_sen: number | null; ship_cost_sen: number | null }>>();
     for (const l of (liData ?? []) as Array<{ delivery_order_id: string; qty: number | null; unit_cost_sen: number | null; ship_cost_sen: number | null }>) {
@@ -1234,7 +1234,7 @@ export async function fairOrderDetail(c: FairCtx, docNo: string): Promise<Respon
     // "code / SEAT / LEG / fabric" subtitle every other order-line surface shows
     // (owner 2026-07-24: the variant must appear consistently system-wide).
     .select('item_group, item_code, description, description2, variants, remark, qty, unit_price_sen, total_sen, unit_cost_sen, line_cost_sen, cancelled')
-    .eq('doc_no', docNo), c)
+    .eq('doc_no', docNo), c).order('created_at').order('id')
     .range(pFrom, pTo));
   if (iErr) return c.json({ error: 'load_failed', reason: iErr.message }, 500);
   const lines = ((itemData ?? []) as Array<Record<string, unknown>>).map((r) => ({
@@ -1249,7 +1249,7 @@ export async function fairOrderDetail(c: FairCtx, docNo: string): Promise<Respon
   const { data: payData, error: pErr } = await paginateAll((pFrom: number, pTo: number) => scopeToCompany(sb
     .from('mfg_sales_order_payments')
     .select('method, amount_sen, merchant_provider, installment_months, approval_code, paid_at, is_deposit')
-    .eq('so_doc_no', docNo), c)
+    .eq('so_doc_no', docNo), c).order('created_at').order('id')
     .range(pFrom, pTo));
   if (pErr) return c.json({ error: 'load_failed', reason: pErr.message }, 500);
   const payments = (payData ?? []) as Array<{ method: string | null; amount_sen: number | null; merchant_provider: string | null; installment_months: number | null; approval_code: string | null; paid_at: string | null; is_deposit: boolean | null }>;

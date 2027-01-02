@@ -161,7 +161,7 @@ async function knownPoNumbers(
   if (batches.length === 0) return new Set();
   try {
     const r = await chunkIn<{ po_number: string }>(batches, (batch, from, to) =>
-      scopeToCompanyId(sb.from('purchase_orders').select('po_number'), companyId).in('po_number', batch).order('po_number').range(from, to));
+      scopeToCompanyId(sb.from('purchase_orders').select('po_number'), companyId).in('po_number', batch).order('po_number').order('id').range(from, to));
     return r.error ? new Set() : new Set(r.data.map((p) => String(p.po_number)));
   } catch {
     return new Set();

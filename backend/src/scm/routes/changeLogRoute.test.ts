@@ -260,9 +260,19 @@ describe('a read that stopped early SAYS so', () => {
   const many = (n: number, make: (i: number) => Row) =>
     Array.from({ length: n }, (_, i) => make(i));
 
-  it('reports truncated when the SO window holds more than one read returns', async () => {
+  it('reads past the 1,000 rows one answer holds', async () => {
     const app = harness({
       so: many(1_200, (i) => soRow({ so_doc_no: `HC-SO-${String(i).padStart(6, '0')}` })),
+      maxRows: 1_000,
+    });
+    const { body } = await get(app);
+    expect(body.totals?.truncated).toBe(false);
+    expect(body.totals?.changesByPerson).toBe(1_200);
+  });
+
+  it('reports truncated when the SO window holds more than one read returns', async () => {
+    const app = harness({
+      so: many(4_200, (i) => soRow({ so_doc_no: `HC-SO-${String(i).padStart(6, '0')}` })),
       maxRows: 1_000,
     });
     const { body } = await get(app);
@@ -272,7 +282,7 @@ describe('a read that stopped early SAYS so', () => {
   it('reports truncated when it is the OTHER table that came back short', async () => {
     const app = harness({
       so: [soRow()],
-      entity: many(1_200, (i) => entityRow({ entity_doc_no: `HC-DO-${String(i).padStart(6, '0')}` })),
+      entity: many(4_200, (i) => entityRow({ entity_doc_no: `HC-DO-${String(i).padStart(6, '0')}` })),
       maxRows: 1_000,
     });
     expect((await get(app)).body.totals?.truncated).toBe(true);

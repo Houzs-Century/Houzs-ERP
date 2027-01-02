@@ -311,7 +311,7 @@ hr.get('/profiles', async (c) => {
     .from('hr_salesperson_profiles')
     .select(PROFILE_SELECT)
     .eq('company_id', co.companyId)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: true }).order('id')
     .range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
@@ -433,7 +433,7 @@ hr.get('/item-kpi', async (c) => {
     .from('hr_item_kpi')
     .select(ITEM_KPI_SELECT)
     .eq('company_id', co.companyId)
-    .order('created_at', { ascending: true })
+    .order('created_at', { ascending: true }).order('id')
     .range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
@@ -579,7 +579,7 @@ async function loadOverrideLevels(
     .select(LEVEL_SELECT)
     .eq('active', true)
     .eq('company_id', companyId)
-    .order('level')
+    .order('level').order('id')
     .range(f, t),
   );
   if (res.error) return { ok: false, res: c.json({ error: 'override_levels_failed', reason: res.error.message }, 500) };
@@ -595,7 +595,7 @@ hr.get('/override-levels', async (c) => {
     .from('hr_override_levels')
     .select(LEVEL_SELECT)
     .eq('company_id', co.companyId)
-    .order('level')
+    .order('level').order('id')
     .range(f, t),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
@@ -699,17 +699,17 @@ hr.get('/pickers', async (c) => {
 
   const [staffRes, showroomRes, productRes, fabricRes, specialRes, trackingRes] = await Promise.all([
     paginateAll<{ id: string; name: string; staff_code: string; role: string; user_id: number | null }>((from, to) =>
-      sb.from('staff').select('id, name, staff_code, role, active, user_id').eq('active', true).order('name').range(from, to)),
+      sb.from('staff').select('id, name, staff_code, role, active, user_id').eq('active', true).order('name').order('id').range(from, to)),
     paginateAll<{ id: string; name: string }>((from, to) =>
-      sb.from('showrooms').select('id, name').eq('active', true).eq('company_id', co.companyId).order('sort_order').range(from, to)),
+      sb.from('showrooms').select('id, name').eq('active', true).eq('company_id', co.companyId).order('sort_order').order('id').range(from, to)),
     paginateAll<{ code: string; name: string }>((from, to) =>
       sb.from('mfg_products').select('code, name').eq('pos_active', true).eq('company_id', co.companyId).order('code').range(from, to)),
     paginateAll<{ id: string; label: string }>((from, to) =>
-      sb.from('fabric_library').select('id, label').eq('company_id', co.companyId).order('label').range(from, to)),
+      sb.from('fabric_library').select('id, label').eq('company_id', co.companyId).order('label').order('id').range(from, to)),
     paginateAll<{ code: string; label: string }>((from, to) =>
-      sb.from('special_addons').select('code, label').eq('company_id', co.companyId).order('label').range(from, to)),
+      sb.from('special_addons').select('code, label').eq('company_id', co.companyId).order('label').order('id').range(from, to)),
     paginateAll<{ fabric_code: string; series: string | null }>((from, to) =>
-      sb.from('fabric_trackings').select('fabric_code, series').eq('company_id', co.companyId).order('fabric_code').range(from, to)),
+      sb.from('fabric_trackings').select('fabric_code, series').eq('company_id', co.companyId).order('fabric_code').order('id').range(from, to)),
   ]);
   const firstErr = staffRes.error || showroomRes.error || productRes.error || fabricRes.error || specialRes.error || trackingRes.error;
   if (firstErr) return c.json({ error: 'fetch_failed', reason: firstErr.message }, 500);
@@ -868,7 +868,7 @@ async function buildCommissionLive(
     .select('staff_id, tier, showroom_id')
     .eq('active', true)
     .eq('company_id', co.companyId)
-    .order('staff_id')
+    .order('staff_id').order('id')
     .range(f, t),
   );
   if (profRes.error) return { ok: false, res: c.json({ error: 'profiles_failed', reason: profRes.error.message }, 500) };
@@ -1110,7 +1110,7 @@ hr.get('/commission', async (c) => {
       .from('hr_payout_rows')
       .select(PAYOUT_ROW_SELECT)
       .eq('period_id', closed.period!.id), co.companyId)
-      .order('sort_index')
+      .order('sort_index').order('id')
       .range(f, t),
     );
     if (rowsRes.error) return c.json({ error: 'payout_read_failed', reason: rowsRes.error.message }, 500);
@@ -1149,7 +1149,7 @@ hr.get('/payout/periods', async (c) => {
     .eq('company_id', co.companyId)
     .neq('status', 'PENDING')
     .order('period_from', { ascending: false })
-    .order('revision', { ascending: false })
+    .order('revision', { ascending: false }).order('id')
     .range(f, t),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);

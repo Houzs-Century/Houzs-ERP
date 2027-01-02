@@ -146,6 +146,8 @@ function fakeSb(opts: {
     constructor(rows: Row[]) { this.rows = [...rows]; }
     select() { return this; }
     eq(col: string, val: unknown) { this.rows = this.rows.filter((r) => r[col] === val); return this; }
+    order() { return this; }
+    range() { return this; }
     in(col: string, vals: unknown[]) { this.rows = this.rows.filter((r) => (vals as unknown[]).includes(r[col])); return this; }
     lt(col: string, val: unknown) { this.rows = this.rows.filter((r) => String(r[col]) < String(val)); return this; }
     then<T>(onF: (v: { data: Row[]; error: null }) => T) { return Promise.resolve({ data: this.rows, error: null }).then(onF); }

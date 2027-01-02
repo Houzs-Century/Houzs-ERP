@@ -12,6 +12,7 @@
  * rows exactly as before. The SO cost spread reads loadMasterSofaComboCosts for
  * every company. */
 
+import { readAll } from './paginate-all';
 import {
   SOFA_PRICE_TIERS,
   comboChargedPrices,
@@ -125,7 +126,7 @@ type MasterComboRow = {
 /** sofa_combo_pricing master rows (supplier_id NULL, default customer scope) of
  *  the active company, charged = selling over cost. */
 export async function loadMasterSofaCombos(sb: Sb, c: CompanyScopeCtx): Promise<SofaComboRow[]> {
-  const { data } = await scopeToCompany(
+  const { data, error } = await readAll((from, to) => scopeToCompany(
     sb
       .from('sofa_combo_pricing')
       .select('id, base_model, modules, tier, customer_id, prices_by_height, selling_prices_by_height, pwp_prices_by_height, label, effective_from, created_at, deleted_at, default_free_gifts'),
@@ -133,7 +134,8 @@ export async function loadMasterSofaCombos(sb: Sb, c: CompanyScopeCtx): Promise<
   )
     .is('deleted_at', null)
     .is('customer_id', null)
-    .is('supplier_id', null);
+    .is('supplier_id', null).order('id').range(from, to));
+  if (error) throw new Error(`sofa_combo_pricing read failed: ${error.message}`);
   return ((data ?? []) as MasterComboRow[]).map((r) => ({
     id: r.id, baseModel: r.base_model, modules: r.modules,
     tier: r.tier, customerId: r.customer_id,
@@ -157,9 +159,9 @@ export async function loadMasterSofaComboCosts(
   sb: Sb,
   c: CompanyScopeCtx,
 ): Promise<{ rows: SofaComboRow[]; error: string | null }> {
-  return masterComboCostRows(await scopeToCompany(masterComboCostQuery(sb), c)
+  return masterComboCostRows(await readAll((from, to) => scopeToCompany(masterComboCostQuery(sb), c)
     .is('customer_id', null)
-    .is('supplier_id', null));
+    .is('supplier_id', null).order('id').range(from, to)));
 }
 
 /** loadMasterSofaComboCosts for a named company: the order's own, which an
@@ -168,9 +170,9 @@ export async function loadMasterSofaComboCostsOf(
   sb: Sb,
   companyId: number,
 ): Promise<{ rows: SofaComboRow[]; error: string | null }> {
-  return masterComboCostRows(await scopeToCompanyId(masterComboCostQuery(sb), companyId)
+  return masterComboCostRows(await readAll((from, to) => scopeToCompanyId(masterComboCostQuery(sb), companyId)
     .is('customer_id', null)
-    .is('supplier_id', null));
+    .is('supplier_id', null).order('id').range(from, to)));
 }
 
 const masterComboCostQuery = (sb: Sb) => sb
@@ -206,10 +208,11 @@ export async function loadSellingSofaCombos(sb: Sb, c: CompanyScopeCtx): Promise
  *  delivery targets and PWP rules store combo ids, and a POS combo created
  *  after the split exists only in scm.pos_sofa_combos. */
 export async function loadComboModulesById(sb: Sb, c: CompanyScopeCtx): Promise<Map<string, string[][]>> {
-  const [{ data: houzsRows }, { data: posRows, error: posErr }] = await Promise.all([
-    scopeToCompany(sb.from('sofa_combo_pricing').select('id, modules'), c),
-    scopeToCompany(sb.from('pos_sofa_combos').select('id, modules, accessories'), c),
+  const [{ data: houzsRows, error: houzsErr }, { data: posRows, error: posErr }] = await Promise.all([
+    readAll((from, to) => scopeToCompany(sb.from('sofa_combo_pricing').select('id, modules'), c).order('id').range(from, to)),
+    readAll((from, to) => scopeToCompany(sb.from('pos_sofa_combos').select('id, modules, accessories'), c).order('id').range(from, to)),
   ]);
+  if (houzsErr) throw new Error(`sofa_combo_pricing read failed: ${houzsErr.message}`);
   if (posErr) throw new Error(`pos_sofa_combos read failed: ${posErr.message ?? String(posErr)}`);
   const out = new Map<string, string[][]>();
   for (const r of (houzsRows ?? []) as Array<{ id: string; modules: string[][] | null }>) out.set(r.id, r.modules ?? []);

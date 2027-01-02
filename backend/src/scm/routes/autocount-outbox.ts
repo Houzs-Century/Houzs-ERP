@@ -140,6 +140,7 @@ interface ScanBuilder extends PromiseLike<{ data: unknown; error: { message?: st
   like(col: string, pattern: string): ScanBuilder;
   is(col: string, value: null): ScanBuilder;
   not(col: string, op: 'is', value: null): ScanBuilder;
+  order(col: string): ScanBuilder;
   range(from: number, to: number): ScanBuilder;
 }
 
@@ -161,7 +162,7 @@ async function scanDocs(
     const shelved = shelf === 'live'
       ? scoped.is('archived_at', null)
       : scoped.not('archived_at', 'is', null);
-    const { data, error } = await narrow(shelved).range(from, from + AC_DOC_SCAN_PAGE - 1);
+    const { data, error } = await narrow(shelved).order('id').range(from, from + AC_DOC_SCAN_PAGE - 1);
     if (error) return { rows: [], complete: false, error };
     const page = (data as Row[] | null) ?? [];
     out.push(...page);

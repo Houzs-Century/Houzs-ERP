@@ -1,4 +1,5 @@
 
+import { readAll, readAllIn } from './paginate-all';
 import { pgrestIn } from './pgrest-in-list';
 import { pairReversalRows, type DocMove } from './reversal-pairing';
 
@@ -263,12 +264,12 @@ export async function resolveWarehouseLotBatches(
   const byBucket = new Map<string, string | null>();
   if (!warehouseId) return byBucket;
   try {
-    const { data: lots, error } = await sb
+    const { data: lots, error } = await readAll((from, to) => sb
       .from('v_inventory_lots_open')
       .select('item_code, variant_key, batch_no, qty_remaining')
       .eq('warehouse_id', warehouseId)
       .not('batch_no', 'is', null)
-      .gt('qty_remaining', 0);
+      .gt('qty_remaining', 0).order('id').range(from, to));
     if (!error) {
       const batches = new Map<string, Set<string>>();
       for (const r of (lots ?? []) as Array<{ item_code: string; variant_key: string | null; batch_no: string | null }>) {
@@ -281,6 +282,9 @@ export async function resolveWarehouseLotBatches(
       for (const [k, set] of batches.entries()) {
         byBucket.set(k, set.size === 1 ? [...set][0]! : null);
       }
+    } else {
+      // eslint-disable-next-line no-console -- the movement goes on without this fact, so the Worker log has to say so
+      console.error('[inventory-movements] batch lots read failed:', error.message);
     }
   } catch { }
   return byBucket;
@@ -301,11 +305,11 @@ export async function resolveWarehouseLotCosts(
   const byBucket = new Map<string, number>();
   if (!warehouseId) return byBucket;
   try {
-    const { data: lots, error } = await sb
+    const { data: lots, error } = await readAll((from, to) => sb
       .from('v_inventory_lots_open')
       .select('item_code, variant_key, qty_remaining, unit_cost_sen')
       .eq('warehouse_id', warehouseId)
-      .gt('qty_remaining', 0);
+      .gt('qty_remaining', 0).order('id').range(from, to));
     if (!error) {
       const acc = new Map<string, { qty: number; cost: number }>();
       for (const r of (lots ?? []) as Array<{ item_code: string; variant_key: string | null; qty_remaining: number; unit_cost_sen: number | null }>) {
@@ -320,6 +324,9 @@ export async function resolveWarehouseLotCosts(
       for (const [k, a] of acc.entries()) {
         byBucket.set(k, a.qty > 0 ? Math.round(a.cost / a.qty) : 0);
       }
+    } else {
+      // eslint-disable-next-line no-console -- the movement goes on without this fact, so the Worker log has to say so
+      console.error('[inventory-movements] lot costs read failed:', error.message);
     }
   } catch { }
   return byBucket;
@@ -378,11 +385,11 @@ export async function reconcileDropshipBatches(
     try {
       const batches = [...new Set(distinct.map((b) => b.batch_no).filter((x): x is string => !!x))];
       const codes = [...new Set(distinct.map((b) => b.item_code))];
-      const { data: outs, error: outsErr } = await pgrestIn(sb
+      const { data: outs, error: outsErr } = await readAllIn(codes, (batch, from, to) => pgrestIn(sb
         .from('inventory_movements')
         .select('source_doc_type, source_doc_id, batch_no, item_code')
         .eq('movement_type', 'OUT')
-        .in('batch_no', batches), 'item_code', codes);
+        .in('batch_no', batches), 'item_code', batch).order('id').range(from, to));
       if (outsErr) {
         // eslint-disable-next-line no-console
         console.error('[inventory-movements] reconcile OUT lookup failed:', (outsErr as { message?: unknown }).message ?? outsErr);
@@ -471,11 +478,11 @@ export async function reverseMovementsCore(
 ): Promise<{ ok: boolean; reversed: number; skipped: number; failed: number; reason?: string; openedLotRows: MovementInput[] }> {
   const none: MovementInput[] = [];
   try {
-    const { data, error } = await sb
+    const { data, error } = await readAll((from, to) => sb
       .from('inventory_movements')
       .select('id, movement_type, warehouse_id, item_code, variant_key, batch_no, product_name, qty, unit_cost_sen, source_doc_no, company_id, created_at, reverses_movement_id')
       .eq('source_doc_type', sourceDocType)
-      .eq('source_doc_id', sourceDocId);
+      .eq('source_doc_id', sourceDocId).order('id').range(from, to));
     if (error) return { ok: false, reversed: 0, skipped: 0, failed: 0, reason: error.message, openedLotRows: none };
 
     type Row = DocMove & {

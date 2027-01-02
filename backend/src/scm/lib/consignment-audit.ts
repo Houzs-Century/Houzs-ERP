@@ -1,3 +1,4 @@
+import { readAll } from './paginate-all';
 import type { MiddlewareHandler } from 'hono';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -118,7 +119,7 @@ async function readHeader(sb: SupabaseClient, c: Ctx, spec: ConsignmentAuditSpec
 
 async function readLines(sb: SupabaseClient, c: Ctx, spec: ConsignmentAuditSpec, fkValue: unknown): Promise<Row[] | null> {
   if (fkValue == null) return [];
-  const { data, error } = await scopeToCompany(sb.from(spec.itemsTable).select('*').eq(spec.itemsFk, fkValue), c).order('id').limit(2000);
+  const { data, error } = await readAll((from, to) => scopeToCompany(sb.from(spec.itemsTable).select('*').eq(spec.itemsFk, fkValue), c).order('id').range(from, to));
   return error ? null : (data as Row[]);
 }
 

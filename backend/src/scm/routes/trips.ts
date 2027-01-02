@@ -5,7 +5,7 @@ import { syncTripCrewToDos } from '../lib/trip-crew-sync';
 import { z } from 'zod';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
-import { paginateAll, chunkIn } from '../lib/paginate-all';
+import { paginateAll, chunkIn, readAll } from '../lib/paginate-all';
 import {
   assemblePackingLists,
   type PackTripRow, type PackStopRow, type PackDoRow, type PackItemRow, type PackLabelRow,
@@ -133,7 +133,7 @@ trips.get('/', async (c) => {
   const { data, error } = await paginateAll<Record<string, unknown>>((lo, hi) => {
     let q = sb.from('trips')
       .select('company_id, id, trip_no, trip_date, lorry_id, driver_id, helper_1_id, helper_2_id, warehouse_id, trip_type, status, is_outsourced, clock_in_at, clock_out_at, total_distance_km, notes, created_at, created_by, updated_at')
-      .order('trip_date', { ascending: false }).range(lo, hi);
+      .order('trip_date', { ascending: false }).order('id').range(lo, hi);
     if (from) q = q.gte('trip_date', from);
     if (to) q = q.lte('trip_date', to);
     if (lorryId) q = q.eq('lorry_id', lorryId);
@@ -181,7 +181,7 @@ trips.get('/day', async (c) => {
   const { data: tripData, error: tripErr } = await paginateAll<Record<string, unknown>>((lo, hi) => {
     let q = sb.from('trips')
       .select('company_id, id, trip_no, trip_date, lorry_id, driver_id, helper_1_id, helper_2_id, warehouse_id, trip_type, status, is_outsourced, total_distance_km, planned_depart_at, clock_in_at, clock_out_at')
-      .eq('trip_date', date).neq('status', 'CANCELLED').order('trip_no', { ascending: true }).range(lo, hi);
+      .eq('trip_date', date).neq('status', 'CANCELLED').order('trip_no', { ascending: true }).order('id').range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     q = scopeToAllowedCompanies(q, c);
     return q;
@@ -417,7 +417,7 @@ async function loadPackLines(sb: any, c: CompanyScopeCtx, dos: readonly WorkedOu
     scopeToAllowedCompanies(
       sb.from('delivery_order_items')
         .select('id, delivery_order_id, line_no, item_code, description, description2, item_group, variants, qty, rack_id, shipped_from, so_item_id, committed_po_batch_no')
-        .in('delivery_order_id', batch).range(lo, hi),
+        .in('delivery_order_id', batch).order('created_at').order('id').range(lo, hi),
       c,
     ));
   if (itemErr) return { error: itemErr.message };
@@ -543,7 +543,7 @@ export async function loadPackingDay(
     let q = sb.from('trips')
       .select('id, trip_no, trip_date, status, lorry_id, driver_id, helper_1_id, helper_2_id, warehouse_id')
       .eq('trip_date', date).neq('status', 'CANCELLED')
-      .order('trip_no', { ascending: true }).range(lo, hi);
+      .order('trip_no', { ascending: true }).order('id').range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     return scopeToAllowedCompanies(q, c);
   });
@@ -570,7 +570,7 @@ export async function loadPackingDay(
   const { data: stopData, error: stopErr } = await chunkIn<Record<string, unknown>>(tripIds, (batch, lo, hi) =>
     sb.from('trip_stops')
       .select('id, trip_id, stop_no, stop_type, do_id, customer_name, address')
-      .in('trip_id', batch).range(lo, hi));
+      .in('trip_id', batch).order('id').range(lo, hi));
   if (stopErr) return { error: stopErr.message };
   const allStops: PackStopRow[] = (stopData as Array<Record<string, unknown>>).map((s) => ({
     id: String(dual<string>(s, 'id')),
@@ -633,7 +633,7 @@ export async function loadPackingDay(
   const soDocs = [...new Set((soDay ?? []).map((r) => String(dual<string>(r, 'doc_no'))).filter(Boolean))];
   const { data: bySo, error: bySoErr } = await chunkIn<Record<string, unknown>>(soDocs, (batch, lo, hi) => {
     let q = sb.from('delivery_orders').select(DAY_DO_COLS)
-      .in('so_doc_no', batch).neq('status', 'CANCELLED').range(lo, hi);
+      .in('so_doc_no', batch).neq('status', 'CANCELLED').order('id').range(lo, hi);
     if (warehouseId) q = q.eq('warehouse_id', warehouseId);
     return scopeDayRead(q);
   });
@@ -646,7 +646,7 @@ export async function loadPackingDay(
     scopeDayRead(
       sb.from('delivery_order_crew')
         .select('do_id, lorry_plate, driver_1_id, driver_2_id, helper_1_id, helper_2_id, driver_1_name, driver_1_contact, helper_1_name, helper_2_name')
-        .in('do_id', batch).range(lo, hi),
+        .in('do_id', batch).order('id').range(lo, hi),
     ));
   if (crewErr) return { error: crewErr.message };
 
@@ -810,20 +810,20 @@ trips.get('/history', async (c) => {
     return c.json({ error: 'invalid_range', reason: 'from & to (YYYY-MM-DD) are required' }, 400);
   }
   const sb = c.get('supabase');
-  const { data: doData, error } = await scopeToAllowedCompanies(
+  const { data: doData, error } = await readAll((from, to) => scopeToAllowedCompanies(
     sb.from('delivery_orders')
       .select('id, do_number, so_doc_no, debtor_name, do_date, delivered_at, local_total_sen, time_range, pod_r2_key, pod_photo_keys')
       .gte('do_date', from).lte('do_date', to).in('status', DO_DELIVERED),
     c,
-  );
+  ).order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const dos = doData as Array<Record<string, unknown>>;
 
   const ids = dos.map((d) => String(d.id));
   const crewByDo = new Map<string, { plate: string | null; driver: string | null }>();
   if (ids.length) {
-    const { data: crew, error: crewErr } = await chunkIn<Record<string, unknown>>(ids, (batch) =>
-      sb.from('delivery_order_crew').select('do_id, lorry_plate, driver_1_name').in('do_id', batch));
+    const { data: crew, error: crewErr } = await chunkIn<Record<string, unknown>>(ids, (batch, lo, hi) =>
+      sb.from('delivery_order_crew').select('do_id, lorry_plate, driver_1_name').in('do_id', batch).order('do_id').range(lo, hi));
     if (crewErr) return c.json({ error: 'load_failed', reason: crewErr.message }, 500);
     for (const cr of crew) {
       crewByDo.set(String(cr.do_id), { plate: (cr.lorry_plate as string | null) ?? null, driver: (cr.driver_1_name as string | null) ?? null });

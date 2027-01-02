@@ -48,7 +48,7 @@ import { activeCompanyId, scopeToCompany } from '../lib/companyScope';
 import { applySoScope } from '../lib/salesScope';
 import { salesRepScopeIds, selfScopedSalesBlocked } from '../lib/so-self-scope';
 import { parseProvenanceNote } from '../shared/transfer-vocabulary';
-import { chunkIn, paginateAll } from '../lib/paginate-all';
+import { chunkIn, paginateAll, readAllIn } from '../lib/paginate-all';
 import type { Env, Variables } from '../env';
 import { pgrestIn } from '../lib/pgrest-in-list';
 import { fmtSen } from '../shared/format';
@@ -560,9 +560,9 @@ documentFlow.get('/candidate-pos/:soDocNo', async (c) => {
   const codes = uniq((soItems ?? []).map((r: any) => r.item_code));
   if (codes.length === 0) return c.json({ candidates: [] });
 
-  const { data: poItems, error: poErr } = await pgrestIn(sb.from('purchase_order_items')
-    .select('purchase_order_id'), 'item_code', codes)
-    .is('so_item_id', null);
+  const { data: poItems, error: poErr } = await readAllIn(codes, (batch, from, to) => pgrestIn(sb.from('purchase_order_items')
+    .select('purchase_order_id'), 'item_code', batch)
+    .is('so_item_id', null).order('created_at').order('id').range(from, to));
   if (poErr) {
     // eslint-disable-next-line no-console
     console.error('[document-flow] purchase_order_items read failed:', (poErr as { message?: unknown }).message ?? poErr);

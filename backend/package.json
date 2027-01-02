@@ -48,6 +48,7 @@
     "audit:multi-owner-jsonb": "node scripts/check-multi-owner-jsonb.mjs",
     "audit:public-log-money": "node scripts/check-public-log-money.mjs",
     "audit:swallowed-reads": "node scripts/check-swallowed-reads.mjs",
+    "audit:unpaged-reads": "node scripts/check-unpaged-reads.mjs",
     "audit:decision-params": "node scripts/check-optional-decision-params.mjs",
     "audit:generators": "node scripts/check-generators-run.mjs",
     "audit:trgm:ask": "node scripts/check-trgm-coverage.mjs",

@@ -70,7 +70,7 @@ warehouse.get('/', async (c) => {
     let rackQ = sb.from('warehouse_racks').select(RACK_COLS).order('rack');
     if (warehouseId) rackQ = rackQ.eq('warehouse_id', warehouseId);
     rackQ = scopeToCompany(rackQ, c);
-    return rackQ.range(from, to);
+    return rackQ.order('id').range(from, to);
   });
   if (rackErr) {
     if (/relation .* does not exist/i.test(rackErr.message)) {
@@ -86,7 +86,7 @@ warehouse.get('/', async (c) => {
       .from('warehouse_rack_items')
       .select(ITEM_COLS)
       .in('rack_id', batch)
-      .order('stocked_in_date', { ascending: true })
+      .order('stocked_in_date', { ascending: true }).order('id')
       .range(from, to));
     if (itemErr) return c.json({ error: 'load_failed', reason: itemErr.message }, 500);
     items = (itemRows ?? []) as RackItemRow[];
@@ -142,7 +142,7 @@ warehouse.get('/cross-company', async (c) => {
     scopeToAllowedCompanies(
       sb.from('warehouse_racks').select(`${RACK_COLS}, company_id`).order('rack'),
       c,
-    ).range(from, to),
+    ).order('id').range(from, to),
   );
   if (rackErr) return c.json({ error: 'load_failed', reason: rackErr.message }, 500);
 
@@ -162,7 +162,7 @@ warehouse.get('/cross-company', async (c) => {
       .from('warehouse_rack_items')
       .select(ITEM_COLS)
       .in('rack_id', batch)
-      .order('stocked_in_date', { ascending: true })
+      .order('stocked_in_date', { ascending: true }).order('id')
       .range(from, to));
     if (itemErr) return c.json({ error: 'load_failed', reason: itemErr.message }, 500);
     items = (itemRows ?? []) as RackItemRow[];

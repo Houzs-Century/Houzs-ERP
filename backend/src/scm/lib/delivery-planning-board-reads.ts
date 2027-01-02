@@ -52,7 +52,7 @@ export function kickOffBoardReads(
       .eq('cancelled', false)
       .order('doc_no')
       .order('line_no', { ascending: true, nullsFirst: false })
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: true }).order('id')
       .range(from, to),
   );
   const deliverableReadP = boardDeliverableByDoc(sb, docNos).then(

@@ -61,7 +61,7 @@ import { scopeToCompany, activeCompanyId, stampCompany, companyDocPrefix,
 import { loadRequestForPco, markRequestPcoIssued, releaseRequestFromCancelledPco } from '../lib/product-request-link';
 import { poInactivePickRefusal } from './po-gates';
 import { pcoHasDownstream, liveReceivesForPcos, LIVE } from '../lib/pco-downstream';
-import { chunkIn } from '../lib/paginate-all';
+import { chunkIn, readAllIn, readAll } from '../lib/paginate-all';
 import { grnLineNetReceived } from '../lib/po-net-received';
 import { buildSupplierDocumentEmail, poEmailDocNo, poReplyTo, validatePoAttachment, poSendRefusalForStatus, PO_RESEND_WINDOW_MS, type PoEmailRow } from '../lib/po-email';
 import { resolvePoRecipients } from '../shared/supplier-emails';
@@ -116,7 +116,8 @@ purchaseConsignmentOrders.get('/', async (c) => {
   if (supplierId) q = q.eq('supplier_id', supplierId);
   q = scopeToCompany(q, c);
 
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
 
   const rows = (data ?? []) as Array<{ id: string } & Record<string, unknown>>;
@@ -143,10 +144,11 @@ async function pcoLineReceipts(
 ): Promise<Map<string, PcoLineReceipt[]>> {
   const out = new Map<string, PcoLineReceipt[]>();
   if (pcoItemIds.length === 0) return out;
-  const { data: recvLines } = await sb
+  const { data: recvLines, error: recvErr } = await readAllIn(pcoItemIds, (batch, from, to) => sb
     .from('purchase_consignment_receive_items')
     .select('pc_order_item_id, qty_accepted, returned_qty, returned_closed_qty, pc_receive_id')
-    .in('pc_order_item_id', pcoItemIds);
+    .in('pc_order_item_id', batch).order('created_at').order('id').range(from, to));
+  if (recvErr) throw new Error(`purchase_consignment_receive_items: ${recvErr.message}`);
   const rows = (recvLines ?? []) as Array<{ pc_order_item_id: string | null; qty_accepted: number; returned_qty: number; returned_closed_qty: number; pc_receive_id: string }>;
   const recvIds = [...new Set(rows.map((r) => r.pc_receive_id).filter(Boolean))];
   if (recvIds.length === 0) return out;

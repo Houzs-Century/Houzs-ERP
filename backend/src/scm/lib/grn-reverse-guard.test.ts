@@ -5,7 +5,7 @@ const fakeSb = (tables: Record<string, unknown[]>) => ({
   from(table: string) {
     const rows = tables[table] ?? [];
     const q: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'in', 'filter']) q[m] = () => q;
+    for (const m of ['select', 'eq', 'in', 'filter', 'order', 'range']) q[m] = () => q;
     q.then = (ok: (v: unknown) => unknown) => ok({ data: rows, error: null });
     return q;
   },

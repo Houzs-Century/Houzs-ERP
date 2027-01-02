@@ -422,7 +422,7 @@ export async function buildProcurementOverview(sb: any, ctx: CompanyScopeCtx, p:
   if (activeCompanyId(ctx) === HARD_BOUND_COMPANY_ID) {
     const bound = (code: string) => isBoundLineForCompany(HARD_BOUND_COMPANY_ID, (prodCat.get(code) ?? '').toLowerCase(), code, null);
     const boundLots = (lots.data ?? []).filter((l) => bound(String(l.item_code)));
-    const damaged = await once('damagedDs', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('dead_stock_tags').select('ds_no').eq('status', 'ACTIVE').eq('condition', 'DAMAGED'), ctx).order('ds_no').range(f, t)));
+    const damaged = await once('damagedDs', () => paginateAll<Row>((f, t) => scopeToCompany(sb.from('dead_stock_tags').select('ds_no').eq('status', 'ACTIVE').eq('condition', 'DAMAGED'), ctx).order('ds_no').order('id').range(f, t)));
     if (damaged.error) return fail('damaged DS numbers', damaged.error);
     const damagedNos = new Set((damaged.data ?? []).map((r) => String(r.ds_no)));
     let held: HeldGoods;

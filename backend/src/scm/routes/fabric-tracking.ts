@@ -1,4 +1,5 @@
 
+import { readAll } from '../lib/paginate-all';
 import { Hono, type Context } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import { escapeForOr } from '../lib/postgrest-search';
@@ -301,7 +302,8 @@ fabricTracking.get('/', async (c) => {
     if (s) q = q.or(`fabric_code.ilike.%${s}%,fabric_description.ilike.%${s}%`);
   }
 
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   return c.json({ fabrics: data ?? [] });
 });
@@ -330,7 +332,8 @@ fabricTracking.get('/lite', async (c) => {
     if (s) q = q.or(`fabric_code.ilike.%${s}%,fabric_description.ilike.%${s}%`);
   }
 
-  const { data, error } = await q;
+  q = q.order('id');
+  const { data, error } = await readAll((from, to) => q.range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   return c.json({ fabrics: data ?? [] });
 });

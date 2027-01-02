@@ -209,7 +209,7 @@ export async function projectSalesOrdersHandler(c: Ctx): Promise<Response> {
         scopeToCompany(
           sb.from("mfg_sales_order_payments").select("so_doc_no, amount_sen").in("so_doc_no", batch),
           c,
-        ).range(from, to),
+        ).order("id").range(from, to),
     );
     if (payErr) return c.json({ error: "load_failed", reason: payErr.message }, 500);
     for (const p of pays) {

@@ -59,7 +59,7 @@ export async function loadCommittedShipments(
       .select('delivery_order_id, item_code, committed_po_batch_no, committed_variant_key')
       .in('delivery_order_id', batch)
       .not('committed_po_batch_no', 'is', null))
-      .order('delivery_order_id')
+      .order('delivery_order_id').order('id')
       .range(from, to));
   if (lineErr) throw readFailureError('shipped_owed', lineErr);
   const committedLines = new Set(
@@ -71,7 +71,7 @@ export async function loadCommittedShipments(
     sb.from('inventory_lot_consumptions')
       .select('movement_id, qty_consumed')
       .in('movement_id', batch)
-      .order('movement_id')
+      .order('movement_id').order('id')
       .range(from, to));
   if (consErr) throw readFailureError('shipped_owed', consErr);
   const consumedByMovement = new Map<string, number>();

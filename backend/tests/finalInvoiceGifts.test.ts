@@ -157,7 +157,7 @@ describe('the goods the order charges for have arrived and a free pillow is stil
     const toInvoice = await doLineRemaining(sb, ['do-1', 'do-2'], 'invoiceable');
     const returnable = await doLineRemaining(sb, ['do-2'], 'delivered');
     if (!toInvoice.ok || !returnable.ok) throw new Error('not read');
-    expect([...toInvoice.lines.values()].map((l) => [l.doItemId, l.remaining])).toEqual([['di-main', 0], ['di-gift', 0]]);
+    expect(Object.fromEntries([...toInvoice.lines.values()].map((l) => [l.doItemId, l.remaining]))).toEqual({ 'di-main': 0, 'di-gift': 0 });
     expect(returnable.lines.get('di-gift')).toMatchObject({ remaining: 2 });
     expect(JSON.stringify([invoicesOf(sb), linesOf(sb, invoicesOf(sb)[0]!.id)])).toBe(before);
     expect(await createSalesInvoiceFromDoLines(sb, {

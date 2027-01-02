@@ -434,6 +434,9 @@ jobs:
       # because the class GREW from 785 to 954 in the four weeks after it was
       # declared fixed, and nothing counted.
       - run: npm run audit:swallowed-reads
+      # A list read without paging: the database REST API answers at most 1,000
+      # rows with no error, so a report past that is short and looks complete.
+      - run: npm run audit:unpaged-reads
       # A parameter that decides — companyId, itemCode, soItemId, the
       # idempotency key — declared `?:`, so omitting it is spelled the same as
       # having nothing to say. Seven recorded occurrences.

@@ -14,6 +14,7 @@
 // shortages array means everything fits at this warehouse.
 // ----------------------------------------------------------------------------
 
+import { readAllIn, readAll } from './paginate-all';
 import { isServiceLine } from '../shared';
 import { isBoundLineForCompany } from './so-stock-allocation';
 import { c2OrderBoundCandidate, loadC2OrderBoundIds } from './c2-order-bound';
@@ -166,10 +167,10 @@ export async function checkStockAvailability(
   if (asks.length === 0) return [];
 
   const itemCodes = [...new Set(asks.map((b) => b.item_code))];
-  const { data: balRows, error: balErr } = await pgrestIn(sb
+  const { data: balRows, error: balErr } = await readAllIn(itemCodes, (batch, from, to) => pgrestIn(sb
     .from('inventory_balances')
     .select('item_code, variant_key, qty')
-    .eq('warehouse_id', warehouseId), 'item_code', itemCodes);
+    .eq('warehouse_id', warehouseId), 'item_code', batch).order('item_code').order('variant_key').order('company_id').range(from, to));
   if (balErr) {
     // eslint-disable-next-line no-console
     console.error('[check-stock-availability] warehouse balances read failed:', (balErr as { message?: unknown }).message ?? balErr);
@@ -202,7 +203,8 @@ export async function checkStockAvailability(
       .neq('warehouse_id', warehouseId), 'item_code', shortCodes)
       .gt('qty', 0);
     if (scoped) altQuery = altQuery.eq('company_id', companyId);
-    const { data: altRows, error: altErr } = await altQuery;
+    altQuery = altQuery.order('warehouse_id').order('item_code').order('variant_key').order('company_id');
+    const { data: altRows, error: altErr } = await readAll((from, to) => altQuery.range(from, to));
     if (altErr) {
       // eslint-disable-next-line no-console
       console.error('[check-stock-availability] alt-warehouse balances read failed:', (altErr as { message?: unknown }).message ?? altErr);
@@ -306,9 +308,9 @@ export async function dedicatedlyCoveredSoItemIds(
   if (candidates.length === 0) return covered;
   const byLine = new Map(lines.filter((l) => l.soItemId).map((l) => [l.soItemId as string, l]));
   const codes = [...new Set(candidates.map(([id]) => byLine.get(id)?.itemCode).filter((c): c is string => !!c))];
-  const { data: bal, error: balError } = await pgrestIn(sb
+  const { data: bal, error: balError } = await readAllIn(codes, (batch, from, to) => pgrestIn(sb
     .from('inventory_balances')
-    .select('item_code, warehouse_id, qty'), 'item_code', codes);
+    .select('item_code, warehouse_id, qty'), 'item_code', batch).order('warehouse_id').order('item_code').order('variant_key').order('company_id').range(from, to));
   if (balError) {
     // eslint-disable-next-line no-console -- a failed 2990 bound-flag read must reach the Worker log
     console.warn('[do-stock] on-hand read failed, falling back to the pooled check:', balError.message);

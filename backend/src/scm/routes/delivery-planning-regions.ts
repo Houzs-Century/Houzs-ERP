@@ -48,7 +48,7 @@ deliveryPlanningRegions.get('/', async (c) => {
     let q = sb.from('delivery_planning_regions')
       .select(REGION_COLS)
       .order('sort_order', { ascending: true })
-      .order('code', { ascending: true })
+      .order('code', { ascending: true }).order('id')
       .range(from, to);
     q = scopeToCompany(q, c);
     return q;
@@ -172,7 +172,7 @@ async function loadRegionMaps(sb: any, c: any) {
     scopeToCompany(
       sb.from('delivery_planning_regions').select('id, code, name, active'),
       c,
-    ).range(from, to),
+    ).order('id').range(from, to),
   );
   if (error) return { error, codeById: new Map<string, string>(), idByCode: new Map<string, string>() };
   const codeById = new Map<string, string>();
@@ -193,7 +193,7 @@ deliveryPlanningRegions.get('/states', async (c) => {
     scopeToCompany(
       sb.from('state_delivery_regions').select('state_key, country, region_id'),
       c,
-    ).range(from, to),
+    ).order('id').range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
 
@@ -227,7 +227,7 @@ deliveryPlanningRegions.get('/states/:stateKey', async (c) => {
     scopeToCompany(
       sb.from('state_delivery_regions').select('state_key, country, region_id'),
       c,
-    ).eq('state_key', stateKey).eq('country', country).range(from, to),
+    ).eq('state_key', stateKey).eq('country', country).order('id').range(from, to),
   );
   if (error) return c.json({ error: 'fetch_failed', reason: error.message }, 500);
 

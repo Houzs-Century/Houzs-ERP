@@ -20,6 +20,7 @@
 // Mounted at '/loading-list' in scm/index.ts behind
 // scmAreaGuard('scm.warehouse.inventory').
 
+import { readAllIn } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
@@ -98,11 +99,11 @@ export const loadingListHandler = async (c: Context<{ Bindings: Env; Variables: 
 
   const ids = headers.map((h) => h.id);
   const [lineRes, crewRes] = await Promise.all([
-    sb.from('delivery_order_items').select(ITEM).in('delivery_order_id', ids),
-    sb
+    readAllIn(ids, (batch, from, to) => sb.from('delivery_order_items').select(ITEM).in('delivery_order_id', batch).order('created_at').order('id').range(from, to)),
+    readAllIn(ids, (batch, from, to) => sb
       .from('delivery_order_crew')
       .select('do_id, lorry_plate, driver_1_name')
-      .in('do_id', ids),
+      .in('do_id', batch).order('do_id').range(from, to)),
   ]);
   if (lineRes.error) return c.json({ error: 'load_failed', reason: lineRes.error.message }, 500);
   if (crewRes.error) {

@@ -42,6 +42,7 @@
 // area, and the Purchaser has no sales area. requireScmAccess admits a Sales
 // caller and the two flat keys for this prefix; each handler checks the caller
 // against the real Houzs user — a requester sees their own requests only.
+import { readAllIn, readAll } from '../lib/paginate-all';
 import { Hono } from 'hono';
 import { supabaseAuth } from '../middleware/auth';
 import type { Env, Variables } from '../env';
@@ -106,8 +107,8 @@ async function loadLines(c: any, companyId: number, requestIds: string[]): Promi
   const byRequest = new Map<string, Row[]>();
   if (requestIds.length === 0) return { byRequest };
   const sb = c.get('supabase');
-  const { data, error } = await sb.from('product_request_lines').select(LINE_COLS)
-    .eq('company_id', companyId).in('request_id', requestIds).order('line_no');
+  const { data, error } = await readAllIn(requestIds, (batch, from, to) => sb.from('product_request_lines').select(LINE_COLS)
+    .eq('company_id', companyId).in('request_id', batch).order('line_no').order('id').range(from, to));
   if (error) return { resp: c.json({ error: 'load_failed', reason: error.message }, 500) };
   for (const l of (data ?? []) as Row[]) {
     const key = String(l.request_id);
@@ -203,7 +204,7 @@ export const productRequestSupplierOptionsHandler = async (c: any): Promise<Resp
   const co = requireActiveCompanyId(c);
   if (!co.ok) return c.json(co.refusal, 409);
   const sb = c.get('supabase');
-  const { data, error } = await sb.from('suppliers').select('id, code, name, status').eq('company_id', co.companyId).order('name');
+  const { data, error } = await readAll((from, to) => sb.from('suppliers').select('id, code, name, status').eq('company_id', co.companyId).order('name').order('id').range(from, to));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const suppliers = ((data ?? []) as Row[]).filter((s) => s.status == null || String(s.status).toUpperCase() === 'ACTIVE')
     .map((s) => ({ id: String(s.id), code: String(s.code ?? ''), name: String(s.name ?? '') }));

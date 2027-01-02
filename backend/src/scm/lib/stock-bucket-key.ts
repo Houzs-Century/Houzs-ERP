@@ -84,7 +84,7 @@ export async function productCategoryMap(
   if (list.length === 0) return out;
   try {
     const { data, error } = await chunkIn<{ code: string; category: string | null }>(list, (batch, from, to) =>
-      scopeToCompanyIdOrOpen(pgrestIn(sb.from('mfg_products').select('code, category'), 'code', batch), companyId)
+      scopeToCompanyIdOrOpen(pgrestIn(sb.from('mfg_products').select('code, category'), 'code', batch), companyId).order('id')
         .range(from, to));
     if (error) {
       /* eslint-disable-next-line no-console */

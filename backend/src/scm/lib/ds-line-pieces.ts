@@ -99,7 +99,7 @@ export async function loadDsLinePieces(
   const codes = [...new Set(itemCodes.filter(Boolean))];
   if (!codes.length) return empty;
   const lots = await chunkIn<LotRow>(codes, (b, f, t) => scopeToCompanyId(sb.from('v_inventory_lots_open')
-    .select('batch_no, item_code, variant_key, warehouse_id, qty_remaining'), companyId).in('item_code', b).gt('qty_remaining', 0).order('item_code').range(f, t));
+    .select('batch_no, item_code, variant_key, warehouse_id, qty_remaining'), companyId).in('item_code', b).gt('qty_remaining', 0).order('item_code').order('id').range(f, t));
   if (lots.error) throw new Error(`DS piece lots read failed: ${lots.error.message}`);
   const bucketOf = (wh: string, code: string, vk: string): string => `${wh}\u0000${code}\u0000${canonicalVariantKey(vk)}`;
   const lotsBy = new Map<string, DsPieceLot[]>();
@@ -120,7 +120,7 @@ export async function loadDsLinePieces(
   if (heads.error) throw new Error(`DS piece orders read failed: ${heads.error.message}`);
   const headBy = new Map(heads.data.filter((h) => isLiveReadyClaimStatus(h.status)).map((h) => [h.doc_no, h]));
   const hands = await chunkIn<{ ds_no: string; item_code: string; so_item_id: string | null; qty: number | null }>(dsCodes, (b, f, t) => scopeToCompanyId(sb.from('dead_stock_tags')
-    .select('ds_no, item_code, so_item_id, qty'), companyId).in('item_code', b).eq('status', 'ACTIVE').not('so_item_id', 'is', null).order('ds_no').range(f, t));
+    .select('ds_no, item_code, so_item_id, qty'), companyId).in('item_code', b).eq('status', 'ACTIVE').not('so_item_id', 'is', null).order('ds_no').order('id').range(f, t));
   if (hands.error) throw new Error(`DS hand allocations read failed: ${hands.error.message}`);
   const handBy = new Map<string, string[]>();
   const handQty = new Map<string, number>();

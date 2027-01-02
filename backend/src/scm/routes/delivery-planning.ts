@@ -842,7 +842,7 @@ deliveryPlanning.get('/geo', async (c) => {
       const { data: crewRows } = await chunkIn<Record<string, unknown>>(scopeDoIds, (batch, from, to) =>
         sb.from('delivery_order_crew')
           .select('do_id, driver_1_id, driver_2_id, helper_1_id, helper_2_id, lorry_plate')
-          .in('do_id', batch).order('do_id').range(from, to),
+          .in('do_id', batch).order('do_id').order('id').range(from, to),
       );
       for (const cr of crewRows) {
         crewByDoId.set(String(cr.do_id ?? cr.doId ?? ''), {
@@ -886,7 +886,7 @@ deliveryPlanning.get('/geo', async (c) => {
         .in('doc_no', batch)
         .eq('cancelled', false),
       c,
-    ).order('doc_no').range(from, to),
+    ).order('doc_no').order('id').range(from, to),
   );
   const geoCodes = new Set<string>();
   for (const it of itemRows) if (it.item_code) geoCodes.add(it.item_code);
@@ -897,7 +897,7 @@ deliveryPlanning.get('/geo', async (c) => {
       const chunk = codeList.slice(i, i + 300);
       if (chunk.length === 0) continue;
       const { data: prodRows } = await paginateAll<{ code: string; category: string | null }>((from, to) =>
-        scopeToCompany(pgrestIn(sb.from('mfg_products').select('code, category'), 'code', chunk), c).range(from, to),
+        scopeToCompany(pgrestIn(sb.from('mfg_products').select('code, category'), 'code', chunk), c).order('id').range(from, to),
       );
       for (const p of (prodRows ?? [])) if (p.category) geoProductCategory.set(p.code, normCategory(p.category));
     }

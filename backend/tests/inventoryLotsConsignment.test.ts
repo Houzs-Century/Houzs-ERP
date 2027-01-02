@@ -31,6 +31,7 @@ class FakeQuery {
   constructor(private rows: Array<Record<string, unknown>>) {}
   select() { return this; }
   order() { return this; }
+  range() { return this; }
   eq(col: string, val: unknown) { this.preds.push((r) => String(r[col]) === String(val)); return this; }
   then(res: (v: { data: unknown[]; error: null }) => unknown, rej?: (e: unknown) => unknown) {
     return Promise.resolve({

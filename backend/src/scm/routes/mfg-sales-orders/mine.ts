@@ -116,7 +116,7 @@ mfgSalesOrders.get('/mine', async (c) => {
       .select('id, doc_no, item_code, item_group, description, qty, unit_price_sen, discount_sen, total_sen, variants, remark')
       .in('doc_no', batch).eq('cancelled', false)
       .order('doc_no').order('line_no', { ascending: true, nullsFirst: false })
-      .order('created_at', { ascending: true }).range(from, to));
+      .order('created_at', { ascending: true }).order('id').range(from, to));
     for (const it of itemRows) {
       const arr = itemsByDoc.get(it.doc_no) ?? [];
       arr.push({ id: it.id, item_code: it.item_code, item_group: it.item_group ?? null, description: it.description, qty: it.qty, unit_price_sen: it.unit_price_sen, discount_sen: it.discount_sen, total_sen: it.total_sen, variants: it.variants, remark: it.remark ?? null });
@@ -129,7 +129,7 @@ mfgSalesOrders.get('/mine', async (c) => {
     const { data: payRows } = await chunkIn<{ so_doc_no: string; amount_sen: number }>(docNos, (batch, from, to) => sb
       .from('mfg_sales_order_payments')
       .select('so_doc_no, amount_sen')
-      .in('so_doc_no', batch).order('so_doc_no').range(from, to));
+      .in('so_doc_no', batch).order('so_doc_no').order('id').range(from, to));
     for (const p of payRows) {
       paidLedgerByDoc.set(p.so_doc_no, (paidLedgerByDoc.get(p.so_doc_no) ?? 0) + (p.amount_sen ?? 0));
     }

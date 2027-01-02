@@ -16,6 +16,7 @@
 // companies (a 2990 order keeps 2990's profile) and never across dates.
 // ---------------------------------------------------------------------------
 
+import { readAll } from './paginate-all';
 import type { Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { scopeToAllowedCompanies } from './companyScope';
@@ -131,7 +132,7 @@ export async function findDeliverySiblings(
   if (targets.size === 0) return { siblings: [] };
 
   const dateList = [...dates];
-  const { data: candRaw, error: candErr } = await scopeToAllowedCompanies(
+  const { data: candRaw, error: candErr } = await readAll((from, to) => scopeToAllowedCompanies(
     sb.from('mfg_sales_orders')
       .select('doc_no, phone, company_id, debtor_name, branding, ref, customer_so_no, customer_delivery_date, amended_delivery_date, delivery_message_status, status')
       .in('company_id', [...companyIds])
@@ -139,7 +140,7 @@ export async function findDeliverySiblings(
       .neq('status', 'CANCELLED')
       .or(`amended_delivery_date.in.(${dateList.join(',')}),customer_delivery_date.in.(${dateList.join(',')})`),
     c,
-  );
+  ).order('doc_no').range(from, to));
   if (candErr) return { siblings: [], readError: { code: 'sibling_candidate_load_failed', reason: candErr.message } };
 
   const selectedSet = new Set(selected);

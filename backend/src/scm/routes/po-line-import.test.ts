@@ -35,6 +35,8 @@ function fakeSb(tables: Record<string, Row[]>) {
       insert(p: Row) { op.op = 'insert'; op.payload = p; return b; },
       eq(c: string, v: unknown) { op.filters.push([c, 'eq', v]); return b; },
       neq(c: string, v: unknown) { op.filters.push([c, 'neq', v]); return b; },
+      order() { return b; },
+      range() { return b; },
       in(c: string, v: unknown[]) { op.filters.push([c, 'in', v]); return b; },
       maybeSingle() { const r = run(); return Promise.resolve({ data: (r.data as Row[] | null)?.[0] ?? null, error: null }); },
       then(res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) { return Promise.resolve(run()).then(res, rej); },
