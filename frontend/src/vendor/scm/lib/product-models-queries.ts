@@ -15,6 +15,7 @@ export type ProductModelRow = {
   category: MfgCategory;
   description: string | null;
   photo_url: string | null;
+  photo_in_marketing?: boolean;
   allowed_options: AllowedOptions;
   default_variants: Record<string, string> | null;
   active: boolean;

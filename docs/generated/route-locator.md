@@ -990,22 +990,22 @@ Total: 2182 route registrations across 300 files.
 - L976  POST   /receipts/:receiptId/void
 
 ## backend/src/scm/routes/product-models.ts  (16)
-- L62  GET    /:id/photo/:key
-- L64  GET    /:id/photo-gallery/:key
-- L181  GET    /
-- L183  GET    /by-code/:code
-- L225  GET    /by-code-batch
-- L292  GET    /:id
-- L324  POST   /
-- L568  PATCH  /:id
-- L855  POST   /:id/generate-skus
-- L857  DELETE /:id
-- L889  POST   /:id/photo
-- L966  DELETE /:id/photo
-- L1037  GET    /:id/photos
-- L1055  POST   /:id/photos
-- L1146  DELETE /:id/photos/:photoId
-- L1196  PATCH  /:id/photos/:photoId
+- L69  GET    /:id/photo/:key
+- L71  GET    /:id/photo-gallery/:key
+- L189  GET    /
+- L191  GET    /by-code/:code
+- L233  GET    /by-code-batch
+- L300  GET    /:id
+- L332  POST   /
+- L578  PATCH  /:id
+- L865  POST   /:id/generate-skus
+- L867  DELETE /:id
+- L899  POST   /:id/photo
+- L974  DELETE /:id/photo
+- L1036  GET    /:id/photos
+- L1054  POST   /:id/photos
+- L1145  DELETE /:id/photos/:photoId
+- L1195  PATCH  /:id/photos/:photoId
 
 ## backend/src/scm/routes/suppliers.ts  (16)
 - L381  GET    /
@@ -1060,21 +1060,21 @@ Total: 2182 route registrations across 300 files.
 - L483  DELETE /pay-rules/:id
 
 ## backend/src/scm/routes/delivery-orders-mfg.ts  (15)
-- L1644  GET    /
-- L1713  GET    /deliverable-so-lines
-- L1752  GET    /so-source/:docNo
-- L1774  GET    /:id
-- L2299  POST   /
-- L2668  POST   /from-sos
-- L2670  PUT    /:id/crew
-- L2783  PATCH  /:id
-- L3167  POST   /:id/items
-- L3169  PATCH  /:id/items/:itemId
-- L3398  DELETE /:id/items/:itemId
-- L3798  PATCH  /:id/status
-- L3831  PATCH  /:id/arrival
-- L3832  GET    /:id/pod-photo/:n
-- L3833  POST   /:id/revert
+- L1645  GET    /
+- L1714  GET    /deliverable-so-lines
+- L1753  GET    /so-source/:docNo
+- L1775  GET    /:id
+- L2300  POST   /
+- L2669  POST   /from-sos
+- L2671  PUT    /:id/crew
+- L2784  PATCH  /:id
+- L3168  POST   /:id/items
+- L3170  PATCH  /:id/items/:itemId
+- L3399  DELETE /:id/items/:itemId
+- L3806  PATCH  /:id/status
+- L3839  PATCH  /:id/arrival
+- L3840  GET    /:id/pod-photo/:n
+- L3841  POST   /:id/revert
 
 ## backend/src/scm/routes/delivery-rate-cards.ts  (15)
 - L170  GET    /meta
@@ -1890,20 +1890,20 @@ Total: 2182 route registrations across 300 files.
 - L97  GET    /hub-report
 
 ## backend/src/scm/routes/delivery-issues.ts  (6)
-- L30  POST   /:id/delivery-issue
-- L93  GET    /:id/problem-flow
-- L108  GET    /:id/delivery-issues
-- L120  GET    /:docNo/delivery-issues
-- L132  POST   /:sourceType/:sourceId/:leg/issue
-- L159  GET    /delivery-issues
+- L31  POST   /:id/delivery-issue
+- L94  GET    /:id/problem-flow
+- L113  GET    /:id/delivery-issues
+- L125  GET    /:docNo/delivery-issues
+- L137  POST   /:sourceType/:sourceId/:leg/issue
+- L164  GET    /delivery-issues
 
 ## backend/src/scm/routes/delivery-problems.ts  (6)
-- L62  GET    /config
-- L70  PUT    /reasons
-- L84  PUT    /flow
-- L102  GET    /
-- L219  POST   /:id/count-delivered
-- L235  POST   /:id/rescheduled
+- L65  GET    /config
+- L73  PUT    /reasons
+- L87  PUT    /flow
+- L105  GET    /
+- L230  POST   /:id/count-delivered
+- L246  POST   /:id/rescheduled
 
 ## backend/src/scm/routes/lorry-routes.ts  (6)
 - L45  POST   /day
@@ -2242,9 +2242,9 @@ Total: 2182 route registrations across 300 files.
 - L209  DELETE /:id
 
 ## backend/src/index.ts  (3)
-- L303  GET    /
-- L317  GET    /health
-- L327  GET    /health/db
+- L304  GET    /
+- L318  GET    /health
+- L328  GET    /health/db
 
 ## backend/src/routes/fieldPinAdmin.ts  (3)
 - L112  GET    /:userId
