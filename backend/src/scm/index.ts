@@ -80,6 +80,7 @@ import { deliveryOrdersMfg } from "./routes/delivery-orders-mfg";
 import { deliveryOrdersListRest } from "./routes/delivery-orders-list-rest";
 import { deliveryOrderExports } from "./routes/delivery-order-exports";
 import { deliveryOrderScanToken } from "./routes/delivery-order-scan-token";
+import { deliveryTrackingLinks } from "./routes/delivery-tracking-links";
 import { deliveryOrderItemPhotos } from "./routes/delivery-order-item-photos";
 import { deliveryOrderPodAttempts } from "./routes/delivery-order-pod-attempts";
 import { deliveryOrderPodPhotos } from "./routes/delivery-order-pod-photos";
@@ -428,6 +429,7 @@ scm.use(
 scm.use("/delivery-orders-mfg/:id/status", cancelApprovalGuard("DO"));
 scm.route("/delivery-orders-mfg", doConsignmentSource);
 scm.route("/delivery-orders-mfg", deliveryOrderScanToken);
+scm.route("/delivery-orders-mfg", deliveryTrackingLinks);
 scm.route("/delivery-orders-mfg", deliveryOrderItemPhotos);
 scm.route("/delivery-orders-mfg", deliveryOrderExports);
 scm.route("/delivery-orders-mfg", deliveryOrdersListRest);

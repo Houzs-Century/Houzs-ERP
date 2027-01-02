@@ -6,8 +6,23 @@ import { todayMyt } from "../../vendor/scm/lib/dates";
 
 const LOGO_WORDMARK = "/logo-wordmark.png";
 
-export function PortalFrame({ children }: { children: ReactNode }) {
+/** Which customer page the frame wraps: a service case, or a delivery being tracked (owner 2026-12-11). */
+export type PortalKind = "case" | "delivery";
+
+const FRAME_TEXT: Record<PortalKind, { label: string; privacy: string }> = {
+  case: {
+    label: "Service Case Tracking",
+    privacy: "Your case information is viewable only with your case number and the phone number on file. We don't use passwords or long-lived sessions — tracking links expire automatically.",
+  },
+  delivery: {
+    label: "Delivery Tracking",
+    privacy: "This page shows only your delivery's status, and the lorry's position only while the driver is on the way to you. The link stops showing the map after it has been opened many times.",
+  },
+};
+
+export function PortalFrame({ kind, children }: { kind: PortalKind; children: ReactNode }) {
   const year = todayMyt().slice(0, 4);
+  const text = FRAME_TEXT[kind];
 
   return (
     <div className="flex min-h-screen flex-col bg-bg">
@@ -16,7 +31,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
           <Link
             to="/track"
             className="flex items-center gap-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 rounded"
-            aria-label="Houzs Century — service case tracking"
+            aria-label={`Houzs Century — ${text.label.toLowerCase()}`}
           >
             <img
               src={LOGO_WORDMARK}
@@ -28,7 +43,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
 
           <div className="hidden items-center gap-3 text-[10px] font-semibold uppercase tracking-[3pt] text-accent sm:flex">
             <span className="h-px w-8 bg-accent/40" />
-            Service Case Tracking
+            {text.label}
           </div>
         </div>
         <div className="h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
@@ -101,10 +116,7 @@ export function PortalFrame({ children }: { children: ReactNode }) {
                 Privacy &amp; Security
               </div>
               <p className="text-[12.5px] leading-relaxed text-ink-secondary">
-                Your case information is viewable only with your case
-                number and the phone number on file. We don't use
-                passwords or long-lived sessions — tracking links expire
-                automatically.
+                {text.privacy}
               </p>
               <p className="mt-3 text-[11.5px] leading-relaxed text-ink-muted">
                 Personal data is handled in accordance with the{" "}

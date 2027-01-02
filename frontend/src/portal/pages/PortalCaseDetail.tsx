@@ -188,7 +188,7 @@ export function PortalCaseDetailPage() {
 
   if (expired) {
     return (
-      <PortalFrame>
+      <PortalFrame kind="case">
         <div className="mx-auto max-w-sm py-8 text-center">
           <div className="mb-2 text-lg font-semibold">Link Expired</div>
           <div className="text-sm text-ink-secondary">
@@ -207,12 +207,12 @@ export function PortalCaseDetailPage() {
   }
 
   if (loading) {
-    return <PortalFrame><div className="py-10 text-center text-ink-muted">Loading case…</div></PortalFrame>;
+    return <PortalFrame kind="case"><div className="py-10 text-center text-ink-muted">Loading case…</div></PortalFrame>;
   }
 
   if (err && !data) {
     return (
-      <PortalFrame>
+      <PortalFrame kind="case">
         <div className="py-8 text-center">
           <div className="mb-2 text-lg font-semibold text-err">Unavailable</div>
           <div className="text-sm text-ink-secondary">{err}</div>
@@ -220,7 +220,7 @@ export function PortalCaseDetailPage() {
       </PortalFrame>
     );
   }
-  if (!data) return <PortalFrame><div /></PortalFrame>;
+  if (!data) return <PortalFrame kind="case"><div /></PortalFrame>;
 
   const { case: cs, items, attachments, timeline } = data;
   const isSales = data.viewer === "sales";
@@ -234,7 +234,7 @@ export function PortalCaseDetailPage() {
   const productHeadline = items[0]?.item_description || items[0]?.item_code || cs.category || "Service case";
 
   return (
-    <PortalFrame>
+    <PortalFrame kind="case">
       <div className="mx-auto flex max-w-md flex-col gap-4 px-1 py-1 sm:px-0">
 
         {!isSales && (
