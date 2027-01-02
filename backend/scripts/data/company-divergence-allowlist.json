@@ -352,7 +352,7 @@
     },
     {
       "file": "frontend/src/mobile/MobileLogin.tsx",
-      "text": "<span style={{ fontSize: 10, fontWeight: 700, letterSpacing: \".14em\", textTransform: \"uppercase\", color: \"rgba(231,234,228,.4)\" }}>{isHouzsHost ? \"Houzs ERP\" : `${loginCompanyName} ERP`}</span>",
+      "text": "<span style={{ fontSize: 10, fontWeight: 700, letterSpacing: \".14em\", textTransform: \"uppercase\", color: \"rgba(231,234,228,.6)\" }}>{isHouzsHost ? \"Houzs ERP\" : `${loginCompanyName} ERP`}</span>",
       "why": "Mobile login screen brand words and logo.",
       "whoSetIt": "House branding."
     },
