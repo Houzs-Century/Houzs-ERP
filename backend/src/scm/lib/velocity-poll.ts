@@ -58,6 +58,10 @@ const RETRY_AFTER_MS = 2_000;
 // eslint-disable-next-line houzs/no-imperative-timers -- a short wait before the one repeat: the provider's server needs a moment after a 520
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
+class Refused extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function call<T>(path: string, init: RequestInit): Promise<T> {
   const name = `velocity ${init.method ?? 'GET'} ${path.split('?')[0]}`;
   const ask = async () => {
@@ -70,8 +74,24 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
     await pause(RETRY_AFTER_MS);
     return ask();
   });
-  if (!res.ok) throw new Error(`${name} -> ${res.status}`);
+  if (!res.ok) throw new Refused(`${name} -> ${res.status}`, res.status);
   return res.json() as Promise<T>;
+}
+
+const TOKEN_KEY = 'velocity:access_token';
+const TOKEN_MARGIN_S = 120;
+const CACHE_MIN_S = 60;
+
+/** PURE. Seconds the sign-in may be kept, from its own expiry; 0 when that is too near or cannot be read. */
+export function tokenKeepSeconds(token: string, nowMs: number): number {
+  try {
+    const part = (token.split('.')[1] ?? '').replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(part)) as { exp?: unknown };
+    const left = typeof exp === 'number' ? Math.floor(exp - nowMs / 1000) - TOKEN_MARGIN_S : 0;
+    return left >= CACHE_MIN_S ? left : 0;
+  } catch {
+    return 0;
+  }
 }
 
 export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?: number; stored?: number; unmatched?: string[] }> {
@@ -79,14 +99,27 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
   const customer = env.VELOCITY_CUSTOMER_ID;
   if (!refresh || !customer) return { skipped: true };
 
-  const form = new FormData();
-  form.append('token', refresh);
-  const { token } = await call<{ token: string }>('/vapi/v1/accounts/users/oauth2/refresh/', { method: 'POST', body: form });
-
-  const body = await call<{ devices?: RawDevice[] }>(
+  const positions = (token: string) => call<{ devices?: RawDevice[] }>(
     `/api/mobile/kinesis/device-live-positions/?customer=${encodeURIComponent(customer)}&useUTC`,
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
   );
+
+  const kept = await env.SESSION_CACHE?.get(TOKEN_KEY).catch(() => null);
+  if (kept) {
+    const body = await positions(kept).catch((e: unknown) => {
+      if (e instanceof Refused && (e.status === 401 || e.status === 403)) return null;
+      throw e;
+    });
+    if (Array.isArray(body?.devices)) return storeFixes(env, parseDevices(body));
+    await env.SESSION_CACHE?.delete(TOKEN_KEY).catch(() => undefined);
+  }
+
+  const form = new FormData();
+  form.append('token', refresh);
+  const { token } = await call<{ token: string }>('/vapi/v1/accounts/users/oauth2/refresh/', { method: 'POST', body: form });
+  const body = await positions(token);
+  const keep = tokenKeepSeconds(token, Date.now());
+  if (keep > 0) await env.SESSION_CACHE?.put(TOKEN_KEY, token, { expirationTtl: keep }).catch(() => undefined);
   return storeFixes(env, parseDevices(body));
 }
 
