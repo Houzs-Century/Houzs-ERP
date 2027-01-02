@@ -168,7 +168,7 @@ export function LeaveBody({ focusId = null }: { focusId?: number | null }) {
               {STATUS_TEXT[c.status]}{c.status === "REJECTED" && c.rejectReason ? `: ${c.rejectReason}` : ""}{c.status === "APPROVED" && c.payrollPeriod ? ` · paid with ${c.payrollPeriod} salary` : ""}
             </span>
             {c.status === "PENDING" && (
-              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ width: "auto", flex: "none", minHeight: 36, fontSize: 12.5, padding: "0 14px" }}>
+              <button type="button" className="btn-ghost" onClick={() => void remove(c.id)} style={{ width: "auto", flex: "none", height: 40, fontSize: 12.5, padding: "0 14px" }}>
                 Delete
               </button>
             )}

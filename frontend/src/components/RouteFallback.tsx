@@ -322,9 +322,7 @@ export class ChunkReloadBoundary extends React.Component<BoundaryProps, Boundary
               : "Something went wrong loading this page."}
           </h2>
           <p className="mt-2 text-[15px] text-ink-secondary">
-            {stale
-              ? "Reload to get it. Unsaved changes here will be lost."
-              : "Reload to try again. If it keeps happening, tell IT."}
+            Reload to {stale ? "get it. Unsaved changes here will be lost." : "try again."} If it keeps happening, tell IT.
           </p>
           <button
             onClick={() => this.manualRecover()}

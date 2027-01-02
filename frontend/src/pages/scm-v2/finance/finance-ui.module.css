@@ -6,7 +6,7 @@
 .root {
   --fin-ink: var(--hz-c-ink);
   --fin-text: var(--hz-c-ink-secondary);
-  --fin-detail: #5f6459;
+  --fin-detail: var(--hz-dk-ink-muted, #5f6459);
   --fin-muted: var(--hz-c-ink-muted);
   --fin-line: var(--hz-c-border);
   --fin-rule: var(--hz-c-border-subtle);
@@ -44,13 +44,13 @@
 
   /* Status tones: late (with a dot), warn, info, calm. */
   --fin-late-bg: var(--hz-dk-err-bg, #fbeeee);
-  --fin-late-fg: #a83434;
+  --fin-late-fg: var(--hz-dk-err, #a83434);
   --fin-warn-bg: var(--hz-dk-warning-bg, #f7f1e3);
-  --fin-warn-fg: #7a5a1e;
+  --fin-warn-fg: var(--hz-dk-warning-text, #7a5a1e);
   --fin-info-bg: var(--hz-dk-surface-2, #eaf3f1);
-  --fin-info-fg: #1d5c54;
+  --fin-info-fg: var(--hz-dk-primary-ink, #1d5c54);
   --fin-calm-bg: var(--hz-dk-surface-2, #f0f2ee);
-  --fin-calm-fg: #5b6055;
+  --fin-calm-fg: var(--hz-dk-ink-muted, #5b6055);
 
   /* The five closing stocks (Books › Stock close): the design's three, then showroom and others. */
   --fin-bucket-customer: var(--hz-c-primary);

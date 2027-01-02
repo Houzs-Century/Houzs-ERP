@@ -31,6 +31,7 @@ describe("MobileInbox approvals", () => {
   it("Open goes to the request and keeps it in To do", () => {
     const open = show(approval("waiting", null));
     expect(screen.getByText("You opened this. Not decided yet.")).toBeTruthy();
+    expect(screen.getByText("ZZTEST-SO-1 needs approval")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^Open: / }));
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ docId: "r-1" }), { to: "/scm/payment-backdate-requests?request=r-1", companyId: 1 });
   });

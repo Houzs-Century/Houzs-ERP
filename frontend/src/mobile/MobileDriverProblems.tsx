@@ -108,7 +108,7 @@ function UnpressedCards({ rows, onOpenSo, onOpenPod }: {
       <div className="tnum" style={{ margin: "3px 0 2px", fontSize: 13.5, fontWeight: 700 }}>
         {`${rows.length} deliver${rows.length === 1 ? "y" : "ies"} · ${fmtSen(unpressedTotalSen(rows))}`}
       </div>
-      <div style={{ fontSize: 13, color: "var(--mut)", marginBottom: 12 }}>Not invoiced until marked delivered.</div>
+      <div style={{ fontSize: 13, color: "var(--mut)", marginBottom: 12 }}>Not invoiced yet. Open each one and say if it was delivered or had a problem.</div>
       {groupUnpressed(rows).map((g) => (
         <div key={g.carrier}>
           <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderLeft: "2px solid var(--teal)", paddingLeft: 7, margin: "2px 0 8px", fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
