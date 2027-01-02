@@ -345,7 +345,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/loading-list.ts` | 1 | 151 |
 | `backend/src/scm/routes/loaner-so-link.ts` | 7 | 93 |
 | `backend/src/scm/routes/localities.ts` | 4 | 219 |
-| `backend/src/scm/routes/logistic-overview.ts` | 2 | 257 |
+| `backend/src/scm/routes/logistic-overview.ts` | 2 | 256 |
 | `backend/src/scm/routes/lorries.ts` | 9 | 447 |
 | `backend/src/scm/routes/lorry-capacity.ts` | 3 | 545 |
 | `backend/src/scm/routes/lorry-routes.ts` | 6 | 128 |
@@ -490,7 +490,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6993 files, 1309192 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (6993 files, 1309191 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |

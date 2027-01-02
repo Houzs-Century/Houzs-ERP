@@ -1594,15 +1594,15 @@ Total: 2176 route registrations across 300 files.
 - L314  POST   /attachments/:attId/archive
 
 ## backend/src/routes/systemHealth.ts  (9)
-- L45  GET    /live
-- L219  GET    /rest-page-ceiling
-- L396  GET    /audit-feed
-- L485  GET    /ledger
-- L524  GET    /autocount/reconcile
-- L571  POST   /autocount/po-pull
-- L582  POST   /autocount/so-pull
-- L598  POST   /autocount/snapshot
-- L679  GET    /autocount/host-build
+- L42  GET    /live
+- L216  GET    /rest-page-ceiling
+- L393  GET    /audit-feed
+- L482  GET    /ledger
+- L521  GET    /autocount/reconcile
+- L568  POST   /autocount/po-pull
+- L579  POST   /autocount/so-pull
+- L595  POST   /autocount/snapshot
+- L676  GET    /autocount/host-build
 
 ## backend/src/scm/routes/consignment-returns.ts  (9)
 - L381  GET    /
@@ -2237,9 +2237,9 @@ Total: 2176 route registrations across 300 files.
 - L209  DELETE /:id
 
 ## backend/src/index.ts  (3)
-- L301  GET    /
-- L315  GET    /health
-- L325  GET    /health/db
+- L303  GET    /
+- L317  GET    /health
+- L327  GET    /health/db
 
 ## backend/src/routes/fieldPinAdmin.ts  (3)
 - L112  GET    /:userId
@@ -2662,7 +2662,7 @@ Total: 2176 route registrations across 300 files.
 - L7  GET    /logins
 
 ## backend/src/routes/systemHealthPerf.ts  (1)
-- L51  GET    /perf
+- L9  GET    /perf
 
 ## backend/src/routes/systemHealthServices.ts  (1)
 - L233  GET    /services
