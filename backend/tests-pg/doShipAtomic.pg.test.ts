@@ -96,7 +96,7 @@ describePg('a DO first ship is one transaction: flip, stock OUT, rack STOCK_OUT'
     await sql`CREATE TABLE scm.test_fifo_lots (item_code text)`;
     /* What #5619 (company 1: the hard-bound line's own PO lot) and #5617 (company 2:
        the stocked bucket's own key) read, inside the same transaction. */
-    await sql`CREATE TABLE scm.mfg_products (code text, category text, company_id bigint)`;
+    await sql`CREATE TABLE scm.mfg_products (id bigserial PRIMARY KEY, code text, category text, company_id bigint)`;
     await sql`CREATE TABLE scm.inventory_balances (warehouse_id text, item_code text, variant_key text, qty numeric, company_id bigint)`;
     await sql`CREATE TABLE scm.purchase_order_items (id text PRIMARY KEY, so_item_id text, item_code text, purchase_order_id text, received_qty integer)`;
     await sql`CREATE TABLE scm.purchase_orders (id text PRIMARY KEY, po_number text, status text)`;

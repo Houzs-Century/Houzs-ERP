@@ -91,7 +91,7 @@ describePg('a supplier return is one transaction: OUT + GRN returned + PO receiv
         created_at timestamptz NOT NULL DEFAULT clock_timestamp()
       )`;
     await sql`CREATE TABLE scm.test_fifo_lots (item_code text)`;
-    await sql`CREATE TABLE scm.mfg_products (code text, category text, company_id bigint)`;
+    await sql`CREATE TABLE scm.mfg_products (id bigserial PRIMARY KEY, code text, category text, company_id bigint)`;
     await sql`CREATE TABLE scm.inventory_balances (warehouse_id text, item_code text, variant_key text, qty numeric, company_id bigint)`;
     await sql.unsafe(`
       CREATE OR REPLACE FUNCTION scm.test_fifo_pr() RETURNS trigger LANGUAGE plpgsql AS $$
