@@ -44,6 +44,7 @@ import { canPostGoodsReceipts } from '../../auth/salesAccess';
 import { afterCreatePath, sourceDocPath } from '../../lib/returnToSource';
 import { supplierEmailList } from '../../vendor/shared/supplier-emails';
 import { FormTouchScope } from '../../components/FormTouchScope';
+import { LoadFailed } from '../../components/LoadFailed';
 import { useFormTouched, useLeaveGuard } from '../../hooks/useLeaveGuard';
 
 const ICON = { size: 16, strokeWidth: 1.75 } as const;
@@ -163,6 +164,7 @@ export const GrnNew = () => {
     () => (poListQ.data ?? []).filter((po) => po.status === 'SUBMITTED' || po.status === 'PARTIALLY_RECEIVED'),
     [poListQ.data],
   );
+  const ordersFailed = !poListQ.data && !poListQ.isLoading;
 
   const create = useCreateGrn();
   const idemKey = useIdempotencyKey();
@@ -609,25 +611,31 @@ export const GrnNew = () => {
                 />
               </label>
             ) : (
-              <label className={styles.field}>
-                <span className={styles.fieldLabel}>Receive against PO</span>
-                <SearchableSelect
-                  className={styles.fieldInput}
-                  value={selPoId}
-                  onChange={setSelPoId}
-                  disabled={poListQ.isLoading || outstanding.length === 0}
-                  placeholder={poListQ.isLoading ? 'Loading POs…'
-                    : outstanding.length === 0 ? 'No outstanding POs — receive manually below'
-                    : '— Pick an outstanding PO (or leave blank for a manual receipt) —'}
-                  options={[
-                    { value: '', label: '— Manual receipt (no PO) —' },
-                    ...sortByText(outstanding).map((p) => ({
-                      value: p.id,
-                      label: `${p.po_number} · ${p.supplier?.name ?? p.supplier?.code ?? '—'} · ${fmtDateOrDash(p.po_date)}${p.status === 'PARTIALLY_RECEIVED' ? ' (partial)' : ''}`,
-                    })),
-                  ]}
-                />
-              </label>
+              <div>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>Receive against PO</span>
+                  <SearchableSelect
+                    className={styles.fieldInput}
+                    value={selPoId}
+                    onChange={setSelPoId}
+                    disabled={poListQ.isLoading || outstanding.length === 0}
+                    placeholder={poListQ.isLoading ? 'Loading POs…'
+                      : ordersFailed ? 'Purchase orders not loaded'
+                      : outstanding.length === 0 ? 'No outstanding POs — receive manually below'
+                      : '— Pick an outstanding PO (or leave blank for a manual receipt) —'}
+                    options={poListQ.data ? [
+                      { value: '', label: '— Manual receipt (no PO) —' },
+                      ...sortByText(outstanding).map((p) => ({
+                        value: p.id,
+                        label: `${p.po_number} · ${p.supplier?.name ?? p.supplier?.code ?? '—'} · ${fmtDateOrDash(p.po_date)}${p.status === 'PARTIALLY_RECEIVED' ? ' (partial)' : ''}`,
+                      })),
+                    ] : []}
+                  />
+                </label>
+                {ordersFailed && (
+                  <LoadFailed text="Couldn't load the purchase orders. Load them before you receive by hand." onRetry={() => void poListQ.refetch()} className="mt-1.5" />
+                )}
+              </div>
             )}
             <label className={styles.field}>
               <span className={styles.fieldLabel}>GRN #</span>
