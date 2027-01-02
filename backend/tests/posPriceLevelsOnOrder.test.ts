@@ -53,9 +53,9 @@ function world(over: Record<string, Row[]> = {}) {
   app.post('/swap/:docNo/:itemId', (c) => tbcSwapCommandHandler(c, sb));
   app.post('/exchange/:docNo/:itemId', (c) => tbcSwapSofaCommandHandler(c, sb));
   app.route('/', mfgSalesOrders as never);
-  const send = async (method: string, path: string, body: Row) => {
+  const send = async (method: string, path: string, body: Row | null) => {
     const res = await app.request(path, {
-      method, headers: { 'Content-Type': 'application/json', 'X-SO-Edit-Lease': 'lease' }, body: JSON.stringify(body),
+      method, headers: { 'Content-Type': 'application/json', 'X-SO-Edit-Lease': 'lease' }, ...(body ? { body: JSON.stringify(body) } : {}),
     }, { HOUZS_OWNS_2990: 'true' } as never, { waitUntil: () => undefined, passThroughOnException: () => undefined } as never);
     return { status: res.status, body: (await res.json()) as Row, released: [...res.headers].some(([name, value]) => name.includes('idempotency') && value === 'no-write') };
   };
@@ -279,6 +279,38 @@ describe('an order already made', () => {
       w.caller.sessionOrigin = undefined;
       expect(await w.send('POST', '/exchange/SO-1/s0', { item: set('HTL-1', 0) })).toMatchObject({ status: 409, body: { error: 'not_priced' } });
       expect(w.lines()).toEqual(before);
+    });
+  });
+
+  describe('the Special Add-ons ticked on a sofa in pieces', () => {
+    const ticks = { specials: ['Latex Seat'], specialIds: ['Latex Seat'], specialLabels: ['Latex Seat'], specialChoices: { 'Latex Seat': [] } };
+    const pencil = async (w: ReturnType<typeof world>) => {
+      Object.assign(w.tables.mfg_sales_orders![0]!, { on_hold: false, created_at: '2026-12-01T00:00:00Z' });
+      const res = await w.send('GET', '/mine?salesperson=all', null);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return (res.body.salesOrders[0].items as Row[]).map((i) => i.variants.specialIds);
+    };
+
+    it.each([
+      ['a new order', () => world(), 'POST', '/', { debtorName: 'Ah Meng', phone: '0123456789', asDraft: true, items: [set('EM-01', 339000, ticks)] }],
+      ['a sofa added to an order', () => placed([]), 'POST', '/SO-1/items', set('EM-01', 339000, ticks)],
+      ['a sofa exchanged on an order', () => placed(sofaLines()), 'POST', '/exchange/SO-1/s0', { item: set('EM-01', 339000, ticks) }],
+    ] as const)('are on each piece of %s, where it prints and where it is listed', async (_road, start, method, path, body) => {
+      const w = start();
+      const res = await w.send(method, path, body);
+      expect([200, 201], JSON.stringify(res.body)).toContain(res.status);
+      expect(w.lines().map((l) => l.item_code)).toEqual(['2376-1A(LHF)', '2376-2A(RHF)']);
+      for (const l of w.lines()) {
+        expect(l).toMatchObject({ variants: ticks, description2: expect.stringContaining('SPECIAL: Latex Seat'), custom_specials: [{ description: 'Latex Seat' }] });
+      }
+    });
+
+    it('show in the POS pencil as they are, whether the POS or the ERP ticked them', async () => {
+      const erpTicked = { specials: ['Latex Seat'], specialLabels: ['Latex Seat'], specialChoices: {} };
+      expect(await pencil(placed(sofaLines(erpTicked)))).toEqual([['Latex Seat'], ['Latex Seat']]);
+      expect(await pencil(placed(sofaLines({ specials: [], specialIds: ['Latex Seat'] })))).toEqual([[], []]);
+      expect(await pencil(placed(sofaLines({ specialIds: ['Latex Seat'] })))).toEqual([[], []]);
+      expect(await pencil(placed(sofaLines()))).toEqual([undefined, undefined]);
     });
   });
 
