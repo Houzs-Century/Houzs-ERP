@@ -22,10 +22,10 @@ import { VenueRentPanel } from "./VenueRentPanel";
 import { Columns, TONE, PALETTE } from "../../components/scm-v2/Charts";
 import { useDashboardPeriod } from "../../components/scm-v2/DashboardPeriod";
 import { DateRangeButton } from "../../components/DateRangeButton";
-import { PROJECT_REPORT_RANGE_PRESETS, monthEnd, presetLabel, presetOf } from "../../lib/dateRangePresets";
+import { PROJECT_REPORT_RANGE_PRESETS, presetLabel, presetOf } from "../../lib/dateRangePresets";
 import { ProjectOverviewTable } from "./ProjectOverviewTable";
 import { ProjectDataGapsPanel, ProjectStuckPanel, ProjectsToDo, type BooksTab } from "./ProjectOverviewParts";
-import { figuresOf, totalsOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, pctOf, projectCount, type OvProject, type Drill } from "./projectOverviewModel";
+import { figuresOf, projectWindow, totalsOf, groupBy, drillOf, heldVsComing, isHeld, forecastShareOf, pctOf, projectCount, type OvProject, type Drill } from "./projectOverviewModel";
 import { VIEW_PARAMS, readView, rememberOpenedFrom, takeScroll, writeView, type Dim, type OverviewView } from "./projectOverviewView";
 
 type Part = "all" | "held" | "coming";
@@ -40,11 +40,7 @@ export function ProjectOverviewPage() {
   const [booksTab, setBooksTab] = useState<BooksTab>("daily");
   const today = todayMY();
   const [period, setPeriod] = useDashboardPeriod(today, "af_from", "af_to", [VIEW_PARAMS.pick, PART_PARAM]);
-  /* "This month" is the WHOLE month (owner 2026-11-19: 下个礼拜的 project 没进来):
-     an event booked for next week belongs to it and carries its forecast. The
-     shared period reads "This month" as the 1st to today, so that one (and the
-     empty-URL default) widens here to the month's last day. */
-  const win = period.key === "month" ? { from: period.from, to: monthEnd(today) } : { from: period.from, to: period.to };
+  const win = projectWindow(period, today);
   const winPreset = presetOf(win, PROJECT_REPORT_RANGE_PRESETS, today);
   const winLabel = winPreset === "wholeMonth" ? `This month (${today.slice(0, 7)})` : winPreset ? presetLabel(winPreset) : period.label;
   const q = useQuery<{ projects: OvProject[]; cachedAt?: string }>("/api/projects/overview", () => api.get("/api/projects/overview"));

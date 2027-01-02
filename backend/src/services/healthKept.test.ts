@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types";
 import type { MemorySample } from "./databaseMemory";
+import { resetDemoCompanyCache } from "./demoCompany";
 
 const reconcile = vi.fn();
 const asked: string[] = [];
@@ -22,7 +23,7 @@ const DAY = Date.parse("2026-11-08T10:05:00Z");
 const NIGHT = Date.parse("2026-11-08T18:05:00Z");
 const AT = new Date(DAY).toISOString();
 const SET = { AE_QUERY_TOKEN: "test-token", CF_ACCOUNT_ID: "acc" };
-const issue = (n: number) => ({ docType: "GRN", id: String(n), docNo: `GRN-TEST-${n}`, status: "POSTED" });
+const issue = (n: number, companyId = 1) => ({ docType: "GRN", id: String(n), docNo: `GRN-TEST-${n}`, status: "POSTED", companyId });
 
 const withKv = (over: Partial<Env> = {}) => {
   const store = new Map<string, string>();
@@ -44,6 +45,8 @@ afterEach(() => {
 });
 
 describe("the stock check", () => {
+  beforeEach(resetDemoCompanyCache);
+
   it("runs at night only, once after a good run and about once an hour after a bad one", () => {
     expect(stockCheckDue(null, NIGHT)).toBe(true);
     expect(stockCheckDue(null, DAY)).toBe(false);
@@ -61,6 +64,20 @@ describe("the stock check", () => {
     expect(stock?.issues).toHaveLength(50);
     expect(stockCard(stock, NIGHT)).toMatchObject({ value: "60", status: "warning" });
     expect(stockRows(stock, NIGHT)).toHaveLength(51);
+  });
+
+  it("the app-store demo company's documents are not counted", async () => {
+    const DB = { prepare: () => ({ bind: () => ({ first: async () => ({ id: 5 }) }) }) } as unknown as D1Database;
+    const { env } = withKv({ STORE_REVIEW_COMPANY_CODE: "DEMO", DB });
+    reconcile.mockResolvedValue({ asOf: AT, issueCount: 2, issues: [issue(1), issue(2, 5)] });
+    await refreshHealthKept(env, NIGHT);
+    expect((await readHealthKept(env)).stock).toMatchObject({ count: 1, issues: [{ name: "GRN GRN-TEST-1" }] });
+  });
+
+  it("nothing is kept when the demo company cannot be looked up", async () => {
+    const { env } = withKv({ STORE_REVIEW_COMPANY_CODE: "DEMO" });
+    await refreshHealthKept(env, NIGHT);
+    expect((await readHealthKept(env)).stock).toMatchObject({ read_at: null, count: 0 });
   });
 
   it("a run that fails keeps the last good figures and waits before the next try", async () => {
