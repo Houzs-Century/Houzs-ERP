@@ -31,7 +31,6 @@ import { todayMyt } from "../scm/lib/my-time";
 type HandlerCtx<P extends string> = Context<{ Bindings: Env }, P>;
 const app = new Hono<{ Bindings: Env }>();
 
-// Ringgit columns of sales_entries: read as numbers whether the column is stored approximate or exact.
 const ENTRY_MONEY = ["amount", "deposit_amount"] as const;
 
 const PAYMENT_TYPES = new Set(["cash", "card_cc", "card_db", "epp", "cheque", "online"]);
