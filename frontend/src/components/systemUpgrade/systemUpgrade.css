@@ -25,16 +25,17 @@
 .hz-upgrade-cover[open] { display: flex; }
 .hz-upgrade-cover::backdrop { background: #13201c; }
 .hz-upgrade-cover * { box-sizing: border-box; }
-.hz-upgrade-name { font-size: 17px; font-weight: 600; }
+.hz-upgrade-name { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 600; }
+.hz-upgrade-name img { flex: none; width: 44px; height: 44px; border-radius: 10px; }
 .hz-upgrade-main { display: flex; flex-direction: column; gap: 24px; width: 100%; max-width: 620px; margin: 0 auto; }
-.hz-upgrade-main h1 { margin: 0; color: #fff; font-size: 40px; line-height: 1.2; font-weight: 700; outline: none; }
+.hz-upgrade-main h1 { margin: 0; color: #fff; font-size: clamp(28px, 8vw, 40px); line-height: 1.2; font-weight: 700; outline: none; }
 .hz-upgrade-main p { margin: 0; }
 .hz-upgrade-main .hz-upgrade-strong { color: #fff; font-weight: 600; }
 .hz-upgrade-main .hz-upgrade-note { white-space: pre-line; }
 .hz-upgrade-back { padding: 20px 0; border-top: 1px solid #40504a; border-bottom: 1px solid #40504a; }
 .hz-upgrade-back div { color: #c4ccc1; font-size: 17px; }
 .hz-upgrade-back strong { display: block; color: #d8a85a; font-size: 52px; line-height: 1.15; font-weight: 600; }
-.hz-upgrade-back[data-long] strong { font-size: 32px; line-height: 1.3; }
+.hz-upgrade-back b { display: block; color: #d8a85a; font-size: 22px; line-height: 1.35; font-weight: 600; }
 .hz-upgrade-cover .hz-upgrade-link {
   align-self: flex-start;
   min-height: 44px;
