@@ -233,6 +233,7 @@ import { bustProjectOverviewOnWrite } from "./routes/lib/project-overview-bust";
 import { healthDb } from "./services/healthDb";
 import { systemUpgradeGate, UPGRADE_HEADER } from "./lib/system-upgrade-gate";
 import { timersPaused } from "./lib/system-upgrade";
+import { keepMissedTimer, takeMissedTimer } from "./lib/system-upgrade-timers";
 import { putBackHeldAnswers } from "./services/heldAnswers";
 import systemUpgradeItems from "./routes/systemUpgradeItems";
 import keptServiceCalls from "./routes/keptServiceCalls";
@@ -621,17 +622,19 @@ setMcpApp(app as unknown as Parameters<typeof setMcpApp>[0]);
 
 export { app };
 
-export default {
+const worker = {
   fetch: async (request: Request, env: Env, ctx: ExecutionContext) => {
     watchOutsideCalls(env);
     const own = withStagingFiles(env);
     return (await systemUpgradeGate(request, own, (work) => ctx.waitUntil(work), corsOriginAllowed)) ?? app.fetch(request, own, ctx);
   },
-  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     watchOutsideCalls(env);
+    const given = env;
     env = withPgDb(withStagingFiles(env));
     if (await timersPaused(env, (work) => ctx.waitUntil(work))) {
       console.log(`[system-upgrade] timer ${event.cron} skipped: the system is under maintenance`);
+      await keepMissedTimer(env, event.cron, event.scheduledTime);
       return;
     }
     if (event.cron === STAGING_ONLY_CRON) {
@@ -659,6 +662,11 @@ export default {
             })
             .catch((e) => console.error("[cron vp-product-photos]", e instanceof Error ? e.message : e))
         );
+      }
+      const missed = await takeMissedTimer(env, event.scheduledTime);
+      if (missed) {
+        console.log(`[system-upgrade] timer ${missed.cron}, missed during maintenance, runs now`);
+        await worker.scheduled({ ...missed, noRetry: () => event.noRetry() }, given, ctx);
       }
       return;
     }
@@ -1341,3 +1349,5 @@ export default {
     }
   },
 };
+
+export default worker;
