@@ -1,4 +1,5 @@
 
+import { keepTrackers, type SeenTracker } from '../../services/gpsWatch';
 import type { Env } from '../../types';
 import { normalizePlate } from './plate-normalize';
 
@@ -27,6 +28,14 @@ const num = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
   return Number.isFinite(n) ? n : null;
 };
+
+/** PURE. Each lorry Velocity lists, with a position or not. */
+export function listedTrackers(body: { devices?: RawDevice[] } | null | undefined): SeenTracker[] {
+  return (body?.devices ?? [])
+    .map((d) => normalizePlate(typeof d.vehicle_registration === 'string' ? d.vehicle_registration : null))
+    .filter(Boolean)
+    .map((plate) => ({ plate, state: 'ok' }));
+}
 
 /** PURE. Velocity live-positions body -> fixes. Drops devices with no plate, no position or no time. */
 export function parseDevices(body: { devices?: RawDevice[] } | null | undefined): VelocityFix[] {
@@ -73,6 +82,7 @@ export async function pollVelocity(env: Env): Promise<{ skipped?: true; devices?
     `/api/mobile/kinesis/device-live-positions/?customer=${encodeURIComponent(customer)}&useUTC`,
     { method: 'POST', headers: { Authorization: `Bearer ${token}` } },
   );
+  await keepTrackers(env, 'velocity', listedTrackers(body), Date.now());
   return storeFixes(env, parseDevices(body));
 }
 

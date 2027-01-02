@@ -25,7 +25,7 @@ vi.mock('../src/scm/lib/venture-portal-delivery-photos', async (orig) => ({ ...(
 
 const worker = (await import('../src/index')).default;
 
-async function slot(cron: string, vars: Record<string, string>) {
+async function slot(cron: string, vars: Record<string, unknown>) {
   started.length = 0;
   failed.length = 0;
   const pending: Promise<unknown>[] = [];
@@ -54,5 +54,16 @@ describe('the five-minute slot', () => {
     expect(started.filter((j) => j.startsWith('vp-'))).toEqual(['vp-feed', 'vp-catalogue', 'vp-attendance', 'vp-commission', 'vp-retail', 'vp-delivery-photos']);
     expect(failed).toEqual(['vp-attendance']);
     expect(started).toContain('gps-velocity');
+  });
+});
+
+describe('the every-minute slot', () => {
+  it('keeps a note when the iTrack call fails', async () => {
+    const put = vi.fn(async (_key: string, _value: string) => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 20001 })));
+    await slot('* * * * *', { ITRACK_ACCOUNT: 'zztest', ITRACK_PASSWORD: 'zztest', SESSION_CACHE: { get: async () => null, put, delete: async () => {} } });
+    vi.unstubAllGlobals();
+    expect(put.mock.calls.filter(([key]) => key === 'gps:failing:itrack')).toHaveLength(1);
   });
 });
