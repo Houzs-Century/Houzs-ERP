@@ -208,3 +208,14 @@ export function explainResult(r) {
       return "";
   }
 }
+
+/** A chunk name without its 8-character hash; the hash may itself contain "-". */
+export function chunkKey(name) {
+  return name.replace(/-[A-Za-z0-9_-]{8}\.js$/, ".js");
+}
+
+/** Raw size of the merge base's chunk of the same name, the largest when several share it. */
+export function sameChunkRaw(baselineChunks, name) {
+  const same = baselineChunks.filter((c) => chunkKey(c.name) === chunkKey(name));
+  return same.length ? Math.max(...same.map((c) => c.raw)) : null;
+}

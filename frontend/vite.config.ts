@@ -204,6 +204,10 @@ export default defineConfig(({ mode }) => {
       // namespace moved again. The real durable fix is the SHORT TTL in
       // public/_headers — read the warning there before touching either.
       assetsDir: "assets3",
+      // Chunks import each other by a stable name that index.html maps to the
+      // hashed file, so editing one page renames that page only (PR after #6915;
+      // pinned by src/lib/chunkNames.test.ts).
+      chunkImportMap: true,
       // Don't <link rel="modulepreload"> the heavy on-demand chunks (jspdf /
       // xlsx / leaflet). They're only ever reached via dynamic import() at a
       // print/export/map click, so preloading them makes a COLD first visit
