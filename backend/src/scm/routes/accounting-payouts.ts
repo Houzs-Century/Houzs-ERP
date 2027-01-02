@@ -21,6 +21,7 @@ import { readPbbAdvice } from '../../acc/pbb-advice';
 import { statusOfPayout, type ReportForPayout } from '../../acc/payout-advice';
 import { postPayoutCharge, undoPayoutCharge } from '../../acc/payout-charge';
 import { expenseLeafAccounts } from '../../acc/settlement';
+import { loadOpenLinesByBatch } from '../../acc/settlement-open-lines';
 import { bankFollowsMerchant } from './accounting-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -52,16 +53,8 @@ async function reportsFor(sb: any, companyId: number, acquirerCode: string): Pro
     .select('id, file_name, period_from, period_to, net_sen, stated_net_sen')
     .eq('company_id', companyId).eq('acquirer_code', acquirerCode);
   if (error) return { ok: false, reason: error.message };
-  const { data: rowRaw, error: rErr } = await sb.from('acc_settlement_rows')
-    .select('batch_id, confirmed_at, bucket').eq('company_id', companyId);
-  if (rErr) return { ok: false, reason: rErr.message };
-
-  const openByBatch = new Map<number, number>();
-  for (const r of (rowRaw ?? []) as Array<Record<string, any>>) {
-    const id = Number(r.batch_id);
-    const open = !r.confirmed_at && r.bucket !== 'IGNORED' ? 1 : 0;
-    openByBatch.set(id, (openByBatch.get(id) ?? 0) + open);
-  }
+  const open = await loadOpenLinesByBatch(sb, companyId);
+  if (!open.ok) return open;
 
   return {
     ok: true,
@@ -71,7 +64,7 @@ async function reportsFor(sb: any, companyId: number, acquirerCode: string): Pro
       periodFrom: String(b.period_from ?? ''),
       periodTo: String(b.period_to ?? ''),
       payableSen: Number(b.stated_net_sen ?? b.net_sen ?? 0),
-      openLines: openByBatch.get(Number(b.id)) ?? 0,
+      openLines: open.openByBatch.get(Number(b.id)) ?? 0,
     })),
   };
 }

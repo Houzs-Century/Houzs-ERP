@@ -138,7 +138,7 @@ export const ProductModels = () => {
         minWidth: 56,
         sortable: false,
         groupable: false,
-        accessor: (m) => <ModelPhotoCell model={m} />,
+        accessor: (m) => (m.photo_in_marketing ? <ModelPhotoShown model={m} /> : <ModelPhotoCell model={m} />),
         searchValue: () => '',
         filterValue: (m) => (m.photo_url ? 'Has photo' : 'No photo'),
       },
@@ -473,6 +473,30 @@ async function shrinkImageForUpload(file: File): Promise<File> {
   if (!blob) return file;
   const baseName = file.name.replace(/\.[^.]+$/, '') || 'photo';
   return new File([blob], `${baseName}.jpg`, { type: 'image/jpeg' });
+}
+
+function ModelPhotoShown({ model }: { model: ProductModelRow }) {
+  const src = resolveBackendPhotoUrl(model.photo_url);
+  return (
+    <span
+      role="img"
+      aria-label={src ? `${model.model_code} photo` : `${model.model_code} has no photo`}
+      title="Changed in Marketing View"
+      style={{
+        width: 48,
+        height: 48,
+        borderRadius: 'var(--radius-sm)',
+        border: '1px solid var(--hz-c-border)',
+        background: src ? `var(--hz-c-surface-2) center/cover no-repeat url(${src})` : '#f4f6f3',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        color: 'var(--hz-c-ink-muted)',
+      }}
+    >
+      {!src && <ImageOff size={14} strokeWidth={1.75} />}
+    </span>
+  );
 }
 
 function ModelPhotoCell({ model }: { model: ProductModelRow }) {
