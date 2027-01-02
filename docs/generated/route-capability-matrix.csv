@@ -239,6 +239,7 @@ POST,/api/client-errors,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUT
 GET,/api/client-errors/summary,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""*"")",,NO,DECLARED_GATE,backend/src/routes/clientErrors.ts
 GET,/api/companies,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,NO,INHERITED_ONLY,backend/src/routes/companies.ts
 POST,/api/connect/payments,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requirePermission('*'),,,YES,DECLARED_GATE,backend/src/routes/connect-payments.ts
+POST,/api/connect/payments/marks,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,requirePermission('*'),,,YES,DECLARED_GATE,backend/src/routes/connect-payments.ts
 GET,/api/content-reports,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,NO,DECLARED_GATE,backend/src/routes/content-reports.ts
 POST,/api/content-reports/:id/done,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,"requirePermission(""users.manage"")",,YES,DECLARED_GATE,backend/src/routes/content-reports.ts
 POST,/api/content-reports/assistant,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/content-reports.ts
@@ -319,6 +320,8 @@ GET,/api/hr/attendance,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHr
 PUT,/api/hr/attendance,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 DELETE,/api/hr/attendance/:id,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/attendance/:id/photo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
+GET,/api/hr/attendance/hr-refused,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
+POST,/api/hr/attendance/hr-refused/:id/done,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/attendance/transactions,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr-attendance.ts
 GET,/api/hr/employees,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,NO,INHERITED_ONLY,backend/src/routes/hr.ts
 POST,/api/hr/employees,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,auth + requireHrRead,,,,YES,MUTATION_INHERITED_ONLY,backend/src/routes/hr.ts
@@ -1015,6 +1018,9 @@ GET,/api/scm/accounting/stock-close,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"au
 POST,/api/scm/accounting/stock-close/run,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/calendar,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+POST,/api/scm/accounting/todo/connect-payments/:id/entered,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+GET,/api/scm/accounting/todo/connect-payments/:id/slip,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
+POST,/api/scm/accounting/todo/connect-payments/:id/undo,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/count,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 POST,/api/scm/accounting/todo/groups,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,YES,DECLARED_GATE,backend/src/scm/routes/accounting.ts
 GET,/api/scm/accounting/todo/link-search,AUTHENTICATED_MIDDLEWARE,COMPANY_CONTEXT,"auth + requireScmAccess + scmAreaGuard(""scm.finance.accounting"")",supabaseAuth,,,NO,DECLARED_GATE,backend/src/scm/routes/accounting.ts

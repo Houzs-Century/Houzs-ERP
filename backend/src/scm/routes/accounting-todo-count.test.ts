@@ -172,6 +172,16 @@ describe('GET /accounting/todo/count', () => {
     expect(rows).toEqual(read);
   });
 
+  it('adds the customer payments waiting in this company, for those who may work on them only', async () => {
+    const tables = { ...books(), connect_payment_pushes: [
+      ...times(3, (i) => ({ id: `p${i}`, company_id: CO, status: 'needs_manual', entered_at: null })),
+      { id: 'p9', company_id: 1, status: 'needs_manual', entered_at: null },
+      { id: 'p8', company_id: CO, status: 'needs_manual', entered_at: '2026-12-16T01:00:00Z' },
+    ] };
+    expect(await ask(metered(tables).sb, '', { id: 7, permissions: [...FINANCE, 'scm.connect_payment.close'] })).toBe(13);
+    expect(await ask(metered(tables).sb, '', { id: 7 })).toBe(10);
+  });
+
   it('reads live after a save, and the next poll shows that number', async () => {
     const tables = books();
     expect(await ask(metered(tables).sb, '?shared=1', { id: 7 })).toBe(10);

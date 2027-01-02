@@ -11,7 +11,7 @@ FOR, which trees are dead, what must be changed in pairs — lives in
 
 ## 1. Backend route inventory
 
-455 route modules (173 in `backend/src/routes`, 282 in `backend/src/scm/routes`), 2227 endpoint registrations.
+457 route modules (174 in `backend/src/routes`, 283 in `backend/src/scm/routes`), 2233 endpoint registrations.
 
 An endpoint is a `router.<method>("/…")` registration. For the per-route authorization
 boundary see the sibling artifact `docs/generated/route-capability-matrix.csv`, which
@@ -42,7 +42,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/chatCallback.ts` | 1 | 314 |
 | `backend/src/routes/clientErrors.ts` | 2 | 213 |
 | `backend/src/routes/companies.ts` | 1 | 18 |
-| `backend/src/routes/connect-payments.ts` | 1 | 270 |
+| `backend/src/routes/connect-payments.ts` | 2 | 298 |
 | `backend/src/routes/content-reports.ts` | 6 | 272 |
 | `backend/src/routes/deliverySheetSync.ts` | 13 | 742 |
 | `backend/src/routes/departments.ts` | 4 | 267 |
@@ -52,7 +52,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/finance.ts` | 2 | 367 |
 | `backend/src/routes/fleet.ts` | 1 | 20 |
 | `backend/src/routes/fullAccessGranter.ts` | 2 | 63 |
-| `backend/src/routes/hr-attendance.ts` | 9 | 371 |
+| `backend/src/routes/hr-attendance.ts` | 11 | 395 |
 | `backend/src/routes/hr-kpi.ts` | 13 | 426 |
 | `backend/src/routes/hr-labor.ts` | 9 | 350 |
 | `backend/src/routes/hr-late-days.ts` | 2 | 143 |
@@ -91,6 +91,7 @@ resolves full mounted paths and their gates.
 | `backend/src/routes/lib/hr-payslip.ts` | 0 | 272 |
 | `backend/src/routes/lib/hr-penalty-no.ts` | 0 | 11 |
 | `backend/src/routes/lib/hr-punch.ts` | 0 | 18 |
+| `backend/src/routes/lib/hr-refused-clocks.ts` | 0 | 79 |
 | `backend/src/routes/lib/hr-review-guard.ts` | 0 | 23 |
 | `backend/src/routes/lib/hr-rules.ts` | 0 | 374 |
 | `backend/src/routes/lib/hr-shift-store.ts` | 0 | 74 |
@@ -211,6 +212,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/accounting-chart.ts` | 0 | 958 |
 | `backend/src/scm/routes/accounting-collection.ts` | 0 | 167 |
 | `backend/src/scm/routes/accounting-commission-release.ts` | 0 | 126 |
+| `backend/src/scm/routes/accounting-connect-payments.ts` | 0 | 168 |
 | `backend/src/scm/routes/accounting-customer-deposits.ts` | 0 | 133 |
 | `backend/src/scm/routes/accounting-daily-bank-cashbook.ts` | 0 | 604 |
 | `backend/src/scm/routes/accounting-daily-bank.ts` | 0 | 318 |
@@ -249,9 +251,9 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/accounting-stock-close.ts` | 0 | 63 |
 | `backend/src/scm/routes/accounting-todo-calendar.ts` | 0 | 173 |
 | `backend/src/scm/routes/accounting-todo-tasks.ts` | 0 | 683 |
-| `backend/src/scm/routes/accounting-todo.ts` | 0 | 503 |
+| `backend/src/scm/routes/accounting-todo.ts` | 0 | 516 |
 | `backend/src/scm/routes/accounting-unmatched-payments.ts` | 0 | 163 |
-| `backend/src/scm/routes/accounting.ts` | 203 | 1335 |
+| `backend/src/scm/routes/accounting.ts` | 206 | 1339 |
 | `backend/src/scm/routes/addons.ts` | 4 | 182 |
 | `backend/src/scm/routes/amendment-mirror.ts` | 1 | 58 |
 | `backend/src/scm/routes/ap-bill-plans.ts` | 0 | 58 |
@@ -484,13 +486,13 @@ scripts, never assumed: each runner declares its own directory, and
 | tree | runner | *.sql | highest | applied to PRODUCTION by deploy.yml | read by backend vitest |
 |---|---|---|---|---|---|
 | `backend/src/db/migrations` | `backend/scripts/migrate.mjs` | 198 | `198_session_revocations.sql` (198) | no | yes |
-| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 864 | `0352_acc_pv_files.sql` (0352) | YES | no |
+| `backend/src/db/migrations-pg` | `backend/scripts/pg-migrate.mjs` | 865 | `0352_acc_pv_files.sql` (0352) | YES | no |
 
 Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its number): `0136_capture_compat_views_trips_lorries.sql.TEMPLATE`
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6993 files, 1309191 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (7003 files, 1310196 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -498,7 +500,7 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `backend/src/scm/routes/mfg-sales-orders.ts` | 9182 |
 | `backend/src/services/autocount-sofa-corpus.ts` | 8581 |
 | `frontend/src/pages/ServiceCases.tsx` | 7605 |
-| `frontend/src/pages/Projects.tsx` | 7014 |
+| `frontend/src/pages/Projects.tsx` | 7015 |
 | `frontend/src/pages/Team.tsx` | 5345 |
 | `backend/src/routes/projects.ts` | 4636 |
 | `frontend/src/pages/scm-v2/Products.tsx` | 4277 |
@@ -745,7 +747,7 @@ Page files by directory:
 | `frontend/src/pages/Meetings` | 19 |
 | `frontend/src/pages/announcements` | 5 |
 | `frontend/src/pages/fleet` | 11 |
-| `frontend/src/pages/hr` | 36 |
+| `frontend/src/pages/hr` | 37 |
 | `frontend/src/pages/overview` | 1 |
 | `frontend/src/pages/pos-admin` | 11 |
 | `frontend/src/pages/project-maintenance` | 3 |
@@ -757,7 +759,7 @@ Page files by directory:
 | `frontend/src/pages/scm-v2/carriers` | 8 |
 | `frontend/src/pages/scm-v2/delivery-zones` | 4 |
 | `frontend/src/pages/scm-v2/ds` | 8 |
-| `frontend/src/pages/scm-v2/finance` | 9 |
+| `frontend/src/pages/scm-v2/finance` | 10 |
 | `frontend/src/pages/scm-v2/fleet` | 7 |
 | `frontend/src/pages/scm-v2/fleet-day` | 13 |
 | `frontend/src/pages/scm-v2/money-in` | 20 |

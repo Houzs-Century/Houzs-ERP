@@ -61,7 +61,22 @@ export type TodoJob = {
   task: TodoTaskRef | null;
 };
 
-export type TodoDone = { key: string; text: string; je: string | null; at: string; task?: { id: string; occursOn: string } | null };
+export type TodoDone = { key: string; text: string; je: string | null; at: string; task?: { id: string; occursOn: string } | null; connectPaymentId?: string };
+
+export type ConnectPayment = {
+  id: string;
+  orderRef: string;
+  orderNo: string | null;
+  customer: string | null;
+  amountSen: number;
+  paidOn: string | null;
+  bankRef: string | null;
+  hasSlip: boolean;
+  why: string;
+  next: string;
+  since: string;
+};
+export type ConnectPayments = { rows: ConnectPayment[]; elsewhere: Array<{ company: string; count: number }> };
 
 /** `detail` explains the line on hover ("Debits equal credits"). */
 export type TodoCheck = { key: string; label: string; value: string; state: 'ok' | 'open' | 'late'; to: string | null; detail?: string };
@@ -78,6 +93,7 @@ export type FinanceTodo = {
   problems: string[];
   groups: TodoGroupDef[];
   viewer: { id: number | null; name: string };
+  payments: ConnectPayments | null;
 };
 
 export const FINANCE_TODO_KEY = ['finance-todo'] as const;
@@ -208,6 +224,16 @@ export function useMarkTask() {
       }),
     onSuccess: (_r, v) => refresh(v.id),
     onError: writeFailedAs('Task not changed'),
+  });
+}
+
+export function useMarkConnectPayment() {
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ id, kind }: { id: string; kind: 'entered' | 'undo' }) =>
+      authedFetch<{ ok: true }>(`/accounting/todo/connect-payments/${encodeURIComponent(id)}/${kind}`, { method: 'POST' }),
+    onSettled: () => refresh(),
+    onError: writeFailedAs('Payment not changed'),
   });
 }
 

@@ -8,6 +8,8 @@
 //   PUT    /attendance                   HR sets or corrects a day (times, status, note)
 //   DELETE /attendance/:id               remove a day
 //   GET    /attendance/:id/photo?which=  a punch selfie
+//   GET    /attendance/hr-refused     clock records Houzs HR refused
+//   POST   /attendance/hr-refused/:id/done  HR has dealt with one
 //   GET    /punch-sites   POST /punch-sites   PATCH /punch-sites/:id
 //
 // Hookka's tab only showed phone punches; Century's lists everyone active, so
@@ -33,6 +35,7 @@ import { loadAttendanceSettings, loadSites, rulesResolver } from "./lib/hr-atten
 import { shiftRulesResolver } from "./lib/hr-shift-store";
 import { tripCrewOnOpenDays } from "./lib/hr-trip-crew-day";
 import { scopedEmployeeIds } from "./lib/hr-confirmer-scope";
+import { closeRefusedClock, readRefusedClocks } from "./lib/hr-refused-clocks";
 import { applyDayDock, syncDayFromPunch, syncForgottenPunches } from "./lib/hr-labor-store";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -256,6 +259,27 @@ hrAttendance.delete("/attendance/:id", async (c) => {
     .where(and(eq(hr_late_adjustments.company_id, co.companyId), eq(hr_late_adjustments.employee_id, done[0].employee_id), eq(hr_late_adjustments.work_date, done[0].work_date)));
   await applyDayDock(getDb(c.env), co.companyId, done[0].employee_id, done[0].work_date, 0, "");
   await audit(c, { action: "hr.attendance.delete", entityType: "hr_employee", entityId: done[0].employee_id, summary: `Removed attendance ${done[0].work_date}`, meta: done[0] });
+  return c.json({ ok: true });
+});
+
+const mayHandleRefused = (c: Ctx): boolean => canManage(c) && scopedEmployeeIds(c.get("user").id) === null;
+
+hrAttendance.get("/attendance/hr-refused", async (c) => {
+  if (!mayHandleRefused(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  return c.json({ rows: await readRefusedClocks(getDb(c.env), co.companyId, new Date()) });
+});
+
+hrAttendance.post("/attendance/hr-refused/:id/done", async (c) => {
+  if (!mayHandleRefused(c)) return c.json(FORBIDDEN, 403);
+  const co = requireActiveCompanyId(c);
+  if (!co.ok) return c.json(co.refusal, 409);
+  const id = c.req.param("id");
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: "bad_id" }, 400);
+  const record = await closeRefusedClock(getDb(c.env), co.companyId, id, c.get("user").id);
+  if (record === null) return c.json({ error: "gone", message: "This line is already off the list." }, 404);
+  await audit(c, { action: "hr.attendance.refused_dealt_with", entityType: "hr_clock_record", entityId: id, summary: `Dealt with a clock record Houzs HR refused (${record.split("|")[0]})`, meta: { company_id: co.companyId, record } });
   return c.json({ ok: true });
 });
 

@@ -71,6 +71,7 @@ vi.mock("./hrApi", () => ({
 }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ success: vi.fn(), error: vi.fn() }) }));
 vi.mock("../../hooks/useDialog", () => ({ useDialog: () => ({ confirm: () => Promise.resolve(true) }) }));
+vi.mock("./ClockRecordsHrRefused", () => ({ ClockRecordsHrRefused: () => null }));
 
 import { AttendancePage } from "./AttendancePage";
 import { api } from "../../api/client";
