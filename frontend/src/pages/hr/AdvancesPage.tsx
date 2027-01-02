@@ -25,7 +25,7 @@ export function AdvancesPage() {
   const canManage = q.data?.canManage ?? false;
 
   const setPeriod = (next: string) =>
-    next && setParams((x) => { const n = new URLSearchParams(x); n.set("period", next); return n; }, { replace: true });
+    next && setParams((x) => { const n = new URLSearchParams(x); if (next === today.slice(0, 7)) n.delete("period"); else n.set("period", next); return n; }, { replace: true });
 
   const rows = useMemo(() => q.data?.advances ?? [], [q.data]);
   const toDeduct = rows.reduce((s, a) => s + a.thisMonthSen, 0);

@@ -60,7 +60,7 @@ export function OvertimeTab() {
     setParams(
       (x) => {
         const n = new URLSearchParams(x);
-        n.set("period", next);
+        if (next === thisMonth) n.delete("period"); else n.set("period", next);
         return n;
       },
       { replace: true },

@@ -41,7 +41,7 @@ export function PayrollTab() {
   const [params, setParams] = useSearchParams();
   const today = useToday();
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : today.slice(0, 7);
-  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); n.set("period", p); return n; }, { replace: true });
+  const setPeriod = (p: string) => setParams((x) => { const n = new URLSearchParams(x); if (p === today.slice(0, 7)) n.delete("period"); else n.set("period", p); return n; }, { replace: true });
   const q = usePayroll(period);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Payslip | null>(null);

@@ -36,7 +36,7 @@ export function KpiTab() {
   const [params, setParams] = useSearchParams();
   const thisMonth = useToday().slice(0, 7);
   const period = /^\d{4}-\d{2}$/.test(params.get("period") ?? "") ? (params.get("period") as string) : thisMonth;
-  const setPeriod = (next: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("period", next); return n; }, { replace: true });
+  const setPeriod = (next: string) => setParams((p) => { const n = new URLSearchParams(p); if (next === thisMonth) n.delete("period"); else n.set("period", next); return n; }, { replace: true });
 
   const config = useKpiConfig();
   const employees = useEmployees();

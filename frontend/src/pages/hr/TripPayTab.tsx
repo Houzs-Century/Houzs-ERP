@@ -360,7 +360,7 @@ export function TripPayTab() {
       <div className="thin-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-6 py-4">
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Trip month" className="w-40">
-          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setParam({ month: e.target.value })} />
+          <input type="month" className={inputCls} value={month} onChange={(e) => e.target.value && setParam({ month: e.target.value === tripMonthOf(today) ? null : e.target.value })} />
         </Field>
         {d && (
           <span className="pb-2 text-[11px] text-ink-secondary">
