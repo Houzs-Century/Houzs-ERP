@@ -810,12 +810,12 @@ trips.get('/history', async (c) => {
     return c.json({ error: 'invalid_range', reason: 'from & to (YYYY-MM-DD) are required' }, 400);
   }
   const sb = c.get('supabase');
-  const { data: doData, error } = await readAll((from, to) => scopeToAllowedCompanies(
+  const { data: doData, error } = await readAll((lo, hi) => scopeToAllowedCompanies(
     sb.from('delivery_orders')
       .select('id, do_number, so_doc_no, debtor_name, do_date, delivered_at, local_total_sen, time_range, pod_r2_key, pod_photo_keys')
       .gte('do_date', from).lte('do_date', to).in('status', DO_DELIVERED),
     c,
-  ).order('id').range(from, to));
+  ).order('id').range(lo, hi));
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   const dos = doData as Array<Record<string, unknown>>;
 
