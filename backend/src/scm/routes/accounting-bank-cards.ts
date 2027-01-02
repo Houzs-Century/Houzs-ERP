@@ -29,7 +29,7 @@ import { todayMyt } from '../lib/my-time';
 import { loadAccountLedger } from '../../acc/bank';
 import { MAX_CARD_CHARGE_PCT, type EntryForMatch } from '../../acc/bank-card-match';
 import { loadCardAccounts, settleCardsOnBankLine, type CardPaymentRef } from '../../acc/bank-card-settle';
-import { loadWaitingCardPayments, loadWaitingCashPayments, type WaitingCardPayment, type WaitingMerchant } from '../../acc/waiting-card-payments';
+import { loadWaitingCardAndCashPayments, type WaitingCardPayment, type WaitingMerchant } from '../../acc/waiting-card-payments';
 import { accountOfStatement, bankGuard, claimedHere, liveClaimsOn, refuseIfLineLocked, userName } from './accounting-bank';
 
 type Ctx = Context<{ Bindings: Env; Variables: Variables }>;
@@ -73,13 +73,11 @@ export const bankCardPayments = bankGuard(async (c: Ctx) => {
     .select('code, display_name, date_tolerance_days, so_names')
     .eq('company_id', co.companyId).eq('is_active', true).order('code');
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
-  const [waiting, cash, accounts] = await Promise.all([
-    loadWaitingCardPayments(sb, co.companyId, (Array.isArray(acqRaw) ? acqRaw : []) as WaitingMerchant[], from, to),
-    loadWaitingCashPayments(sb, co.companyId, from, to),
+  const [waiting, accounts] = await Promise.all([
+    loadWaitingCardAndCashPayments(sb, co.companyId, (Array.isArray(acqRaw) ? acqRaw : []) as WaitingMerchant[], from, to),
     loadCardAccounts(sb, co.companyId),
   ]);
   if (!waiting.ok) return c.json({ error: 'load_failed', reason: waiting.reason }, 500);
-  if (!cash.ok) return c.json({ error: 'load_failed', reason: cash.reason }, 500);
   if (!accounts.ok) return c.json({ error: accounts.status, message: accounts.message }, accounts.httpStatus);
 
   let feeAccount: { code: string; name: string | null } | null = null;
@@ -96,7 +94,7 @@ export const bankCardPayments = bankGuard(async (c: Ctx) => {
   });
   return c.json({
     from, to, feeAccount, feeProblem: accounts.feeProblem, maxChargePct: MAX_CARD_CHARGE_PCT,
-    payments: [...waiting.payments.map(shape('card')), ...cash.payments.map(shape('cash'))],
+    payments: [...waiting.card.map(shape('card')), ...waiting.cash.map(shape('cash'))],
   });
 });
 
