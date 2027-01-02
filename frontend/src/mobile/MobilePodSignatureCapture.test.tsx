@@ -105,9 +105,10 @@ const wrap = () => {
   );
 };
 
+const press = () => (authedFetch.mock.calls as Array<[string, RequestInit | undefined]>).find(([, init]) => init?.method === "PATCH");
+
 function sentBody(): Record<string, unknown> {
-  const [, init] = authedFetch.mock.calls.at(-1) as [string, RequestInit];
-  return JSON.parse(String(init.body));
+  return JSON.parse(String(press()?.[1]?.body));
 }
 
 const attachPhoto = async (container: HTMLElement) => {
@@ -136,10 +137,8 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     await attachPhoto(container);
     fireEvent.click(screen.getByText("Confirm delivered →"));
 
-    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
-    const [url, init] = authedFetch.mock.calls.at(-1) as [string, RequestInit];
-    expect(url).toBe("/delivery-orders-mfg/do-uuid-1/status");
-    expect(init.method).toBe("PATCH");
+    await waitFor(() => expect(press()).toBeTruthy());
+    expect(press()?.[0]).toBe("/delivery-orders-mfg/do-uuid-1/status");
 
     const body = sentBody();
     expect(body.status).toBe("DELIVERED");
@@ -184,7 +183,7 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     await attachPhoto(container);
     fireEvent.click(screen.getByText("Confirm delivered →"));
 
-    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
+    await waitFor(() => expect(press()).toBeTruthy());
     const body = sentBody();
     expect(body.status).toBe("DELIVERED");
     expect(body).not.toHaveProperty("signatureData");
@@ -202,7 +201,7 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     await attachPhoto(container);
     fireEvent.click(screen.getByText("Confirm delivered →"));
 
-    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
+    await waitFor(() => expect(press()).toBeTruthy());
     expect(sentBody()).not.toHaveProperty("signatureData");
   });
 
@@ -221,7 +220,7 @@ describe("MobilePOD — the customer's signature reaches the payload", () => {
     expect(await screen.findByText("Uploaded")).toBeTruthy();
     expect(listFieldPhotos).toHaveBeenCalledWith("do:do-uuid-1");
     fireEvent.click(screen.getByText("Confirm delivered →"));
-    await waitFor(() => expect(authedFetch).toHaveBeenCalled());
+    await waitFor(() => expect(press()).toBeTruthy());
     expect(sentBody().podKey).toBe("slips/2026/11/before-reload.jpg");
   });
 });

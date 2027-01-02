@@ -9,7 +9,8 @@
 //   PUT  /reasons           edit the Problem list (scm.config.write cohort)
 //   PUT  /flow              switch on / off with a start day (Finance: the
 //                           deposit-invoice switch's permission)
-//   GET  /?state=open|done  the list
+//   GET  /?state=open|done  the list; open also carries the deliveries with no
+//                           photo and the ones nobody pressed Delivered on
 //   POST /:id/count-delivered, /:id/rescheduled   (scm.do.problems)
 // ----------------------------------------------------------------------------
 
@@ -17,6 +18,8 @@ import { Hono, type Context } from 'hono';
 import type { Env, Variables } from '../env';
 import { supabaseAuth } from '../middleware/auth';
 import { requireActiveCompanyId } from '../lib/companyScope';
+import { salesRepScopeIds } from '../lib/so-self-scope';
+import { loadUnpressedDeliveries, type UnpressedDelivery } from '../lib/unpressed-deliveries';
 import { hasHouzsPerm, canWriteScmConfig } from '../lib/houzs-perms';
 import { hasPositionCapability } from '../../services/positionCapabilities';
 import { todayMyt, mytDateOf } from '../lib/my-time';
@@ -178,6 +181,13 @@ deliveryProblems.get('/', async (c) => {
       }));
   }
 
+  let unpressed: UnpressedDelivery[] = [];
+  if (!done && from) {
+    const un = await loadUnpressedDeliveries(c.env.DB, sb, { companyId: co.companyId, from, today: todayMyt(), salespersonIds: await salesRepScopeIds(c) });
+    if (!un.ok) return c.json({ error: 'load_failed', reason: un.reason }, 500);
+    unpressed = un.rows;
+  }
+
   return c.json({
     problems: rows.map((r) => {
       const d = r.delivery_order_id ? dos.get(r.delivery_order_id) : undefined;
@@ -209,6 +219,7 @@ deliveryProblems.get('/', async (c) => {
       };
     }),
     noPhoto,
+    unpressed,
     flow: { enabled: loaded.flow.settings.enabled, fromDate: loaded.flow.settings.fromDate, activeToday: loaded.flow.active },
     canSettle: maySettle(c),
   });

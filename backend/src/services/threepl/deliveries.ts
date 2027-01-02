@@ -233,10 +233,3 @@ export async function listDeliveries(db: Db, who: Pick<ThreeplUser, "threeplId" 
   jobs.sort((a, b) => day(a).localeCompare(day(b)) || a.doNo.localeCompare(b.doNo));
   return jobs;
 }
-
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-export const isRealDate = (v: string): boolean => {
-  if (!DATE.test(v)) return false;
-  const d = new Date(`${v}T00:00:00Z`);
-  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v;
-};

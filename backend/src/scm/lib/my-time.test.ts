@@ -1,10 +1,16 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
-import { todayMyt, mytDateOf, mytDayWindow } from "./my-time";
+import { todayMyt, mytDateOf, mytDayWindow, isRealDate } from "./my-time";
 
 const at = (iso: string) => vi.setSystemTime(new Date(iso));
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+it("accepts only real calendar dates", () => {
+  expect(isRealDate("2026-12-31")).toBe(true);
+  expect(isRealDate("2026-02-30")).toBe(false);
+  expect(isRealDate("31/12/2026")).toBe(false);
 });
 
 describe("todayMyt", () => {

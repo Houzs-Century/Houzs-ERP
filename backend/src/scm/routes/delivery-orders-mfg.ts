@@ -61,6 +61,7 @@ import { loadCommittedShipments } from '../lib/committed-shipments';
 import { syncSoDeliveredFromDo } from '../lib/so-delivery-sync';
 import { syncSosOnDelivery } from '../lib/delivery-order-sos';
 import { runDeliveryInvoiceBestEffort } from '../lib/delivery-invoice-run';
+import { readDeliveredOn } from '../lib/delivered-on';
 import { findOverDeliveredSoItems, findOverDeliveredUnlinkedItems } from '../lib/do-over-delivery';
 import { findUnlinkedSoLines, unlinkedSoLinesResponse, itemCodeKey } from '../lib/do-unlinked-so-lines';
 import { findNotReadySoLines, itemsNotReadyResponse } from '../lib/do-not-ready-lines';
@@ -3476,7 +3477,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
   let body: {
     status?: string; signatureData?: string; podKey?: string; podKeys?: unknown;
     podLat?: number; podLng?: number; podAccuracyM?: number; podLocatedAt?: string;
-    confirmShortStock?: boolean; confirmNotReady?: boolean; expectFrom?: string;
+    confirmShortStock?: boolean; confirmNotReady?: boolean; expectFrom?: string; deliveredOn?: unknown;
   }; try { body = (await c.req.json()) as typeof body; } catch { return c.json({ error: 'invalid_json' }, 400); }
   if (!body.status) return c.json({ error: 'status_required' }, 400);
   /* NORMALISE FIRST, exactly as the Sales Order handler does
@@ -3530,7 +3531,7 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     scopeCompanyId = co.companyId;
   }
   const { data: cur } = await scopeToCompanyId(
-    sb.from('delivery_orders').select('status, so_doc_no, updated_at, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
+    sb.from('delivery_orders').select('status, so_doc_no, updated_at, do_date, customer_delivered_date, pod_r2_key, pod_photo_keys').eq('id', id), scopeCompanyId,
   ).maybeSingle();
   if (!cur) return c.json(NOT_THIS_COMPANY, 404);
   const prevStatus = (cur as { status: string }).status;
@@ -3538,12 +3539,14 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     return c.json({ error: 'status_changed', reason: 'This Delivery Order changed status since it was read. Reload and try again.' }, 409);
   }
 
+  let ownJobsOnly = false;
   if (bypassPod) {
     if (!(DO_STOCK_OUT_STATES as readonly string[]).includes((prevStatus ?? '').toUpperCase()))
       return c.json({ error: 'illegal_status_transition', reason: 'A delivery can only be completed after it has been dispatched.' }, 409);
     const podScope = await resolveDeliveryScope(sb, c.get('houzsUser'));
     if (podScope.mode !== 'all' && !scopeMatchesAssignment(podScope, await fetchDoCrewAssignment(sb, id)))
       return c.json({ error: 'not_your_job', reason: 'You can only complete a delivery assigned to you.' }, 403);
+    ownJobsOnly = podScope.mode !== 'all';
   }
 
   /* The crew share one stop (owner, 2026-11-10): a second Complete must not file
@@ -3589,6 +3592,11 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
     if (childLock) return c.json(childLock, 409);
   }
 
+  const deliveredOn = readDeliveredOn(toStatus === 'DELIVERED' ? body.deliveredOn : null, {
+    doDate: (cur as { do_date?: string | null }).do_date ?? null, today: todayMyt(), ownJobsOnly,
+  });
+  if (!deliveredOn.ok) return c.json({ error: deliveredOn.error, reason: deliveredOn.reason }, deliveredOn.status);
+
   const now = new Date().toISOString();
   const ts: Record<string, string> = { updated_at: now };
   const tsNum: Record<string, number> = {};
@@ -3597,8 +3605,8 @@ const patchDeliveryOrderStatusCore = async (c: any) => {
   if (startsRun) ts.departure_at = now;
   if (toStatus === 'SIGNED')     ts.signed_at = now;
   if (toStatus === 'DELIVERED')  ts.delivered_at = now;
-  if (toStatus === 'DELIVERED' && !(cur as { customer_delivered_date?: string | null }).customer_delivered_date) {
-    ts.customer_delivered_date = todayMyt();
+  if (toStatus === 'DELIVERED' && (deliveredOn.day || !(cur as { customer_delivered_date?: string | null }).customer_delivered_date)) {
+    ts.customer_delivered_date = deliveredOn.day ?? todayMyt();
   }
   if (typeof body.signatureData === 'string' && body.signatureData) ts.signature_data = body.signatureData;
   const podRaw = [body.podKey, ...(Array.isArray(body.podKeys) ? body.podKeys : [])].filter((k) => typeof k === 'string' && k);

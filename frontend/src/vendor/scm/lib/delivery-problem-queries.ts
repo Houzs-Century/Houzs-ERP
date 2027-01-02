@@ -51,7 +51,24 @@ export type DeliveryProblem = {
 
 export type NoPhotoDelivery = { doId: string; doNumber: string | null; soDocNo: string | null; customer: string | null; deliveredDay: string | null };
 
-export type DeliveryProblemList = { problems: DeliveryProblem[]; noPhoto: NoPhotoDelivery[]; flow: DeliveryInvoiceFlowView; canSettle: boolean };
+/** A delivery whose day has passed with nobody pressing Delivered (owner 2027-01-02). */
+export type UnpressedDelivery = {
+  doId: string;
+  doNumber: string | null;
+  soDocNo: string | null;
+  customer: string | null;
+  status: string;
+  dueDay: string;
+  amountSen: number;
+  driver: string | null;
+  lorryPlate: string | null;
+  transporter: string | null;
+  ownLorry: boolean;
+};
+
+export type DeliveryProblemList = {
+  problems: DeliveryProblem[]; noPhoto: NoPhotoDelivery[]; unpressed: UnpressedDelivery[]; flow: DeliveryInvoiceFlowView; canSettle: boolean;
+};
 
 export const DELIVERY_PROBLEMS_KEY = ['delivery-problems'] as const;
 export const DELIVERY_PROBLEMS_POLL_MS = 60_000;
@@ -86,8 +103,13 @@ export function useDeliveryProblemConfig(enabled: boolean) {
   });
 }
 
-/** One delivery's company's switch and Problem list: the crew reads it with its POD, the office here. */
-export type DoProblemFlowView = { activeToday: boolean; reasons: ProblemReasonView[] };
+/** The office's "Delivered on" box: the day it opens with (null = the delivery's day has passed, so a person says),
+ *  the first and last day it takes, and the first day a sales invoice follows by itself (null = the flow is off). */
+export type DeliveredOnBox = { day: string | null; min: string | null; max: string; invoiceFrom: string | null };
+
+/** One delivery's company's switch and Problem list: the crew reads it with its POD, the office here.
+ *  `deliveredOn` null = the crew: it presses at the door, so the day is today. */
+export type DoProblemFlowView = { activeToday: boolean; reasons: ProblemReasonView[]; deliveredOn: DeliveredOnBox | null };
 
 export function useDoProblemFlow(doRef: string | null) {
   return useQuery({
@@ -232,6 +254,39 @@ export function groupDeliveryProblems(problems: readonly DeliveryProblem[], reas
     return [{ ...s, count: mine.length, byProblem: [...subs.values()].sort((a, b) => rankOf(a.code) - rankOf(b.code)) }];
   });
 }
+
+/** The deliveries nobody pressed Delivered on, of one transporter. */
+export type UnpressedGroup = { carrier: string; amountSen: number; rows: UnpressedDelivery[] };
+
+const NO_TRANSPORTER = 'No transporter set';
+
+/** What these orders are worth, none of it invoiced. */
+export const unpressedTotalSen = (rows: readonly UnpressedDelivery[]): number => rows.reduce((sum, r) => sum + r.amountSen, 0);
+
+/** Grouped by who was to deliver them, so each transporter is asked once: the one
+ *  with the most first, deliveries with no transporter last. Desktop and phone. */
+export function groupUnpressed(rows: readonly UnpressedDelivery[]): UnpressedGroup[] {
+  const groups = new Map<string, UnpressedDelivery[]>();
+  for (const r of rows) {
+    const carrier = r.ownLorry ? 'Own lorry' : r.transporter ?? NO_TRANSPORTER;
+    groups.set(carrier, [...(groups.get(carrier) ?? []), r]);
+  }
+  const last = (g: UnpressedGroup) => Number(g.carrier === NO_TRANSPORTER);
+  return [...groups].map(([carrier, of]) => ({ carrier, amountSen: unpressedTotalSen(of), rows: of })).sort((a, b) => last(a) - last(b) || b.rows.length - a.rows.length || a.carrier.localeCompare(b.carrier));
+}
+
+/** Nothing at all waits for Operation: no report, no delivery without a photo, none left unpressed. */
+export const nothingToDecide = (l: Pick<DeliveryProblemList, 'problems' | 'noPhoto' | 'unpressed'>): boolean =>
+  l.problems.length + l.noPhoto.length + l.unpressed.length === 0;
+
+/** Who was to deliver it, under the customer. */
+export const unpressedCrew = (d: Pick<UnpressedDelivery, 'driver' | 'lorryPlate'>): string =>
+  [d.driver, d.lorryPlate].filter(Boolean).join(' · ') || 'No driver or lorry set';
+
+/** The list's words, desktop and phone. */
+export const UNPRESSED_HEADING = 'Day passed, not marked delivered';
+export const UNPRESSED_HINT = 'Nobody pressed Delivered on these, so their orders are not invoiced. If it was delivered, give the day and the photos here: the invoice follows once the whole order is delivered. If it was not, press Problem.';
+export const UNPRESSED_OPEN = 'Delivered or Problem';
 
 /** What a report says happened, for the list and the history. */
 export function problemOutcome(p: Pick<DeliveryProblem, 'resolution' | 'state' | 'caseNo' | 'invoiceNumbers'>): string {

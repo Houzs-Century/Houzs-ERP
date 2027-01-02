@@ -9,6 +9,7 @@ export type DoStatusAuditRow = {
   companyId: number | null;
   driverName: string | null;
   podPhotos: number;
+  deliveredOn: string | null;
 };
 
 /** Who moved it, for a caller that is not a signed-in person (the public QR scan sets these on its context). */
@@ -26,7 +27,7 @@ export function doStatusAuditCaller(c: CompanyScopeCtx): DoStatusAuditCaller {
   return { actor: override ?? (c.get('houzsUser') as AuditActor | undefined) ?? null, source };
 }
 
-/** The delivery order's status and POD count, within the caller's companies. Null when it cannot be read. */
+/** The delivery order's status, POD count and delivered day, within the caller's companies. Null when it cannot be read. */
 export async function readDoForStatusAudit(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client, untyped like every route helper
   sb: any,
@@ -34,24 +35,26 @@ export async function readDoForStatusAudit(
   doId: string,
 ): Promise<DoStatusAuditRow | null> {
   try {
-    const base = sb.from('delivery_orders').select('status, do_number, company_id, driver_name, pod_r2_key, pod_photo_keys').eq('id', doId);
+    const base = sb.from('delivery_orders').select('status, do_number, company_id, driver_name, pod_r2_key, pod_photo_keys, customer_delivered_date').eq('id', doId);
     const q = allowedCompanyIds(c) !== undefined ? scopeToAllowedCompanies(base, c) : scopeToCompanyIdOrOpen(base, activeCompanyId(c));
     const { data, error } = await q.maybeSingle();
     if (error || !data) return null;
-    const r = data as { status: string | null; do_number: string | null; company_id: number | null; driver_name: string | null; pod_r2_key: string | null; pod_photo_keys: unknown };
+    const r = data as { status: string | null; do_number: string | null; company_id: number | null; driver_name: string | null; pod_r2_key: string | null; pod_photo_keys: unknown; customer_delivered_date?: string | null };
     return {
       status: r.status ?? null,
       doNumber: r.do_number ?? null,
       companyId: r.company_id ?? null,
       driverName: r.driver_name ?? null,
       podPhotos: podPhotoKeysOf(r).length,
+      deliveredOn: r.customer_delivered_date ?? null,
     };
   } catch {
     return null;
   }
 }
 
-/** One history row when the status moved: status from -> to, and the POD photo count when it changed with it. */
+/** One history row when the status moved: status from -> to, and the POD photo count and the delivered day when they
+ *  changed with it (the day may be one the office gave, not the day of the press). */
 export async function recordDoStatusAudit(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the scm PostgREST client
   sb: any,
@@ -75,6 +78,7 @@ export async function recordDoStatusAudit(
     fieldChanges: compactChanges([
       fieldChange('status', before.status, after.status),
       fieldChange('podPhotoCount', before.podPhotos, after.podPhotos),
+      fieldChange('customerDeliveredDate', before.deliveredOn, after.deliveredOn),
     ]),
   });
   return true;

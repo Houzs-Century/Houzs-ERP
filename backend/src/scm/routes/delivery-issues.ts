@@ -11,6 +11,7 @@ import {
 } from '../lib/delivery-issue';
 import { DEFAULT_PROBLEM_REASONS, parseProblemReport, parseReattemptDate } from '../lib/delivery-problem-reasons';
 import { doProblemFlow, loadProblemFlow, notifyDeliveryProblem } from '../lib/delivery-problems';
+import { loadDeliveredOnBox } from '../lib/delivered-on';
 import { doHasArrived } from '../shared/do-shipped-states';
 import { todayMyt } from '../lib/my-time';
 
@@ -95,14 +96,18 @@ doDeliveryIssues.get('/:id/problem-flow', async (c) => {
   const byId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ref);
   const sb = c.get('supabase');
   const { data, error } = await scopeToAllowedCompanies(
-    sb.from('delivery_orders').select('id, company_id').eq(byId ? 'id' : 'do_number', ref),
+    sb.from('delivery_orders').select('id, company_id, so_doc_no, do_date, customer_delivery_date, amended_delivery_date, customer_delivered_date').eq(byId ? 'id' : 'do_number', ref),
     c,
   ).maybeSingle();
   if (error) return c.json({ error: 'load_failed', reason: error.message }, 500);
   if (!data) return c.json({ error: 'not_found', reason: 'This delivery order could not be found.' }, 404);
-  const flow = await doProblemFlow(sb, (data as { company_id: number | null }).company_id, todayMyt());
+  const d = data as Parameters<typeof loadDeliveredOnBox>[1];
+  const flow = await doProblemFlow(sb, d.company_id, todayMyt());
   if (!flow.ok) return c.json({ error: 'load_failed', reason: flow.reason }, 500);
-  return c.json(flow.value);
+  if ((await resolveDeliveryScope(sb, c.get('houzsUser'))).mode !== 'all') return c.json({ ...flow.value, deliveredOn: null });
+  const on = await loadDeliveredOnBox(sb, d, todayMyt());
+  if (!on.ok) return c.json({ error: 'load_failed', reason: on.reason }, 500);
+  return c.json({ ...flow.value, deliveredOn: on.box });
 });
 
 doDeliveryIssues.get('/:id/delivery-issues', async (c) => {

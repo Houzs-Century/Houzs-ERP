@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   cancelDo: vi.fn(async () => true),
   confirm: vi.fn(async () => true),
   canAny: vi.fn(() => true),
+  access: "edit",
 }));
 
 vi.mock("../vendor/scm/lib/delivery-problem-queries", async (orig) => ({
@@ -25,7 +26,9 @@ vi.mock("../vendor/scm/lib/delivery-problem-queries", async (orig) => ({
 vi.mock("../pages/scm-v2/use-do-cancel-action", () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
 vi.mock("../vendor/scm/components/ConfirmDialog", () => ({ useConfirm: () => h.confirm }));
 vi.mock("../vendor/scm/lib/dialog-service", () => ({ serviceNotify: vi.fn() }));
-vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ canAny: h.canAny }) }));
+vi.mock("../auth/AuthContext", () => ({
+  useAuth: () => ({ canAny: h.canAny, user: { position_name: "Logistic Admin", department_name: "Operation" }, can: () => false, pageAccess: () => h.access }),
+}));
 
 vi.mock("./MobileReportCaseForm", () => ({
   MobileReportCaseForm: ({ issueId, onClose }: { issueId: string; onClose: () => void }) => (
@@ -43,15 +46,16 @@ const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
   ...over,
 });
 const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> = {}): DeliveryProblemList => ({
-  problems, noPhoto: [], flow: { enabled: true, fromDate: "2026-12-15", activeToday: true }, canSettle: true, ...over,
+  problems, noPhoto: [], unpressed: [], flow: { enabled: true, fromDate: "2026-12-15", activeToday: true }, canSettle: true, ...over,
 });
 
 const onBack = vi.fn();
 const onOpenSo = vi.fn();
 const onOpenCase = vi.fn();
+const onOpenPod = vi.fn();
 function Shell() {
   const [view, setView] = useState<"open" | "done">("open");
-  return <MobileDriverProblems view={view} focusId={null} onView={setView} onBack={onBack} onOpenSo={onOpenSo} onOpenCase={onOpenCase} />;
+  return <MobileDriverProblems view={view} focusId={null} onView={setView} onBack={onBack} onOpenSo={onOpenSo} onOpenCase={onOpenCase} onOpenPod={onOpenPod} />;
 }
 const renderIt = () => {
   const client = new QueryClient();
@@ -60,7 +64,7 @@ const renderIt = () => {
   return { listReadsAgain: () => { view.rerender(screenOf()); } };
 };
 
-beforeEach(() => { h.list = listOf([problem()]); h.config = undefined; h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
+beforeEach(() => { h.access = "edit"; h.list = listOf([problem()]); h.config = undefined; h.views = []; h.canAny.mockReturnValue(true); h.confirm.mockResolvedValue(true); h.cancelDo.mockResolvedValue(true); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe("MobileDriverProblems", () => {
@@ -138,14 +142,40 @@ describe("MobileDriverProblems", () => {
     expect(screen.getByText("Deciding needs the Delivery problems permission for your position.")).toBeTruthy();
   });
 
-  it("says when the flow is off, when nothing waits, and how many deliveries lack a photo", () => {
-    h.list = listOf([], {
-      flow: { enabled: false, fromDate: null, activeToday: false },
-      noPhoto: [{ doId: "d3", doNumber: "HC-DO-003", soDocNo: null, customer: null, deliveredDay: null }],
-    });
+  it("says when the flow is off and when nothing waits", () => {
+    h.list = listOf([], { flow: { enabled: false, fromDate: null, activeToday: false } });
     renderIt();
     expect(screen.getByText(/The delivery to invoice flow is off/)).toBeTruthy();
     expect(screen.getByText("Nothing to decide.")).toBeTruthy();
+  });
+
+  it("says how many deliveries lack a photo", () => {
+    h.list = listOf([], { noPhoto: [{ doId: "d3", doNumber: "HC-DO-003", soDocNo: null, customer: null, deliveredDay: null }] });
+    renderIt();
     expect(screen.getByText(/1 delivery is marked delivered without a photo/)).toBeTruthy();
+    expect(screen.queryByText("Nothing to decide.")).toBeNull();
+  });
+
+  it("lists the deliveries whose day passed unpressed by transporter, and opens one's Proof of Delivery", () => {
+    const unpressed = (id: string, transporter: string | null) => ({
+      doId: id, doNumber: `HC-DO-${id}`, soDocNo: `HC-SO-${id}`, customer: "Lim", status: "LOADED", dueDay: "2026-12-29", amountSen: 120050,
+      driver: "Driver Ali", lorryPlate: "AAA1", transporter, ownLorry: false,
+    });
+    h.list = listOf([], { unpressed: [unpressed("5", null), unpressed("6", "Carrier One")] });
+    renderIt();
+    expect(screen.queryByText("Nothing to decide.")).toBeNull();
+    expect(screen.getByText("Day passed, not marked delivered (2)").textContent).toBe("Day passed, not marked delivered (2)RM 2,401.00");
+    const cards = screen.getAllByTestId("m-unpressed-delivery");
+    expect(cards.map((c) => c.textContent.match(/HC-DO-\d/)?.[0])).toEqual(["HC-DO-6", "HC-DO-5"]);
+    expect(cards[0]!.textContent).toContain("Delivery day 2026/12/29 · Driver Ali · AAA1");
+    fireEvent.click(screen.getByRole("button", { name: "HC-SO-5" }));
+    expect(onOpenSo).toHaveBeenCalledWith("HC-SO-5");
+    fireEvent.click(screen.getAllByRole("button", { name: "Delivered or Problem" })[0]!);
+    expect(onOpenPod).toHaveBeenCalledWith("HC-DO-6");
+    cleanup();
+    h.access = "view";
+    renderIt();
+    expect(screen.getByText("HC-DO-6")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delivered or Problem" })).toBeNull();
   });
 });

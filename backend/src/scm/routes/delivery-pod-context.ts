@@ -71,7 +71,7 @@ export const doPodContextHandler = async (c: Context<{ Bindings: Env; Variables:
   return c.json({
     deliveryOrder: header,
     items: (items ?? []).map((i: { so_item_id: string | null }) => ({ ...i, cancelled: !!i.so_item_id && cancelledSoItems.has(i.so_item_id) })),
-    problemFlow: flow.ok ? flow.value : null,
+    problemFlow: flow.ok ? { ...flow.value, deliveredOn: null } : null,
   });
 };
 

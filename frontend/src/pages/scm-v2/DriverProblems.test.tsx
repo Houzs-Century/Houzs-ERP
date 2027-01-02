@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeliveryProblem, DeliveryProblemConfig, DeliveryProblemList } from '../../vendor/scm/lib/delivery-problem-queries';
+import type { DeliveryProblem, DeliveryProblemConfig, DeliveryProblemList, UnpressedDelivery } from '../../vendor/scm/lib/delivery-problem-queries';
 
 const h = vi.hoisted(() => ({
   list: null as DeliveryProblemList | null,
@@ -14,6 +14,7 @@ const h = vi.hoisted(() => ({
   confirm: vi.fn(async () => true),
   notify: vi.fn(),
   canAny: vi.fn(() => true),
+  access: 'edit',
 }));
 
 vi.mock('../../components/Layout', () => ({ PageHeader: ({ title, actions }: { title: string; actions?: import('react').ReactNode }) => <><h1>{title}</h1>{actions}</> }));
@@ -35,7 +36,9 @@ vi.mock('../../components/assr/ReportCaseForm', () => ({
 vi.mock('./use-do-cancel-action', () => ({ useDoCancelAction: () => ({ cancelDo: h.cancelDo, isPending: false }) }));
 vi.mock('../../vendor/scm/components/ConfirmDialog', () => ({ useConfirm: () => h.confirm }));
 vi.mock('../../vendor/scm/lib/dialog-service', () => ({ serviceNotify: (n: unknown) => h.notify(n) }));
-vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ canAny: h.canAny }) }));
+vi.mock('../../auth/AuthContext', () => ({
+  useAuth: () => ({ canAny: h.canAny, user: { position_name: 'Logistic Admin', department_name: 'Operation' }, can: () => false, pageAccess: () => h.access }),
+}));
 
 import { DriverProblems } from './DriverProblems';
 
@@ -48,7 +51,7 @@ const problem = (over: Partial<DeliveryProblem> = {}): DeliveryProblem => ({
 });
 
 const listOf = (problems: DeliveryProblem[], over: Partial<DeliveryProblemList> = {}): DeliveryProblemList => ({
-  problems, noPhoto: [], flow: { enabled: true, fromDate: '2026-12-15', activeToday: true }, canSettle: true, ...over,
+  problems, noPhoto: [], unpressed: [], flow: { enabled: true, fromDate: '2026-12-15', activeToday: true }, canSettle: true, ...over,
 });
 
 function renderPage(url = '/scm/driver-problems') {
@@ -69,6 +72,7 @@ beforeEach(() => {
   h.cancelDo.mockResolvedValue(true);
   h.confirm.mockResolvedValue(true);
   h.canAny.mockReturnValue(true);
+  h.access = 'edit';
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -214,9 +218,56 @@ describe('Delivery Problems', () => {
     expect(screen.getByRole('link', { name: 'Problem reasons' }).getAttribute('href')).toBe('/scm/delivery-to-invoice');
   });
 
+  describe('deliveries whose day passed with nobody pressing Delivered', () => {
+    const unpressed = (id: string, over: Partial<UnpressedDelivery> = {}): UnpressedDelivery => ({
+      doId: id, doNumber: `HC-DO-${id}`, soDocNo: `HC-SO-${id}`, customer: 'Lim', status: 'LOADED', dueDay: '2026-12-29', amountSen: 120050,
+      driver: 'Driver Ali', lorryPlate: 'AAA1', transporter: 'West Carrier', ownLorry: false, ...over,
+    });
+
+    it('lists them by transporter with counts and money, the one with the most first and no transporter last', () => {
+      h.list = listOf([], { unpressed: [
+        unpressed('1', { transporter: null, driver: null, lorryPlate: null }),
+        unpressed('2', { transporter: null, driver: null, lorryPlate: null }),
+        unpressed('3', { transporter: null, driver: null, lorryPlate: null }),
+        unpressed('4', { ownLorry: true, transporter: null, amountSen: 0 }),
+        unpressed('5'), unpressed('6', { amountSen: 10000 }),
+      ] });
+      renderPage();
+      expect(screen.queryByText('Nothing to decide.')).toBeNull();
+      expect(screen.getAllByRole('heading').map((x) => x.textContent)).toEqual([
+        'Delivery Problems', 'Day passed, not marked delivered (6)RM 4,902.00',
+        'West Carrier (2)RM 1,300.50', 'Own lorry (1)RM 0.00', 'No transporter set (3)RM 3,601.50',
+      ]);
+      const [first, , own, none] = screen.getAllByTestId('unpressed-delivery');
+      expect(first!.textContent).toContain('Delivery day 2026/12/29 · Driver Ali · AAA1');
+      expect(screen.getByRole('link', { name: 'HC-DO-5' }).getAttribute('href')).toBe('/scm/delivery-orders/5');
+      expect(screen.getByRole('link', { name: 'HC-SO-5' }).getAttribute('href')).toBe('/scm/sales-orders/HC-SO-5');
+      expect(own!.textContent).toContain('HC-DO-4');
+      expect(none!.textContent).toContain('No driver or lorry set');
+    });
+
+    it('the button opens the delivery with its day, photos and Problem, as one still on the road', () => {
+      h.list = listOf([], { unpressed: [unpressed('5'), unpressed('6')] });
+      renderPage();
+      fireEvent.click(screen.getAllByRole('button', { name: 'Delivered or Problem' })[1]!);
+      expect(screen.getByTestId('pod-upload').textContent).toBe('6 LOADED');
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByTestId('pod-upload')).toBeNull();
+    });
+
+    it('somebody who may not change a delivery order sees the list without the button', () => {
+      h.access = 'view';
+      h.list = listOf([], { unpressed: [unpressed('5')] });
+      renderPage();
+      expect(screen.getByText('HC-DO-5')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Delivered or Problem' })).toBeNull();
+    });
+  });
+
   it('a delivery marked without a photo takes its photos here', () => {
     h.list = listOf([], { noPhoto: [{ doId: 'do-3', doNumber: 'HC-DO-003', soDocNo: 'HC-SO-003', customer: 'Lim', deliveredDay: '2026-12-16' }] });
     renderPage();
+    expect(screen.queryByText('Nothing to decide.')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Delivered without a photo (1)' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Add photos' }));
     expect(screen.getByTestId('pod-upload').textContent).toBe('do-3 DELIVERED');

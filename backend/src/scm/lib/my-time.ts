@@ -58,6 +58,13 @@ export function parseYmd(ymd: string): { y: number; m0: number; d: number } | nu
   return { y, m0, d };
 }
 
+/** Is this a day that exists, written `YYYY-MM-DD`? `2026-02-30` is not. */
+export const isRealDate = (v: string): boolean => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const d = new Date(`${v}T00:00:00Z`);
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+
 /** Whole-calendar-month window in MY → UTC bounds + a "Month YYYY" label. */
 export function monthBoundsMy(year: number, month0: number): PeriodBounds {
   const startUtc = myMidnightUtc(year, month0, 1);

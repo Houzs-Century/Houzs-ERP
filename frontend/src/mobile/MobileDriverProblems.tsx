@@ -1,14 +1,24 @@
 import { useState } from "react";
-import { fmtDateTime } from "@2990s/shared";
+import { fmtDate, fmtDateTime, fmtSen } from "@2990s/shared";
 
+import { useAuth } from "../auth/AuthContext";
+import { canOperateDeliveryOrders } from "../auth/salesAccess";
 import {
   groupDeliveryProblems,
+  groupUnpressed,
+  nothingToDecide,
   problemChip,
   problemOutcome,
+  unpressedCrew,
+  UNPRESSED_HEADING,
+  UNPRESSED_HINT,
+  UNPRESSED_OPEN,
+  unpressedTotalSen,
   useDeliveryProblemConfig,
   useDeliveryProblems,
   type DeliveryProblem,
   type ProblemTone,
+  type UnpressedDelivery,
 } from "../vendor/scm/lib/delivery-problem-queries";
 import { useProblemDecisions } from "../pages/scm-v2/use-problem-decisions";
 import { focusCard, useRowInView } from "../lib/rowInView";
@@ -87,13 +97,56 @@ function ProblemCard({ p, focused, canSettle, onOpenSo, onOpenCase, onNewCase }:
   );
 }
 
+function UnpressedCards({ rows, onOpenSo, onOpenPod }: {
+  rows: UnpressedDelivery[]; onOpenSo: (docNo: string) => void; onOpenPod: (doNumber: string) => void;
+}) {
+  const { user, can, pageAccess } = useAuth();
+  const mayPress = canOperateDeliveryOrders(user, can, pageAccess);
+  return (
+    <section data-testid="m-unpressed-list" style={{ marginBottom: 16 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, fontSize: 14.5, fontWeight: 800 }}>
+        {`${UNPRESSED_HEADING} (${rows.length})`}<span className="tnum" style={{ whiteSpace: "nowrap" }}>{fmtSen(unpressedTotalSen(rows))}</span>
+      </div>
+      <div style={{ fontSize: 11.5, color: "var(--mut)", marginBottom: 8 }}>{UNPRESSED_HINT}</div>
+      {groupUnpressed(rows).map((g) => (
+        <div key={g.carrier}>
+          <div style={{ display: "flex", justifyContent: "space-between", gap: 8, borderLeft: "2px solid var(--teal)", paddingLeft: 7, margin: "2px 0 8px", fontSize: 12.5, fontWeight: 700, color: "var(--hz-c-ink-secondary, #4b5563)" }}>
+            {`${g.carrier} (${g.rows.length})`}<span className="tnum">{fmtSen(g.amountSen)}</span>
+          </div>
+          {g.rows.map((d) => (
+            <div key={d.doId} data-testid="m-unpressed-delivery" style={{ border: "1px solid var(--line)", borderRadius: 12, background: "var(--card)", padding: "11px 12px", marginBottom: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ fontFamily: "ui-monospace, monospace", fontWeight: 700, fontSize: 13 }}>{d.doNumber ?? "Delivery order"}</span>
+                <span className="tnum" style={{ fontSize: 13, fontWeight: 700 }}>{fmtSen(d.amountSen)}</span>
+              </div>
+              <div style={{ marginTop: 3, fontSize: 12, color: "var(--mut)" }}>
+                {d.soDocNo && (
+                  <button type="button" onClick={() => onOpenSo(d.soDocNo ?? "")} style={{ background: "none", border: 0, padding: 0, color: "var(--teal)", fontWeight: 600, fontSize: 12, fontFamily: "inherit" }}>
+                    {d.soDocNo}
+                  </button>
+                )}
+                {d.soDocNo && d.customer ? " · " : ""}
+                {d.customer}
+              </div>
+              <div style={{ marginTop: 3, fontSize: 11.5, color: "var(--mut)" }}>{`Delivery day ${fmtDate(d.dueDay)} · ${unpressedCrew(d)}`}</div>
+              {mayPress && d.doNumber && (
+                <button type="button" className="btn-ghost" style={{ width: "100%", marginTop: 10 }} onClick={() => onOpenPod(d.doNumber ?? "")}>{UNPRESSED_OPEN}</button>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </section>
+  );
+}
+
 /** Delivery problems on a phone (owner 2026-12-08): the twin of
  *  pages/scm-v2/DriverProblems.tsx, with the same list, words and decisions
  *  (use-problem-decisions.ts) as cards. Photos for a delivery marked without
  *  one are added on the desktop. */
-export function MobileDriverProblems({ view, focusId, onView, onBack, onOpenSo, onOpenCase }: {
+export function MobileDriverProblems({ view, focusId, onView, onBack, onOpenSo, onOpenCase, onOpenPod }: {
   view: "open" | "done"; focusId: string | null; onView: (view: "open" | "done") => void;
-  onBack: () => void; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null;
+  onBack: () => void; onOpenSo: (docNo: string) => void; onOpenCase: ((id: number) => void) | null; onOpenPod: (doNumber: string) => void;
 }) {
   const [caseFor, setCaseFor] = useState<string | null>(null);
   const list = useDeliveryProblems(view);
@@ -130,7 +183,7 @@ export function MobileDriverProblems({ view, focusId, onView, onBack, onOpenSo, 
         )}
         {list.isError && <div style={{ fontSize: 12, color: "var(--red, #b91c1c)", marginBottom: 12 }}>The reports could not be loaded.</div>}
         {list.isLoading && <div style={{ fontSize: 12, color: "var(--mut)" }}>Loading reports...</div>}
-        {data && data.problems.length === 0 && (
+        {data && nothingToDecide(data) && (
           <div style={{ fontSize: 12, color: "var(--mut)" }}>{view === "open" ? "Nothing to decide." : "No decided reports yet."}</div>
         )}
         {data && groupDeliveryProblems(data.problems, reasons).map((g) => (
@@ -147,6 +200,7 @@ export function MobileDriverProblems({ view, focusId, onView, onBack, onOpenSo, 
             ))}
           </section>
         ))}
+        {data && data.unpressed.length > 0 && <UnpressedCards rows={data.unpressed} onOpenSo={onOpenSo} onOpenPod={onOpenPod} />}
         {data && view === "open" && data.noPhoto.length > 0 && (
           <div style={{ border: "1px solid var(--line)", borderRadius: 10, padding: 11, fontSize: 12, marginTop: 6, background: "var(--card)" }}>
             {data.noPhoto.length} deliver{data.noPhoto.length === 1 ? "y is" : "ies are"} marked delivered without a photo, so not invoiced. Add the photos on the desktop Delivery Problems page.
