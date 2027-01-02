@@ -2,6 +2,7 @@ import { api } from "../../api/client";
 import { useQuery, type QueryState } from "../../hooks/useQuery";
 import { normalizePosSettings, type PosSettings, type PosSettingsGroup } from "../../vendor/shared/pos-settings";
 import type { ReportTotals } from "../../vendor/shared/pos-report";
+import type { PosReceiptStatus } from "../../vendor/shared/pos-vocabulary";
 
 export const POS_ADMIN = "/api/pos-admin";
 
@@ -220,6 +221,15 @@ export type ReportResponse = {
   stock_left: Partial<Record<string, number>>;
   stock_location: string | null;
   count: number;
+  bills: ReportBill[];
+};
+
+/** One receipt behind the report's totals (backend routes/lib/pos-report.ts reportBills). */
+export type ReportBill = {
+  uuid: string; receipt_no: string; sold_at: string; terminal_code: string; cashier_name: string | null; salesman_name: string | null;
+  status: PosReceiptStatus; total_sen: number;
+  payments: { method: string; amount_sen: number }[];
+  lines: { item_code: string; description: string; qty: number; is_foc: boolean; amount_sen: number }[];
 };
 
 export const useSalesReport = (f: ReportFilter): QueryState<ReportResponse> =>
