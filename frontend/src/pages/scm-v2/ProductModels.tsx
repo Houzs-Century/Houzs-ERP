@@ -488,7 +488,7 @@ function ModelPhotoShown({ model }: { model: ProductModelRow }) {
         borderRadius: 'var(--radius-sm)',
         border: '1px solid var(--hz-c-border)',
         background: src ? `var(--hz-c-surface-2) center/cover no-repeat url(${src})` : '#f4f6f3',
-        display: 'inline-flex',
+        display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         color: 'var(--hz-c-ink-muted)',
