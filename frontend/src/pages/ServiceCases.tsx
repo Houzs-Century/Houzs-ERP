@@ -1478,8 +1478,8 @@ export function CasesCalendarView({
   }, [monthStr, today]);
 
   const setAnchor = (d: Date) => {
-    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    patch({ cmonth: ym === today.slice(0, 7) ? "" : ym });
+    if (d.getTime() === new Date(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1, 1).getTime()) patch({ cmonth: "" });
+    else patch({ cmonth: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}` });
   };
 
   const effective: CaseFilters = {

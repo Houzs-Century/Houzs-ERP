@@ -27,7 +27,6 @@ import {
 import { CalendarTaskChip, DayCountBadge, CalendarBarPopover, CalendarTaskPopover, CalendarDayModal } from "./calendarParts";
 import { CalendarSearchStrip, useCalendarSearch } from "./CalendarSearchStrip";
 import { type CalendarMatch, matchStart, monthPeriod, pickAdjacentMatch, weekStartOf } from "./calendarSearch";
-import { addDays } from "../../lib/dateRangePresets";
 import { useToday } from "../../hooks/useToday";
 
 // Owner 2026-09-30: the calendar filter must survive going into a project and
@@ -49,8 +48,6 @@ const PROJECTS_CALENDAR_FILTER_KEYS = [
 ] as const;
 
 const EMPTY_MATCHES: CalendarMatch[] = [];
-
-const mondayOf = (day: string) => addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 export function ProjectsCalendarView() {
   const toast = useToast();
@@ -102,7 +99,7 @@ export function ProjectsCalendarView() {
   const mode: CalendarMode =
     params.get("mode") === "week" ? "week" : "month";
   const today = useToday();
-  const thisWeek = mondayOf(today);
+  const thisWeek = weekStartOf(today);
   const monthStr = params.get("month") || "";
   const weekStartStr = params.get("week") || "";
 
@@ -114,10 +111,7 @@ export function ProjectsCalendarView() {
 
   const setAnchor = (next: Date) => {
     if (mode === "week") {
-      const yyyy = next.getUTCFullYear();
-      const mm = String(next.getUTCMonth() + 1).padStart(2, "0");
-      const dd = String(next.getUTCDate()).padStart(2, "0");
-      const week = `${yyyy}-${mm}-${dd}`;
+      const week = next.toISOString().slice(0, 10);
       patchParams({ week: week === thisWeek ? "" : week });
     } else {
       const yyyy = next.getFullYear();
