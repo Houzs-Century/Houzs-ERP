@@ -284,7 +284,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/delivery-amend-reasons.ts` | 4 | 148 |
 | `backend/src/scm/routes/delivery-day-room.ts` | 0 | 122 |
 | `backend/src/scm/routes/delivery-fees.ts` | 5 | 209 |
-| `backend/src/scm/routes/delivery-issues.ts` | 6 | 170 |
+| `backend/src/scm/routes/delivery-issues.ts` | 6 | 175 |
 | `backend/src/scm/routes/delivery-job-progress.ts` | 7 | 602 |
 | `backend/src/scm/routes/delivery-messages.ts` | 5 | 553 |
 | `backend/src/scm/routes/delivery-order-exports.ts` | 1 | 56 |
@@ -294,7 +294,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/delivery-order-revert.ts` | 0 | 266 |
 | `backend/src/scm/routes/delivery-order-scan-token.ts` | 1 | 28 |
 | `backend/src/scm/routes/delivery-orders-list-rest.ts` | 1 | 55 |
-| `backend/src/scm/routes/delivery-orders-mfg.ts` | 15 | 3835 |
+| `backend/src/scm/routes/delivery-orders-mfg.ts` | 15 | 3843 |
 | `backend/src/scm/routes/delivery-places.ts` | 4 | 200 |
 | `backend/src/scm/routes/delivery-planning-changes.ts` | 0 | 47 |
 | `backend/src/scm/routes/delivery-planning-crew-history.ts` | 0 | 131 |
@@ -305,7 +305,7 @@ resolves full mounted paths and their gates.
 | `backend/src/scm/routes/delivery-planning.bands.fixture.ts` | 1 | 116 |
 | `backend/src/scm/routes/delivery-planning.ts` | 12 | 1986 |
 | `backend/src/scm/routes/delivery-pod-context.ts` | 0 | 133 |
-| `backend/src/scm/routes/delivery-problems.ts` | 6 | 244 |
+| `backend/src/scm/routes/delivery-problems.ts` | 6 | 255 |
 | `backend/src/scm/routes/delivery-rate-cards.ts` | 15 | 966 |
 | `backend/src/scm/routes/delivery-remarks.ts` | 3 | 88 |
 | `backend/src/scm/routes/delivery-residence-rules.ts` | 4 | 182 |
@@ -492,7 +492,7 @@ Numbered non-`.sql` files in `backend/src/db/migrations-pg` (each still OWNS its
 
 ## 3. Largest source files
 
-Top 20 by line count across `backend/src` and `frontend/src` (6989 files, 1308032 lines total).
+Top 20 by line count across `backend/src` and `frontend/src` (7004 files, 1310148 lines total).
 Read these by line range, never whole — see the CODEBASE-MAP section of the same name.
 
 | file | lines |
@@ -504,13 +504,13 @@ Read these by line range, never whole — see the CODEBASE-MAP section of the sa
 | `frontend/src/pages/Team.tsx` | 5345 |
 | `backend/src/routes/projects.ts` | 4636 |
 | `frontend/src/pages/scm-v2/Products.tsx` | 4277 |
-| `backend/src/scm/routes/delivery-orders-mfg.ts` | 3835 |
+| `backend/src/scm/routes/delivery-orders-mfg.ts` | 3843 |
 | `frontend/src/mobile/MobilePMS.tsx` | 3817 |
 | `backend/src/scm/routes/scan-so.ts` | 3618 |
 | `backend/src/scm/routes/mfg-purchase-orders.ts` | 3415 |
 | `frontend/src/pages/scm-v2/SalesOrderDetail.tsx` | 3389 |
 | `frontend/src/pages/scm-v2/SupplierDetail.tsx` | 3330 |
-| `frontend/src/mobile/MobileServiceCase.tsx` | 2979 |
+| `frontend/src/mobile/MobileServiceCase.tsx` | 2986 |
 | `frontend/src/mobile/MobileNewSO.tsx` | 2967 |
 | `backend/src/routes/assr.ts` | 2810 |
 | `backend/src/services/projects.ts` | 2802 |
@@ -783,7 +783,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileAnnouncementMedia.tsx` | 142 |
 | `frontend/src/mobile/MobileAnnouncementPopup.tsx` | 134 |
 | `frontend/src/mobile/MobileAnnouncements.tsx` | 1436 |
-| `frontend/src/mobile/MobileApp.tsx` | 1200 |
+| `frontend/src/mobile/MobileApp.tsx` | 1201 |
 | `frontend/src/mobile/MobileAssrCategoryChips.tsx` | 56 |
 | `frontend/src/mobile/MobileAssrSoField.tsx` | 66 |
 | `frontend/src/mobile/MobileAutoCountSync.tsx` | 781 |
@@ -803,7 +803,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileDeliveryFieldsCard.tsx` | 471 |
 | `frontend/src/mobile/MobileDeliveryPlanning.tsx` | 2235 |
 | `frontend/src/mobile/MobileDoHeaderEdit.tsx` | 324 |
-| `frontend/src/mobile/MobileDriverProblems.tsx` | 161 |
+| `frontend/src/mobile/MobileDriverProblems.tsx` | 215 |
 | `frontend/src/mobile/MobileEditProjectSheet.tsx` | 157 |
 | `frontend/src/mobile/MobileExchangePoRow.tsx` | 41 |
 | `frontend/src/mobile/MobileFabricPicker.tsx` | 134 |
@@ -847,9 +847,9 @@ Page files by directory:
 | `frontend/src/mobile/MobileOvertime.tsx` | 175 |
 | `frontend/src/mobile/MobileOverview.tsx` | 40 |
 | `frontend/src/mobile/MobilePMS.tsx` | 3817 |
-| `frontend/src/mobile/MobilePOD.tsx` | 551 |
+| `frontend/src/mobile/MobilePOD.tsx` | 558 |
 | `frontend/src/mobile/MobilePackingLists.tsx` | 136 |
-| `frontend/src/mobile/MobilePaymentRequests.tsx` | 558 |
+| `frontend/src/mobile/MobilePaymentRequests.tsx` | 566 |
 | `frontend/src/mobile/MobilePmsDefectActions.tsx` | 188 |
 | `frontend/src/mobile/MobilePmsDefectList.tsx` | 473 |
 | `frontend/src/mobile/MobilePmsDocCard.tsx` | 697 |
@@ -880,7 +880,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileScanInvoice.tsx` | 142 |
 | `frontend/src/mobile/MobileScanInvoiceLauncher.tsx` | 17 |
 | `frontend/src/mobile/MobileSearch.tsx` | 280 |
-| `frontend/src/mobile/MobileServiceCase.tsx` | 2979 |
+| `frontend/src/mobile/MobileServiceCase.tsx` | 2986 |
 | `frontend/src/mobile/MobileSkuPicker.tsx` | 263 |
 | `frontend/src/mobile/MobileSoActionBar.tsx` | 163 |
 | `frontend/src/mobile/MobileSoCardStatus.tsx` | 90 |
@@ -890,7 +890,7 @@ Page files by directory:
 | `frontend/src/mobile/MobileSoPayCard.tsx` | 158 |
 | `frontend/src/mobile/MobileSoTop.tsx` | 57 |
 | `frontend/src/mobile/MobileStaffPage.tsx` | 30 |
-| `frontend/src/mobile/MobileStockCard.tsx` | 293 |
+| `frontend/src/mobile/MobileStockCard.tsx` | 301 |
 | `frontend/src/mobile/MobileStockTransferNew.tsx` | 302 |
 | `frontend/src/mobile/MobileTitles.tsx` | 408 |
 | `frontend/src/mobile/MobileTrackingBanner.tsx` | 69 |

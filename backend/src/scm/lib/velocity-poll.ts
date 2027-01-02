@@ -59,13 +59,18 @@ const RETRY_AFTER_MS = 2_000;
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 async function call<T>(path: string, init: RequestInit): Promise<T> {
-  const ask = () => fetch(BASE + path, { ...init, signal: AbortSignal.timeout(10_000) });
-  let res = await ask().catch(() => null);
-  if (!res || res.status >= 500) {
+  const name = `velocity ${init.method ?? 'GET'} ${path.split('?')[0]}`;
+  const ask = async () => {
+    const res = await fetch(BASE + path, { ...init, signal: AbortSignal.timeout(10_000) });
+    if (res.status >= 500) throw new Error(`${name} -> ${res.status}`);
+    return res;
+  };
+  const res = await ask().catch(async (e: unknown) => {
+    console.warn('[gps-velocity] asking once more:', e instanceof Error ? e.message : e);
     await pause(RETRY_AFTER_MS);
-    res = await ask();
-  }
-  if (!res.ok) throw new Error(`velocity ${init.method ?? 'GET'} ${path.split('?')[0]} -> ${res.status}`);
+    return ask();
+  });
+  if (!res.ok) throw new Error(`${name} -> ${res.status}`);
   return res.json() as Promise<T>;
 }
 
