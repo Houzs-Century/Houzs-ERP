@@ -151,8 +151,10 @@ describe("one lorry that goes silent", () => {
 
   it("notices a tracker Velocity stops listing, and says nothing on a weekend or a public holiday", async () => {
     const { env, at } = setup([{ plate: "ZZ 1", drives_without: false }], ["2027-01-06"]);
+    // A sign-in with years left: a poll that keeps it between runs must still note the trackers on the later runs.
+    const token = `h.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.s`;
     const poll = (devices: object[]) => {
-      answer((path) => (path.includes("oauth2") ? Response.json({ token: "zztest" }) : Response.json({ devices })));
+      answer((path) => (path.includes("oauth2") ? Response.json({ token }) : Response.json({ devices })));
       return watchGps(env, "velocity", Date.now(), () => pollVelocity(env));
     };
     vi.useFakeTimers({ toFake: ["Date"] });
