@@ -178,7 +178,8 @@
     "pr_number",
     "return_number",
     "row_key",
-    "so_item_id"
+    "so_item_id",
+    "vendor_key"
   ],
   "ceilings": {
     "backend/src/acc/autocount-receipts.ts": {
