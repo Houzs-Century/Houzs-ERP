@@ -405,3 +405,51 @@ describe('a typed special order (Custom / other) on a line already ordered', () 
     expect(lines).toEqual(before);
   });
 });
+
+describe('Special Add-ons ticked on a sofa already ordered', () => {
+  const special_addons = [
+    { code: 'Latex Seat', label: 'Latex Seat', company_id: 2, categories: ['SOFA'], selling_price_sen: 30000, cost_price_sen: 12000, option_groups: [], compartment_prices: [], active: true },
+    { code: 'Nylon Fabric', label: 'Nylon Fabric', company_id: 2, categories: ['SOFA'], selling_price_sen: 0, cost_price_sen: 0, active: true, compartment_prices: [],
+      option_groups: [{ label: 'Side', required: true, choices: [{ label: 'Left', extraSen: 0 }, { label: 'Both', extraSen: 0 }] }] },
+  ];
+  const maintenance_config_history = [{ scope: 'master', company_id: 2, effective_from: '2026-01-01', created_at: '2026-01-01T00:00:00Z', config: {} }];
+  const tables = { special_addons, maintenance_config_history };
+  const ticks = (...codes: string[]): Row => ({
+    specials: codes, specialIds: codes, specialLabels: codes, specialChoices: Object.fromEntries(codes.map((c) => [c, c === 'Nylon Fabric' ? ['Both'] : []])),
+  });
+
+  it('are on every piece, as on a new order, and are charged once', async () => {
+    const lines = ordinary();
+    expect(await order(lines, tables)(ticks('Latex Seat', 'Nylon Fabric'))).toMatchObject({ status: 200, body: { deltaSen: 30000 } });
+    for (const l of lines) {
+      expect(l.variants).toMatchObject(ticks('Latex Seat', 'Nylon Fabric'));
+      expect(l.description2).toContain('SPECIAL: Latex Seat + Nylon Fabric (Both)');
+      expect(l.custom_specials.map((s: Row) => s.description)).toEqual(['Latex Seat', 'Nylon Fabric']);
+    }
+    expect(total(lines)).toBe(460000);
+    expect(lines.map((l) => l.unit_cost_sen - 50000)).toEqual([12000, 0]);
+  });
+
+  it('bring a piece an earlier tick had missed back in step', async () => {
+    const lines = [line('a', '2A(LHF)', 0, 0, 270000, ticks('Latex Seat')), line('b', 'L(RHF)', 1, 158, 190000)];
+    expect(await order(lines, tables)(ticks('Latex Seat', 'Nylon Fabric'))).toMatchObject({ status: 200, body: { deltaSen: 0 } });
+    expect(lines.map((l) => l.variants.specials)).toEqual([['Latex Seat', 'Nylon Fabric'], ['Latex Seat', 'Nylon Fabric']]);
+  });
+
+  it('come off every piece when unticked', async () => {
+    const lines = [line('a', '2A(LHF)', 0, 0, 240000, ticks('Nylon Fabric')), line('b', 'L(RHF)', 1, 158, 190000, ticks('Nylon Fabric'))];
+    expect((await order(lines, tables)(ticks())).status).toBe(200);
+    for (const l of lines) {
+      for (const key of ['specials', 'specialIds', 'specialLabels', 'specialChoices']) expect(l.variants).not.toHaveProperty(key);
+      expect(l.description2).not.toContain('SPECIAL');
+      expect(l.custom_specials).toBeNull();
+    }
+  });
+
+  it('stay off another sofa on the order', async () => {
+    const other = line('c', '2A(LHF)', 0, 0, 240000, { buildKey: 'build-2' });
+    const lines = [...ordinary(), other];
+    expect((await order(lines, tables)(ticks('Latex Seat'))).status).toBe(200);
+    expect(other.variants).not.toHaveProperty('specials');
+  });
+});
